@@ -17,6 +17,12 @@ data/
 *.sqlite3
 *.log
 
+# .NET 构建产物
+bin/
+obj/
+*.user
+TestResults/
+
 # coder 的 git worktree（每张卡一个）
 .worktrees/
 
