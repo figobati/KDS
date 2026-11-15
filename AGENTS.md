@@ -132,3 +132,4 @@ npx ajv-cli compile -s schema/outbound.schema.json -r schema/common.schema.json
 - `2026-11-02` 补「双引擎实现约定」：EF Core 写 + Dapper 读 + 方言翻译器（`docs/DataManager.cs` 只取 `ChangeSql` 思想，不搬代码）
 - `2026-11-02` 借鉴菜么么规范补工程铁律：业务层不感知 DB 差异、时间字段格式统一、禁 N+1、日志零反查、测试隔离与禁空断言
 - `2026-11-09` 建立需求变更流：外部群 CR 台账（`docs/requirements/变更台账.md` + `changes/`），内部群评审后回填结论；外部群守则独立成 `AGENTS-external.md`
+- `2026-11-13` 项目主目录迁到 Windows D 盘：`/home/tommy/software/kds` → `/mnt/d/work/KDS`（对应 `D:\work\KDS`）；仓库设 `core.filemode=false`（drvfs 无权限位）；旧目录保留为 `kds.bak-20261113`
