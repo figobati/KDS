@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- AGENTS.md 工程铁律：Core/Workflow 零警告（警告即错误） -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Kds.Core</RootNamespace>
+    <AssemblyName>Kds.Core</AssemblyName>
+  </PropertyGroup>
+
+</Project>
