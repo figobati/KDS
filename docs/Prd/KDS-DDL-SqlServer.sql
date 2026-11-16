@@ -416,6 +416,7 @@ CREATE TABLE OrderDetail (
     TableNo                         nvarchar(64)     NULL,
     TableSortOrder                  int              NULL,
     IsGift                          bit              NOT NULL CONSTRAINT DF_OrderDetail_Ig DEFAULT 0,
+    GiftQty                         decimal(18,3)    NOT NULL CONSTRAINT DF_OrderDetail_Gq DEFAULT 0,
     IsCancel                        bit              NOT NULL CONSTRAINT DF_OrderDetail_Ic DEFAULT 0,
     IsRush                          bit              NOT NULL CONSTRAINT DF_OrderDetail_Ir DEFAULT 0,
     IsRemind                        bit              NOT NULL CONSTRAINT DF_OrderDetail_Irem DEFAULT 0,
@@ -803,6 +804,7 @@ CREATE TABLE DailyStoreStat (
     RemindCount                     int              NOT NULL CONSTRAINT DF_Dss_Rc DEFAULT 0,
     RemindQty                       decimal(18,3)    NOT NULL CONSTRAINT DF_Dss_Rq DEFAULT 0,
     GiftCount                       int              NOT NULL CONSTRAINT DF_Dss_Gc DEFAULT 0,
+    GiftQty                         decimal(18,3)    NOT NULL CONSTRAINT DF_Dss_Gq DEFAULT 0,
     GuestCount                      int              NOT NULL CONSTRAINT DF_Dss_Gu DEFAULT 0,
     TableCount                      int              NOT NULL CONSTRAINT DF_Dss_Tc DEFAULT 0,
     AvgElapsedSeconds               int              NOT NULL CONSTRAINT DF_Dss_Aes DEFAULT 0,
@@ -856,6 +858,7 @@ CREATE TABLE DailyDimStat (
     TimeoutCount                    int              NOT NULL CONSTRAINT DF_Dds_Toc DEFAULT 0,
     CancelledCount                  int              NOT NULL CONSTRAINT DF_Dds_Cc DEFAULT 0,
     GiftCount                       int              NOT NULL CONSTRAINT DF_Dds_Gc DEFAULT 0,
+    GiftQty                         decimal(18,3)    NOT NULL CONSTRAINT DF_Dds_Gq DEFAULT 0,
     HqUploadedAt                    datetimeoffset   NULL,
     CreatedAt                       datetimeoffset   NOT NULL,
     CalcVersion                     int              NOT NULL CONSTRAINT DF_Dds_Cv DEFAULT 1

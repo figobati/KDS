@@ -380,6 +380,10 @@
           "type": "boolean",
           "default": false
         },
+        "GiftQty": {
+          "$ref": "#/$defs/Qty",
+          "description": "赠菜份数（该行 Qty 份中有几份是赠菜）。0 ≤ GiftQty ≤ Qty；缺省时按兼容规则解析：IsGift=true → GiftQty=Qty，否则 0。IsGift 为派生位（≡ GiftQty > 0）"
+        },
         "IsRush": {
           "type": "boolean",
           "default": false

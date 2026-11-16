@@ -203,7 +203,7 @@ Content-Encoding: gzip
 | `PosOrderNo` | string | 订单号（幂等键之一） |
 | `OrderType` / `TableCodes` / `GuestCount` / `OrderCreateTime` / `CompletedAt` | — | 订单头 |
 | `TotalElapsedSeconds` | int | 整单耗时 |
-| `Details` | array | 明细数组，每项含 `LineNo` / `DishName`（**`MergeBaseName` 主名**）/ `Qty` / `Unit` / `CompletedQty` / `CancelledQty` / `IsComboItem` / `ComboNo` / `CurrentStationId` / `StageElapsedSeconds`（各阶段）/ `IsGift` / `IsCancel` |
+| `Details` | array | 明细数组，每项含 `LineNo` / `DishName`（**`MergeBaseName` 主名**）/ `Qty` / `Unit` / `CompletedQty` / `CancelledQty` / `IsComboItem` / `ComboNo` / `CurrentStationId` / `StageElapsedSeconds`（各阶段）/ `IsGift` / `GiftQty`（赠菜份数）/ `IsCancel` |
 
 > **明细上报只传 `MergeBaseName` 而不传多语言对象**：云端报表统计只需一个稳定名称，传 `LocalizedText` 会成倍放大体积（§11.4 语言无关原则）。
 

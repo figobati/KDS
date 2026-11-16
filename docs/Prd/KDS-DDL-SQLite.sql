@@ -454,6 +454,7 @@ CREATE TABLE OrderDetail (
     TableSortOrder                  INTEGER,
     -- 标记
     IsGift                          INTEGER NOT NULL DEFAULT 0,
+    GiftQty                         REAL    NOT NULL DEFAULT 0,      -- 赠菜份数（0 ≤ GiftQty ≤ Qty）；IsGift 为派生位（≡ GiftQty > 0）
     IsCancel                        INTEGER NOT NULL DEFAULT 0,      -- 派生：CancelledQty = Qty
     IsRush                          INTEGER NOT NULL DEFAULT 0,
     IsRemind                        INTEGER NOT NULL DEFAULT 0,
@@ -851,6 +852,7 @@ CREATE TABLE DailyStoreStat (
     RemindCount                     INTEGER NOT NULL DEFAULT 0,
     RemindQty                       REAL    NOT NULL DEFAULT 0,
     GiftCount                       INTEGER NOT NULL DEFAULT 0,
+    GiftQty                         REAL    NOT NULL DEFAULT 0,      -- 赠菜份数合计（ΣGiftQty）
     GuestCount                      INTEGER NOT NULL DEFAULT 0,
     TableCount                      INTEGER NOT NULL DEFAULT 0,
     AvgElapsedSeconds               INTEGER NOT NULL DEFAULT 0,
@@ -904,6 +906,7 @@ CREATE TABLE DailyDimStat (
     TimeoutCount                    INTEGER NOT NULL DEFAULT 0,
     CancelledCount                  INTEGER NOT NULL DEFAULT 0,
     GiftCount                       INTEGER NOT NULL DEFAULT 0,
+    GiftQty                         REAL    NOT NULL DEFAULT 0,      -- 赠菜份数合计（ΣGiftQty）
     HqUploadedAt                    TEXT,
     CreatedAt                       TEXT    NOT NULL,
     CalcVersion                     INTEGER NOT NULL DEFAULT 1

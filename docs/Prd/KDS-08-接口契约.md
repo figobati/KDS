@@ -47,7 +47,7 @@
 | `EventType` | 说明 | 幂等语义 |
 |-------------|------|----------|
 | `Order.Create` | 新建订单（含全部明细） | 同 `EventId` 幂等；同 `PosOrderNo` 且未归档时**合并/更新**而非新建 |
-| `Order.Update` | 改单（加菜 / 改备注 / 改数量 / 改规格） | 明细按 `LineNo` 匹配：存在则更新，不存在则新增。**加菜必须用新 `LineNo`**（§4.6.1）；同 `LineNo` 增大 `Qty` 视为改数量（记 `Warning`）。**联台期间加菜同样走本事件、`PosOrderNo` 不变**（联台即同一订单，v6.98），新增行**必须带 `SourceTableId`** 指明归属桌台 |
+| `Order.Update` | 改单（加菜 / 改备注 / 改数量 / 改规格） | 明细按 `LineNo` 匹配：存在则更新（**行全量覆盖**），不存在则新增。**加菜必须用新 `LineNo`**（§4.6.1）；同 `LineNo` 增大 `Qty` 视为改数量（记 `Warning`）。**改 `Qty` 必须同时带 `GiftQty`**（覆盖语义下缺省 `GiftQty` 按兼容规则解析为 0，而非保留旧值）。**联台期间加菜同样走本事件、`PosOrderNo` 不变**（联台即同一订单，v6.98），新增行**必须带 `SourceTableId`** 指明归属桌台 |
 | `Item.Remove` | 退菜（**按份**，`Payload.Qty` = 本次退份数） | 幂等键 `EventId`；`CancelledQty` 累加；超退返回 `CANCEL_EXCEEDS_REMAINING`；整行退幂等（`CancelledQty = Qty` 后重复事件忽略） |
 | `Item.Rename` | 临时菜改名 | 更新 `OrderDetail.DishName`（进行中明细），历史归档不改 |
 | `Order.Cancel` | 整单取消 | 非终态明细全部置 `Cancelled`；已归档明细仅日志 |
@@ -97,6 +97,7 @@
       "Method": "爆炒",
       "Qty": 2,
       "IsGift": false,
+      "GiftQty": 0,
       "TableId": "7f1a2b3c-0000-0000-0000-000000000001",
       "SpecialFlags": ["Allergy-Peanut"],
       "Toppings": [
@@ -121,6 +122,7 @@
 > **拼桌**：同桌已有进行中订单时，POS 必须显式传 `IsSharedTable = true`，否则返回 `TABLE_OCCUPIED`（防叠台）。
 > **套餐（§2.12）**：POS 必须**展开成子项**，每条子项一个 `LineNo`，`Qty` **已乘套餐份数**；同一套餐的子项共享 `ComboNo` 并各带 `ComboName` / `ComboSeq` / `ComboItemTotal`；**不得推送"套餐本体行"**（Master 忽略并记 `COMBO_HEADER_IGNORED`）。
 > **配菜/浇头（D18）**：配菜挂在主菜的 `Toppings[]` 上，**不独立成行**；KDS 入库合并为一条记录、**跟主菜一起流转**（划单/状态/出餐绑定）。**只跟主菜**——D3 合菜归集按主菜名归集，配菜不单独归集。POS 内部多行配菜结构由适配器收敛成 `Toppings[]`；**退配菜 = 主菜更新事件（`Order.Update`）移除对应 `ToppingId`**，不退独立行。
+> **赠菜（CR-001）**：明细可选 `GiftQty`（赠菜份数，`0 ≤ GiftQty ≤ Qty`，缺省 0，不拆行不改 `LineNo` 粒度）；`IsGift` 为派生位（`IsGift ≡ GiftQty > 0`），服务端落库重算、不采信 POS 传入值。旧 POS 仅发 `IsGift=true` 不发 `GiftQty` 时按 `GiftQty=Qty`（整行赠）处理。`GiftQty` 是下单/改单快照，不随退菜/划单递减（§4.3）。
 
 **入站处理要求（必须实现）**：
 
@@ -134,8 +136,8 @@
 
 | `EventType` | 触发时机 | Payload 要点 |
 |-------------|----------|--------------|
-| `Item.Complete` | 某明细某阶段划单完成（含**部分完成**） | `PosOrderNo` / `LineNo` / `Stage` / **`CompletedQty`（本次份数）** / **`Qty`（整行份数）** / **`RemainingQty`** / **`IsFullComplete`** / `TerminalId` / **`StationId`（当前阶段主档口，§2.2.1）** / `CompletedAt` / `StageElapsedSeconds` |
-| **`Item.Cancelled`** | **仅 KDS 主动取消**（跨日清理等）；**POS 发起的退菜不回执**（v6.99） | `PosOrderNo` / `LineNo` / **`CancelledQty`（本次退数）** / **`Qty`** / **`RemainingQty`** / **`IsFullCancel`** / `Reason` / `CancelledAt` |
+| `Item.Complete` | 某明细某阶段划单完成（含**部分完成**） | `PosOrderNo` / `LineNo` / `Stage` / **`CompletedQty`（本次份数）** / **`Qty`（整行份数）** / **`RemainingQty`** / **`IsFullComplete`** / `TerminalId` / **`StationId`（当前阶段主档口，§2.2.1）** / `CompletedAt` / `StageElapsedSeconds` / **`GiftQty`（整行赠菜份数，可选透出）** / **`IsGift`（派生，= `GiftQty > 0`，可选透出）** |
+| **`Item.Cancelled`** | **仅 KDS 主动取消**（跨日清理等）；**POS 发起的退菜不回执**（v6.99） | `PosOrderNo` / `LineNo` / **`CancelledQty`（本次退数）** / **`Qty`** / **`RemainingQty`** / **`IsFullCancel`** / `Reason` / `CancelledAt` / **`GiftQty`（整行赠菜份数快照，可选透出）** / **`IsGift`（派生，可选透出）** |
 | `Order.Done` | 整单全部明细到达终态 | `PosOrderNo` / `CompletedAt` / `TotalElapsedSeconds` |
 | `Item.Void` | 报损 | `PosOrderNo` / `LineNo` / `Reason` |
 
@@ -358,6 +360,7 @@
 | `OK` | 200 | 成功 | — |
 | `DUPLICATE_EVENT` | 200 | 事件已处理（幂等命中） | 视为成功，勿重试 |
 | `VALIDATION_FAILED` | 400 | 载荷校验失败 | 修正后重试 |
+| `GIFT_QTY_EXCEEDS_QTY` | 400 | 赠菜份数超过整行份数（`GiftQty > Qty`） | 修正 `GiftQty` 或 `Qty` 后重试 |
 | `QTY_EXCEEDS_REMAINING` | 409 | 本次划单份数超过剩余份数 | 刷新后按 `RemainingQty` 重试 |
 | `QTY_STEP_MISMATCH` | 400 | 份数不符合 `QtyStep`（如 0.5 步长传了 0.3） | 按步长重新提交 |
 | `WEIGHED_ITEM_NOT_SPLITTABLE` | 409 | 称重菜不允许分份划单 / 部分退 | 必须整行处理 |

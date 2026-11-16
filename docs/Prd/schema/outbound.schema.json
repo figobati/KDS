@@ -42,6 +42,8 @@
             "Qty": { "$ref": "common.schema.json#/$defs/Qty", "description": "整行份数" },
             "RemainingQty": { "$ref": "common.schema.json#/$defs/Qty", "description": "剩余未完成份数 = Qty − CancelledQty − CompletedQty" },
             "IsFullComplete": { "type": "boolean", "description": "本阶段是否已全量完成（RemainingQty = 0）" },
+            "GiftQty": { "$ref": "common.schema.json#/$defs/Qty", "description": "整行赠菜份数快照（可选透出，CR-001）；不是本次完成份数，与 CompletedQty 无运算关系" },
+            "IsGift": { "type": "boolean", "description": "派生位 = GiftQty > 0（可选透出，给只读布尔的旧 POS 兜底）" },
             "TerminalId": { "$ref": "common.schema.json#/$defs/Guid" },
             "StationId": { "$ref": "common.schema.json#/$defs/Guid", "description": "当前阶段主档口（§2.2.1）" },
             "CompletedAt": { "$ref": "common.schema.json#/$defs/DateTimeOffset" },
@@ -74,6 +76,8 @@
             "Qty": { "$ref": "common.schema.json#/$defs/Qty" },
             "RemainingQty": { "$ref": "common.schema.json#/$defs/Qty" },
             "IsFullCancel": { "type": "boolean", "description": "是否整行退完（CancelledQty = Qty）" },
+            "GiftQty": { "$ref": "common.schema.json#/$defs/Qty", "description": "整行赠菜份数快照（可选透出，CR-001），不因退菜递减" },
+            "IsGift": { "type": "boolean", "description": "派生位 = GiftQty > 0（可选透出）" },
             "Reason": { "type": "string", "maxLength": 200 },
             "CancelledAt": { "$ref": "common.schema.json#/$defs/DateTimeOffset" },
             "Source": { "type": "string", "enum": ["Pos", "Kitchen", "CrossDayAutoClose"], "description": "退菜来源。Kitchen 仅当 AllowKitchenCancel=1；CrossDayAutoClose 为跨营业日清理（§2.14）" }

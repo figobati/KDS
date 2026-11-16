@@ -586,6 +586,8 @@ BusinessMonth = 营业日所属的年月
 | 8 | `Booked` | 预订 | 预订单标记（通常配合 `Placed`） |
 
 > **状态与标记分开的理由**：一道菜可以"已起菜 **且** 催菜 **且** 赠菜"，如果全塞进一个序号会产生组合爆炸（8 状态 × 4 标记 = 32 个号）。分开后 POS 只需填两个字段。
+>
+> **赠菜双轨口径（CR-001）**：`NotifyFlags` 位 4（`Gift`）与 `OrderDetail.GiftQty` 双轨并存、本次不合并。报表与展示以 `OrderDetail.GiftQty` 为准（`IsGift ≡ GiftQty > 0`），`NotifyFlags` 位 4 仍按 POS 原样透传；两处不一致时以 `GiftQty` 为权威。
 
 #### 2.16.3 计时规则（**起菜起算，等叫清零**）
 

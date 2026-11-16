@@ -702,7 +702,8 @@ Kds.Infrastructure/
 | `Unit` | nvarchar(16) | 否 | `份` | **计量单位**（份 / 例 / 只 / 斤…），POS 可传；打印与屏幕均显示（§16.4.1 票样的"单位"列） |
 | `TableNo` | nvarchar(64) | 是 | — | 桌号**渲染快照**（由 `OrderTableRel.TableCodeSnapshot` 带下）；**不参与分组**，仅省一次 join |
 | `TableSortOrder` | int | 是 | — | 桌台排序号快照（由 `OrderTableRel.SortOrderSnapshot` 带下），用于稳定排序 |
-| `IsGift` | bit | 否 | 0 | 是否赠菜 |
+| `IsGift` | bit | 否 | 0 | 是否赠菜（**派生位**：`IsGift ≡ GiftQty > 0`，服务端落库时重算，不采信 POS 传入值；仅旧兼容路径参考 POS 的 `IsGift`） |
+| `GiftQty` | decimal(18,3) | 否 | 0 | **赠菜份数**（该行 `Qty` 份中有几份是赠菜，`0 ≤ GiftQty ≤ Qty`；下单/改单时刻快照，不随退菜/划单递减，§4.3） |
 | `IsComboItem` | bit | 否 | 0 | **是否套餐内子项**（合并条件④ `Merge_ComboAndNormal` 用，§2.12） |
 | `ComboNo` | nvarchar(64) | 是 | — | **套餐实例号**：同一套餐的多个子项共享，用于聚类排序与齐套核对 |
 | `ComboName` | nvarchar(200) | 是 | — | 套餐名（如"双人商务餐"），用于屏幕标注与打印 |
@@ -1560,7 +1561,8 @@ StationIndex（单例，配置变更时重建）：
 | **`CancelledAmount`** | decimal(18,4) | 否 | **退菜金额合计**（依赖 POS 推送 `Amount`，缺失时为 0） |
 | **`RemindCount`** | int | 否 | **催单明细数**（条） |
 | **`RemindQty`** | decimal(18,3) | 否 | **催单份数合计** |
-| `GiftCount` | int | 否 | 赠菜明细数 |
+| `GiftCount` | int | 否 | **赠菜明细行数**（`GiftQty > 0` 的行数，一行只算 1，不论赠几份） |
+| `GiftQty` | decimal(18,3) | 否 | **赠菜份数合计**（`ΣGiftQty`，报表 KPI 用"份"） |
 | `GuestCount` | int | 否 | 就餐人数合计 |
 | `TableCount` | int | 否 | 涉及桌台数（去重） |
 | `AvgElapsedSeconds` | int | 否 | 平均**总出品时长**（秒，= 点菜→制作完成，§4.4.1）——**展示用，不可用于跨周期加权** |
@@ -1619,7 +1621,8 @@ StationIndex（单例，配置变更时重建）：
 | `P90ElapsedSeconds` | int | 是 | P90 时长（仅当日有效，跨周期用直方图重算） |
 | `TimeoutCount` | int | 否 | 超时数 |
 | `CancelledCount` | int | 否 | 退菜数 |
-| `GiftCount` | int | 否 | 赠菜数 |
+| `GiftCount` | int | 否 | **赠菜明细行数**（`GiftQty > 0` 的行数） |
+| `GiftQty` | decimal(18,3) | 否 | **赠菜份数合计**（`ΣGiftQty`） |
 | `OrderCount` | int | 否 | 订单数（去重，供翻台/客单分析） |
 | `CreatedAt` | datetimeoffset | 否 | 聚合生成时间 |
 | `CalcVersion` | int | 否 | 聚合算法版本 |
