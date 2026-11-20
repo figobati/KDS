@@ -1610,6 +1610,12 @@ function renderLogin(){
     lgBtn.classList.add('done');
     setTimeout(()=>{
       S.login = { emp:'', pin:'', tgt:'emp', err:'' };   // 交完班会退回来重新签到，表单必须是空的
+      /* 登录＝换人，不是换工序：上一位停在「已完成」或某个后续工序，
+         新上来的人不该被丢在一屏空数据上。统一回到第一个工序（待切配）。 */
+      S.stage = (S.processes && S.processes[0]) || '待切配';
+      S.completedStage = null;
+      S.page = 0;
+      cardPages.clear();
       S.view = 'table';
       render();
     }, 620);
@@ -1693,7 +1699,21 @@ function renderPager(){
     : fmt(t('totalSingle'),{n:src.length});
   $('#pgTimeout').textContent = S.view==='table' ? fmt(t('timeoutN'),{n:late}) : fmt(t('timeoutDish'),{n:late});
   const dots = $('#pgDots'); dots.innerHTML='';
-  for(let i=0;i<m;i++){ const d=el('i', i===S.page?'on':''); dots.appendChild(d); }
+  /* 圆点＝直接跳页入口，不是装饰：页数多时逐页点「下页」要按十几次。
+     首末页的边界仍由 #pgPrev/#pgNext 的 disabled 表达，圆点本身不禁用（当前页点了不做事）。 */
+  for(let i=0;i<m;i++){
+    const d=el('i', i===S.page?'on':'');
+    const label=fmt(t('page'),{n:i+1,m});
+    d.setAttribute('role','button');
+    d.setAttribute('aria-label',label);
+    d.title=label;
+    d.tabIndex=0;
+    if(i===S.page)d.setAttribute('aria-current','page');
+    const go=()=>{ if(S.page!==i){ S.page=i; render(); } };
+    d.onclick=go;
+    d.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(); } };
+    dots.appendChild(d);
+  }
 }
 
 /* ============================================================================
@@ -2569,6 +2589,28 @@ function markDish(d){
   saveDemo();render();
   showToast(t(d.d)+' '+ui('bumped'),toggleLastBump,5000);
 }
+/* 整桌划：一次把该桌在当前工序的所有菜品划完。
+   与「逐行点击」共用同一套状态推进（_doneFor/_doneDeviceId/_stage + 配菜联动），
+   区别只在一次 captureDishState、一次 recordBump、一次 render —— 逐条调 markDish
+   会渲染 N 次并把 lastBump 覆盖成最后一道菜，撤销就没法整桌还原。
+   被合菜隐藏的配菜不单独计入（它随主菜走），否则同一份配菜会被推进两次。 */
+function bumpTable(tb){
+  if(isCompletedView()||isRO())return;
+  const targets=(tb.dishes||[]).filter(d=>active(d)&&d._stage===S.stage&&!isReturned(d)&&!hideMergedSide(d));
+  if(!targets.length)return;
+  const before=captureDishState();
+  let count=0;
+  for(const d of targets){
+    if(!active(d)||d._stage!==S.stage||isReturned(d))continue;
+    const linked=S.sideMergeByStage[S.stage]?sideChildren(d):[];
+    [d,...linked].forEach(x=>{x._doneFor=S.stage;x._doneDeviceId=deviceId;x._linkedBumpGroup=linked.length?d._id:undefined;x._stage=nextDishStage(x,S.stage)});
+    count++;
+  }
+  if(!count)return;
+  recordBump(before,tb.no+' '+ui('whole'));
+  cardPages.clear();S.page=0;saveDemo();render();
+  showToast(tb.no+' · '+ui('wholeBumped')+' '+fmt(t('dishes'),{n:count}),toggleLastBump,5000);
+}
 function canPartBump(d){return !isCompletedView()&&d&&active(d)&&d.q>1&&!d.isWeighed&&d.saleMode!=='weighed'&&!isReturned(d)}
 function makePartialTrigger(node,d){if(!node||!canPartBump(d))return;node.classList.add('partial-trigger');node.insertAdjacentHTML('beforeend',kdsIcon('chevronDown'));node.setAttribute('role','button');node.setAttribute('tabindex','0');node.title='部分划菜';node.setAttribute('aria-label',t(d.d)+' '+d.q+'份，点击部分划菜');node.onclick=e=>{e.stopPropagation();openPartialBump(d)};node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();openPartialBump(d)}}}
 function openPartialBump(d){
@@ -2613,12 +2655,12 @@ function showToast(message,undo,ms=3000){
   bar.classList.add('on');toastTimer=setTimeout(()=>{bar.classList.remove('on');clearInterval(toastCountdown)},ms);
 }
 const U={
- zh:{prep:'待切配',cook:'待制作',expo:'待传菜',done:'已完成',merge:'汇总菜',dine:'堂食',take:'外卖',urge:'催菜',timeout:'超时',added:'加菜',hold:'等叫',sold:'沽清',settings:'设置',process:'流程工序',display:'显示设置',dishes:'显示的菜品',tables:'显示的桌台',auto:'按屏幕自动定行列',cols:'每行卡片数',rows:'每列行数',scale:'字号缩放',dishLines:'桌台卡菜名',choose:'选择',all:'全部',close:'关闭',closeBlocked:'浏览器不允许页面自行关闭，请关闭当前标签页',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已划',undo:'撤回',undoSuccess:'已撤销划菜',undoDenied:'无法撤销：该菜尚无可撤销的划菜记录或已进入后续流程',whole:'整桌划',portions:'桌'},
- yue:{prep:'待切配',cook:'待製作',expo:'待傳菜',done:'已完成',merge:'匯總菜',dine:'堂食',take:'外賣',urge:'催菜',timeout:'超時',added:'加菜',hold:'等叫',sold:'沽清',settings:'設定',process:'流程工序',display:'顯示設定',dishes:'顯示菜品',tables:'顯示檯號',auto:'按螢幕自動排行列',cols:'每行卡片數',rows:'每列行數',scale:'字號縮放',dishLines:'檯卡菜名',choose:'選擇',all:'全部',close:'關閉',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已劃',undo:'撤回',undoSuccess:'已撤銷劃菜',undoDenied:'無法撤銷',whole:'整檯劃',portions:'檯'},
- en:{prep:'To Prep',cook:'To Cook',expo:'To Serve',done:'Completed',merge:'Grouped Dishes',dine:'Dine-in',take:'Takeout',urge:'Rush',timeout:'Overdue',added:'Added',hold:'Hold',sold:'Sold Out',settings:'Settings',process:'Stages',display:'Display Settings',dishes:'Shown Dishes',tables:'Shown Tables',auto:'Auto rows and columns',cols:'Cards per row',rows:'Rows per column',scale:'Font scale',dishLines:'Dish name lines',choose:'Choose',all:'All',close:'Close',closeBlocked:'The browser blocked closing this tab. Please close it manually.',fullscreen:'Full screen',exitFull:'Exit full screen',bumped:'bumped',undo:'Undo',undoSuccess:'Bump undone',undoDenied:'Cannot undo: no eligible bump or later stage already started',whole:'Bump table',portions:'tables'},
- de:{prep:'Vorbereitung',cook:'Zubereitung',expo:'Ausgabe',done:'Fertig',merge:'Gerichte gesamt',dine:'Im Lokal',take:'Mitnahme',urge:'Eilig',timeout:'Überfällig',added:'Nachbestellt',hold:'Warten',sold:'Ausverkauft',settings:'Einstellungen',process:'Abläufe',display:'Anzeige',dishes:'Gerichte anzeigen',tables:'Tische anzeigen',auto:'Zeilen und Spalten automatisch',cols:'Karten pro Zeile',rows:'Zeilen pro Spalte',scale:'Schriftgröße',dishLines:'Gerichtenamen',choose:'Wählen',all:'Alle',close:'Schließen',fullscreen:'Vollbild',exitFull:'Vollbild verlassen',bumped:'abgehakt',undo:'Rückgängig',undoSuccess:'Rückgängig gemacht',undoDenied:'Rückgängig nicht möglich',whole:'Tisch abhaken',portions:'Tische'},
- ru:{prep:'К подготовке',cook:'К приготовлению',expo:'К подаче',done:'Готово',merge:'Сводка блюд',dine:'В зале',take:'Навынос',urge:'Срочно',timeout:'Просрочено',added:'Дозаказ',hold:'Ожидание',sold:'Нет в наличии',settings:'Настройки',process:'Этапы',display:'Настройки экрана',dishes:'Показывать блюда',tables:'Показывать столы',auto:'Автостроки и столбцы',cols:'Карточек в строке',rows:'Строк в столбце',scale:'Размер шрифта',dishLines:'Название блюда',choose:'Выбрать',all:'Все',close:'Закрыть',fullscreen:'Полный экран',exitFull:'Выйти из полного экрана',bumped:'отмечено',undo:'Отменить',undoSuccess:'Отмена выполнена',undoDenied:'Отмена невозможна',whole:'Отметить стол',portions:'столов'},
- ar:{prep:'بانتظار التحضير',cook:'بانتظار الطهي',expo:'بانتظار التقديم',done:'مكتمل',merge:'ملخص الأطباق',dine:'داخل المطعم',take:'سفري',urge:'عاجل',timeout:'متأخر',added:'إضافة',hold:'انتظار',sold:'نفد',settings:'الإعدادات',process:'المراحل',display:'إعدادات العرض',dishes:'الأطباق المعروضة',tables:'الطاولات المعروضة',auto:'صفوف وأعمدة تلقائية',cols:'بطاقات لكل صف',rows:'صفوف لكل عمود',scale:'حجم الخط',dishLines:'اسم الطبق',choose:'اختر',all:'الكل',close:'إغلاق',fullscreen:'ملء الشاشة',exitFull:'الخروج من ملء الشاشة',bumped:'تم التأشير',undo:'تراجع',undoSuccess:'تم التراجع',undoDenied:'لا يمكن التراجع',whole:'تأشير الطاولة',portions:'طاولات'}
+ zh:{prep:'待切配',cook:'待制作',expo:'待传菜',done:'已完成',merge:'汇总菜',dine:'堂食',take:'外卖',urge:'催菜',timeout:'超时',added:'加菜',hold:'等叫',sold:'沽清',settings:'设置',process:'流程工序',display:'显示设置',dishes:'显示的菜品',tables:'显示的桌台',auto:'按屏幕自动定行列',cols:'每行卡片数',rows:'每列行数',scale:'字号缩放',dishLines:'桌台卡菜名',choose:'选择',all:'全部',close:'关闭',closeBlocked:'浏览器不允许页面自行关闭，请关闭当前标签页',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已划',undo:'撤回',undoSuccess:'已撤销划菜',undoDenied:'无法撤销：该菜尚无可撤销的划菜记录或已进入后续流程',whole:'整桌划',wholeBumped:'已整桌划',portions:'桌'},
+ yue:{prep:'待切配',cook:'待製作',expo:'待傳菜',done:'已完成',merge:'匯總菜',dine:'堂食',take:'外賣',urge:'催菜',timeout:'超時',added:'加菜',hold:'等叫',sold:'沽清',settings:'設定',process:'流程工序',display:'顯示設定',dishes:'顯示菜品',tables:'顯示檯號',auto:'按螢幕自動排行列',cols:'每行卡片數',rows:'每列行數',scale:'字號縮放',dishLines:'檯卡菜名',choose:'選擇',all:'全部',close:'關閉',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已劃',undo:'撤回',undoSuccess:'已撤銷劃菜',undoDenied:'無法撤銷',whole:'整檯劃',wholeBumped:'已整檯劃',portions:'檯'},
+ en:{prep:'To Prep',cook:'To Cook',expo:'To Serve',done:'Completed',merge:'Grouped Dishes',dine:'Dine-in',take:'Takeout',urge:'Rush',timeout:'Overdue',added:'Added',hold:'Hold',sold:'Sold Out',settings:'Settings',process:'Stages',display:'Display Settings',dishes:'Shown Dishes',tables:'Shown Tables',auto:'Auto rows and columns',cols:'Cards per row',rows:'Rows per column',scale:'Font scale',dishLines:'Dish name lines',choose:'Choose',all:'All',close:'Close',closeBlocked:'The browser blocked closing this tab. Please close it manually.',fullscreen:'Full screen',exitFull:'Exit full screen',bumped:'bumped',undo:'Undo',undoSuccess:'Bump undone',undoDenied:'Cannot undo: no eligible bump or later stage already started',whole:'Bump table',wholeBumped:'Table bumped',portions:'tables'},
+ de:{prep:'Vorbereitung',cook:'Zubereitung',expo:'Ausgabe',done:'Fertig',merge:'Gerichte gesamt',dine:'Im Lokal',take:'Mitnahme',urge:'Eilig',timeout:'Überfällig',added:'Nachbestellt',hold:'Warten',sold:'Ausverkauft',settings:'Einstellungen',process:'Abläufe',display:'Anzeige',dishes:'Gerichte anzeigen',tables:'Tische anzeigen',auto:'Zeilen und Spalten automatisch',cols:'Karten pro Zeile',rows:'Zeilen pro Spalte',scale:'Schriftgröße',dishLines:'Gerichtenamen',choose:'Wählen',all:'Alle',close:'Schließen',fullscreen:'Vollbild',exitFull:'Vollbild verlassen',bumped:'abgehakt',undo:'Rückgängig',undoSuccess:'Rückgängig gemacht',undoDenied:'Rückgängig nicht möglich',whole:'Tisch abhaken',wholeBumped:'Tisch abgehakt',portions:'Tische'},
+ ru:{prep:'К подготовке',cook:'К приготовлению',expo:'К подаче',done:'Готово',merge:'Сводка блюд',dine:'В зале',take:'Навынос',urge:'Срочно',timeout:'Просрочено',added:'Дозаказ',hold:'Ожидание',sold:'Нет в наличии',settings:'Настройки',process:'Этапы',display:'Настройки экрана',dishes:'Показывать блюда',tables:'Показывать столы',auto:'Автостроки и столбцы',cols:'Карточек в строке',rows:'Строк в столбце',scale:'Размер шрифта',dishLines:'Название блюда',choose:'Выбрать',all:'Все',close:'Закрыть',fullscreen:'Полный экран',exitFull:'Выйти из полного экрана',bumped:'отмечено',undo:'Отменить',undoSuccess:'Отмена выполнена',undoDenied:'Отмена невозможна',whole:'Отметить стол',wholeBumped:'Стол отмечен',portions:'столов'},
+ ar:{prep:'بانتظار التحضير',cook:'بانتظار الطهي',expo:'بانتظار التقديم',done:'مكتمل',merge:'ملخص الأطباق',dine:'داخل المطعم',take:'سفري',urge:'عاجل',timeout:'متأخر',added:'إضافة',hold:'انتظار',sold:'نفد',settings:'الإعدادات',process:'المراحل',display:'إعدادات العرض',dishes:'الأطباق المعروضة',tables:'الطاولات المعروضة',auto:'صفوف وأعمدة تلقائية',cols:'بطاقات لكل صف',rows:'صفوف لكل عمود',scale:'حجم الخط',dishLines:'اسم الطبق',choose:'اختر',all:'الكل',close:'إغلاق',fullscreen:'ملء الشاشة',exitFull:'الخروج من ملء الشاشة',bumped:'تم التأشير',undo:'تراجع',undoSuccess:'تم التراجع',undoDenied:'لا يمكن التراجع',whole:'تأشير الطاولة',wholeBumped:'تم تأشير الطاولة',portions:'طاولات'}
 };
 const BUMP_ACTIONS={
   zh:{bumpAll:'全部划菜',undoBump:'撤销上一步',redoBump:'重划',noBump:'暂无可撤销的操作'},
@@ -2931,9 +2973,21 @@ card=function(tb){
   const down=el('button','btn btn-ghost card-next','1/1 '+kdsIcon('chevronRight'));down.type='button';down.setAttribute('aria-label','下一页菜品');
   footer?.appendChild(down);
   const call=el('button','table-call',kdsIcon('call'));
-  call.type='button';call.title=ui('call');call.setAttribute('aria-label',ui('call')+' '+tb.no);
-  call.onclick=e=>{e.stopPropagation();showToast(tb.no+' · '+ui('call'))};
-  if(!isCompletedView()&&!isRO())tableNo?.after(call);
+  /* 叫号走 t() 而不是 ui()：BUMP_ACTIONS / U 两个词典里都没有 call 键，
+     ui('call') 只会回退成键名，界面上就出现「V01 · call」。 */
+  call.type='button';call.title=t('call');call.setAttribute('aria-label',t('call')+' '+tb.no);
+  call.onclick=e=>{e.stopPropagation();showToast(tb.no+' · '+t('call'))};
+  /* 整桌划：桌台模式唯一「一次划完」入口。
+     宽卡放卡头紧挨叫号（带文字标签）；6 列高密度窄卡的卡头已被桌号/菜品数/人数/时长
+     塞满，再塞就压掉统计文字，所以窄卡改放卡尾空白处，仍在本卡内、只需一眼就能看到。 */
+  const bumpHandler=e=>{e.stopPropagation();bumpTable(tb)};
+  const whole=el('button','table-clear',kdsIcon('check')+'<span class="tc-lbl">'+ui('whole')+'</span>');
+  whole.type='button';whole.title=ui('whole')+' '+tb.no;whole.setAttribute('aria-label',ui('whole')+' '+tb.no);
+  whole.onclick=bumpHandler;
+  const wholeSm=el('button','table-clear-sm',kdsIcon('check'));
+  wholeSm.type='button';wholeSm.title=ui('whole')+' '+tb.no;wholeSm.setAttribute('aria-label',ui('whole')+' '+tb.no);
+  wholeSm.onclick=bumpHandler;
+  if(!isCompletedView()&&!isRO()){tableNo?.after(call,whole);footer?.prepend(wholeSm)}
   return c;
 };
 const originalFillBody=fillBody;
@@ -3228,7 +3282,8 @@ function kdsIcon(name,extraClass=''){
     pending:'<rect x="2.5" y="3.5" width="3" height="3" rx=".5"/><path d="M8 5h9"/><rect x="2.5" y="8.5" width="3" height="3" rx=".5"/><path d="M8 10h9"/><rect x="2.5" y="13.5" width="3" height="3" rx=".5"/><path d="M8 15h9"/>',
     total:'<path d="M3 4h10M3 8h13M3 12h10M3 16h13"/>',
     people:'<circle cx="7" cy="6.5" r="2.5"/><path d="M2.5 16.5v-1.2a4.5 4.5 0 0 1 9 0v1.2zM13.3 4.5a2.4 2.4 0 0 1 0 4.7M13.8 11.3a4 4 0 0 1 3.7 4v1.2h-3"/>',
-    clock:'<circle cx="10" cy="10" r="7.5"/><path d="M10 5.5v4.8l3 1.8"/>'
+    clock:'<circle cx="10" cy="10" r="7.5"/><path d="M10 5.5v4.8l3 1.8"/>',
+    check:'<path d="m4 10.5 4 4 8-9"/>'
   };
   return '<svg class="kds-icon'+(extraClass?' '+extraClass:'')+'" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>';
 }
