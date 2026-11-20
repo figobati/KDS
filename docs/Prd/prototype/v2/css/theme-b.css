@@ -29,3 +29,25 @@
   --row-line:#E7EDF5;
 }
 [data-theme="b"] .drow{background:#fff;border-color:#EEF3F9}
+
+/* ---------- 加菜（青绿）· 亮色档 ----------
+   与「催/超红」「预警橙黄」并列为第三层级：加菜底色只在与它们并列时让位，
+   自身始终是青绿，不与红色混色（KDS-04 §3.2.5 卡底色只取最高层级）。 */
+[data-theme="b"]{
+  --st-added:#0F766E; --tint-added:#E7F5F2;
+  --b-added-bg:#D8F0EA; --b-added-fg:#0F766E; --b-added-bd:#9DD8CA;
+  --ctl-bg:#F1F3F5; --ctl-bg-hover:#E7EBEF; --ctl-bg-active:#DCE3EA;
+  --brand-tint:rgba(61,139,255,.14); --hover-dim:rgba(16,24,40,.08);
+}
+
+/* ---------- 亮色档的状态底色加深（原 app 验收层里的 [data-theme="b"] 规则） ----------
+   放到主题文件里，是因为它们全是「亮色需要更深一档」的主题决策；
+   暗色档不需要这一层（暗色的 --tint-* 本身就是深底）。 */
+[data-theme="b"][data-contrast="normal"] #app .scard.t-timeout .srow1,[data-theme="b"][data-contrast="normal"] #app .scard.t-rush .srow1{background:#F7D0D3}
+[data-theme="b"][data-contrast="normal"] #app .scard.t-warn .srow1{background:#F6DDB0}
+[data-theme="b"][data-contrast="normal"] #app .scard.t-added .srow1{background:#BFE2D6}
+[data-theme="b"][data-contrast="normal"] #app .tcard .drow.dish-timeout,[data-theme="b"][data-contrast="normal"] #app .tcard .drow.dish-urge{background:#FADEE0}
+[data-theme="b"][data-contrast="normal"] #app .tcard .drow.dish-prewarn{background:#FBE9C5}
+[data-theme="b"][data-contrast="normal"] #app .tcard .drow.dish-added{background:#D7ECE5}
+[data-theme="b"][data-contrast="normal"] #iterationFilters .filter-urge.on,[data-theme="b"][data-contrast="normal"] #iterationFilters .filter-timeout.on{background:#F7D0D3}
+[data-theme="b"][data-contrast="normal"] #iterationFilters .filter-added.on{background:#BFE2D6}
