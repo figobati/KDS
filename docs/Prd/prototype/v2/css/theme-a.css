@@ -36,3 +36,14 @@
 [data-theme="a"] .cft{background:rgba(255,255,255,.03)}
 [data-theme="a"] .sft{background:rgba(255,255,255,.035)}
 [data-theme="a"] .scard.t-timeout .sft{background:rgba(255,122,126,.1)}
+
+/* ---------- 加菜（青绿）· 暗色档 ----------
+   亮色档的加菜青绿见 theme-b.css；暗色不能直接用 #0F766E（在 #161D26 上过暗），
+   按同一色相降饱和提亮，保证与「催/超红」「预警橙黄」同层级可辨。 */
+[data-theme="a"]{
+  --st-added:#268D81; --tint-added:#112824;
+  --b-added-bg:#153A35; --b-added-fg:#77D7C4; --b-added-bd:#286458;
+  /* 控件灰底（顶栏圆形按钮 / 头像 / 页码胶囊）：暗色下不能用亮色的 #F1F3F5 */
+  --ctl-bg:rgba(255,255,255,.06); --ctl-bg-hover:rgba(255,255,255,.11); --ctl-bg-active:rgba(255,255,255,.16);
+  --brand-tint:rgba(61,139,255,.20); --hover-dim:rgba(255,255,255,.12);
+}
