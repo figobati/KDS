@@ -220,7 +220,7 @@ public async Task<T> WriteAsync<T>(Func<DbConnection, Task<T>> action, Cancellat
 | `IX_OrderDetail_Stage` | 屏数据构建（按阶段筛未完成） | 🔥🔥🔥 |
 | `IX_OrderDetail_Station` | 按档口筛明细 | 🔥🔥🔥 |
 | `UX_OrderDetail_LineNo` | 按 `(OrderId, LineNo)` 定位明细（退菜/报损） | 🔥🔥 |
-| `IX_OrderDetail_Table` | 桌台视图分组 | 🔥🔥 |
+| `IX_OrderDetail_Table` | 桌台模式分组 | 🔥🔥 |
 | `IX_OrderDetail_Combo` | 套餐子项展开 | 🔥 |
 | `UX_OrderTableRel_Order_Table` | **卡片分组键**（业务唯一键） | 🔥🔥🔥 |
 | `IX_OrderTableRel_Table` | 按桌查关联 | 🔥🔥 |
@@ -362,7 +362,7 @@ public async Task<T> WriteAsync<T>(Func<DbConnection, Task<T>> action, Cancellat
 |--------|------|----------|
 | 划单响应 | 200 次并发划单压测 | **P95 < 100ms** |
 | 推送到达 | 20 屏模拟订阅 | < 500ms |
-| 三视图切换 | 300 条明细 | **< 200ms**（纯本地） |
+| 两模式切换 | 300 条明细 | **< 200ms**（纯本地） |
 | 全量重同步 | 300 条 | < 2s |
 | 日报查询 | 连续 365 天数据 | < 1s |
 | 明细报表单页 | 90 天数据 | < 500ms |
