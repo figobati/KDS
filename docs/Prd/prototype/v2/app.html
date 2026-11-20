@@ -3299,6 +3299,7 @@ function setupIteration(){
   const nav=el('nav','iteration-settings-nav'),basic=el('section','iteration-settings-section'),stageSection=el('section','iteration-settings-section'),visual=el('section','iteration-settings-section');
   basic.id='settingsBasic';stageSection.id='settingsStage';visual.id='settingsVisual';
   basic.append(process);stageSection.append(combine);visual.append($('#optTheme').closest('.grp'),$('#optContrast').closest('.grp'),display);
+  panel.querySelectorAll(':scope > .iteration-settings-nav, :scope > .iteration-settings-section').forEach(n=>n.remove());
   panel.prepend(nav,basic,stageSection,visual,dishes,tables,timeout,flowSettings);
   $('#timeoutSearch').oninput=drawDishTimeouts;
   $('#flowSearch').oninput=drawDishFlows;
