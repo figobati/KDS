@@ -3285,8 +3285,8 @@ function setupIteration(){
   $('#panel .pn-hd b').textContent='屏幕设置';
   const settingsFooter=el('div','iter-settings-actions','<button id="settingsCancel">取消</button><button id="settingsSave">保存</button>');
   $('#panel').appendChild(settingsFooter);
-  $('#settingsCancel').onclick=()=>setPanel(false);
-  $('#settingsSave').onclick=()=>{settingsSaving=true;saveDemo();setPanel(false);S.page=0;render()};
+  settingsFooter.querySelector('#settingsCancel').onclick=()=>setPanel(false);
+  settingsFooter.querySelector('#settingsSave').onclick=()=>{settingsSaving=true;saveDemo();setPanel(false);S.page=0;render()};
   $('#optLang').closest('.grp').classList.add('legacy-group');
   [...panel.children].forEach(x=>x.classList.add('legacy-group'));
   const process=el('div','grp iteration-group','<label>流程工序</label><div class="opts" id="newProcesses"></div>');process.id='processSettings';
