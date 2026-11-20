@@ -321,7 +321,7 @@ PRAGMA foreign_keys = ON;
 |------|------|------|
 | 划单响应 | **P95 < 100ms** | 含乐观锁更新 + 回执入队（不含 POS 网络） |
 | 推送到达 | < 500ms | 从 Master 变更到屏显示 |
-| 三视图切换 | **< 200ms** | 纯本地分组，不发请求（§3.0.3） |
+| 两模式切换 | **< 200ms** | 纯本地分组，不发请求（§3.0.3） |
 | 全量重同步 | 300 条 < 2s | 含网络传输 |
 | 日报查询 | 单日 < 1s | 走 `DailyStoreStat`，不扫明细 |
 | 明细报表单页 | < 500ms | 走 `(BusinessDate, xxx)` 覆盖索引 |
@@ -599,13 +599,13 @@ Kds.Infrastructure/
 | `Role` | Enum | 是 | — | `Prep` / `Cook` / `Expo`；综合屏可为空（跨角色） |
 | `StationIds` | nvarchar(MAX) | 是 | — | 绑定档口 GUID 逗号分隔（统一补前后逗号 `,a,b,`） |
 | `BaseGroupMode` | Enum | 否 | `TableMode` | **基础分组模式（配置页二选一，屏幕端不可改）**：`TableMode`（桌台）/ `OrderMode`（订单，V2 预留，V1 不可选） |
-| `DefaultView` | Enum | 否 | `BaseGroupView` | **首次启动默认视图**：`BaseGroupView`（基础分组）/ `MergeMode`（合菜）/ `SingleMode`（单菜） |
-| `LastActiveView` | Enum | 是 | — | **上次所在视图**（终端上报，便于运维排查与重启恢复参考；终端侧亦本地持久化） |
-| `ItemView_DetailMode` | Enum | 否 | `SinglePortion` | **合菜视图**右侧明细策略：`SinglePortion` / `TableGroup` |
-| `ItemView_SortMode` | Enum | 否 | `TableFirst` | **合菜视图**明细排序：`TableFirst`（桌台优先）/ `WaitDuration` |
-| `SingleView_SortMode` | Enum | 否 | `WaitDuration` | **单菜视图**排序：`WaitDuration`（等待时长倒序，默认）/ `TableOrder`（按桌台排序号） |
-| `SingleView_HideCancelled` | bit | 否 | 0 | **单菜视图**是否隐藏退菜行（默认显示，置红删除线） |
-| `TableView_SortMode` | Enum | 否 | `TableOrder` | **桌台 / 订单视图**排序：`TableOrder`（按桌台排序号，默认）/ `WaitDuration` |
+| `DefaultView` | Enum | 否 | `BaseGroupView` | **首次启动默认模式**：`BaseGroupView`（桌台模式）/ `DishMode`（菜品模式）；旧 `MergeMode` / `SingleMode` 两值**已废止**，仅作**映射说明**（→ `DishMode` + 「拆成单份」开，§1.6 D9）；字段沿用，不新增列、不改值域 |
+| `LastActiveView` | Enum | 是 | — | **上次所在模式**（`TableMode` / `DishMode`；终端上报，便于运维排查与重启恢复参考；终端侧亦本地持久化） |
+| `ItemView_DetailMode` | Enum | 否 | `SinglePortion` | **菜品模式 · 合并形态**右侧明细策略：`SinglePortion` / `TableGroup` |
+| `ItemView_SortMode` | Enum | 否 | `TableFirst` | **菜品模式 · 合并形态**明细排序：`TableFirst`（桌台优先）/ `WaitDuration` |
+| `SingleView_SortMode` | Enum | 否 | `WaitDuration` | **菜品模式 · 拆成单份形态**排序：`WaitDuration`（等待时长倒序，默认）/ `TableOrder`（按桌台排序号） |
+| `SingleView_HideCancelled` | bit | 否 | 0 | **菜品模式 · 拆成单份形态**是否隐藏退菜行（默认显示，置红删除线） |
+| `TableView_SortMode` | Enum | 否 | `TableOrder` | **桌台模式**排序（V2 订单模式同理）：`TableOrder`（按桌台排序号，默认）/ `WaitDuration` |
 | **`SearchBumpWholeTable`** | bit | 否 | **0** | 搜索框索引划单。**必为两步确认**：回车只定位选中该桌卡，再回车或点【划菜】才执行（§17.6）。一次输入绝不直接改数据 |
 | **`DisplayStyle`** | Enum | 否 | `DishSummary` | **主界面显示样式**（屏端设置页）：`DishSummary` 菜品汇总 / `SingleShow` 单品显示 / `SingleSplit` 单品拆分 / `MergedKeepTaste` **菜品合并（不同做法口味不合并）**。⚠️ **V1 只存值不驱动视图**（视图仍由 `ActiveView` 决定），两者关系留 V2 |
 | **`DishColumns`** | int | 否 | **8** | **桌台模式整屏列数**（2~12）；与 `DishRows` 共同决定每格尺寸，**铺满整屏不滚动**（§17.1） |
@@ -632,7 +632,7 @@ Kds.Infrastructure/
 | `EnableReprint` | bit | 否 | 0 | 是否允许在本屏**补打**（综合屏默认 false） |
 | `PrintPriority` | int | 否 | 0 | 同档口多台本地打印机时，选执行终端的优先级（大者优先，默认按 `TerminalId` 升序兜底） |
 | `StaffName` | nvarchar(64) | 是 | — | **送单人 / 操作员**（打印票样"送单人"字段来源；为空时回退终端名，§16.4.1） |
-| `PaneLayout` | Enum | 否 | `Single` | **分屏布局（V1.1 功能预留）**：`Single` / `Split2` / `Split3`；**V1 恒为 `Single` 且无配置入口**（§9.21）；非 `Single` 时锁定 `ActiveView = SingleMode`（§3.7） |
+| `PaneLayout` | Enum | 否 | `Single` | **分屏布局（V1.1 功能预留）**：`Single` / `Split2` / `Split3`；**V1 恒为 `Single` 且无配置入口**（§9.21）；非 `Single` 时锁定 `ActiveView = DishMode` + `SinglePortion = 开`（§3.7） |
 | `Merge_DiffOrder` | bit | 否 | 1 | 合并条件①：不同订单合并 |
 | `Merge_DiffFlavor` | bit | 否 | 1 | 合并条件②：不同口味 / 做法合并 |
 | `Merge_DineInTakeaway` | bit | 否 | 1 | 合并条件③：堂食外卖合并 |
@@ -640,7 +640,7 @@ Kds.Infrastructure/
 | `Merge_Timeout` | bit | 否 | 1 | 合并条件⑤：超时菜与未超时菜合并 |
 | `Merge_Rush` | bit | 否 | 1 | 合并条件⑥：催菜 / 加急与正常菜合并 |
 | `Merge_Hold` | bit | 否 | 1 | 合并条件⑦：等叫菜与正常菜合并 |
-| `Merge_LinkedTable` | bit | 否 | **0** | **联台组卡**：是否把多桌订单合并成一张卡（仅桌台视图生效，§3.1.4） |
+| `Merge_LinkedTable` | bit | 否 | **0** | **联台组卡**：是否把多桌订单合并成一张卡（仅桌台模式生效，§3.1.4） |
 | `Merge_LinkedTable_CrossArea` | bit | 否 | **0** | 跨区域联台是否合并；关闭时按 `AreaName` 各自成组卡（仅上一开关为 1 时有效） |
 | `EnableVoice` | bit | 否 | 1 | 是否开启语音播报（综合屏默认 false） |
 | `EnableCall` | bit | 否 | 1 | 是否显示【叫号】按钮（§3.5.2；无 TTS 时仍可作视觉提示） |
@@ -652,13 +652,13 @@ Kds.Infrastructure/
 
 > **不落库的运行时状态（§5.1 铁律）**：`LastAppliedRevision`（终端已应用的数据 `Revision`）与 `LastHeartbeatAt`（最后心跳）**均不入库**——它们属"运行时状态 → 终端本地 / Master 内存"，高频刷新写库会拖垮 SQLite 单写者。在线看板与离线告警由 Master 内存字典维护，进程重启后由首轮心跳重建。`ConfigVersion` / `AppliedConfigVersion` 例外落库：它们是**低频**握手字段，用于断线重连后判定配置是否需重推。
 >
-> **约束**：`TerminalType = Composite` 时 `EnableOperate` 默认 0；`BaseGroupMode` 只在管理端可改（改后递增 `ConfigVersion`），`ActiveView` 由屏幕运行时切换且**不递增 `ConfigVersion`**；7 个 `Merge_*` 开关仅在**合菜视图**中生效（其余视图不读取，但保留存储）；`Role` 为空的终端按绑定的 `StationIds` 取并集展示。
+> **约束**：`TerminalType = Composite` 时 `EnableOperate` 默认 0；`BaseGroupMode` 只在管理端可改（改后递增 `ConfigVersion`），`ActiveView` 由屏幕运行时切换且**不递增 `ConfigVersion`**；7 个 `Merge_*` 开关仅在**菜品模式 · 合并形态**中生效（桌台模式与拆成单份形态不读取，但保留存储）；`Role` 为空的终端按绑定的 `StationIds` 取并集展示。
 
 ### 9.3 OrderHeader 订单主表（POS 推送订单头部）
 
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
-| `OrderId` | Guid | 否 | — | **KDS 内部订单唯一 ID，主键；也是订单视图的分组键** |
+| `OrderId` | Guid | 否 | — | **KDS 内部订单唯一 ID，主键；也是桌台模式（V2 订单模式）的分组键** |
 | `PosOrderNo` | nvarchar(64) | 否 | — | POS 原始订单号（外部业务单号），与 `StoreId` 组唯一索引 |
 | `StoreId` | Guid | 否 | — | 门店 UID，关联 `StoreConfig` |
 | `TableUids` | nvarchar(MAX) | 是 | — | **冗余投影**：本订单涉及的桌台 UID 列表（GUID 逗号分隔），由 `OrderTableRel` 同步维护。**仅用于订单详情展示与整单操作，不参与卡片分组**（分组键是业务键 `(OrderId, TableId)`） |
@@ -763,7 +763,7 @@ Kds.Infrastructure/
 
 **索引建议**：`UX_OrderDetail_LineNo (OrderId, LineNo) UNIQUE`；`IX_OrderDetail_Stage (WorkflowStage, StageStatus)`；`IX_OrderDetail_Station (CurrentStationId, WorkflowStage)`；`IX_OrderDetail_Table (TableId)`；`IX_OrderDetail_Combo (OrderId, ComboNo)`（套餐聚类与齐套核对）。
 
-> **分组键原则（重要）**：**桌台视图按 `TableId` 分组、订单视图按 `OrderId` 分组，绝不用桌号 / 订单号这类业务编号分组，也不用 `TableUid` 分组**。
+> **分组键原则（重要）**：**桌台模式按业务键 `(OrderId, TableId)` 分组（V2 订单模式按 `OrderId` 分组），绝不用桌号 / 订单号这类业务编号分组，也不用 `TableUid` 分组**。
 >
 > 为什么不用 `TableUid`：**一张桌台同一时刻可能挂多个订单（拼桌）**，按 `TableUid` 分组会把不同订单的菜混在一张卡里，结账、退菜、整桌划的边界就全乱了。按 `OrderTableRel` 分组，一条关联 = 一卡 = 一个订单在某张桌上的一份，边界天然清晰。
 >
