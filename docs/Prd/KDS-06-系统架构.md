@@ -31,7 +31,7 @@
 
 | 类别 | 例子 | 权威存放 | 终端是否可改 |
 |------|------|----------|--------------|
-| **① 屏幕配置** | 角色（`Role`）、绑定档口（`StationIds`）、`BaseGroupMode`、`DefaultView`、`EnableOperate`、`Merge_*` 合并条件、`CurrentLang`、`PageSize`、`EnableVoice`、`DeviceKey` | **Master `TerminalConfig`**（管理端维护） | ❌ 只读 |
+| **① 屏幕配置** | 角色（`Role`）、绑定档口（`StationIds`）、**可见工序（`VisibleStages`）**、`BaseGroupMode`、`DefaultView`、`EnableOperate`、`Merge_*` 合并条件、**每工序配菜开关（`Merge_Topping_Prep/Cook/Expo`）**、**每工序合菜覆盖（`MergeRuleByStageJson`）**、`CurrentLang`、`PageSize`、`EnableVoice`、`DeviceKey` | **Master `TerminalConfig`**（管理端维护；**显示偏好可由屏上设置页写回**，见 §5.1.1） | ❌ 只读（**§5.1.1 的显示偏好写回除外**） |
 | **② 运行时状态** | 当前模式（`ActiveView`）、各模式排序（`TableView_SortMode` 等）、展开/收起、滚动位置 | **终端本地**（持久化） | ✅ 可改 |
 | **③ 身份凭据** | `TerminalId`、`DeviceKey` | Master 生成并签发；终端**本地保存副本**用于自动登录 | ❌ 不可改（只能重绑） |
 
@@ -103,6 +103,50 @@
 
 > **唯一允许放终端的"配置性"数据**：UI 语言包文本（纯静态资源，随程序发布）与缓存副本。**行为参数（角色、档口、视图默认值、合并条件、超时阈值）一律不在终端立法。**
 
+#### 5.1.1 屏上配置分级与权限（v7.5）
+
+> **一句话**：**业务配置只在 Master 配，屏上只改"看得舒服"的东西**；屏上改的每一项都写回 Master 的 `TerminalConfig`，**终端不落地任何配置**。
+
+| 级别 | 内容 | 入口 | 权限 |
+|------|------|------|------|
+| **业务配置**（屏上只读） | `Role`、`StationIds`、`VisibleStages`、`EnableOperate`、`PageSize`、`Merge_*`、`Merge_Topping_*`、`MergeRuleByStageJson` | **仅 Master 管理端** | 屏上**不提供修改入口**（不是置灰，是不渲染） |
+| **显示偏好**（屏上可改） | 每行/每列数（`DishColumns` / `DishRows`）、字号档（`FontScale`）、主题（`Theme`）、显示样式（`DisplayStyle`）、桌台卡菜名行数（`TableCardDishNameLines`）、赠菜徽标（`ShowGiftBadge`） | 屏上设置页 / **首页顶栏主题切换** | 设置页**需管理员 PIN**；主题切换**常驻顶栏、无 PIN** |
+
+- **写回路径唯一**：屏上改动 → `PUT /api/Terminal/{terminalId}/Config` → Master 校验**字段白名单** → 写 `TerminalConfig` → `ConfigVersion + 1` → 推 `ConfigChanged`。**禁止存 `localStorage` / 本机文件**（违反即破本节的铁律）。
+- **白名单外的字段一律拒绝**（`FORBIDDEN_FIELD`）：屏上提交 `Role` / `StationIds` / `VisibleStages` / `EnableOperate` 属越权，**必须报错而不是静默忽略**——静默忽略会让现场以为"改了没保存"。
+- **为什么主题不进设置页**：换主题是"看不动了就换一眼"，加一层 PIN 等于把人挡在门外；而主题不改变任何业务行为，无权限风险。主题切换**即时写回**，客户端 300ms 防抖合并（避免连点刷 `ConfigVersion`）。
+- **为什么显示偏好也要写回 Master**：换屏 / 清缓存后偏好不丢；远程排障能看到"这块屏实际长什么样"。
+- **点卡行为固定、不设配置项**：点卡片/行 = **单击即划单**（04 §3.5.2），**不引入 `CardClickAction` 一类的"点击行为"配置**（决策 8）。理由：两种行为共存时，师傅永远不知道自己这一点会划菜还是弹窗，且弹明细已有【明细】按钮与卡内分页承担。原草案中该项**不落库、不进配置表**。
+
+#### 5.1.2 终端注册、配置下发与换人（v7.5）
+
+| 环节 | 规则 |
+|------|------|
+| **DeviceKey 归属** | 由 **Master 分配**（`POST /api/Auth/ScreenLogin` 成功后写入 `TerminalConfig.DeviceKey` 并返回），终端只持副本用于自动登录 |
+| **配置认领** | 屏登录后凭 `DeviceKey` 拉自己的 `Config`；**角色 / 档口 / 可见工序 / 能否划单一律在 Master 侧按该终端记录配**，屏只认领 |
+| **无自助注册** | ❌ 不做"屏自己注册并声明自己是切配屏"的入口——角色由 Master 指定，终端不得自封（见上文禁止做法） |
+| **换人（v7.5 定案）** | `POST /api/Auth/Handover`：只换 `OperatorName` + PIN 校验，**不重新登录、不重绑 `DeviceKey`**；屏幕不中断、不闪回登录页，进行中的卡与选中态保持 |
+| **配置变更生效** | 业务配置改后 `ConfigVersion + 1` + 推 `ConfigChanged`；**但进行中订单仍按 `OrderDetail.StagePathSnapshot` 走**（快照原则，07 §9.4）——改工序配置**不影响**已在屏上的菜 |
+
+### 5.2 屏幕数据的三个来源（v7.5）
+
+> 屏幕上的每一块内容都必须能回答"它从哪来"。只有三个来源，**不允许出现第四个**（尤其不允许"点开再查"）。
+
+| # | 来源 | 承载内容 | 通道 | 频次 | 是否查库 |
+|:-:|---|---|---|:-:|:-:|
+| **①** | **预筛选推送** | 本屏 `VisibleStages` 内的**待处理明细行**（含 `WarnAt`/`TimeoutAt` 绝对时刻、按工序各一份的 `MergeKey`、`CardKey`、`IsAdded`、`LastBump*`、`Toppings[]`） | `ActiveItems` 全量 + `Poll` 增量 + Hub 广播 | 启动/重连全量，其余增量 | **否**（热路径 0 查询，红线 1） |
+| **②** | **卡片摘要** | `CardSummary`：剩余 / 总 / 已完成 / 人数 / 开台时刻 / 整单备注 | 随 ① 与 `Poll` 的 `UpsertCards` 下发 | 同 ① | **否**（Master 内存投影） |
+| **③** | **已完成查询** | 「已完成」视图（含退菜直入行）、「只看本机完成」筛选、回看 | `GET /api/Terminal/{terminalId}/Completed`（分页） | 切 Tab / 翻页时 | **是**，但走 **Dapper 读路径**（唯一允许的非热路径读） |
+
+**派生不进通道**：颜色、预警/超时判定、筛选计数、卡内排序、用餐时长自增，**全部由客户端按 ① 下发的绝对时刻与 `ServerNow` 本地派生**，每秒自增、零推送。DTO **不得只给 `IsTimeout` 布尔**——布尔会过期，绝对时刻不会。
+
+**两条"不做"（写死，防止实现走偏）**
+
+| 不做 | 理由 |
+|------|------|
+| ❌ 卡片明细弹窗不发请求 | 弹窗所需字段必须已在 ① 的行里（02 §2.3.6 零请求）；一旦做成接口，300 行 × 20 屏的点击会变成 QPS 尖峰 |
+| ❌ 搜索不做服务端接口 | 拼音索引随配置**会话级下发**（`Menu/SearchIndex`），客户端本地匹配：离线可用、零 QPS、算法只有一份 |
+
 ## 6. 事件分片队列
 
 - 按订单号哈希**分片**，**同订单串行、跨订单并行**；
@@ -136,6 +180,19 @@ public class KdsEventEnvelope
 ### 7.2 配置切换
 
 `Transport.Mode` = `Mqtt` / `SignalR`（默认 `SignalR`）。JSON 序列化**强制 PascalCase**。
+
+### 7.3 广播语义（v7.5：**不改通道，改语义**）
+
+> **结论**：实时通道**不换**（仍 SignalR 默认 / MQTT 可配）。可靠性本来就靠 `Revision` 单调 + 轮询兜底，换通道解决不了任何已知问题，只增加一个要运维的 Broker。真正要补的是**反向广播**。
+
+| Hub 方法 | 时机 | 终端动作 |
+|----------|------|----------|
+| `LineReverted` | 单行撤销成功 | 把该行**恢复显示**回原阶段（不是移除），并按新 `Version` 更新 |
+| `BatchReverted` | 整批（整桌划）撤销成功 | 按 `BatchUid` 把整批行**一次**恢复，**不逐条推**（避免 28 行 28 次重排） |
+
+- **为什么必须广播"恢复"**：撤销是"刚划错了"的纠错。同档口其它屏若不恢复，师傅会以为划对了并把菜端走——等 15s 轮询才发现等于没有。
+- **卡片摘要变化不单设通道方法**：既有 `OrderCreated` / `StageAdvanced` / `LineCompleted` 与 `Poll` 增量已隐含卡片变化，新增 `UpsertCards` 段承载即可（同一个变化不推两遍）。
+- **撤销/重划的时序**：依赖连接内有序 + `Revision` 单调；跨屏并发撤销由服务端乐观锁与批次原子校验兜底（08 §10.7）。
 
 ---
 

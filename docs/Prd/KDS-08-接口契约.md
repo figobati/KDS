@@ -136,7 +136,7 @@
 
 | `EventType` | 触发时机 | Payload 要点 |
 |-------------|----------|--------------|
-| `Item.Complete` | 某明细某阶段划单完成（含**部分完成**） | `PosOrderNo` / `LineNo` / `Stage` / **`CompletedQty`（本次份数）** / **`Qty`（整行份数）** / **`RemainingQty`** / **`IsFullComplete`** / `TerminalId` / **`StationId`（当前阶段主档口，§2.2.1）** / `CompletedAt` / `StageElapsedSeconds` / **`GiftQty`（整行赠菜份数，可选透出）** / **`IsGift`（派生，= `GiftQty > 0`，可选透出）** |
+| `Item.Complete` | 某明细某阶段划单完成（含**部分完成**） | `PosOrderNo` / `LineNo` / `Stage` / **`CompletedQty`（本次份数）** / **`Qty`（整行份数）** / **`RemainingQty`** / **`IsFullComplete`** / `TerminalId` / **`StationId`（当前阶段主档口，§2.2.1）** / `CompletedAt` / `StageElapsedSeconds` / **`GiftQty`（整行赠菜份数，可选透出）** / **`IsGift`（派生，= `GiftQty > 0`，可选透出）** / **`ToppingId`（v7.5 可选：配菜单独划时携带，见下方说明）** |
 | **`Item.Cancelled`** | **仅 KDS 主动取消**（跨日清理等）；**POS 发起的退菜不回执**（v6.99） | `PosOrderNo` / `LineNo` / **`CancelledQty`（本次退数）** / **`Qty`** / **`RemainingQty`** / **`IsFullCancel`** / `Reason` / `CancelledAt` / **`GiftQty`（整行赠菜份数快照，可选透出）** / **`IsGift`（派生，可选透出）** |
 | `Order.Done` | 整单全部明细到达终态 | `PosOrderNo` / `CompletedAt` / `TotalElapsedSeconds` |
 | `Item.Void` | 报损 | `PosOrderNo` / `LineNo` / `Reason` |
@@ -183,6 +183,16 @@
 3. 离线堆积上限（默认 10,000 条），超限告警并优先保留 `Order.Done`；
 4. POS 不可达**不影响 KDS 业务**，仅积压在 Outbox。
 
+**`ToppingId` 口径（v7.5 定案，D18 红线不变）**
+
+| 项 | 规则 |
+|---|---|
+| 何时出现 | **配菜「分开显示」且可单独划**时，配菜单独划单 → `Item.Complete` 带 `ToppingId`；主菜自身的划单**不带**该字段 |
+| 份数口径 | 配菜按**「份」整做整划**：`CompletedQty` 与 `Qty` **恒为 1**，**不做部分划**（配菜没有独立份数簿记，只表达"做/没做"） |
+| 行粒度 | **不新增 `OrderDetail` 行、不改 `LineNo`、不单独归集**（D18/D13 红线）；`PosOrderNo` + `LineNo` 仍指向主菜那行 |
+| `IsFullComplete` | 按**主菜**的 `RemainingQty` 计算，**不因配菜划单而变 `true`** |
+| 兼容性 | 出站 schema **宽松**（`additionalProperties: true`），旧 POS 忽略未知字段即可；适配器须在能力表声明 `SupportsToppingComplete`（§10.9），**未声明 = 不支持 → 屏上配菜合并显示、不提供单独划单** |
+
 ### 10.5 终端 ↔ Master 接口
 
 **SignalR Hub 地址与身份：**
@@ -200,6 +210,8 @@
 | `OrderCreated` | 新菜品到达本屏 |
 | `StageAdvanced` | 菜品推进到下一阶段（自动联动触发 / 手动划单推进） |
 | `LineCompleted` | 某菜品某阶段划单 |
+| **`LineReverted`** | **单行撤销成功**（v7.5）：把该行**恢复显示**到原阶段（不是移除），携带新 `Version` |
+| **`BatchReverted`** | **整批撤销成功**（v7.5）：按 `BatchUid` 一次恢复整批行（整桌划撤销），**不逐条推** |
 | `OrderUpdated` | 订单变更（改单 / 退菜 / 赠菜） |
 | `OrderReminded` | 催菜 / 加急告警 |
 | `OrderCancelled` | 订单取消 |
@@ -207,14 +219,16 @@
 | `ConfigChanged` | 终端配置变更（带新 `ConfigVersion`，终端重载配置） |
 | `RevisionGap` | 检测到 `Revision` 跳变，终端应主动全量拉取 |
 
-> 推送内容已按屏幕配置**预筛选**（§2.10），菜品名 / 备注已按当前语言解析为单字符串（§9.16）。
+> 推送内容已按屏幕配置**预筛选**（§2.10）：只推本屏 `VisibleStages` 内的工序、本屏档口的品项；菜品名 / 备注已按当前语言解析为单字符串（§9.16）。**卡片摘要（剩余/总/开台时刻）随既有推送与 `Poll` 的 `UpsertCards` 段下发**，不单设通道方法（重复推同一个变化没有收益）。
 
 **终端 → Master 调用：**
 
 | Hub 方法 | Action | 说明 |
 |----------|--------|------|
 | `ReportAction` | `StageComplete` | 当前阶段划单 |
-| `ReportAction` | `StageUndo` | **撤销一格**（`OperationLogUid` 定位操作记录），四条条件见 §2.19.1 |
+| **`ReportAction`** | **`StageCompleteBatch`** | **整桌划 / 多选划**（v7.5）：`Scope = Card`（整卡全部剩余行，**卡级不是可见页级**）或 `Selection`（显式 `Items[]`）；返回逐条结果 + `BatchUid` |
+| `ReportAction` | `StageUndo` | **撤销一格**（`OperationUid` 定位操作记录），四条条件见 §2.19.1；**v7.5 起也可传 `BatchUid` 撤销整批**（原子：部分行不可撤则整体拒绝） |
+| **`ReportAction`** | **`StageRedo`** | **重划**（v7.5）：撤销后 5 秒内重做同一行，`RedoOfOperationUid` 溯源；**= 一次正常划单**，服务端不校验 5 秒窗口 |
 | GET | `/api/Terminal/{terminalId}/MyOperations?businessDate=` | **【我的划单记录】抽屉**（§2.19.4）：默认**当前营业日**全量，含**当前状态**、实时可撤销判定与不可撤销原因 |
 | GET | `/api/Terminal/{terminalId}/AllOperations?businessDate=` | **综合屏专用**（§2.19.11）：只读查看**全店**当日划单记录（无撤销按钮） |
 | `ReportAction` | `OrderDone` | 整单出餐 |
@@ -260,11 +274,14 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/api/Terminal/Bind` | **终端首次绑定 / 重装重绑**：入参 `TerminalCode` + 管理员口令 → 返回 `TerminalId` + `DeviceKey`（终端本地保存，§5.1） |
-| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、绑定档口、视图、联动、语言包、超时阈值、`ConfigVersion`、`IsEnabled`） |
-| GET | `/api/Terminal/{terminalId}/ActiveItems` | 拉当前本屏全量菜品（初始化 / 重连 / 轮询要求全量），返回 `Revision` 与 `ServerNow` |
+| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、视图、联动、**每工序配菜/合菜开关**、**显示偏好（字号/主题/列数/菜名行数/赠菜徽标）**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`） |
+| GET | `/api/Terminal/{terminalId}/ActiveItems` | 拉当前本屏全量菜品（初始化 / 重连 / 轮询要求全量）：`?stages=Prep,Cook&include=cardSummary`（缺省 = 本屏 `VisibleStages` 全部）。返回**明细行 + `CardSummaries[]` + `Revision` + `ServerNow`** |
 | GET | `/api/Terminal/{terminalId}/Poll?sinceRevision={n}` | **本机轻量轮询**（§2.10.2）：无变化只返回 `RevChanged=false`；窗口内返回增量；窗口外返回 `RequiredFullSync=true` |
 | POST | `/api/Terminal/{terminalId}/Heartbeat` | 心跳：上报 `LastAppliedRevision` + `AppliedConfigVersion`；Master **只更新内存中的在线状态与已应用版本**（`LastHeartbeatAt` / `LastAppliedRevision` **不落库**，§5.1 / §9.2） |
-| POST | `/api/Terminal/{terminalId}/Action` | 操作提交（含离线补发，语义同 `ReportAction`） |
+| POST | `/api/Terminal/{terminalId}/Action` | 操作提交（含离线补发，语义同 `ReportAction`）：`Action` 枚举见下文，含 `StageCompleteBatch` / `StageRedo` / `CallTable` |
+| GET | `/api/Terminal/{terminalId}/Completed` | **【新增 v7.5】已完成查表**：`?stage=&businessDate=&mine=&keyword=&page=&pageSize=`；返回终态条目（正常完成 / 退菜 / 跨日清理）+ 总数 + **服务端实时 `Undoable`**。走 **Dapper 读路径**，仅当前营业日 |
+| GET | `/api/Terminal/{terminalId}/Menu/SearchIndex` | **【新增 v7.5】拼音检索索引**：`?menuRevision=` 命中则 `304`；返回 `{ MenuRevision, Items:[{ ItemCode, Pinyin, Initials }] }`（~15 KB，会话级缓存，客户端本地匹配） |
+| POST | `/api/Terminal/{terminalId}/Call` | **【新增 v7.5】叫号提交**：`{ TableId, OrderId, TableNo }` → `{ CalledAt, RenderedText, CooldownSeconds }`；写 `CallLog` + TTS 广播（§3.5.3）。离线补发走 `Action=CallTable` |
 | GET | `/api/Admin/Stations` | 档口列表 |
 | PUT | `/api/Admin/Stations/{stationId}` | 档口配置（含角色、反选规则、超时阈值） |
 | POST | `/api/Admin/Stations/{stationId}/MatchPreview` | **档口匹配可视化预览**（反向）：给定档口，列出它当前能接哪些品项 |
@@ -332,6 +349,22 @@
   "Merge_Hold": true,
   "Merge_LinkedTable": false,
   "Merge_LinkedTable_CrossArea": false,
+  "VisibleStages": ["Prep", "Cook"],          // v7.5：本屏可见工序；空数组/缺省 = 按 Role 推导
+  "Merge_Topping_Prep": false,                // v7.5：配菜 0=分开(可单独划) / 1=合并(随主菜)
+  "Merge_Topping_Cook": false,
+  "Merge_Topping_Expo": true,
+  "MergeRuleByStage": {                        // v7.5：每工序合菜设置覆盖；缺省 = 共用上方 7 项 Merge_*
+    "Prep": { "Merge_DiffOrder": true, "Merge_DiffFlavor": true, "Merge_DineInTakeaway": true,
+              "Merge_ComboAndNormal": true, "Merge_Timeout": true, "Merge_Rush": true, "Merge_Hold": true },
+    "Cook": { "Merge_DiffOrder": true, "Merge_DiffFlavor": false, "Merge_DineInTakeaway": true,
+              "Merge_ComboAndNormal": true, "Merge_Timeout": true, "Merge_Rush": true, "Merge_Hold": true }
+  },
+  "Theme": "B",                                // v7.5：A=夜航(深) / B=晨光(浅)；顶栏可切、无 PIN
+  "FontScale": "M",
+  "DishColumns": 8,
+  "DishRows": 6,
+  "TableCardDishNameLines": 1,                 // v7.5：1=单行省略 / 2=两行截断
+  "ShowGiftBadge": true,                        // v7.5
   "ItemView_DetailMode": "SinglePortion",
   "TableView_SortMode": "TableOrder",
   "EnableOperate": true,
@@ -353,6 +386,132 @@
 }
 ```
 
+#### 10.5.1 `DetailRow`（`ActiveItems` / `Poll` 的明细 DTO，v7.5 定稿字段）
+
+| 字段 | 类型 | 必填 | 说明 | v7.5 |
+|---|---|:-:|---|:-:|
+| `DetailId` | Guid | 是 | 划单主键 | |
+| `OrderId` | Guid | 是 | | |
+| `TableId` | Guid | 是 | 分组键成分 | |
+| `TableNo` | string | 是 | 显示快照（联台拼接 `A05,A06`） | |
+| `CardKey` | string | 是 | **服务端预拼的分组键**（`ZT:{OrderId}:{TableId}` / `G:{OrderId}` / `MK:{MergeKey}`） | ✔ |
+| `MergeKey` | object | 是 | **按工序各一份**：`{ "Prep": "...", "Cook": "...", "Expo": "..." }`（只含 `VisibleStages` 内的工序） | ✔ 结构变 |
+| `LineNo` | int | 是 | | |
+| `DishName` | string | 是 | 按屏 `CurrentLang` **已解析为单串** | |
+| `Spec` / `Taste` / `Method` / `DishNote` | string? | 否 | 规格 / 口味 / 做法 / 菜品备注 | |
+| `Qty` / `CompletedQty` / `CancelledQty` / `RemainingQty` | decimal | 是 | 份数四件套 | |
+| `QtyStep` / `Unit` | decimal / string | 是 | 步长与单位（部分划校验、显示） | |
+| `WorkflowStage` | Enum | 是 | 8 态 | |
+| `StagePath` | string | 是 | 快照（判断"是不是最后一站"） | |
+| **`WarnAt`** | datetimeoffset? | 否 | **预警绝对时刻** = `LastFireAt + TotalTimeoutSeconds × WarnRatio` | ✔ |
+| **`TimeoutAt`** | datetimeoffset? | 否 | **超时绝对时刻** = `LastFireAt + TotalTimeoutSeconds`；等叫（`Held`）时**为 null**（计时归零） | ✔ |
+| `ProducedAt` | datetimeoffset? | 否 | 非空 = 定格，不再变红 | |
+| `IsRemind` / `RemindCount` / `IsRush` / `IsHold` / `IsFire` / `IsGift` / `GiftQty` | — | 是 | 徽标与筛选 | |
+| **`IsAdded`** | bool | 是 | 加菜（来自 `OrderDetail.IsAdded`，落库位） | ✔ |
+| `IsComboItem` / `ComboNo` / `ComboName` / `ComboSeq` | — | 否 | 标注只用 `ComboName`；`ComboSeq` **仅组内排序**，上屏不渲染 `Seq/Total` | |
+| `Toppings[]` | array | 否 | `{ ToppingId, Name, Qty, Unit }` | |
+| **`SideRender`** | Enum | 是 | `Hidden`（合并到父行）/ `OwnRow`（分开展示）——**由 Master 按当前工序的 `Merge_Topping_*` 算好**，客户端不再实现一遍开关矩阵 | ✔ |
+| **`LastBumpStage` / `LastBumpTerminalId` / `LastBumpOperator` / `LastBumpAt`** | — | 否 | 「只看本机完成」与 5 秒重划窗口所需（零查询，直接来自推送） | ✔ |
+| `Version` | int | 是 | 乐观锁 | |
+| `IsCrossDay` / `CrossDayDays` | bool / int | 是 | 跨日标记 | |
+
+> **体积与取舍**：~40 字段 × 300 行 ≈ 120–150 KB/全量，只在启动 / 重连 / `Revision` 越窗时发生。若实测超 200 KB，优先砍 `CardKey`（客户端可拼）与 `StagePath`（可走配置映射），**不要砍 `WarnAt`/`TimeoutAt`**——砍了计数与颜色就只能靠推送维持。
+
+#### 10.5.2 `CardSummary`（卡片摘要，`include=cardSummary`）
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `CardKey` | string | 与 `DetailRow.CardKey` 同源 |
+| `PendingCount` | int | **剩余**（本工序、本卡） |
+| `TotalCount` | int | **总**（本营业日该卡全部明细行，含已推进到下游的） |
+| `DoneCount` | int | 已完成（本工序） |
+| `GuestCount` | int? | 人数 |
+| `OpenedAt` | datetimeoffset? | 开台时刻（用餐时长起点，来自 `OrderTableRel.OpenedAt`） |
+| `OrderNote` | string? | 整单备注（单语已解析） |
+| `TableNo` / `OrderTail` | string | 联台/拼桌时的标题与订单尾号 |
+
+> **为什么不让客户端算 `TotalCount`**：客户端只持有本工序待处理行，**看不到已推进到下游的行**，算不出"总"；要么全量推（违反红线 1），要么推摘要（一次算、多次用）。
+
+#### 10.5.3 `Action` 枚举（v7.5 扩容后）
+
+| Action | 用途 | v7.5 |
+|---|---|:-:|
+| `StageComplete` | 单行划单（含部分份数） | 既有 |
+| **`StageCompleteBatch`** | 整桌划 / 多选划（带 `Scope` + `Items`） | **新增** |
+| `StageUndo` | 撤销单行（`OperationUid`）或整批（`BatchUid`） | 既有（扩参数） |
+| **`StageRedo`** | 重划（撤销后 5 秒内重做） | **新增** |
+| `OrderDone` | 整单出餐 | 既有 |
+| `ItemNotify` | 通知单状态变更（带 `NotifyState`） | 既有 |
+| `ItemVoid` / `ItemUnableToCook` | 报损 / 沽清申请 | 既有 |
+| **`CallTable`** | 叫号（离线补发通道；在线走 `POST /Call`） | **新增** |
+
+#### 10.5.4 整桌划 / 撤销 / 重划的请求-响应（v7.5）
+
+```json
+// ① 整桌划（卡级）
+{ "Action": "StageCompleteBatch",
+  "Scope": "Card",                          // Card（整卡全部剩余行）| Selection（显式 Items）
+  "CardKey": "ZT:8f2e...:7f1a...",
+  "Stage": "Prep",
+  "Items": [ { "DetailId": "a1b2...", "Qty": 2, "Version": 3 } ],   // Scope=Selection 时必填
+  "ClientEventId": "9c0f...",               // 整批幂等键
+  "OccurredAt": "2026-11-20T18:02:11+08:00" }
+
+// 响应
+{ "BatchUid": "b7d1...",
+  "Results": [ { "DetailId": "a1b2...", "Qty": 2, "Success": true },
+               { "DetailId": "a1b3...", "Qty": 1, "Success": false,
+                 "ErrorCode": "VERSION_CONFLICT", "ErrorMessage": "已被制作屏推进" } ] }
+
+// ② 撤销整批 / 单行
+{ "Action": "StageUndo", "BatchUid": "b7d1...", "ClientEventId": "...", "OccurredAt": "..." }
+{ "Action": "StageUndo", "OperationUid": "c1d2...", "ClientEventId": "...", "OccurredAt": "..." }
+// 撤销响应
+{ "Success": true, "RestoredStage": "Prep", "RevertedOperationUids": ["c1d2..."] }
+
+// ③ 重划（= 一次正常划单 + 溯源）
+{ "Action": "StageRedo", "RedoOfOperationUid": "c1d2...",
+  "DetailId": "a1b2...", "Qty": 2, "Version": 4, "ClientEventId": "...", "OccurredAt": "..." }
+```
+
+| 规则 | 内容 |
+|---|---|
+| **`Scope=Card` 语义** | **该卡该工序的全部 `RemainingQty > 0` 行**，**不是"当前可见页"**——卡内分页时可见 3 行、实际 28 行，用户点【整桌划】要的是整桌 |
+| **谁展开 `Items`** | `Scope=Card` 由**服务端展开**（不受客户端视图差异影响，天然覆盖不可见行）；`Scope=Selection` 用客户端传入的 `Items[]` |
+| **逐条结果** | 批量**逐条乐观锁**：部分行失败不回滚已成功的行（划单是"能做几道做几道"）；返回 `Results[]` 让屏上只把失败项标红 |
+| **整批撤销是原子的** | 批次内**任一行**不满足 §2.19.1 四条 → **整体拒绝**（`BATCH_UNDO_PARTIAL_BLOCKED`），**不做部分回滚**。"半张桌回来"比"撤不了"更危险 |
+| **5 秒窗口** | 只是 UI 门槛（按钮是否可点）。**服务端不记 deadline、不跑定时器、不校验窗口**；重划按正常划单全量校验（无豁免） |
+| **广播** | 撤销成功推 `LineReverted`（单行）/ `BatchReverted`（整批），让其它屏把行**恢复显示** |
+
+#### 10.5.5 `Completed` 响应（v7.5 新接口）
+
+```json
+{ "BusinessDate": "2026-11-20", "Total": 237, "Page": 1, "PageSize": 50,
+  "Items": [ { "DetailId": "…", "TableNo": "A05", "DishName": "宫保鸡丁",
+               "Qty": 2, "CompletedQty": 2,
+               "TerminalMark": "Done",              // Done | Cancelled | Closed
+               "CancelReason": "客人不要了", "CancelAt": "…", "CancelBy": "…",
+               "CompletedAt": "18:02:11",
+               "Undoable": true, "UndoBlockedReason": null,
+               "DoneByOperator": "张师傅", "DoneByTerminalId": "…" } ] }
+```
+
+| 规则 | 内容 |
+|---|---|
+| **分页大小** | **按屏幕分辨率高度计算**（客户端按实测行高算 `pageSize` 后传入），**不是固定 50/页**；服务端仍兜底上限 **200** |
+| **范围** | **仅当前营业日**（`businessDate` 必带，客户端**不得用本机日期**——时钟漂移会让跨日数据串台） |
+| **`mine=1`** | 只看本机完成（按 `LastBumpTerminalId = 本屏` 过滤），对应 04 §3.5.2a「只看本机完成」 |
+| **`Undoable`** | **服务端实时算**四条条件（03 §2.19.1），**不得沿用写入时的 `IsUndoable`** |
+| **`TerminalMark`** | 区分正常完成 / 退菜 / 跨日清理（D14 要求退菜有独立终止标记） |
+| **半退行** | 同一明细可能出现两条：`退 N 份` + `完成 M 份`（按 `DetailId + 终态类型` 聚合） |
+
+#### 10.5.6 两条"不做"（写死，防止实现自行加接口）
+
+| 不做 | 原因 |
+|---|---|
+| ❌ **明细弹窗不查接口** | 弹窗所需字段必须已在 `DetailRow` 里（02 §2.3.6 零请求）。做成接口 → 300 行 × 20 屏的点击变 QPS 尖峰，且离线态看不了 |
+| ❌ **搜索不做服务端接口** | 拼音索引会话级下发 + 客户端本地匹配：离线可用、零 QPS、算法单一来源（06 §5.2）。`GET /Search?q=` 每键一次 HTTP，20 屏 × 5 键/秒 = 100 QPS 打同一进程 |
+
 ### 10.6 错误码表
 
 | 错误码 | HTTP | 含义 | 处理建议 |
@@ -370,6 +529,11 @@
 | **`UNDO_STATE_ADVANCED`** | 409 | **该明细状态已被推进**（不再是本操作产生的状态），不能跳状态撤销（§2.19.1） | 越界保护：只能撤"未被越过的那一格" |
 | `UNDO_ALREADY_REVERTED` | 409 | 该操作已被撤销过一次 | 刷新后重试 |
 | `UNDO_CONFLICT` | 409 | 该明细在此期间被他人修改（`Version` 变化） | 刷新后确认最新状态 |
+| **`BATCH_UNDO_PARTIAL_BLOCKED`** | 409 | **整批撤销时批次内有行已不可撤**（已被推进 / 已撤 / 版本变了，v7.5） | **整体不撤**（不做部分回滚），刷新该卡后重试 |
+| **`REDO_TARGET_GONE`** | 409 | **重划时目标行已被他人推进或撤销**（v7.5） | 按普通划单错误提示，刷新该行 |
+| **`NOTHING_TO_BUMP`** | 409 | **整桌划时该卡该工序已无可划行**（他人刚划完，v7.5） | 静默刷新，不提示用户 |
+| **`STAGE_NOT_VISIBLE`** | 403 | **请求的工序不在这块屏的 `VisibleStages` 内**（工序 Tab 越权，v7.5） | 刷新配置、隐藏该 Tab；管理端检查终端可见工序配置 |
+| **`SEARCH_INDEX_STALE`** | 200 | **检索索引落后于 `MenuRevision`**（v7.5，**非错误**，仅提示） | 客户端后台刷新索引，不打断输入 |
 | `ORDER_NOT_FOUND` | 404 | 订单不存在 | 检查 `PosOrderNo` |
 | `DETAIL_NOT_FOUND` | 404 | 明细不存在（退菜 / 改单无法定位） | 检查 `LineNo` / `DetailId` |
 | `STAGE_MISMATCH` | 409 | 阶段不匹配（如已推进到 Cook 却提交 Prep 完成） | 终端应刷新全量 |
@@ -395,6 +559,10 @@
 | **部分划单与退菜竞态** | 退菜累加 `CancelledQty` 后若 `RemainingQty = 0`，任何划单请求返回 `DETAIL_CANCELLED`；划单与退菜同源乐观锁，先提交者生效 |
 | **部分退菜并发** | 条件更新：`UPDATE ... SET CancelledQty = CancelledQty + @q, Version = Version + 1 WHERE DetailId=@id AND Version=@v AND CompletedQty + CancelledQty + @q <= Qty`；影响行数 0 → `VERSION_CONFLICT` 或 `CANCEL_EXCEEDS_REMAINING` |
 | 广播模式并发划单 | 双方都能看到 → 乐观锁（`OrderDetail.Version`）判定，后到者返回 `VERSION_CONFLICT` 并收到 `LineCompleted` 推送自动移除该行 |
+| **整桌划（`Scope=Card`）与可见性** | 服务端按"**该卡该工序全部 `RemainingQty > 0` 行**"展开，**与客户端卡内是否分页无关**；客户端不得只为当前可见页提交（08 §10.5.4） |
+| **整桌划幂等** | `ClientEventId` 是**整批**幂等键；批次内每行仍按 `DetailId + Stage` 幂等——离线补发整批重复到达不得重复累加 |
+| **整批撤销的原子性** | 同一 `BatchUid` 的 N 条记录在**一个事务**内逐条校验 §2.19.1 四条；任一条不满足 → **整批回滚 + `BATCH_UNDO_PARTIAL_BLOCKED`**，**不允许部分回滚**（"半张桌回来"比"撤不了"更危险） |
+| **撤销 → 重划的竞态** | 重划 = 一次正常划单（`Version` 必须最新）；若目标行已被他人推进/撤销 → `REDO_TARGET_GONE`，**不得静默成功**；5 秒窗口只约束 UI，服务端不校验 |
 | 屏幕关机 / 断网 | 广播模式下**天然无影响**：其他屏都持有同一份菜品，继续可做（这正是广播相对指派模式的容错优势） |
 | 重复投递 | `EventLog.EventId` 唯一索引 + 处理前查重 |
 | **叠台（同桌多单）** | 新建 `OrderTableRel` 前查 `IX_OrderTableRel_Table (TableId, Status='Active')` 且 `TableId <> Guid.Empty`：<br>• 命中且事件 `IsSharedTable = true`（拼桌）→ 允许，新建一条关联；<br>• 命中且未声明拼桌 → 拒绝，返回 `TABLE_OCCUPIED`；<br>• 未命中 → 正常新建。**并发下由业务唯一键 `UX_OrderTableRel_Order_Table (OrderId, TableId)` 兜底**，捕获冲突后重查 |
@@ -421,6 +589,7 @@
 | POST | `/api/Auth/Login` | B-01 | 管理端账号登录（`UserName` + `Password`）→ 返回会话令牌 + 角色。失败按 `LoginLockoutCount` 锁定 |
 | POST | `/api/Auth/DeviceLogin` | A-01 | **屏无感登录**：`{ deviceToken, terminalCode, deviceKey }` → 换发新令牌（轮转，旧令牌立即作废）；失败返回具体原因码（`TOKEN_EXPIRED` / `SESSION_REVOKED` / `ACCOUNT_DISABLED` / `TERMINAL_MISMATCH`） |
 | POST | `/api/Auth/ScreenLogin` | A-01 | 屏**首次登录**（账号 + PIN 或密码）→ 返回 `TerminalId` + `DeviceKey` + 首个 `deviceToken`；此后走 `DeviceLogin` |
+| POST | `/api/Auth/Handover` | A-01 | **【新增 v7.5】屏上换人**：`{ terminalId, userCode, pin }` → 返回新 `OperatorName` + 权限位。**只换操作人**：不重绑 `DeviceKey`、不换会话、屏幕不中断（06 §5.1.2）；失败按 `LoginLockoutCount` 锁定，**出错也不影响在岗人员继续划单之外的查看** |
 | POST | `/api/Auth/Logout` | 两端 | 撤销当前会话（`UserSession.RevokedAt`）。**这是唯一需要重新登录的动作**（§13.11.3），禁止"假退出" |
 | GET | `/api/Auth/Me` | 两端 | 当前身份、角色、权限位（`CanOperate` / `CanManageUndo` / `CanConfig`） |
 | POST | `/api/Auth/ChangePassword` | 两端 | 自助改密（校验旧密码 + 口令策略 §13.11.8）；成功后**该账号其他会话全部失效** |
@@ -483,10 +652,10 @@
 
 | 方法 | 路径 | 说明 |
 |:---|:---|:---|
-| PUT | `/api/Terminal/{terminalId}/Config` | **屏端设置页保存**（A-12 / A-13，§17.6）：只允许改本屏可改的槽位（列数/行数/字号档/排序/开关）；越权字段返回 `FORBIDDEN_FIELD`。保存后 `ConfigVersion` 递增 |
+| PUT | `/api/Terminal/{terminalId}/Config` | **屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
 | GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声" |
 
-> **计数（v6.95 实测，以本表为准）**：§10.5 **50 行**（其中 3 行为 `GET / PUT` 合并 → 53 条方法）+ §10.8 **35 行**（无合并 → 35 条方法）= **REST 85 个端点 / 88 条方法**；Hub 推送方法 **9 个**（§10.5）。README 与 13 号文件的接口口径以此为准，勿再沿用旧的"46 个"。
+> **计数（v7.5 实测，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **36 行**（无合并 → 36 条方法）= **REST 89 个端点 / 92 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub"）。
 
 ---
 
@@ -504,6 +673,7 @@
 | 4 | `SupportsUnableToCook` | 能否接收**出站** `Item.UnableToCook`（做不了，请 POS 处理） | 屏上「做不了」按钮可用，POS 弹给服务员决定是否退菜 | **隐藏「做不了」按钮**；厨房改用沽清申请（若 #5 支持）或口头通知服务员。**KDS 不会静默改数量**，故不影响账务 |
 | 5 | `SupportsSoldOut` | 能否收发沽清事件（`Item.SoldOutRequest` ↔ `Item.SoldOut`） | 沽清可推 POS、状态可回传 | 沽清**只在 KDS 侧生效**（屏上标"已沽清"），不通知 POS 菜单；`KdsDirect` 模式不可用，仅 `PosConfirm` 降级为本地提示 |
 | 6 | `VoidReasonByKds` | 报损原因由谁填（§2.17.4） | — | 本项 **V1 恒为 `true`（由 KDS 填）**；POS 发 `Item.Void` 时 `VoidReasonCode` 可缺省；若 POS 主动填了合法序号，KDS 直接采用 |
+| **7** | **`SupportsToppingComplete`** | **能否接收带 `ToppingId` 的 `Item.Complete`**（配菜单独划单，v7.5） | 配菜「分开显示」时**可单独划**，回执带 `ToppingId`（`Qty` 恒 1，§10.4） | **屏上配菜一律合并显示、不提供单独划单**（`SideRender = Hidden`）；主菜划单连带配菜，回执不带 `ToppingId`。**不静默丢弃**：屏上不出现"点了没反应"的配菜行 |
 
 **降级原则（三条）**
 

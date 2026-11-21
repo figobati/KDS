@@ -468,6 +468,8 @@ Kds.Infrastructure/
 
 ## 9. 核心表清单
 
+> **v7.5 变更汇总**：表数**不变（29）**，索引 **72 → 73**（+`IX_OperationLog_Batch`）。新增列共 **20 个**：`TerminalConfig` **+8**（`VisibleStages` / `Merge_Topping_Prep` / `Merge_Topping_Cook` / `Merge_Topping_Expo` / `MergeRuleByStageJson` / `Theme` / `TableCardDishNameLines` / `ShowGiftBadge`）、`OrderDetail` **+6**（`IsAdded` / `LastBumpStage` / `LastBumpTerminalId` / `LastBumpOperator` / `LastBumpAt` / `TotalTimeoutSource`）、`OperationLog` **+3**（`BatchUid` / `RedoOfOperationUid` / `RedoAt`）、`DishItem` **+1**（`SearchIndex`）、`DishType` **+1**（`DefaultTotalTimeoutSeconds`）、`OrderTableRel` **+1**（`OpenedAt`）。逐项见各节「v7.5」标注。
+
 | # | 表名 | 用途 | 章节 |
 |---|------|------|------|
 | 1 | `StoreConfig` | 门店配置（流转开关等） | §9.1 |
@@ -597,6 +599,7 @@ Kds.Infrastructure/
 | `TerminalName` | nvarchar(200) | 否 | — | 屏幕名称（综合屏 / 切配屏1 / 制作屏2） |
 | `TerminalType` | Enum | 否 | `Station` | `Station`（档口屏） / `Composite`（综合屏） |
 | `Role` | Enum | 是 | — | `Prep` / `Cook` / `Expo`；综合屏可为空（跨角色） |
+| **`VisibleStages`** | nvarchar(50) | 是 | — | **本屏可见的工序集合**（逗号分隔，值域 `Prep` / `Cook` / `Expo` 的任意非空子集，如 `Prep,Cook`）。**空 = 按 `Role` 推导**（切配屏 `Prep`、制作屏 `Cook`、传菜屏 `Expo`；`TerminalType = Composite` 默认全集）。工序 Tab 可切的范围即此列；越权请求返回 `STAGE_NOT_VISIBLE`（08 §10.6）。**只 Master 可配，屏上无入口**（06 §5.1.1） |
 | `StationIds` | nvarchar(MAX) | 是 | — | 绑定档口 GUID 逗号分隔（统一补前后逗号 `,a,b,`） |
 | `BaseGroupMode` | Enum | 否 | `TableMode` | **基础分组模式（配置页二选一，屏幕端不可改）**：`TableMode`（桌台）/ `OrderMode`（订单，V2 预留，V1 不可选） |
 | `DefaultView` | Enum | 否 | `BaseGroupView` | **首次启动默认模式**：`BaseGroupView`（桌台模式）/ `DishMode`（菜品模式）；旧 `MergeMode` / `SingleMode` 两值**已废止**，仅作**映射说明**（→ `DishMode` + 「拆成单份」开，§1.6 D9）；字段沿用，不新增列、不改值域 |
@@ -612,6 +615,9 @@ Kds.Infrastructure/
 | **`DishRows`** | int | 否 | **6** | **桌台模式整屏行数**（1~10） |
 | **`FixDishPosition`** | bit | 否 | 0 | **菜品位置是否固定**：1 = 新菜到达不重排（位置稳定，便于师傅形成肌肉记忆） |
 | **`FontScale`** | Enum | 否 | **`M`** | **字号三级**：`S`（菜名 24px）/ **`M`（28px，默认）** / `L`（**32px，上限**）；**不开放任意像素值、不设超大档**——菜名 ≤32px、桌号 ≤40px 为硬上限（§17.1） |
+| **`TableCardDishNameLines`** | int | 否 | **1** | **桌台卡菜名行数**：`1`（单行省略，默认）/ `2`（两行截断）。只作用于桌台模式的卡头/卡内菜名，菜品模式小卡恒最多两行（v7.5，显示偏好） |
+| **`ShowGiftBadge`** | bit | 否 | **1** | **是否显示赠菜徽标**（v7.5，显示偏好）；`0` 只隐藏徽标，**不改变 `GiftQty` 与账务口径** |
+| **`Theme`** | nvarchar(8) | 否 | **`B`** | **视觉主题**（v7.5）：`A`（夜航，深色）/ `B`（晨光，浅色，默认）。**首页顶栏常驻切换、无 PIN、即时写回**（06 §5.1.1）；只换配色令牌，不改布局与任何业务判定 |
 | **`OrderColumns`** | int | 否 | **2** | **订单模式整屏列数**（2~12），附建议值提示 |
 | **`OrderRows`** | int | 否 | **2** | **订单模式整屏行数**（1~10） |
 | **`CardSize`** | Enum | 否 | `S` | **订单模式卡片大小**：`S` / `M` / `L`（影响内边距与菜名行数，与 `FontScale` 独立） |
@@ -642,6 +648,10 @@ Kds.Infrastructure/
 | `Merge_Hold` | bit | 否 | 1 | 合并条件⑦：等叫菜与正常菜合并 |
 | `Merge_LinkedTable` | bit | 否 | **0** | **联台组卡**：是否把多桌订单合并成一张卡（仅桌台模式生效，§3.1.4） |
 | `Merge_LinkedTable_CrossArea` | bit | 否 | **0** | 跨区域联台是否合并；关闭时按 `AreaName` 各自成组卡（仅上一开关为 1 时有效） |
+| **`Merge_Topping_Prep`** | bit | 否 | **0** | **待切配**：配菜与主菜 `0` 分开（可单独划）/ `1` 合并（随主菜整划）。默认 0：切配要单独备料（04 §3.8） |
+| **`Merge_Topping_Cook`** | bit | 否 | **0** | **待制作**：同上。默认 0：主菜与配菜常不同锅（04 §3.8） |
+| **`Merge_Topping_Expo`** | bit | 否 | **1** | **待传菜**：同上。默认 1：传菜口核对"这一份是否齐"（04 §3.8） |
+| **`MergeRuleByStageJson`** | nvarchar(MAX) | 是 | — | **每工序合菜设置覆盖**（v7.5）：`{"Prep":{"Merge_DiffOrder":true,…},"Cook":{…},"Expo":{…}}`，键集与 7 项 `Merge_*` 同名。**空 = 三工序统一用本表 7 项 `Merge_*`**；非空 = 该工序用覆盖值。服务端据此为**每个工序各算一份 `MergeKey`**（`{Prep,Cook,Expo}`），只算 `VisibleStages` 内的工序 |
 | `EnableVoice` | bit | 否 | 1 | 是否开启语音播报（综合屏默认 false） |
 | `EnableCall` | bit | 否 | 1 | 是否显示【叫号】按钮（§3.5.2；无 TTS 时仍可作视觉提示） |
 | `CurrentLang` | nvarchar(16) | 否 | `zh-CN` | 当前语言（单屏独立） |
@@ -653,6 +663,8 @@ Kds.Infrastructure/
 > **不落库的运行时状态（§5.1 铁律）**：`LastAppliedRevision`（终端已应用的数据 `Revision`）与 `LastHeartbeatAt`（最后心跳）**均不入库**——它们属"运行时状态 → 终端本地 / Master 内存"，高频刷新写库会拖垮 SQLite 单写者。在线看板与离线告警由 Master 内存字典维护，进程重启后由首轮心跳重建。`ConfigVersion` / `AppliedConfigVersion` 例外落库：它们是**低频**握手字段，用于断线重连后判定配置是否需重推。
 >
 > **约束**：`TerminalType = Composite` 时 `EnableOperate` 默认 0；`BaseGroupMode` 只在管理端可改（改后递增 `ConfigVersion`），`ActiveView` 由屏幕运行时切换且**不递增 `ConfigVersion`**；7 个 `Merge_*` 开关仅在**菜品模式 · 合并形态**中生效（桌台模式与拆成单份形态不读取，但保留存储）；`Role` 为空的终端按绑定的 `StationIds` 取并集展示。
+>
+> **v7.5 追加约束**：① **显示偏好白名单**（`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`）允许**屏上设置页写回**，其余字段一律只在 Master 改（越权提交返回 `FORBIDDEN_FIELD`，06 §5.1.1）；② **每工序设置只对 `VisibleStages` 内的工序生效**——`Merge_Topping_*` 与 `MergeRuleByStageJson` 里的工序若不在 `StagePath` 中，对应开关**不生效、界面不展示**（04 §3.8）；③ **`MergeKey` 是派生数据、不落库**：服务端按工序各算一份随行下发（02 §2.3.3）。
 
 ### 9.3 OrderHeader 订单主表（POS 推送订单头部）
 
@@ -712,6 +724,7 @@ Kds.Infrastructure/
 | `IsCancel` | bit | 否 | 0 | **派生冗余**：`IsCancel = (CancelledQty = Qty)`，仅表示"**整行**已退"，用于红删除线与快速查询；**部分退以 `CancelledQty` 为准**（§4.7） |
 | `IsRush` | bit | 否 | 0 | 是否加急 |
 | `IsRemind` | bit | 否 | 0 | 是否催菜 |
+| **`IsAdded`** | bit | 否 | **0** | **加菜标记**（v7.5 落库）：该行由 `Order.Update` 新增（晚于本单首批入库）→ 1。**入站处理时判定并落库**，不在组装 DTO 时比时间戳——首批行与 `OrderHeader.ReceivedAt` 常同毫秒、事件重放会把老行按新 `CreatedAt` 重写，纯派生会在灾备/补单时误标（05 §4.4.3）。展示位，**不参与 `MergeKey`、不改流转** |
 | `WaiterName` | nvarchar(64) | 是 | — | **点菜服务员**（POS 推送；报表"服务员"列、按服务员统计，§13.6.7） |
 | `UnitPrice` | decimal(18,4) | 是 | — | **单价**（POS 推送。KDS **只透传展示，不做任何金额计算**，权威在 POS） |
 | `Amount` | decimal(18,4) | 是 | — | **小计**（POS 推送；退菜金额报表用，§13.6.7） |
@@ -742,6 +755,10 @@ Kds.Infrastructure/
 | `ClosedAt` | datetimeoffset | 是 | — | **被清理关闭的时间**（`WorkflowStage = Closed` 时） |
 | `ClosedReason` | nvarchar(200) | 是 | — | 清理原因（`CrossDayAutoClose` / 店长手动关闭） |
 | `StatusUpdatedAt` | datetimeoffset | 否 | — | **当前状态最近一次变更时刻**（每次 `WorkflowStage` 或 `StageStatus` 变化即刷新），用于"最后动过是什么时候"与停滞检测 |
+| **`LastBumpStage`** | Enum | 是 | — | **最后一手划单的工序**（v7.5）：`Prep` / `Cook` / `Expo`，未划过为空。与后三列一起构成"最后一步是谁做的" |
+| **`LastBumpTerminalId`** | Guid | 是 | — | **最后一手来源终端**（v7.5）：支撑「只看本机完成」筛选（零查询，直接来自推送 DTO）与换人边界（换人后仍属那台设备的历史） |
+| **`LastBumpOperator`** | nvarchar(64) | 是 | — | **最后一手操作人**（v7.5）：与 `LastBumpTerminalId` 两个维度**不能混**——"是不是本机划的"看终端，"能不能撤"另判 `UndoRequireSameOperator` |
+| **`LastBumpAt`** | datetimeoffset | 是 | — | **最后一手划单时刻**（v7.5）：本机完成子视图显示"划单时间"，5 秒重划窗口的 UI 起点（服务端不校验窗口，§2.19.12） |
 | `StageStatus` | Enum | 否 | `Waiting` | 阶段状态：`Waiting` / `Doing` / `Completed` / `Skipped`（无 `Accepted`，§1.6-D5） |
 | `StagePathSnapshot` | nvarchar(50) | 否 | `Prep,Cook,Expo` | **下单时快照**的品项流转路径（后续品项配置变更不影响进行中订单） |
 | `StageStandardSeconds` | nvarchar(MAX) | 是 | — | 阶段标准工时 JSON（**仅用于瓶颈分析，不参与超时判定**，§4.4.1） |
@@ -752,6 +769,7 @@ Kds.Infrastructure/
 | **`MealPeriod`** | Enum | 是 | — | **餐段快照**（§2.13.3）：`Breakfast` / `Lunch` / `Dinner` / `LateNight` / `Closed`；与 `BusinessDate` 同源同快照 |
 | `StageElapsedSeconds` | int | 是 | — | 本阶段实际耗时（秒，划单时计算落库，**仅统计用，不参与超时判定**） |
 | **`TotalTimeoutSeconds`** | int | 否 | — | **总超时阈值快照**（下单时按 §4.4.2 取值：菜品 `TotalTimeoutSeconds` 或门店 `DefaultTotalTimeoutSeconds`） |
+| **`TotalTimeoutSource`** | Enum | 否 | **`Store`** | **阈值来源**（v7.5）：`Item`（菜品特例）/ `Type`（品类默认）/ `Store`（门店兜底）。与 `TotalTimeoutSeconds` 同批写入；**管理端据此回答"这桌为什么红了"**（45 分钟的菜还是品类配错），改配置后也能复盘。不影响判定逻辑 |
 | **`ProducedAt`** | datetimeoffset | 是 | — | **制作完成时刻** = 进入待传菜（`Expo`）那一刻；**计时终点**，写入即定格（§4.4.1） |
 | **`ProducedSeconds`** | int | 是 | — | **总出品时长**（秒）= **`ProducedAt - LastFireAt`**（只算最后一次起菜之后，§2.16.3）；界面与报表权威口径 |
 | **`IsTimeout`** | bit | 否 | 0 | **是否超时**：`ProducedSeconds > TotalTimeoutSeconds`，制作完成时定格 |
@@ -777,6 +795,7 @@ Kds.Infrastructure/
 | `StoreId` | Guid | 否 | — | 门店 UID |
 | `ItemCode` | nvarchar(64) | 否 | — | 品项业务编码（对接 POS，门店内唯一） |
 | `ItemName` | nvarchar(MAX) | 否 | — | 品项名称，**LocalizedText JSON**（见 §9.16；必含主语言 key = `StoreConfig.MainLang`）。**v6.95 起不再单列 `ItemNameI18n`**——单字段存 JSON 即覆盖全部语言，避免两份名称打架 |
+| **`SearchIndex`** | nvarchar(200) | 是 | — | **拼音检索索引**（v7.5）：按主语言名生成的「全拼 + 首字母」，多音字存**全部读音**（如 `ganshaoniurou gsnr ...`）。**`Menu.Sync` 时由服务端计算写库**，随 `Menu/SearchIndex` 会话级下发（~15 KB）；客户端本地匹配，**不建索引、不做 SQL 查询**（06 §5.2） |
 | `DishTypeId` | Guid | 否 | — | 所属品项类型 / 品类，关联 `DishType` |
 | `SaleMode` | Enum | 否 | `ByPiece` | **售卖模式**：`ByPiece`（按份）/ `ByWeight`（**称重菜**，§4.5.1）。称重菜恒不参与合并、不做展示拆分 |
 | `QtyStep` | decimal(18,3) | 否 | 1 | **数量步长 / 起订量**（1 / 0.5 / 0.1），用于入站校验与显示精度（§4.5.2）；**KDS 不据此拆分** |
@@ -805,6 +824,7 @@ Kds.Infrastructure/
 | **`ParentTypeId`** | Guid | 是 | — | **父类型**（品类树；空 = 顶级） |
 | `DefaultStagePath` | nvarchar(50) | 是 | — | 品类默认 StagePath（品项未配置时继承，§2.4） |
 | `DefaultStageStandardSeconds` | nvarchar(MAX) | 是 | — | 品类默认阶段标准工时 JSON |
+| **`DefaultTotalTimeoutSeconds`** | int | 是 | — | **品类默认总超时阈值**（秒，v7.5）：超时三级追溯的第②级（菜品 → **类别** → 门店，§4.4.2）。空 = 回退 `StoreConfig.DefaultTotalTimeoutSeconds`；取值时装快照到 `OrderDetail.TotalTimeoutSeconds` + `TotalTimeoutSource = Type` |
 | `SortOrder` | int | 否 | 0 | 排序 |
 | `CreatedAt` / `UpdatedAt` | datetimeoffset | 否 | — | 审计字段 |
 | `IsDeleted` | bit | 否 | 0 | 软删除 |
@@ -864,6 +884,7 @@ Kds.Infrastructure/
 | `TableCodeSnapshot` | nvarchar(64) | 是 | 桌号**显示快照**；无桌台时为空，标题改用外卖单号 |
 | `SortOrderSnapshot` | int | 是 | 桌台排序号快照（来自 `DiningTable.SortOrder`）；无桌台时为空 |
 | `AreaNameSnapshot` | nvarchar(200) | 是 | 区域快照（跨区联台判断与标题提示用） |
+| **`OpenedAt`** | datetimeoffset | 是 | **开台时刻**（v7.5）：卡头「用餐时长」的起点。POS 有推开台时间则用之，**无则由 Master 在建立关联时写入 `OrderHeader.ReceivedAt`**（下单≠开台，但这是可得的最佳近似，写入后不再变）。与 `CreatedAt`（记录创建）区分：它表示"客人坐下的时刻" |
 | `Status` | Enum | 否 | `Active`（进行中）/ `Closed`（该桌台部分已结账或撤台）；`Closed` 后不再接收新明细，但已有明细仍要展示到终态 |
 | `CreatedAt` / `UpdatedAt` | datetimeoffset | 否 | 审计字段 |
 | `IsDeleted` | bit | 否 | 软删除 |
@@ -990,7 +1011,7 @@ StationIndex（单例，配置变更时重建）：
 | `StoreId` | Guid | 否 | — | 门店 UID |
 | `TerminalId` | Guid | 是 | — | 操作来源终端（POS 触发的操作为空） |
 | `OperatorName` | nvarchar(64) | 是 | — | 操作人（如有登录） |
-| `Action` | Enum | 否 | — | `StageComplete` / `StageUndo` / `OrderDone` / **`ItemVoid`（报损）** / **`ItemUnableToCook`（沽清申请）** / `ItemNotify`（通知单状态变更，带 `NotifyState` 序号）/ `ConfigChange`。**无 `ItemCancel`**：退菜只能 POS 发起（§4.7.2） |
+| `Action` | Enum | 否 | — | `StageComplete` / **`StageCompleteBatch`（整桌划 / 多选划，v7.5）** / `StageUndo` / **`StageRedo`（撤销后 5 秒内重划，v7.5）** / `OrderDone` / **`ItemVoid`（报损）** / **`ItemUnableToCook`（沽清申请）** / `ItemNotify`（通知单状态变更，带 `NotifyState` 序号）/ **`CallTable`（叫号，v7.5）** / `ConfigChange`。**无 `ItemCancel`**：退菜只能 POS 发起（§4.7.2） |
 | `OrderId` | Guid | 是 | — | 关联订单 |
 | `DetailId` | Guid | 是 | — | 关联明细 |
 | `Stage` | Enum | 是 | — | 操作时所在阶段 |
@@ -1011,8 +1032,13 @@ StationIndex（单例，配置变更时重建）：
 | `Remark` | nvarchar(MAX) | 是 | — | 备注 / 拒绝原因 |
 | `OccurredAt` | datetimeoffset | 否 | — | 操作发生时间（客户端时间） |
 | `CreatedAt` | datetimeoffset | 否 | — | 服务端接收时间 |
+| **`BatchUid`** | Guid | 是 | — | **操作批次**（v7.5）：一次整桌划产生的 N 条记录共享同一 `BatchUid`（单行操作为空）。撤销整批 = 按 `BatchUid` 定位全部记录后**原子判断 + 原子回滚**（08 §10.5） |
+| **`RedoOfOperationUid`** | Guid | 是 | — | **重划溯源**（v7.5）：指向被撤销的那条操作（§2.19.12 的 `RedoOfOperationId` 落地点）。重划本身是一次正常划单，此列**只溯源、不豁免校验** |
+| **`RedoAt`** | datetimeoffset | 是 | — | **重划时刻**（v7.5）：用于算"撤销→重划"耗时；5 秒窗口只是 UI 门槛，**服务端不记 deadline、不跑定时器** |
 
-**索引建议**：`IX_OperationLog_Order (OrderId, CreatedAt)`；`UX_OperationLog_ClientEventId`；`IX_OperationLog_Terminal (TerminalId, CreatedAt)`；**`IX_OperationLog_Undo (TerminalId, CreatedAt, IsUndoable, RevertedAt)`** —— 支撑屏幕【我的操作】抽屉的可撤销清单查询（§2.19.4）。
+**索引建议**：`IX_OperationLog_Order (OrderId, CreatedAt)`；`UX_OperationLog_ClientEventId`；`IX_OperationLog_Terminal (TerminalId, CreatedAt)`；**`IX_OperationLog_Undo (TerminalId, CreatedAt, IsUndoable, RevertedAt)`** —— 支撑屏幕【我的操作】抽屉的可撤销清单查询（§2.19.4）；**`IX_OperationLog_Batch (BatchUid)`**（v7.5）—— 支撑整批撤销定位。
+
+> **索引基线（v7.5）**：主库索引 **72 → 73**（仅新增 `IX_OperationLog_Batch`；`RedoOfOperationUid` 数据量小、按需再评估，暂不建）。两份 DDL 与 README / 10 号 / 数据库性能设计中的"72 索引"口径需随实现卡一并改为 **73**。
 
 ### 9.13 EventLog 原始事件日志表
 
@@ -1541,7 +1567,7 @@ StationIndex（单例，配置变更时重建）：
 
 > **不可变性**：`ExitAt` 一旦写入不可修改（除非走管理端"恢复"流程并记 `OperationLog`）。阶段时间线是审计证据，**不允许静默重算**。
 > **与 `OperationLog` 的分工**：`OperationLog` 记"谁做了什么动作"（审计），本表记"状态时间线"（统计）。两者互补，不重复。
-> **归档**：随 `OrderDetail` 一同进入归档卷（§13.6.4），卷内建 `IX_Archive_StageLog_Detail`（**历史卷内部索引，不计入主库 72 索引**）。
+> **归档**：随 `OrderDetail` 一同进入归档卷（§13.6.4），卷内建 `IX_Archive_StageLog_Detail`（**历史卷内部索引，不计入主库 73 索引**，基线见 §9.12）。
 
 ### 9.22 DailyStoreStat 门店日统计表（**L3 统计层，永久保留**）
 
