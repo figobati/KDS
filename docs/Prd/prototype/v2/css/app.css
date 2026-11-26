@@ -2148,3 +2148,235 @@ html:lang(zh-TW) body, html:lang(zh-Hant) body, html:lang(zh-HK) body{font-famil
 #app .tcard .chd .table-clear:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 #app .tcard .chd .table-clear .kds-icon{width:16px;height:16px}
 #app .tcard .cft .table-clear-sm{display:none;flex:none;margin-right:auto;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid var(--brand);border-radius:50%;background:transparent;color:var(--brand);cursor:pointer;box-shadow:none} #app .tcard .cft .table-clear-sm .kds-icon{width:17px;height:17px} #app .tcard .cft .table-clear-sm:active{background:var(--brand);color:var(--on-brand,#fff)} #app .tcard .cft .table-clear-sm:focus-visible{outline:2px solid var(--brand);outline-offset:2px} @container card (max-width:430px){#app .tcard .chd .table-clear{display:none}#app .tcard .cft .table-clear-sm{display:inline-flex}}
+/* ============================================================================
+   登录前两屏增补（2026-11-26）：登录页的初始化入口 / 锁定态 / 角落主题切换，
+   以及首次初始化向导（PRD §13.12 五步）。
+   ----------------------------------------------------------------------------
+   约定不变：本文件只写尺寸 / 间距 / 圆角 / 层级，颜色一律 var(--token)，
+   由 theme-a / theme-b 决定 —— 这两屏与作业屏共用同一套令牌，视觉才是一体的。
+   字号同样走容器查询（cqw/cqh）：现场是触屏，登录与向导都要铺满、要按得准。
+   ============================================================================ */
+
+/* ---------- 角落主题切换 ----------
+   登录 / 向导处在认证前，顶栏业务入口全部收起，主题开关必须自带位置。
+   位置固定在内容区右上角：与作业屏「首页顶栏右侧」的相对位置一致，
+   人不用重新找一遍。 */
+.lg-theme{
+  position:absolute;inset-block-start:clamp(10px,1.6vh,22px);inset-inline-end:clamp(12px,1.6vw,28px);
+  display:flex;align-items:center;gap:8px;z-index:3;
+}
+.lg-theme-lb{font-size:clamp(11px,1.7cqh,14px);font-weight:700;color:var(--text-3);letter-spacing:.04em}
+.lg-theme-opts{display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--ctl-bg);border:1px solid var(--border)}
+.lg-theme-opts button{
+  height:clamp(30px,4.4cqh,38px);padding:0 clamp(9px,1vw,14px);border:0;border-radius:7px;
+  background:transparent;color:var(--text-2);font-size:clamp(11px,1.8cqh,13px);font-weight:700;cursor:pointer;
+  font-family:inherit;white-space:nowrap;
+}
+.lg-theme-opts button:hover{background:var(--ctl-bg-hover);color:var(--text)}
+.lg-theme-opts button.on{background:var(--brand);color:var(--on-brand,#fff)}
+.lg-theme-opts button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+/* ---------- 登录卡：终端凭据行 + 初始化入口 ---------- */
+.lg-term{
+  display:flex;align-items:center;gap:8px;justify-content:center;
+  font-size:clamp(10px,1.9cqh,14px);color:var(--text-3);text-align:center;
+}
+.lg-term .dot{
+  flex:none;width:7px;height:7px;border-radius:50%;background:var(--st-done);
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--st-done) 22%, transparent);
+}
+/* 未初始化时的入口：一条分隔线 + 提示 + 次要按钮。
+   不放在主按钮旁边（会和「登录」抢注意力），也不藏进设置 —— 首次装机的人只看这一屏。 */
+.lg-init{
+  display:flex;align-items:center;justify-content:center;gap:clamp(8px,1.2cqw,16px);flex-wrap:wrap;
+  margin-top:clamp(2px,.6cqh,8px);padding-top:clamp(10px,1.6cqh,18px);
+  border-top:1px dashed var(--border-strong);
+}
+.lg-init-note{font-size:clamp(10px,1.9cqh,14px);color:var(--text-3)}
+.lg-init-btn{
+  height:clamp(38px,5.6cqh,50px);padding:0 clamp(14px,1.6cqw,22px);border-radius:10px;
+  border:1.5px solid var(--brand);background:transparent;color:var(--brand-ink);
+  font-size:clamp(12px,2.1cqh,15px);font-weight:800;cursor:pointer;font-family:inherit;
+}
+.lg-init-btn:hover{background:var(--brand-tint)}
+.lg-init-btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+/* ---------- 登录锁定态（5 次 / 15 分钟，PRD §13.11.6） ----------
+   锁定时不是「再报一句错」，而是整屏收起输入能力：键盘变灰、按钮禁用、错误行换成倒计时。
+   只把错误文字换掉、键还能按，人会一直按到确认这屏坏了。 */
+.login-card.is-locked .field .inp{opacity:.55;border-style:dashed}
+.login-card.is-locked .lg-btn{opacity:.5;cursor:not-allowed;box-shadow:none}
+.login-card.is-locked .lg-lang-opts button{opacity:.6}
+.lg-err.is-lock{
+  color:var(--b-warn-fg);background:var(--b-warn-bg);border:1px solid var(--b-warn-bd);
+  border-radius:8px;padding:clamp(6px,.9cqh,10px) clamp(8px,1cqw,14px);justify-content:center;
+}
+.login-card.is-locked ~ .numpad{opacity:.45}
+.login-card.is-locked ~ .numpad .np-grid button{pointer-events:none}
+
+/* ---------- 首次初始化向导 ----------
+   五步条 + 单列表单 + 底部固定按钮。整屏铺满（与登录同源），
+   窄屏时内容区允许滚动 —— 这一步是配置，不是作业，滚动不影响手感。 */
+#app.is-wizard .body{overflow:auto;margin-inline-start:0}
+.wizard{
+  position:relative;flex:1;min-width:0;min-height:0;
+  display:grid;place-items:center;
+  padding:clamp(14px,2.4vh,42px) clamp(14px,3vw,68px);
+  background:
+    radial-gradient(112% 88% at 50% 30%, color-mix(in srgb, var(--brand) 8%, transparent), transparent 64%),
+    var(--bg-page);
+}
+.wz-card{
+  width:min(100%, clamp(680px, 74vw, 1280px));
+  max-height:100%;min-height:0;overflow:auto;
+  background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow-2);
+  padding:clamp(16px,2.6vh,34px) clamp(18px,2.4vw,44px) clamp(14px,2.2vh,26px);
+  display:flex;flex-direction:column;gap:clamp(10px,1.8vh,22px);
+}
+.wz-head{position:relative;display:flex;flex-direction:column;gap:4px;padding-inline-end:clamp(90px,12vw,170px)}
+.wz-tag{font-size:clamp(10px,1.4vh,12px);font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--brand-ink)}
+.wz-title{font-size:clamp(19px,3.2vh,30px);font-weight:800;letter-spacing:.01em;color:var(--text)}
+.wz-sub{font-size:clamp(11px,1.7vh,15px);color:var(--text-3);line-height:1.45}
+.wz-link{
+  position:absolute;inset-block-start:0;inset-inline-end:0;
+  height:clamp(30px,4vh,36px);padding:0 clamp(10px,1vw,14px);border-radius:8px;
+  border:1px solid var(--border);background:var(--bg-surface-2);color:var(--text-2);
+  font-size:clamp(11px,1.6vh,13px);font-weight:700;cursor:pointer;font-family:inherit;
+}
+.wz-link:hover{border-color:var(--brand);color:var(--brand-ink)}
+
+/* 步骤条：数字实心块 + 名称，三态（已过 / 当前 / 未到） */
+.wz-steps{
+  list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:clamp(6px,.8vw,12px);
+  margin:0;padding:0;
+}
+.wz-steps li{
+  display:flex;align-items:center;gap:6px;min-width:0;
+  padding:clamp(7px,1vh,10px) clamp(8px,.8vw,12px);border-radius:9px;
+  background:var(--bg-surface-2);border:1px solid var(--border);
+}
+.wz-steps li b{
+  flex:none;display:grid;place-items:center;width:clamp(18px,2.2vh,22px);height:clamp(18px,2.2vh,22px);
+  border-radius:50%;background:var(--ctl-bg);color:var(--text-3);font-size:clamp(10px,1.4vh,12px);
+}
+.wz-steps li span{min-width:0;font-size:clamp(10px,1.5vh,13px);color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wz-steps li.done{border-color:color-mix(in srgb, var(--st-done) 40%, var(--border))}
+.wz-steps li.done b{background:var(--b-done-bg);color:var(--b-done-fg)}
+.wz-steps li.done span{color:var(--text-2)}
+.wz-steps li.on{border-color:var(--brand);background:var(--brand-tint)}
+.wz-steps li.on b{background:var(--brand);color:var(--on-brand,#fff)}
+.wz-steps li.on span{color:var(--text);font-weight:700}
+
+.wz-pane{display:flex;flex-direction:column;gap:clamp(10px,1.7vh,18px);min-height:0}
+.wz-row{display:flex;flex-direction:column;gap:clamp(5px,.7vh,8px)}
+.wz-row > label,.wz-form .wz-row > label{font-size:clamp(11px,1.7vh,14px);font-weight:700;color:var(--text-2)}
+.wz-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,1.2vw,16px) clamp(12px,1.6vw,24px)}
+.wz-opts{display:flex;flex-wrap:wrap;gap:clamp(6px,.8vw,10px)}
+.wz-opts button{
+  height:clamp(36px,5vh,46px);padding:0 clamp(12px,1.3vw,18px);border-radius:9px;
+  background:var(--bg-surface-2);border:1.5px solid var(--border);color:var(--text-2);
+  font-size:clamp(11px,1.8vh,14px);font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;
+}
+.wz-opts button:hover{border-color:var(--border-strong);color:var(--text)}
+.wz-opts button.on{background:var(--brand-tint);border-color:var(--brand);color:var(--brand-ink);font-weight:800}
+.wz-opts button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+.wz-inp{
+  height:clamp(38px,5.2vh,48px);padding:0 clamp(10px,1.1vw,14px);border-radius:9px;
+  background:var(--bg-surface-2);border:1.5px solid var(--border);color:var(--text);
+  font-size:clamp(12px,1.9vh,15px);font-family:inherit;min-width:0;
+}
+.wz-inp.narrow{width:clamp(110px,12vw,160px)}
+.wz-inp:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent);background:var(--bg-surface)}
+.wz-readonly{
+  height:clamp(38px,5.2vh,48px);display:flex;align-items:center;padding:0 clamp(10px,1.1vw,14px);
+  border-radius:9px;border:1px dashed var(--border-strong);background:var(--ctl-bg);
+  color:var(--text-2);font-size:clamp(12px,1.9vh,15px);
+}
+.wz-note{font-size:clamp(10px,1.5vh,12.5px);color:var(--text-3);line-height:1.5}
+.wz-note.warn{color:var(--st-warn)}
+.wz-note.ok{color:var(--st-done)}
+.wz-note.muted{color:var(--text-3)}
+.wz-kv{display:flex;justify-content:space-between;gap:10px;font-size:clamp(10px,1.5vh,12.5px);color:var(--text-2)}
+.wz-kv .ok{color:var(--st-done);font-weight:700}
+.wz-kv .muted{color:var(--text-3)}
+.wz-bar{height:8px;border-radius:5px;background:var(--bg-surface-2);border:1px solid var(--border);overflow:hidden}
+.wz-bar i{display:block;height:100%;background:var(--brand)}
+
+.wz-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.wz-checks li{
+  display:flex;gap:8px;align-items:baseline;font-size:clamp(10px,1.5vh,12.5px);color:var(--text-2);
+  padding:4px 0;border-bottom:1px solid var(--row-line);
+}
+.wz-checks li b{flex:none;font-size:10px;letter-spacing:.06em;color:var(--st-done)}
+.wz-checks li.warn b{color:var(--st-warn)}
+.wz-check{
+  display:flex;align-items:center;gap:8px;font-size:clamp(11px,1.8vh,14px);color:var(--text-2);cursor:pointer;
+}
+.wz-check input{width:16px;height:16px;accent-color:var(--brand)}
+.wz-test{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.wz-testout{font-size:clamp(11px,1.6vh,13px);color:var(--text-3)}
+.wz-testout.ok{color:var(--st-done);font-weight:700}
+
+/* 底部：左（上一步 + 计数）/ 中（错误）/ 右（下一步或完成） */
+.wz-foot{display:flex;align-items:center;gap:clamp(8px,1vw,14px);flex-wrap:wrap;
+  padding-top:clamp(8px,1.2vh,14px);border-top:1px solid var(--row-line)}
+.wz-foot-l{display:flex;align-items:center;gap:clamp(8px,1vw,14px)}
+.wz-count{font-size:clamp(11px,1.6vh,13px);color:var(--text-3)}
+.wz-err{flex:1;min-width:0;font-size:clamp(11px,1.7vh,13.5px);font-weight:700;color:var(--ro-warn-fg)}
+.wz-err:empty{display:none}
+.wz-btn{
+  height:clamp(40px,5.4vh,50px);padding:0 clamp(16px,1.8vw,26px);border-radius:10px;
+  font-size:clamp(12px,1.9vh,15px);font-weight:800;cursor:pointer;font-family:inherit;
+  border:1.5px solid var(--border);background:var(--bg-surface-2);color:var(--text-2);
+}
+.wz-btn.ghost:hover{border-color:var(--border-strong);color:var(--text)}
+.wz-btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand,#fff);box-shadow:0 8px 20px color-mix(in srgb, var(--brand) 30%, transparent)}
+.wz-btn.primary:hover{filter:brightness(1.06)}
+.wz-btn:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+.wz-btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.wz-resume{font-size:clamp(10px,1.4vh,12px);color:var(--text-3);text-align:center;line-height:1.5}
+
+/* 完成页：三步进度逐条点亮。盖在向导之上，不替换 DOM ——
+   进度条要能看见「刚才那一屏还在」，否则点完就像崩了。 */
+.wz-done{
+  position:absolute;inset:0;z-index:5;display:grid;place-items:center;
+  background:color-mix(in srgb, var(--bg-page) 72%, transparent);
+  backdrop-filter:blur(3px);
+}
+.wz-done-card{
+  width:min(92%, clamp(420px,46vw,620px));background:var(--bg-surface);
+  border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-2);
+  padding:clamp(18px,3vh,34px) clamp(18px,2.4vw,36px);display:flex;flex-direction:column;gap:clamp(8px,1.4vh,14px);
+}
+.wz-done-title{font-size:clamp(17px,2.8vh,24px);font-weight:800;color:var(--text);text-align:center}
+.wz-done-msg{font-size:clamp(11px,1.7vh,14px);color:var(--text-3);text-align:center;line-height:1.5}
+.wz-progress{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wz-progress li{display:flex;align-items:center;gap:10px;font-size:clamp(11px,1.8vh,14px);color:var(--text-2)}
+.wz-progress li b{
+  flex:none;width:16px;height:16px;border-radius:50%;border:2px solid var(--border-strong);
+  position:relative;
+}
+.wz-progress li.ok b{background:var(--st-done);border-color:var(--st-done)}
+.wz-progress li.ok b::after{
+  content:"";position:absolute;inset-block-start:1px;inset-inline-start:4px;
+  width:4px;height:7px;border:2px solid var(--on-brand,#fff);border-top:0;border-inline-start:0;transform:rotate(40deg);
+}
+
+/* 窄屏：表单与步骤条落成两列 / 单列 */
+@media (max-width:900px){
+  .wz-form{grid-template-columns:minmax(0,1fr)}
+  .wz-steps li span{display:none}
+  .wz-steps li{justify-content:center}
+}
+
+/* 登录 / 向导：认证前不露业务入口。
+   v3 顶栏换成了 .iteration-* 那一套，原来的 #app.is-login .tb-btn 规则管不到，
+   结果登录页右上角还挂着「换人 / 我的划单 / 撤销 / 沽清 / 设置 / 语言」——
+   未登录却已有身份，是自相矛盾的信息。只留品牌块与时钟（PRD §13.11.6 屏版版式）。 */
+#app.is-login #iterationActions,
+#app.is-login #iterationInfo .iter-user-action,
+#app.is-login #iterationInfo .who{display:none!important}
+/* 角落主题开关挂在内容区，不挂顶栏：顶栏在登录态只剩品牌与时钟，装不下也抢焦点 */
+.login{position:relative}

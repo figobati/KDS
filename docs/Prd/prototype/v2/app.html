@@ -210,7 +210,14 @@ const S = {
   /* 登录屏的表单状态。必须是模块级而不是 renderLogin 内的局部变量：
      render() 每次都重建整个登录卡（切语言也要重建），局部变量会在重建时被清空 ——
      人还没输完，点一下语言，工号就飞了。 */
-  login:{ emp:'', pin:'', tgt:'emp', err:'' },
+  login:{ emp:'', pin:'', tgt:'emp', err:'', fails:0, lockUntil:0 },
+  /* 首次初始化状态（PRD §13.12）：原型不落盘 —— 每次打开都是「未初始化」，
+     以便随时演示【初始化配置】入口；向导走完置 done=true，登录页就只剩登录框。
+     深链 ?init=done 可直接进入「已初始化」态。 */
+  init:{ done:false, step:0, err:'', busy:false,
+    d:{ code:'S001', name:'思乐餐厅朝阳店', biz:1, db:'sqlite', seed:1, day:6,
+        meals:[true,true,true,false], timeout:1200,
+        acc:'admin', disp:'店长', pwd:'', pwd2:'', ack:false, test:false } },
   /* 触摸键盘（顶栏搜索框）。同样必须挂在 S 上：render() 每次重建卡片网格，
      搜索词与开合状态是跨重建的状态，放局部变量会在切视图 / 切语言时丢。 */
   kb:false, kbPage:'num', q:''
@@ -455,6 +462,167 @@ const T = {
 };
 const t = k => (T[S.lang] && T[S.lang][k]) || T.zh[k] || k;
 const fmt = (s,o) => s.replace(/\{(\w+)\}/g,(_,k)=>o[k]??'');
+
+/* ============================================================================
+   1b. 登录 / 首次初始化向导词典（独立一张表，不搅进作业屏的 T）
+   ----------------------------------------------------------------------------
+   为什么单独一张：向导与登录属于「登录前」的屏，文案集合与作业屏零重叠，
+   混进 T 会让那张已经有 6 语言 × 上百条的词典更难维护；这里只放这两个屏用到的键。
+   键名沿用 PRD §13.11.6 / §13.12 的步骤名，改文案时能直接对上文档。
+   ============================================================================ */
+const T2 = {
+  zh:{
+    wizTag:'首次初始化',wizTitle:'首次初始化配置',wizSub:'系统首次启动，请按步骤完成配置；完成后才显示登录页',
+    step1:'语言与地区',step2:'门店信息',step3:'数据库',step4:'营业日与餐段',step5:'创建管理员',
+    prev:'上一步',next:'下一步',finish:'完成并进入',toLogin:'返回登录',stepOf:'第 {n} / 5 步',
+    resume:'中断重入：第 3 步完成前退出不落盘，下次启动仍从第 1 步开始',
+    s1lang:'界面语言',s1tz:'时区（取本机，只读）',s1tzNote:'时区配错会让所有时间戳错位且极难发现，因此只读',
+    s2code:'门店编码',s2codePh:'如 S001',s2name:'门店名称',s2namePh:'如 思乐餐厅朝阳店',s2biz:'业态',
+    biz1:'正餐',biz2:'快餐',biz3:'火锅',biz4:'饮品',
+    s2codeNote:'创建后不可修改（终端编码前缀与库名依赖它）',s2bizNote:'业态只影响默认超时与餐段预设，之后都可改',
+    s3type:'数据库类型',s3sqlite:'SQLite（推荐 · 零配置）',s3mssql:'SQL Server（2012+）',
+    s3path:'数据目录',s3disk:'磁盘可用',s3diskOk:'42.6 GB · 满足 ≥ 2 GB',s3test:'检测连接',s3testOk:'12 项检测通过',
+    s3server:'服务器',s3db:'数据库名',s3note:'运行中不能换库；切库需停服并用 Kds.DbSetup.exe',
+    s4day:'营业日边界',s4dayNote:'夜宵店请改（跨零点营业）—— 配错会让所有报表口径错位',
+    s4meals:'餐段',m1:'早餐 06:00–10:30',m2:'午餐 10:30–14:00',m3:'晚餐 17:00–21:00',m4:'夜宵 21:00–02:00',
+    s4timeout:'超时阈值（秒）',s4timeoutNote:'默认 1200 秒（20 分钟）；快餐建议 300–600',
+    s5acc:'管理员账号',s5name:'显示名',s5pwd:'密码',s5pwd2:'确认密码',
+    s5rule:'至少 8 位，含字母与数字；禁止 admin/123456',s5ack:'我已记录该密码（无法找回，只能本机重置）',
+    errPwd:'密码需 ≥ 8 位且同时含字母与数字',errPwd2:'两次输入的密码不一致',errAck:'请勾选「我已记录该密码」',errRequired:'请填写必填项',
+    doneTitle:'初始化完成',doneMsg:'已建库 / 迁移 / 写入管理员账号，正在进入登录页…',doneBtn:'进入登录',
+    pDb:'建库与迁移',pSeed:'写入门店与营业日',pAdmin:'创建管理员账号',
+    initEntry:'初始化配置',initLead:'首次安装？请先完成初始化配置。',screenAcct:'屏账号',loginSub2:'请输入屏账号与 PIN 码',
+    errReq:'请输入屏账号，PIN 至少 4 位',errAuth:'账号或密码错误',locked:'已锁定，请 {m} 分 {s} 秒后重试',tries:'还有 {n} 次尝试',
+    demo:'原型：任意屏账号 + PIN（≥ 4 位）即登录；PIN 输 0000 演示错误与锁定',
+    themeLbl:'主题',term:'终端 TERM-001 · DeviceKey 已绑定，屏登录凭它拉取配置'
+  },
+  yue:{
+    wizTag:'首次初始化',wizTitle:'首次初始化設定',wizSub:'系統首次啟動，請按步驟完成設定；完成後才顯示登入頁',
+    step1:'語言與地區',step2:'門店資料',step3:'資料庫',step4:'營業日與餐段',step5:'建立管理員',
+    prev:'上一步',next:'下一步',finish:'完成並進入',toLogin:'返回登入',stepOf:'第 {n} / 5 步',
+    resume:'中斷重入：第 3 步完成前退出不落盤，下次啟動仍由第 1 步開始',
+    s1lang:'介面語言',s1tz:'時區（取本機，唯讀）',s1tzNote:'時區設錯會令所有時間戳錯位且極難發現，因此唯讀',
+    s2code:'門店編碼',s2codePh:'如 S001',s2name:'門店名稱',s2namePh:'如 思樂餐廳朝陽店',s2biz:'業態',
+    biz1:'正餐',biz2:'快餐',biz3:'火鍋',biz4:'飲品',
+    s2codeNote:'建立後不可修改（終端編碼前綴與庫名依賴它）',s2bizNote:'業態只影響預設超時與餐段，之後都可改',
+    s3type:'資料庫類型',s3sqlite:'SQLite（推薦 · 零設定）',s3mssql:'SQL Server（2012+）',
+    s3path:'資料目錄',s3disk:'磁碟可用',s3diskOk:'42.6 GB · 符合 ≥ 2 GB',s3test:'檢測連線',s3testOk:'12 項檢測通過',
+    s3server:'伺服器',s3db:'資料庫名',s3note:'運行中不可換庫；換庫需停服並用 Kds.DbSetup.exe',
+    s4day:'營業日邊界',s4dayNote:'夜宵店請改（跨零點營業）—— 設錯會令所有報表口徑錯位',
+    s4meals:'餐段',m1:'早餐 06:00–10:30',m2:'午餐 10:30–14:00',m3:'晚餐 17:00–21:00',m4:'夜宵 21:00–02:00',
+    s4timeout:'超時門檻（秒）',s4timeoutNote:'預設 1200 秒（20 分鐘）；快餐建議 300–600',
+    s5acc:'管理員帳號',s5name:'顯示名',s5pwd:'密碼',s5pwd2:'確認密碼',
+    s5rule:'至少 8 位，含字母與數字；禁止 admin/123456',s5ack:'我已記錄該密碼（無法找回，只能本機重設）',
+    errPwd:'密碼需 ≥ 8 位且同時含字母與數字',errPwd2:'兩次輸入的密碼不一致',errAck:'請勾選「我已記錄該密碼」',errRequired:'請填寫必填項',
+    doneTitle:'初始化完成',doneMsg:'已建庫 / 遷移 / 寫入管理員帳號，正在進入登入頁…',doneBtn:'進入登入',
+    pDb:'建庫與遷移',pSeed:'寫入門店與營業日',pAdmin:'建立管理員帳號',
+    initEntry:'初始化設定',initLead:'首次安裝？請先完成初始化設定。',screenAcct:'屏帳號',loginSub2:'請輸入屏帳號與 PIN 碼',
+    errReq:'請輸入屏帳號，PIN 最少 4 位',errAuth:'帳號或密碼錯誤',locked:'已鎖定，請 {m} 分 {s} 秒後重試',tries:'還有 {n} 次嘗試',
+    demo:'原型：任意屏帳號 + PIN（≥ 4 位）即可登入；PIN 輸 0000 示範錯誤與鎖定',
+    themeLbl:'主題',term:'終端 TERM-001 · DeviceKey 已綁定，屏登入憑它拉取設定'
+  },
+  en:{
+    wizTag:'FIRST-TIME SETUP',wizTitle:'First-time configuration',wizSub:'First start: complete the steps below. The sign-in page appears only when done.',
+    step1:'Language & region',step2:'Store',step3:'Database',step4:'Business day',step5:'Administrator',
+    prev:'Back',next:'Next',finish:'Finish & continue',toLogin:'Back to sign-in',stepOf:'Step {n} / 5',
+    resume:'Resume rule: nothing is saved before step 3; a restart starts again at step 1.',
+    s1lang:'Interface language',s1tz:'Time zone (from this machine, read-only)',s1tzNote:'A wrong time zone shifts every timestamp and is hard to spot — hence read-only',
+    s2code:'Store code',s2codePh:'e.g. S001',s2name:'Store name',s2namePh:'e.g. Sile Chaoyang',s2biz:'Business type',
+    biz1:'Fine dining',biz2:'Fast food',biz3:'Hot pot',biz4:'Beverage',
+    s2codeNote:'Cannot be changed later (terminal code prefix and DB name derive from it)',s2bizNote:'Only presets timeouts and meal periods; all editable later',
+    s3type:'Database type',s3sqlite:'SQLite (recommended · zero config)',s3mssql:'SQL Server (2012+)',
+    s3path:'Data folder',s3disk:'Disk free',s3diskOk:'42.6 GB · meets ≥ 2 GB',s3test:'Test connection',s3testOk:'12 checks passed',
+    s3server:'Server',s3db:'Database',s3note:'Switching databases requires a service stop and Kds.DbSetup.exe',
+    s4day:'Business day boundary',s4dayNote:'Late-night venues must change this (crosses midnight) — a wrong value skews every report',
+    s4meals:'Meal periods',m1:'Breakfast 06:00–10:30',m2:'Lunch 10:30–14:00',m3:'Dinner 17:00–21:00',m4:'Late night 21:00–02:00',
+    s4timeout:'Timeout threshold (s)',s4timeoutNote:'Default 1200 s (20 min); 300–600 for fast food',
+    s5acc:'Admin account',s5name:'Display name',s5pwd:'Password',s5pwd2:'Confirm password',
+    s5rule:'At least 8 chars with letters and digits; admin/123456 is rejected',s5ack:'I have recorded this password (no recovery, local reset only)',
+    errPwd:'Use ≥ 8 chars with both letters and digits',errPwd2:'Passwords do not match',errAck:'Please tick "I have recorded this password"',errRequired:'Please fill in the required fields',
+    doneTitle:'Setup complete',doneMsg:'Database, seed data and administrator created — entering sign-in…',doneBtn:'Go to sign-in',
+    pDb:'Create database & migrate',pSeed:'Write store & business day',pAdmin:'Create administrator',
+    initEntry:'Initial setup',initLead:'First install? Complete the initial setup first.',screenAcct:'Screen account',loginSub2:'Enter the screen account and PIN',
+    errReq:'Enter the screen account and a PIN of at least 4 digits',errAuth:'Incorrect account or password',locked:'Locked — retry in {m} min {s} s',tries:'{n} attempts left',
+    demo:'Prototype: any screen account + PIN (≥ 4) signs in; PIN 0000 demos failure and lockout',
+    themeLbl:'Theme',term:'Terminal TERM-001 · DeviceKey bound; the screen pulls its config with it'
+  },
+  de:{
+    wizTag:'ERSTKONFIGURATION',wizTitle:'Erstkonfiguration',wizSub:'Erster Start: Schritte abschließen. Die Anmeldung erscheint erst danach.',
+    step1:'Sprache & Region',step2:'Filiale',step3:'Datenbank',step4:'Geschäftstag',step5:'Administrator',
+    prev:'Zurück',next:'Weiter',finish:'Fertigstellen',toLogin:'Zur Anmeldung',stepOf:'Schritt {n} / 5',
+    resume:'Wiederaufnahme: Vor Schritt 3 wird nichts gespeichert; ein Neustart beginnt bei Schritt 1.',
+    s1lang:'Oberflächensprache',s1tz:'Zeitzone (vom Gerät, schreibgeschützt)',s1tzNote:'Eine falsche Zeitzone verschiebt alle Zeitstempel und fällt kaum auf — daher schreibgeschützt',
+    s2code:'Filialcode',s2codePh:'z. B. S001',s2name:'Filialname',s2namePh:'z. B. Sile Chaoyang',s2biz:'Betriebstyp',
+    biz1:'À la carte',biz2:'Fast Food',biz3:'Hot Pot',biz4:'Getränke',
+    s2codeNote:'Nach dem Anlegen unveränderlich (Terminalcode-Präfix und DB-Name hängen davon ab)',s2bizNote:'Setzt nur Timeouts und Mahlzeiten vor; später änderbar',
+    s3type:'Datenbanktyp',s3sqlite:'SQLite (empfohlen · ohne Konfiguration)',s3mssql:'SQL Server (2012+)',
+    s3path:'Datenverzeichnis',s3disk:'Frei',s3diskOk:'42,6 GB · erfüllt ≥ 2 GB',s3test:'Verbindung prüfen',s3testOk:'12 Prüfungen bestanden',
+    s3server:'Server',s3db:'Datenbank',s3note:'Ein Wechsel erfordert Dienststopp und Kds.DbSetup.exe',
+    s4day:'Geschäftstag-Grenze',s4dayNote:'Spätlokale müssen das ändern (über Mitternacht) — sonst stimmen alle Auswertungen nicht',
+    s4meals:'Mahlzeiten',m1:'Frühstück 06:00–10:30',m2:'Mittag 10:30–14:00',m3:'Abend 17:00–21:00',m4:'Spät 21:00–02:00',
+    s4timeout:'Timeout (s)',s4timeoutNote:'Standard 1200 s (20 Min.); 300–600 bei Fast Food',
+    s5acc:'Admin-Konto',s5name:'Anzeigename',s5pwd:'Passwort',s5pwd2:'Passwort bestätigen',
+    s5rule:'Mind. 8 Zeichen mit Buchstaben und Ziffern; admin/123456 ist gesperrt',s5ack:'Passwort notiert (keine Wiederherstellung, nur lokaler Reset)',
+    errPwd:'Mind. 8 Zeichen mit Buchstaben und Ziffern',errPwd2:'Passwörter stimmen nicht überein',errAck:'Bitte „Passwort notiert" anhaken',errRequired:'Bitte Pflichtfelder ausfüllen',
+    doneTitle:'Konfiguration fertig',doneMsg:'Datenbank, Stammdaten und Administrator angelegt — Anmeldung wird geöffnet…',doneBtn:'Zur Anmeldung',
+    pDb:'Datenbank anlegen & migrieren',pSeed:'Filiale & Geschäftstag schreiben',pAdmin:'Administrator anlegen',
+    initEntry:'Erstkonfiguration',initLead:'Erstinstallation? Bitte zuerst die Erstkonfiguration abschließen.',screenAcct:'Bildschirmkonto',loginSub2:'Bildschirmkonto und PIN eingeben',
+    errReq:'Bildschirmkonto und PIN mit mindestens 4 Zeichen eingeben',errAuth:'Konto oder Passwort falsch',locked:'Gesperrt — erneut in {m} Min. {s} Sek.',tries:'Noch {n} Versuche',
+    demo:'Prototyp: beliebiges Konto + PIN (≥ 4) meldet an; PIN 0000 zeigt Fehler und Sperre',
+    themeLbl:'Thema',term:'Terminal TERM-001 · DeviceKey gebunden; der Bildschirm lädt seine Konfiguration damit'
+  },
+  ru:{
+    wizTag:'ПЕРВИЧНАЯ НАСТРОЙКА',wizTitle:'Первичная настройка',wizSub:'Первый запуск: выполните шаги. Страница входа появится после завершения.',
+    step1:'Язык и регион',step2:'Магазин',step3:'База данных',step4:'Рабочий день',step5:'Администратор',
+    prev:'Назад',next:'Далее',finish:'Завершить',toLogin:'Ко входу',stepOf:'Шаг {n} / 5',
+    resume:'Повторный вход: до шага 3 ничего не сохраняется; при перезапуске — снова шаг 1.',
+    s1lang:'Язык интерфейса',s1tz:'Часовой пояс (с этого компьютера, только чтение)',s1tzNote:'Неверный пояс сдвигает все метки времени и это трудно заметить — поэтому только чтение',
+    s2code:'Код магазина',s2codePh:'напр. S001',s2name:'Название магазина',s2namePh:'напр. Силе Чаоян',s2biz:'Тип заведения',
+    biz1:'Ресторан',biz2:'Фастфуд',biz3:'Хого',biz4:'Напитки',
+    s2codeNote:'Нельзя изменить после создания (от него зависят префикс кода терминала и имя БД)',s2bizNote:'Влияет только на значения по умолчанию; потом можно менять',
+    s3type:'Тип базы данных',s3sqlite:'SQLite (рекомендуется · без настройки)',s3mssql:'SQL Server (2012+)',
+    s3path:'Каталог данных',s3disk:'Свободно',s3diskOk:'42,6 ГБ · ≥ 2 ГБ',s3test:'Проверить подключение',s3testOk:'12 проверок пройдено',
+    s3server:'Сервер',s3db:'База',s3note:'Смена базы — только с остановкой службы и Kds.DbSetup.exe',
+    s4day:'Граница рабочего дня',s4dayNote:'Ночным заведениям нужно изменить (через полночь) — иначе все отчёты поедут',
+    s4meals:'Приёмы пищи',m1:'Завтрак 06:00–10:30',m2:'Обед 10:30–14:00',m3:'Ужин 17:00–21:00',m4:'Ночь 21:00–02:00',
+    s4timeout:'Порог таймаута (с)',s4timeoutNote:'По умолчанию 1200 с (20 мин); для фастфуда 300–600',
+    s5acc:'Учётная запись администратора',s5name:'Отображаемое имя',s5pwd:'Пароль',s5pwd2:'Подтвердите пароль',
+    s5rule:'Не менее 8 символов, буквы и цифры; admin/123456 запрещён',s5ack:'Я записал пароль (восстановления нет, только локальный сброс)',
+    errPwd:'Нужно ≥ 8 символов, буквы и цифры',errPwd2:'Пароли не совпадают',errAck:'Отметьте «Я записал пароль»',errRequired:'Заполните обязательные поля',
+    doneTitle:'Настройка завершена',doneMsg:'База, данные и администратор созданы — открываем вход…',doneBtn:'Ко входу',
+    pDb:'Создание БД и миграция',pSeed:'Запись магазина и рабочего дня',pAdmin:'Создание администратора',
+    initEntry:'Первичная настройка',initLead:'Первый запуск? Сначала выполните первичную настройку.',screenAcct:'Учётка экрана',loginSub2:'Введите учётную запись экрана и PIN',
+    errReq:'Введите учётную запись экрана и PIN от 4 символов',errAuth:'Неверная учётная запись или пароль',locked:'Заблокировано — повтор через {m} мин {s} с',tries:'Осталось попыток: {n}',
+    demo:'Прототип: любая учётка + PIN (≥ 4) входит; PIN 0000 показывает ошибку и блокировку',
+    themeLbl:'Тема',term:'Терминал TERM-001 · DeviceKey привязан; экран получает по нему конфигурацию'
+  },
+  ar:{
+    wizTag:'التهيئة الأولى',wizTitle:'التهيئة الأولى',wizSub:'أول تشغيل: أكمل الخطوات. تظهر صفحة الدخول بعد الانتهاء.',
+    step1:'اللغة والمنطقة',step2:'بيانات المتجر',step3:'قاعدة البيانات',step4:'يوم العمل',step5:'المدير',
+    prev:'السابق',next:'التالي',finish:'إنهاء ومتابعة',toLogin:'إلى الدخول',stepOf:'الخطوة {n} / 5',
+    resume:'قاعدة الاستئناف: لا يُحفظ شيء قبل الخطوة 3؛ إعادة التشغيل تبدأ من الخطوة 1.',
+    s1lang:'لغة الواجهة',s1tz:'المنطقة الزمنية (من الجهاز، للقراءة فقط)',s1tzNote:'خطأ المنطقة الزمنية يزيح كل الطوابع الزمنية ويصعب اكتشافه — لذلك للقراءة فقط',
+    s2code:'رمز المتجر',s2codePh:'مثال S001',s2name:'اسم المتجر',s2namePh:'مثال سيله تشاويانغ',s2biz:'نوع النشاط',
+    biz1:'مطعم',biz2:'وجبات سريعة',biz3:'قدر ساخن',biz4:'مشروبات',
+    s2codeNote:'لا يمكن تغييره بعد الإنشاء (بادئة رمز الطرفية واسم قاعدة البيانات تعتمد عليه)',s2bizNote:'يؤثر على القيم الافتراضية فقط، ويمكن تغييره لاحقاً',
+    s3type:'نوع قاعدة البيانات',s3sqlite:'SQLite (موصى به · بلا إعداد)',s3mssql:'SQL Server (2012+)',
+    s3path:'مجلد البيانات',s3disk:'المساحة المتاحة',s3diskOk:'42.6 غ.ب · يلبي ≥ 2 غ.ب',s3test:'فحص الاتصال',s3testOk:'نجحت 12 فحصاً',
+    s3server:'الخادم',s3db:'قاعدة البيانات',s3note:'تغيير القاعدة يتطلب إيقاف الخدمة واستخدام Kds.DbSetup.exe',
+    s4day:'حد يوم العمل',s4dayNote:'متاجر الليل يجب أن تغيّره (يعبر منتصف الليل) — الخطأ يفسد كل التقارير',
+    s4meals:'فترات الوجبات',m1:'الفطور 06:00–10:30',m2:'الغداء 10:30–14:00',m3:'العشاء 17:00–21:00',m4:'الليل 21:00–02:00',
+    s4timeout:'حد المهلة (ثانية)',s4timeoutNote:'الافتراضي 1200 ثانية (20 دقيقة)؛ للوجبات السريعة 300–600',
+    s5acc:'حساب المدير',s5name:'الاسم المعروض',s5pwd:'كلمة المرور',s5pwd2:'تأكيد كلمة المرور',
+    s5rule:'8 أحرف على الأقل مع حروف وأرقام؛ admin/123456 ممنوع',s5ack:'سجّلت كلمة المرور (لا استرجاع، إعادة تعيين محلية فقط)',
+    errPwd:'استخدم 8 أحرف على الأقل مع حروف وأرقام',errPwd2:'كلمتا المرور غير متطابقتين',errAck:'يرجى تحديد «سجّلت كلمة المرور»',errRequired:'يرجى إكمال الحقول المطلوبة',
+    doneTitle:'اكتملت التهيئة',doneMsg:'أُنشئت القاعدة والبيانات وحساب المدير — جارٍ فتح الدخول…',doneBtn:'إلى الدخول',
+    pDb:'إنشاء القاعدة والترحيل',pSeed:'كتابة المتجر ويوم العمل',pAdmin:'إنشاء حساب المدير',
+    initEntry:'التهيئة الأولى',initLead:'أول تثبيت؟ أكمل التهيئة الأولى أولاً.',screenAcct:'حساب الشاشة',loginSub2:'أدخل حساب الشاشة ورمز PIN',
+    errReq:'أدخل حساب الشاشة ورمز PIN من 4 أرقام على الأقل',errAuth:'الحساب أو كلمة المرور غير صحيحة',locked:'مقفل — أعد المحاولة بعد {m} د {s} ث',tries:'بقيت {n} محاولات',
+    demo:'نموذج أولي: أي حساب شاشة + PIN (4 فأكثر) يدخل؛ PIN 0000 يعرض الخطأ والقفل',
+    themeLbl:'المظهر',term:'الطرفية TERM-001 · DeviceKey مرتبط؛ الشاشة تجلب إعداداتها به'
+  }
+};
+const t2 = k => (T2[S.lang] && T2[S.lang][k]) || T2.zh[k] || k;
 
 /* ============================================================================
    2. 数据
@@ -1523,28 +1691,63 @@ const LANG_ORDER = ['zh','yue','en','de','ru','ar'];
 /* 登录屏的按键入口。renderLogin 里把它指向闭包内的 press()，
    全局 keydown 才能复用同一条逻辑 —— 真键盘与小键盘不能有两套实现，否则必分叉。 */
 let loginPress = null;
+/* 锁定倒计时句柄：登录屏每次重建都要先清掉上一支，否则重进这一屏会叠出多条计时器 */
+let loginTick = null;
+
+/* ============================================================================
+   5b. 登录前的专属界面：角落主题切换（登录页 / 初始化向导共用）
+   ----------------------------------------------------------------------------
+   为什么自带一处而不是复用顶栏：登录与向导都处在「认证前」，顶栏的业务入口被
+   #app.is-login 全部收起，只留品牌与时钟；主题切换必须自己找位置，否则这两屏
+   就换不了主题 —— 而「看不懂就换一眼」恰恰是主题开关存在的理由（06 §5.1.1）。
+   ============================================================================ */
+function themeCorner(){
+  const box = el('div','lg-theme');
+  const grp = el('div','lg-theme-opts');
+  grp.setAttribute('role','group');
+  grp.setAttribute('aria-label', t2('themeLbl'));
+  [['a', t('themeA')], ['b', t('themeB')]].forEach(([v, label])=>{
+    const b = el('button', S.theme===v ? 'on' : '', label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(S.theme===v));
+    b.onclick = ()=>{ S.theme = v; render(); };
+    grp.appendChild(b);
+  });
+  const lb = el('span','lg-theme-lb', t2('themeLbl'));
+  box.append(lb, grp);
+  return box;
+}
 
 function renderLogin(){
   const L  = S.login;
   const body = $('#body'); body.innerHTML='';
   const outer = el('div','login');
+  outer.appendChild(themeCorner());
   const wrap  = el('div','login-wrap');
 
   const card = el('div','login-card');
+  /* 【初始化配置】入口只在未初始化时渲染（PRD §13.11.6 表：管理端仅未初始化时显示）。
+     已初始化则整块不出现 —— 不是置灰，是不渲染：入口存在本身就会让人以为能重跑向导。 */
+  const initBlock = S.init.done ? '' : `
+    <div class="lg-init">
+      <span class="lg-init-note">${t2('initLead')}</span>
+      <button class="lg-init-btn" type="button">${t2('initEntry')}</button>
+    </div>`;
   card.innerHTML = `
     <div class="lg-title">${t('loginTitle')}</div>
-    <div class="lg-sub">${t('loginSub')}</div>
+    <div class="lg-sub">${t2('loginSub2')}</div>
     <div class="lg-lang">
       <span class="lg-lang-lb">${t('lgLang')}</span>
       <div class="lg-lang-opts" role="group" aria-label="${t('lgLang')}"></div>
     </div>
-    <div class="field"><label>${t('empNo')}</label>
-      <div class="inp" data-f="emp" role="textbox" aria-label="${t('empNo')}"></div></div>
+    <div class="field"><label>${t2('screenAcct')}</label>
+      <div class="inp" data-f="emp" role="textbox" aria-label="${t2('screenAcct')}"></div></div>
     <div class="field"><label>${t('pin')}</label>
       <div class="inp" data-f="pin" role="textbox" aria-label="${t('pin')}"></div></div>
     <div class="lg-err" role="status" aria-live="polite"></div>
-    <button class="lg-btn">${t('loginBtn')}</button>
-    <div class="lg-foot"><span>${t('shift')}</span><span>${t('ver')}</span></div>`;
+    <button class="lg-btn" type="button">${t('loginBtn')}</button>
+    <div class="lg-term"><span class="dot"></span>${t2('term')}</div>
+    <div class="lg-foot"><span>${t('shift')}</span><span>${t('ver')}</span></div>${initBlock}`;
 
   /* 语言切换 —— 必须在登录屏就能切。
      藏进设置里等于死锁：看不懂当前这屏文字的人，根本找不到进设置的路。 */
@@ -1565,11 +1768,17 @@ function renderLogin(){
   const np = el('div','numpad');
   np.innerHTML = `<div class="np-top"><span class="np-lb"></span><b class="np-val"></b></div>`+
     `<div class="np-grid">`+
-    ['1','2','3','4','5','6','7','8','9'].map(n=>`<button data-k="${n}">${n}</button>`).join('')+
+    ['1','2','3','4','5','6','7','8','9'].map(n=>`<button type="button" data-k="${n}">${n}</button>`).join('')+
     `<button class="fn" data-k="del" aria-label="${t('npClear')}">⌫</button>`+
-    `<button data-k="0">0</button>`+
-    `<button class="ok" data-k="ok">${t('loginBtn')}</button></div>`;
+    `<button type="button" data-k="0">0</button>`+
+    `<button class="ok" data-k="ok" type="button">${t('loginBtn')}</button></div>`;
   const npLb = np.querySelector('.np-lb'), npVal = np.querySelector('.np-val');
+
+  const isLocked = ()=> L.lockUntil > Date.now();
+  const lockText = ()=>{
+    const sec = Math.max(0, Math.ceil((L.lockUntil - Date.now())/1000));
+    return fmt(t2('locked'), {m:Math.floor(sec/60), s:String(sec%60).padStart(2,'0')});
+  };
 
   /* 只重绘「值」，不整屏重建 —— 每敲一个键重建一次 DOM，
      触屏上会掉手感，而且输入框会失去焦点样式。 */
@@ -1577,18 +1786,37 @@ function renderLogin(){
     fEmp.innerHTML = L.emp ? `<span>${L.emp}</span>` : `<span class="ph">${t('empPh')}</span>`;
     fPin.innerHTML = L.pin ? `<span class="dots">${'•'.repeat(L.pin.length)}</span>`
                            : `<span class="ph">${t('pinPh')}</span>`;
-    fEmp.classList.toggle('focus', L.tgt==='emp');
-    fPin.classList.toggle('focus', L.tgt==='pin');
-    /* 错误态只标真正没填的那一项 —— 两条一起标红，人反而不知道先改哪个 */
-    fEmp.classList.toggle('err', !!L.err && L.emp.length===0);
-    fPin.classList.toggle('err', !!L.err && L.pin.length<4);
-    errEl.textContent = L.err || '';
+    fEmp.classList.toggle('focus', !isLocked() && L.tgt==='emp');
+    fPin.classList.toggle('focus', !isLocked() && L.tgt==='pin');
+    /* 错误态只标真正没填的那一项 —— 两条一起标红，人反而不知道先改哪个。
+       锁定态不标字段：这时错的不是某一格，是「先别试了」。 */
+    fEmp.classList.toggle('err', !isLocked() && !!L.err && L.emp.length===0);
+    fPin.classList.toggle('err', !isLocked() && !!L.err && L.pin.length<4);
+    errEl.textContent = isLocked() ? lockText() : (L.err || '');
+    errEl.classList.toggle('is-lock', isLocked());
+    card.classList.toggle('is-locked', isLocked());
+    lgBtn.disabled = isLocked();
     /* 键盘顶部永远显示「数字现在打到哪里」：触屏没有光标，不标出来会被当成坏了 */
-    npLb.textContent = L.tgt==='emp' ? t('empNo') : t('pin');
+    npLb.textContent = L.tgt==='emp' ? t2('screenAcct') : t('pin');
     npVal.textContent = L.tgt==='emp' ? (L.emp || '—') : ('•'.repeat(L.pin.length) || '—');
   }
 
+  /* 锁定倒计时：15 分钟是 PRD 写死的门槛（§13.11.6 5 次 / 15 分钟），
+     原型也真跑秒数 —— 只提示「已锁定」而数字不动，评审会以为按钮坏了。
+     计时器是模块级的，render() 重进这一屏要先把旧的清掉，避免叠加。 */
+  function startTick(){
+    clearInterval(loginTick);
+    loginTick = setInterval(()=>{
+      if(!isLocked()){
+        clearInterval(loginTick); loginTick = null;
+        L.fails = 0; L.err = '';
+      }
+      paint();
+    }, 1000);
+  }
+
   function press(k){
+    if(isLocked()) return;
     L.err = '';
     if(k==='del'){ if(L.tgt==='emp') L.emp = L.emp.slice(0,-1); else L.pin = L.pin.slice(0,-1); paint(); return; }
     if(k==='ok'){ submit(); return; }
@@ -1598,18 +1826,37 @@ function renderLogin(){
   }
 
   function submit(){
+    if(isLocked()){ paint(); return; }
     if(!L.emp || L.pin.length < 4){
-      L.err = t('loginErr');
+      L.err = t2('errReq');
       L.tgt = L.emp ? 'pin' : 'emp';     // 光标跳到第一个没填好的字段
+      paint();
+      return;
+    }
+    /* 认证失败只有一句提示（PRD §13.11.6「失败提示：统一」）：
+       不区分「账号不存在」与「密码错误」，否则等于送出一个账号枚举接口。
+       原型用 PIN 0000 触发这条路径，便于验证锁定门禁。 */
+    if(L.pin === '0000'){
+      L.fails += 1;
+      if(L.fails >= 5){
+        /* 第 5 次失败不是「再提示一次」，而是整屏进入锁定态：键盘、按钮全部失效 */
+        L.lockUntil = Date.now() + 15*60*1000;
+        L.err = '';
+        startTick();
+      } else {
+        L.err = `${t2('errAuth')} · ${fmt(t2('tries'), {n:5-L.fails})}`;
+      }
+      L.pin = ''; L.tgt = 'pin';
       paint();
       return;
     }
     /* 登录成功：给一个明确的成功态再切走。
        没有这一步，点完「登录」屏幕直接跳，人不确定刚才按没按上。 */
+    L.fails = 0; L.lockUntil = 0;
     lgBtn.textContent = t('loginOk');
     lgBtn.classList.add('done');
     setTimeout(()=>{
-      S.login = { emp:'', pin:'', tgt:'emp', err:'' };   // 交完班会退回来重新签到，表单必须是空的
+      S.login = { emp:'', pin:'', tgt:'emp', err:'', fails:0, lockUntil:0 };   // 交完班会退回来重新签到，表单必须是空的
       /* 登录＝换人，不是换工序：上一位停在「已完成」或某个后续工序，
          新上来的人不该被丢在一屏空数据上。统一回到第一个工序（待切配）。 */
       S.stage = (S.processes && S.processes[0]) || '待切配';
@@ -1621,17 +1868,317 @@ function renderLogin(){
     }, 620);
   }
 
-  fEmp.onclick = ()=>{ L.tgt='emp'; paint(); };
-  fPin.onclick = ()=>{ L.tgt='pin'; paint(); };
+  fEmp.onclick = ()=>{ if(isLocked()) return; L.tgt='emp'; paint(); };
+  fPin.onclick = ()=>{ if(isLocked()) return; L.tgt='pin'; paint(); };
   lgBtn.onclick = submit;
   np.querySelectorAll('[data-k]').forEach(b=>{ b.onclick = ()=> press(b.dataset.k); });
   loginPress = press;
+
+  const initBtn = card.querySelector('.lg-init-btn');
+  if(initBtn) initBtn.onclick = ()=>{ S.init.step = 0; S.init.err=''; setView('wizard'); };
 
   wrap.append(card, np);
   outer.appendChild(wrap);
   body.appendChild(outer);
   $('#pager').style.display = 'none';
   paint();
+  if(isLocked()) startTick();
+}
+
+/* ============================================================================
+   5c. 首次初始化向导（PRD §13.12，五步：语言 → 门店 → 数据库 → 营业日 → 管理员）
+   ----------------------------------------------------------------------------
+   位置在登录「之前」：库还是空的、还没有账号，所以先配置后登录。
+   硬规则（§13.12.2）在原型里逐条落地：
+     · 时区只读（取本机）—— 配错会让所有时间戳错位且极难发现
+     · 门店编码创建后不可改 —— 终端编码前缀与库名依赖它
+     · 业态只影响默认值预设，不是锁定
+     · 营业日边界必填并提示「夜宵店请改」（最常见的口径错误）
+     · 管理员密码强度校验 + 禁默认弱口令 + 必须勾选「已记录」
+   中断重入（§13.12.3）只做文字提示：原型不落盘，关掉再开仍从第 1 步开始。
+   ============================================================================ */
+const WZ_STEPS = [1,2,3,4,5];
+
+function renderWizard(){
+  const I = S.init, D = I.d;
+  const body = $('#body'); body.innerHTML='';
+  const outer = el('div','wizard');
+  outer.appendChild(themeCorner());
+
+  const card = el('div','wz-card');
+
+  /* 步骤条：已过 / 当前 / 未到三态。数字用实心块，名称用文字 ——
+     触屏上点回看历史步骤没有意义（配置是线性推进的），所以这里不做点击跳转。 */
+  const steps = el('ol','wz-steps');
+  WZ_STEPS.forEach(n=>{
+    const li = el('li', n===I.step+1 ? 'on' : (n<I.step+1 ? 'done' : ''));
+    li.innerHTML = `<b>${n}</b><span>${t2('step'+n)}</span>`;
+    if(n<I.step+1) li.setAttribute('aria-label', `${t2('step'+n)} ✓`);
+    steps.appendChild(li);
+  });
+
+  const head = el('div','wz-head');
+  head.innerHTML = `<div class="wz-tag">${t2('wizTag')}</div>
+    <div class="wz-title">${t2('wizTitle')}</div>
+    <div class="wz-sub">${t2('wizSub')}</div>`;
+
+  const pane = el('div','wz-pane');
+  const back = el('button','wz-link', t2('toLogin'));
+  back.type='button';
+  back.onclick = ()=>{ I.step = 0; I.err=''; I.busy = false; setView('login'); };
+  head.appendChild(back);
+
+  card.append(head, steps, pane);
+  outer.appendChild(card);
+  body.appendChild(outer);
+  $('#pager').style.display = 'none';
+
+  /* ---- 各步内容 ---- */
+  function optRow(label, items, cur, onPick){
+    const row = el('div','wz-row');
+    row.innerHTML = `<label>${label}</label>`;
+    const box = el('div','wz-opts');
+    items.forEach(([v, text])=>{
+      const b = el('button', String(cur)===String(v) ? 'on' : '', text);
+      b.type='button';
+      b.setAttribute('aria-pressed', String(String(cur)===String(v)));
+      b.onclick = ()=>{ onPick(v); render(); };
+      box.appendChild(b);
+    });
+    row.appendChild(box);
+    return row;
+  }
+  const note = (text, kind='') => el('div', 'wz-note' + (kind?' '+kind:''), text);
+
+  if(I.step === 0){
+    pane.appendChild(optRow(t2('s1lang'), LANG_ORDER.map(c=>[c, LANG_SHORT[c]]), S.lang, v=>{ S.lang=v; }));
+    const tz = el('div','wz-row');
+    tz.innerHTML = `<label>${t2('s1tz')}</label>
+      <div class="wz-readonly">${Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai'} · UTC${-new Date().getTimezoneOffset()>=0?'+':''}${String(Math.floor(Math.abs(new Date().getTimezoneOffset())/60)).padStart(2,'0')}:${String(Math.abs(new Date().getTimezoneOffset())%60).padStart(2,'0')}</div>`;
+    tz.appendChild(note(t2('s1tzNote')));
+    pane.appendChild(tz);
+  }
+
+  if(I.step === 1){
+    const r1 = el('div','wz-row');
+    r1.innerHTML = `<label>${t2('s2code')}</label>
+      <input class="wz-inp" id="wzCode" value="${D.code}" placeholder="${t2('s2codePh')}" autocomplete="off">`;
+    r1.appendChild(note(t2('s2codeNote')));
+    const r2 = el('div','wz-row');
+    r2.innerHTML = `<label>${t2('s2name')}</label>
+      <input class="wz-inp" id="wzName" value="${D.name}" placeholder="${t2('s2namePh')}" autocomplete="off">`;
+    pane.append(r1, r2);
+    pane.appendChild(optRow(t2('s2biz'), [[1,t2('biz1')],[2,t2('biz2')],[3,t2('biz3')],[4,t2('biz4')]], D.biz, v=>{ D.biz=v; }));
+    pane.appendChild(note(t2('s2bizNote')));
+    /* 输入框用 oninput 写回状态：render() 会重建整屏，不写回就等于「翻页即丢字」 */
+    setTimeout(()=>{
+      const a=$('#wzCode'), b=$('#wzName');
+      if(a) a.oninput = ()=>{ D.code = a.value.toUpperCase(); };
+      if(b) b.oninput = ()=>{ D.name = b.value; };
+    }, 0);
+  }
+
+  if(I.step === 2){
+    pane.appendChild(optRow(t2('s3type'), [['sqlite',t2('s3sqlite')],['mssql',t2('s3mssql')]], D.db, v=>{ D.db=v; D.test=false; }));
+
+    if(D.db === 'sqlite'){
+      const p = el('div','wz-row');
+      p.innerHTML = `<label>${t2('s3path')}</label>
+        <div class="wz-readonly">C:\\KDS\\Data\\KDS_Master.db</div>`;
+      const dk = el('div','wz-row');
+      dk.innerHTML = `<label>${t2('s3disk')}</label>
+        <div class="wz-bar"><i style="width:18%"></i></div>
+        <div class="wz-kv"><span class="ok">${t2('s3diskOk')}</span><span class="muted">≥ 2 GB</span></div>`;
+      p.appendChild(note('SQLite 单写者，跑在 Master 本机；库文件请放在 SSD 且避开系统盘临时目录', 'muted'));
+      pane.append(p, dk);
+    } else {
+      const f = el('div','wz-form');
+      f.innerHTML = `
+        <div class="wz-row"><label>${t2('s3server')}</label><input class="wz-inp" value="10.0.0.12\\KDS" autocomplete="off"></div>
+        <div class="wz-row"><label>${t2('s3db')}</label><input class="wz-inp" value="KDS_Master" autocomplete="off"></div>`;
+      pane.appendChild(f);
+      const testRow = el('div','wz-test');
+      const btn = el('button','wz-btn ghost', t2('s3test'));
+      btn.type='button';
+      const out = el('div','wz-testout', D.test ? t2('s3testOk') : '');
+      if(D.test) out.classList.add('ok');
+      btn.onclick = ()=>{ D.test = true; render(); };
+      testRow.append(btn, out);
+      pane.appendChild(testRow);
+      /* 12 项检测（§13.10.3）在原型里列成清单示意：Error 阻断保存，Warn 只提示。
+         点过【检测连接】才出现 —— 未检测就先摆一屏「通过」，等于把结论当成了默认值。 */
+      if(D.test){
+        const list = el('ul','wz-checks');
+        [['OK','实例可达 · 版本 15.0.4322'],['OK','排序规则 Chinese_PRC_CI_AS'],['OK','恢复模式 SIMPLE'],['OK','磁盘剩余 42.6 GB'],['WARN','TCP 1433 已开放，建议改用实例端口']].forEach(([k,t])=>{
+          const li = el('li', k.toLowerCase());
+          li.innerHTML = `<b>${k}</b><span>${t}</span>`;
+          list.appendChild(li);
+        });
+        pane.appendChild(list);
+      }
+    }
+    pane.appendChild(note(t2('s3note'), 'muted'));
+  }
+
+  if(I.step === 3){
+    const day = el('div','wz-row');
+    const hours = Array.from({length:12},(_,i)=>i).map(h=>String(h).padStart(2,'0')+':00');
+    day.innerHTML = `<label>${t2('s4day')}</label>
+      <select class="wz-inp" id="wzDay">${hours.map((h,i)=>`<option value="${i}"${i===D.day?' selected':''}>${h}</option>`).join('')}</select>`;
+    day.appendChild(note(t2('s4dayNote'), 'warn'));
+    pane.appendChild(day);
+
+    const meals = el('div','wz-row');
+    meals.innerHTML = `<label>${t2('s4meals')}</label>`;
+    const box = el('div','wz-checks');
+    [[0,t2('m1')],[1,t2('m2')],[2,t2('m3')],[3,t2('m4')]].forEach(([i,text])=>{
+      const lb = el('label','wz-check');
+      const cb = document.createElement('input'); cb.type='checkbox'; cb.checked = !!D.meals[i];
+      cb.onchange = ()=>{ D.meals[i] = cb.checked; };
+      lb.append(cb, document.createTextNode(text));
+      box.appendChild(lb);
+    });
+    meals.appendChild(box);
+    meals.appendChild(note('餐段可为空（只按营业日统计）；相邻餐段必须首尾相接', 'muted'));
+    pane.appendChild(meals);
+
+    const tm = el('div','wz-row');
+    tm.innerHTML = `<label>${t2('s4timeout')}</label>
+      <input class="wz-inp narrow" id="wzTimeout" type="number" min="60" step="60" value="${D.timeout}">`;
+    tm.appendChild(note(t2('s4timeoutNote'), 'muted'));
+    pane.appendChild(tm);
+
+    setTimeout(()=>{
+      const d=$('#wzDay'), t=$('#wzTimeout');
+      if(d) d.onchange = ()=>{ D.day = Number(d.value); };
+      if(t) t.oninput = ()=>{ D.timeout = Number(t.value) || 0; };
+    }, 0);
+  }
+
+  if(I.step === 4){
+    const f = el('div','wz-form');
+    f.innerHTML = `
+      <div class="wz-row"><label>${t2('s5acc')}</label><input class="wz-inp" id="wzAcc" value="${D.acc}" autocomplete="off"></div>
+      <div class="wz-row"><label>${t2('s5name')}</label><input class="wz-inp" id="wzDisp" value="${D.disp}" autocomplete="off"></div>
+      <div class="wz-row"><label>${t2('s5pwd')}</label><input class="wz-inp" id="wzPwd" type="password" value="${D.pwd}" autocomplete="new-password"></div>
+      <div class="wz-row"><label>${t2('s5pwd2')}</label><input class="wz-inp" id="wzPwd2" type="password" value="${D.pwd2}" autocomplete="new-password"></div>`;
+    pane.appendChild(f);
+    pane.appendChild(note(t2('s5rule'), 'muted'));
+    const ack = el('label','wz-check');
+    const cb = document.createElement('input'); cb.type='checkbox'; cb.checked = !!D.ack;
+    cb.onchange = ()=>{ D.ack = cb.checked; };
+    ack.append(cb, document.createTextNode(t2('s5ack')));
+    pane.appendChild(ack);
+    setTimeout(()=>{
+      const g = id=>$('#'+id);
+      if(g('wzAcc')) g('wzAcc').oninput = e=>{ D.acc = e.target.value; };
+      if(g('wzDisp')) g('wzDisp').oninput = e=>{ D.disp = e.target.value; };
+      if(g('wzPwd')) g('wzPwd').oninput = e=>{ D.pwd = e.target.value; };
+      if(g('wzPwd2')) g('wzPwd2').oninput = e=>{ D.pwd2 = e.target.value; };
+    }, 0);
+    /* 强度即时反馈：等到提交才说「太弱」，人已经以为填完了 */
+    if(D.pwd){
+      const strong = D.pwd.length>=8 && /[A-Za-z]/.test(D.pwd) && /[0-9]/.test(D.pwd);
+      pane.appendChild(note(strong ? '✓ ' + t2('s5rule') : t2('errPwd'), strong ? 'ok' : 'warn'));
+    }
+  }
+
+  /* ---- 校验 ---- */
+  function validate(){
+    if(I.step === 1){
+      if(!D.code.trim() || !D.name.trim()) return t2('errRequired');
+    }
+    if(I.step === 3){
+      if(!(D.timeout >= 60)) return t2('errRequired');
+    }
+    if(I.step === 4){
+      const ok = D.pwd.length>=8 && /[A-Za-z]/.test(D.pwd) && /[0-9]/.test(D.pwd) && !/^(admin|123456|password)$/i.test(D.pwd);
+      if(!ok) return t2('errPwd');
+      if(D.pwd !== D.pwd2) return t2('errPwd2');
+      if(!D.ack) return t2('errAck');
+      if(!D.acc.trim() || !D.disp.trim()) return t2('errRequired');
+    }
+    return '';
+  }
+
+  /* ---- 底部：上一步 / 下一步 / 完成 + 重入提示 ---- */
+  const foot = el('div','wz-foot');
+  const err = el('div','wz-err', I.err);
+  const prev = el('button','wz-btn ghost', t2('prev'));
+  prev.type='button';
+  prev.disabled = I.step === 0;
+  prev.onclick = ()=>{ I.err=''; I.step = Math.max(0, I.step-1); render(); };
+  const counter = el('span','wz-count', fmt(t2('stepOf'), {n:I.step+1}));
+  const next = el('button','wz-btn primary', I.step===4 ? t2('finish') : t2('next'));
+  next.type='button';
+  next.onclick = ()=>{
+    const bad = validate();
+    if(bad){ I.err = bad; render(); return; }
+    I.err = '';
+    if(I.step < 4){ I.step += 1; render(); return; }
+    runFinish();
+  };
+  const left = el('div','wz-foot-l');
+  left.append(prev, counter);
+  const resume = el('div','wz-resume', t2('resume'));
+  foot.append(left, err, next);
+  card.append(foot, resume);
+  /* 完成阶段的浮层不在 runFinish 里一次性挂上去 —— 本视图任何一次重渲染
+     （30 秒时钟 tick / 切语言 / 切主题）都要把它补画回来，否则进度会中途消失。 */
+  drawFinish();
+}
+
+/* 完成初始化：建库 / 迁移 / 种子 → 写管理员 → 进登录页。
+   原型不真建库，但把三步进度逐条点亮 —— 评审要看的是「有进度、有终点」，
+   而不是点完按钮屏幕一闪就没了。 */
+function runFinish(){
+  const I = S.init;
+  I.err = '';                 // 先清掉上一次校验失败的红字，再重画 —— 否则「完成」时还挂着旧错误
+  I.busy = true;
+  I.busyAt = Date.now();
+  render();                   // renderWizard 见到 busy 会补画完成浮层（见 drawFinish）
+  drawFinish();
+}
+
+/* 完成浮层可重入重画：render() 会整个重建向导视图（30 秒时钟 tick、切语言都会触发），
+   浮层如果只在 runFinish 里 append 一次，下一次 render 就把它冲掉了 —— 现象是
+   点了「完成并进入」后进度闪一下消失、停在第五步。所以进度以 busyAt 时间戳为真值，
+   每次 render / 每次 tick 都用它重算并重画，任何一次重渲染之后都自愈。 */
+function drawFinish(){
+  const I = S.init;
+  if(!I.busy || S.view !== 'wizard') return;
+  const body = $('#body');
+  if(!body) return;
+  const elapsed = Date.now() - I.busyAt;
+  const done = Math.min(3, Math.floor(elapsed / 380));   // 三步依次点亮
+  const ready = elapsed >= 380*3 + 260;
+  const old = body.querySelector('.wz-done');
+  if(old) old.remove();
+  const overlay = el('div','wz-done');
+  overlay.innerHTML = `
+    <div class="wz-done-card">
+      <div class="wz-done-title">${t2('doneTitle')}</div>
+      <div class="wz-done-msg">${t2('doneMsg')}</div>
+      <ul class="wz-progress">
+        <li data-k="db"><b></b><span>${t2('pDb')}</span></li>
+        <li data-k="seed"><b></b><span>${t2('pSeed')}</span></li>
+        <li data-k="admin"><b></b><span>${t2('pAdmin')}</span></li>
+      </ul>
+      <button class="wz-btn primary" type="button"${ready?'':' disabled'}>${t2('doneBtn')}</button>
+    </div>`;
+  [...overlay.querySelectorAll('li')].forEach((li, i)=>{
+    if(i < done) li.classList.add('ok');
+  });
+  const go = overlay.querySelector('button');
+  if(ready) go.onclick = ()=>{
+    I.busy = false; I.done = true; I.step = 0; I.err = '';
+    /* 初始化完成后才出现登录页：屏账号在管理端「终端管理」里由 DeviceKey 认领，
+       原型这里预填一个屏账号，避免评审卡在「不知道怎么登进去」。 */
+    S.login = { emp:'term-001', pin:'', tgt:'pin', err:'', fails:0, lockUntil:0 };
+    setView('login');
+  };
+  body.appendChild(overlay);
+  if(!ready) setTimeout(drawFinish, 160);   // 逐步点亮；若期间被 render 冲掉，这次调用会重画
 }
 
 /* ============================================================================
@@ -1685,7 +2232,7 @@ function renderChrome(){
 function renderPager(){
   const pager = $('#pager');
   /* 登录与设置页都没有卡片网格，分页条收起 */
-  if(S.view==='login' || S.view==='settings'){ pager.style.display='none'; return; }
+  if(S.view==='login' || S.view==='settings' || S.view==='wizard'){ pager.style.display='none'; return; }
   pager.style.display='flex';
   const m = pageCount();
   $('#pgPrev').disabled = S.page<=0;
@@ -1957,6 +2504,7 @@ function buildDensityOpts(){
    全工序时补一句范围，否则「桌台」在两个范围下长得一样，评审分不清自己在看哪一屏。 */
 function viewLabel(){
   const base = S.view==='login'    ? t('login')
+             : S.view==='wizard'   ? t2('wizTag')
              : S.view==='settings' ? t('tabSet')
              : S.view==='merge'    ? t('tabMerge')
              : S.view==='single'   ? t('tabSingle')
@@ -1990,8 +2538,12 @@ function render(){
   document.documentElement.style.setProperty('--rows', S.rows);
   applyScale();
 
-  /* 登录态标记：顶栏据此收起业务入口（视图切换 / 筛选 / 搜索 / 操作员 / 划单） */
-  document.getElementById('app').classList.toggle('is-login', S.view==='login');
+  /* 登录态标记：顶栏据此收起业务入口（视图切换 / 筛选 / 搜索 / 操作员 / 划单）。
+     首次初始化向导同属「认证前」，沿用同一套收起规则 —— 未初始化时不该露出作业入口。 */
+  document.getElementById('app').classList.toggle('is-login', S.view==='login' || S.view==='wizard');
+  document.getElementById('app').classList.toggle('is-wizard', S.view==='wizard');
+  /* 离开登录屏就把锁定倒计时停掉：屏上没人登录时还在跳秒，切回来会看到两个数字在动 */
+  if(S.view!=='login' && loginTick){ clearInterval(loginTick); loginTick = null; }
   /* 只读态（EnableOperate=0，只对综合屏生效）：只收「我的划单」—— 只读屏点进去永远为空，
      是被误导的入口；「换人」与顶栏其它业务入口仍然成立，不能跟着收。 */
   document.getElementById('app').classList.toggle('is-ro', isRO());
@@ -2005,6 +2557,7 @@ function render(){
   else if(S.view==='merge') renderMerge();
   else if(S.view==='single') renderSingle();
   else if(S.view==='settings') renderSettings();
+  else if(S.view==='wizard') renderWizard();
   else renderLogin();
   renderPager();
   /* 键盘状态跟着重建一起重放：切视图 / 切语言后，抽屉与网格高亮不能断层 */
@@ -2168,13 +2721,15 @@ const densBank = () => (S.scope==='all' ? S.densAll : S.dens);
 /* 视图切换：换视图时先存下当前视图的行列，再载入目标视图的，互不覆盖 */
 function setView(v){
   if(v === S.view) return;
-  /* 存档当前视图的密度与字号；login 不参与，避免污染三视图的存档 */
-  if(S.view!=='login'){ densBank()[S.view] = {cols:S.cols, rows:S.rows}; S.fonts[S.view] = S.scale; }
+  /* 存档当前视图的密度与字号；login / wizard 不参与，避免污染三视图的存档 */
+  if(S.view!=='login' && S.view!=='wizard'){ densBank()[S.view] = {cols:S.cols, rows:S.rows}; S.fonts[S.view] = S.scale; }
   S.view = v;
-  /* 载入目标视图的密度与字号 */
-  const d = densBank()[v] || DENS[v] || DENS.table;
-  S.cols = d.cols; S.rows = d.rows;
-  if(S.fonts[v] != null) S.scale = S.fonts[v];
+  /* 载入目标视图的密度与字号（登录 / 向导没有卡片网格，不进这本账） */
+  if(v!=='login' && v!=='wizard'){
+    const d = densBank()[v] || DENS[v] || DENS.table;
+    S.cols = d.cols; S.rows = d.rows;
+    if(S.fonts[v] != null) S.scale = S.fonts[v];
+  }
   S.page = 0;
   buildDensityOpts();
   syncFontUI();
@@ -2297,7 +2852,7 @@ document.addEventListener('keydown', e=>{
     else if(e.key==='Enter') loginPress('ok');
     return;
   }
-  if(S.view==='settings') return;   // 这两屏没有分页
+  if(S.view==='settings' || S.view==='wizard') return;   // 这两屏没有分页
   if(e.key==='ArrowLeft' && S.page>0){ S.page--; render(); }
   if(e.key==='ArrowRight' && S.page<pageCount()-1){ S.page++; render(); }
 });
@@ -3731,6 +4286,10 @@ setupIteration();
 (function boot(){
   const q = new URLSearchParams(location.search);
   if(q.get('theme')) S.theme = q.get('theme');
+  /* 初始化状态深链：?init=done 直接进「已初始化」（登录页只剩登录框），
+     ?init=new 回到首次初始化（登录页出现【初始化配置】入口）。 */
+  if(q.get('init')==='done') S.init.done = true;
+  if(q.get('init')==='new')  S.init.done = false;
   /* 语言：对外接受 BCP-47（zh-TW / zh-Hant / zh-Hant-HK / zh-HK），内部 key 仍是 'yue' */
   const _lg = q.get('lang');
   if(_lg) S.lang = (/^zh-(tw|hant|hk)/i.test(_lg) ? 'yue' : _lg);
@@ -3747,7 +4306,7 @@ setupIteration();
      默认一页 12 张装不下，截图脚本要 ?page=2 才能直接拍到它。超出总页数会被 render() 夹回末页。 */
   if(q.get('page')) S.page = Math.max(0, Number(q.get('page')) - 1);
   /* 深链里的行列 / 字号只写进「当前模式 + 当前范围」，不污染其他组合的默认值 */
-  if(S.view!=='login' && S.view!=='settings'){
+  if(S.view!=='login' && S.view!=='settings' && S.view!=='wizard'){
     /* 深链没带行列时，用该组合自己的默认密度（全工序单菜是 8×6，不能拿本工序的 6×4 覆盖它） */
     if(!q.get('cols') && !q.get('rows') && densBank()[S.view]){ S.cols = densBank()[S.view].cols; S.rows = densBank()[S.view].rows; }
     else densBank()[S.view] = {cols:S.cols, rows:S.rows};

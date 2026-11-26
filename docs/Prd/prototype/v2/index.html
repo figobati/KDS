@@ -1,281 +1,213 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<!-- ==========================================================================
+     KDS 原型 v2 · 导航入口
+     --------------------------------------------------------------------------
+     这里只做一件事：把两个独立界面摆出来，并写清两套主题怎么切。
+     原型一共两个 HTML：
+       app.html    作业屏（主界面 + 设置 + 登录 + 首次初始化向导）
+       admin.html  管理端（终端 / 档口 / 路由矩阵 / 账号 / 已完成查询 / 初始化向导）
+     主题不落 URL 也不落 localStorage 以外的地方，切法只有一种：<html data-theme="a|b">。
+     本页也按同一口径：A/B 只是把 ?theme= 带过去，页面内部再切不换文件。
+     ========================================================================== -->
+<html lang="zh-CN" data-theme="b">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KDS v2 · 满铺自适应原型比稿</title>
+<title>KDS 原型 v2 · 导航</title>
+<link rel="stylesheet" href="css/theme-a.css">
+<link rel="stylesheet" href="css/theme-b.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;overflow:hidden}
+html,body{height:100%}
 body{
-  background:#151A21;color:#E8EEF6;
+  background:var(--bg-page);color:var(--text);
   font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC","Segoe UI",-apple-system,sans-serif;
-  display:grid;grid-template-rows:auto 1fr auto;height:100vh;
+  font-size:14px;line-height:1.55;padding:28px 26px 40px;min-height:100%;
+  display:flex;flex-direction:column;gap:20px;
 }
-header{
-  display:flex;align-items:center;gap:14px;padding:14px 22px;
-  border-bottom:1px solid #232B36;background:#11161C;flex-wrap:wrap;
-}
-h1{font-size:16px;font-weight:800;letter-spacing:.02em}
-h1 span{color:#5B8CFF}
-.tag{font-size:11px;color:#7A8798;letter-spacing:.08em;text-transform:uppercase;
-  border:1px solid #2A3441;padding:3px 8px;border-radius:5px}
+header{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+h1{font-size:21px;font-weight:800;letter-spacing:.01em}
+h1 b{color:var(--brand-ink)}
+.sub{font-size:12.5px;color:var(--text-3);max-width:80ch;line-height:1.6}
 .sp{flex:1}
-.grp{display:flex;align-items:center;gap:6px}
-.grp > label{font-size:11px;color:#6E7B8C;margin-inline-end:2px}
-.grp button{
-  height:28px;padding:0 11px;border-radius:7px;background:#1D242E;border:1px solid #2A3441;
-  color:#A9B6C6;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;
-}
-.grp button.on{background:#2F6BFF;border-color:#2F6BFF;color:#fff}
-/* 入口分组分隔线：数据视图（桌台/合菜/单菜）与流程页（登录）不是同一类东西，
-   中间用一道竖线断开，避免被读成「第四种视图」。 */
-.grp .sep{flex:none;width:1px;height:18px;background:#2A3441;margin:0 3px}
+.seg{display:flex;gap:3px;padding:3px;border-radius:9px;background:var(--ctl-bg);border:1px solid var(--border)}
+.seg label{font-size:11px;font-weight:700;color:var(--text-3);align-self:center;padding:0 6px}
+.seg button{height:30px;padding:0 12px;border:0;border-radius:6px;background:transparent;color:var(--text-2);
+  font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.seg button:hover{background:var(--ctl-bg-hover);color:var(--text)}
+.seg button.on{background:var(--brand);color:var(--on-brand,#fff)}
 
-/* 预览框高度必须由 grid 轨道显式撑满（minmax(0,1fr)）。
-   踩过的坑：这里原本写 align-content:center，轨道退化成「按内容定高」，
-   而 iframe 是 position:absolute（不参与撑高），.stage 的自适应高度就成了 0 ——
-   结果是两个预览框完全看不见，只剩上下两条黑边。 */
-main{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr);
-  gap:16px;padding:16px 22px;min-height:0}
-.pane{display:flex;flex-direction:column;min-height:0;min-width:0;gap:8px}
-.ph{display:flex;align-items:center;gap:10px;padding:0 2px}
-.ph b{font-size:13.5px;font-weight:800}
-.ph .p{font-size:11.5px;color:#6E7B8C}
-/* 设计尺寸标注：作业屏 1920×1080 与管理端 1440×900 不是同一个基准，
-   不标出来会让人误判「管理端字太小」。 */
-.ph .dims{
-  font-size:10.5px;font-weight:800;color:#7A8798;letter-spacing:.04em;
-  border:1px solid #2A3441;border-radius:5px;padding:2px 6px;white-space:nowrap;
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px;align-items:start}
+.card{
+  background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow-1);overflow:hidden;display:flex;flex-direction:column;
 }
-.ph a{
-  margin-inline-start:auto;font-size:11.5px;font-weight:700;color:#8FB0FF;text-decoration:none;
-  border:1px solid #2A3B58;background:#1A2230;padding:4px 9px;border-radius:6px;white-space:nowrap;
+.card-hd{display:flex;align-items:center;gap:10px;padding:15px 18px;border-bottom:1px solid var(--row-line)}
+.card-hd h2{font-size:15px;font-weight:800}
+.card-hd .file{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--text-3)}
+.card-hd .badge{
+  margin-inline-start:auto;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:10px;
+  background:var(--brand-tint);color:var(--brand-ink);border:1px solid var(--brand);
 }
-.ph a:hover{background:#22304A}
-.stage{
-  flex:1;min-height:0;position:relative;overflow:hidden;
-  border-radius:12px;border:1px solid #29323E;background:#0C1117;
-  box-shadow:0 20px 50px rgba(0,0,0,.45);
+.card-bd{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.desc{font-size:12.5px;color:var(--text-2);line-height:1.65}
+.links{display:flex;flex-direction:column;gap:7px}
+.lk{
+  display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;text-decoration:none;
+  background:var(--bg-surface-2);border:1px solid var(--border);color:var(--text);
+  font-size:12.5px;font-weight:700;
 }
-/* 画布尺寸由 JS 按入口写入（作业屏 1920×1080 / 管理端 1440×900），
-   这里只负责「按 transform 缩放并居中」，不再写死 16:9 —— 管理端是 16:10。 */
-.stage iframe{
-  position:absolute;top:0;left:0;border:0;
-  transform-origin:top left;background:#0C1117;
-}
-.theme-a .stage{border-color:#3A2B2B}
-.theme-b .stage{border-color:#33404F}
+.lk:hover{border-color:var(--brand);background:var(--brand-tint);color:var(--brand-ink)}
+.lk .k{font-size:10.5px;font-weight:800;color:var(--text-3);border:1px solid var(--border);
+  border-radius:5px;padding:1px 6px;flex:none;font-family:ui-monospace,Menlo,monospace}
+.lk .go{margin-inline-start:auto;font-size:11px;color:var(--text-3)}
+.lk:hover .go{color:var(--brand-ink)}
+.note{font-size:11.5px;color:var(--text-3);line-height:1.65;border-top:1px dashed var(--border);padding-top:10px}
+.note b{color:var(--text-2)}
+.dims{font-size:11px;color:var(--text-3);font-family:ui-monospace,Menlo,monospace}
 
 footer{
-  padding:9px 22px;border-top:1px solid #232B36;background:#11161C;
-  font-size:11.5px;color:#6E7B8C;display:flex;gap:18px;flex-wrap:wrap;align-items:center;
+  margin-top:auto;font-size:11.5px;color:var(--text-3);display:flex;gap:16px;flex-wrap:wrap;
+  border-top:1px solid var(--border);padding-top:14px;
 }
-footer b{color:#A9B6C6;font-weight:700}
-kbd{font-family:ui-monospace,Menlo,monospace;font-size:11px;background:#1D242E;border:1px solid #2E3947;
-  border-bottom-width:2px;border-radius:4px;padding:1px 5px;color:#C3CEDA}
-@media (max-width:900px){
-  main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
-}
+footer b{color:var(--text-2);font-weight:700}
 </style>
 </head>
 <body>
 
 <header>
-  <h1>KDS v2 <span>· 满铺自适应</span></h1>
-  <span class="tag" id="hdrTag">等比预览 · 按入口画幅</span>
-  <div class="sp"></div>
-
-  <div class="grp">
-    <label>语言</label>
-    <button data-lang="zh" class="on">中文</button>
-    <button data-lang="yue">繁體</button>
-    <button data-lang="en">EN</button>
-    <button data-lang="de">DE</button>
-    <button data-lang="ru">RU</button>
-    <button data-lang="ar">AR</button>
+  <div>
+    <h1>KDS 厨房显示 <b>· 原型 v2</b></h1>
+    <div class="sub">两个独立界面、一套双主题。所有页面本地双击即可打开，全部可交互（不是静态图）。</div>
   </div>
-  <div class="grp" id="entryGrp">
-    <label>入口</label>
-    <!-- 按钮由底部脚本的 ENTRIES 数组生成：以后新增页面只改那一处 -->
+  <div class="sp"></div>
+  <div class="seg" id="themeSeg">
+    <label>本页主题</label>
+    <button data-th="a">A · 夜航</button>
+    <button data-th="b" class="on">B · 晨光</button>
   </div>
 </header>
 
 <main>
-  <div class="pane theme-a" id="paneA">
-    <div class="ph">
-      <b>A · 夜航控制台</b><span class="p">深色 / 远距离 / 夜间档</span>
-      <span class="dims" id="dimsA">1920×1080</span>
-      <a href="app.html?theme=a" target="_blank">全屏打开 ↗</a>
+  <section class="card">
+    <div class="card-hd">
+      <h2>作业屏</h2>
+      <span class="file">app.html</span>
+      <span class="badge" id="badgeA">1920×1080 · 触屏</span>
     </div>
-    <div class="stage"><iframe id="fA" title="方案A"></iframe></div>
-  </div>
-  <div class="pane theme-b" id="paneB">
-    <div class="ph">
-      <b>B · 晨光大卡片</b><span class="p">浅色 / 强光环境 / 大字号</span>
-      <span class="dims" id="dimsB">1920×1080</span>
-      <a href="app.html?theme=b" target="_blank">全屏打开 ↗</a>
+    <div class="card-bd">
+      <div class="desc">
+        主界面（桌台 / 菜品两模式 + 设置面板）已定稿；本轮补的是<b>屏账号登录</b>与<b>首次初始化向导</b>。
+        登录页与向导自带角落主题开关，不需要进顶栏。
+      </div>
+      <div class="links" id="linksApp"></div>
+      <div class="note">
+        <b>怎么走一遍：</b>桌面 → 右上角「换人」进登录页；未初始化时登录卡底部出现【初始化配置】，
+        点进去是五步向导（语言 → 门店 → 数据库 → 营业日 → 管理员），走完回到登录页。
+        演示锁定：PIN 连输 5 次 <b>0000</b>，第 5 次整屏锁定 15 分钟并倒计时。
+      </div>
     </div>
-    <div class="stage"><iframe id="fB" title="方案B"></iframe></div>
-  </div>
+  </section>
+
+  <section class="card">
+    <div class="card-hd">
+      <h2>管理端</h2>
+      <span class="file">admin.html</span>
+      <span class="badge" id="badgeB">1440×900 · 鼠标</span>
+    </div>
+    <div class="card-bd">
+      <div class="desc">
+        v7.5 重做：<b>终端管理</b>（DeviceKey 由 Master 分配 + 角色/档口/可见工序绑定）、
+        <b>档口管理</b>（反选三字段）、<b>路由矩阵</b>（四态 + 8 项自检）、
+        <b>账号管理</b>（角色分组 + 屏账号 PIN）、<b>已完成查询</b>（营业日 + 关键词 + 只看本机完成）。
+      </div>
+      <div class="links" id="linksAdmin"></div>
+      <div class="note">
+        <b>配置归属（本轮核心）：</b>屏只认领、不自助改业务配置 —— DeviceKey 在管理端【生成】，
+        角色 / 档口 / 可见工序 / 能否划单全部在 Master 侧配；屏上只能改显示偏好（行列 / 字号 / 主题）。
+      </div>
+    </div>
+  </section>
+
+  <section class="card" style="grid-column:1/-1">
+    <div class="card-hd"><h2>双主题怎么切</h2><span class="file">theme-a.css / theme-b.css</span></div>
+    <div class="card-bd">
+      <div class="desc">
+        全站只有一套令牌：<b>theme-a</b>（夜航 · 深色）与 <b>theme-b</b>（晨光 · 亮色）。
+        切换只改 <code>&lt;html data-theme="a|b"&gt;</code>，不换 CSS 文件、不刷新页面。
+      </div>
+      <div class="links">
+        <div class="lk"><span class="k">作业屏</span>首页顶栏右侧（设置面板里的「视觉方案」是同一开关）<span class="go">顶栏</span></div>
+        <div class="lk"><span class="k">登录 / 向导</span>内容区右上角，固定「主题 A · 夜航 / B · 晨光」<span class="go">角落</span></div>
+        <div class="lk"><span class="k">管理端</span>顶栏右侧「主题」分段控件<span class="go">顶栏</span></div>
+        <div class="lk"><span class="k">URL</span><code>?theme=a</code> / <code>?theme=b</code>，可深链直达任一主题<span class="go">深链</span></div>
+      </div>
+      <div class="note">
+        颜色全部来自令牌（<b>--bg-page / --bg-surface / --text / --brand / --border / --st-* / --b-*</b>），
+        管理端 admin.css 不另造一套色值 —— 所以两屏的卡片、按钮、弹窗、表格圆角与阴影一致。
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer>
-  <span id="footTip">右下角 <b>⚙</b> 打开「显示与布局」面板</span>
-  <span id="footKey"><kbd>←</kbd><kbd>→</kbd> 翻页</span>
-  <span id="footLang"><b>语言</b>切换会立刻暴露所有换行与截断问题，可配合面板里的「溢出审计」逐处核对</span>
-  <span id="footNav"></span>
+  <span>PRD 依据：KDS-10 §13.11 登录 / §13.12 初始化向导 · KDS-06 §5.1 配置归属 · KDS-07 §9.2 TerminalConfig / §9.9 Station · KDS-08 §10.5.5 Completed · KDS-03 §2.11 路由自检与矩阵</span>
+  <span class="sp"></span>
+  <span class="dims" id="cls"></span>
 </footer>
 
 <script>
-/* ============================================================
-   入口清单 —— 以后新增页面 / 新视图，只改这一个数组
-   ------------------------------------------------------------
-   id    : 传给 app.html 的 ?view= 参数值（app.html 里必须存在同名视图）
-   label : 顶部入口按钮文案
-   sep   : 在这一项之前插一道竖线（用于把「流程页」和「数据视图」分开）
-   tip   : 底部说明，写清这一屏要验证什么
-   paged : 这一屏是否有分页 —— 决定要不要提示 ← → 翻页（登录这类无分页的屏必须置 false）
-   ============================================================ */
-const ENTRIES = [
-  { id:'table', label:'桌台', paged:true,
-    tip:'A-02 桌台模式（默认）：一条桌台关联 = 一张卡，卡头是桌号大字 + 菜品统计（剩余/总数）+ 人数 + 等待时长 + 整单备注。右下角 <b>⚙</b> 打开面板调 <b>列数 · 行数 · 字号缩放 · 语言 · 主题</b>，实时生效' },
-  { id:'single', label:'菜品', paged:true,
-    tip:'A-03/A-04 菜品模式：按菜名归集，合并卡标题 = 菜名、左上角是跨桌的桌号标签（<code>A05+B02</code>），右上角「明细」弹出按等待时长排序的明细（可逐条部分划）。模式内两个开关：<b>拆成单份</b>（一卡一条明细）/ <b>不同订单合并</b>（跨桌同名合并）' },
-
-  { id:'login', label:'登录', sep:true, paged:false,
-    tip:'登录态会收起顶栏全部业务入口（视图切换 / 筛选 / 搜索 / 操作员 / 划单），只留<b>品牌块与时钟</b> —— 未登录却显示「张师傅」是自相矛盾；面板入口也在收起范围内，所以这一屏没有 ⚙' },
-  { id:'settings', label:'设置', paged:false,
-    tip:'A-12 屏端设置：<b>行列数给建议值但绝不自动改值</b>；字号 S/M/L 三档<b>并排小样预览</b>；本页是作业屏<b>唯一允许滚动</b>的页（配 ▲▼）；数据库区切到「普通屏」会整组消失；「搜索回车划整桌」旁有红字警示' },
-
-  /* —— 以下四个是管理端（桌面鼠标，1440×900），跑在 admin.html —— */
-  { id:'dash', label:'看板', file:'admin.html', w:1440, h:900, sep:true, paged:false,
-    tip:'B-03 概览看板：5 个 KPI（含<b>报损数</b>）+ 折线 + 横向条形（<b>不做饼图</b>）+ 时间控件「今天 / 最近5日 / 最近7日 / 最近30日」+ 常驻异常提醒区；排行榜含饮品酒水，右侧「酒水 TOP」子榜可开关对照' },
-  { id:'report', label:'日报', file:'admin.html', w:1440, h:900, paged:false,
-    tip:'B-04 日报：<b>损耗总览＝退菜＋报损</b>合并成一张卡并写明公式 —— 分两处会让店长以为「退菜不算损耗」' },
-  { id:'health', label:'体检', file:'admin.html', w:1440, h:900, paged:false,
-    tip:'B-18 健康检查：路由 10 / 打印 7 / 语言 9 / 数据库 4 共 30 项，每项带【去修复】，Error 阻断保存、Warn 仅提示；下方 B-19 路由矩阵四态 <b>● ◐ ○ ●!</b> 与自检共用同一解析器' },
-  { id:'wizard', label:'向导', file:'admin.html', w:1440, h:900, paged:false,
-    tip:'B-02 初始化向导：五步 + 时区只读 + 门店编码创建后不可改 + 业态<b>仅预设默认值</b> + 跳过后补 + 重入提示条；最后一步是建库 / 迁移 / 种子三条进度' },
+/* 入口清单：加页面只改这一处。带 theme 的链接统一由 QA(th) 生成，
+   免得「有的入口忘记带主题」这种低级不一致。 */
+const QA = (file, params) => file + '?' + new URLSearchParams(params).toString();
+const APP_LINKS = [
+  ['桌面',       '作业屏主界面（桌台模式）',            th => QA('app.html', {view:'table', theme:th})],
+  ['桌面',       '菜品模式（合并形态，可刀切形态）',    th => QA('app.html', {view:'single', theme:th})],
+  ['登录',       '屏账号 + PIN（未初始化：有初始化入口）', th => QA('app.html', {view:'login', theme:th})],
+  ['登录',       '已初始化态（只显示登录框）',          th => QA('app.html', {view:'login', init:'done', theme:th})],
+  ['向导',       '首次初始化五步',                      th => QA('app.html', {view:'wizard', theme:th})],
+  ['设置',       '显示与布局面板',                      th => QA('app.html', {view:'settings', theme:th})],
+];
+const ADM_LINKS = [
+  ['登录',  '管理员登录（未初始化：有初始化入口）', th => QA('admin.html', {view:'login', theme:th})],
+  ['核心',  '终端管理 · DeviceKey 分配 + 档口/工序/角色', th => QA('admin.html', {view:'terminals', theme:th})],
+  ['配置',  '档口管理 · 反选三字段',                    th => QA('admin.html', {view:'stations', theme:th})],
+  ['诊断',  '路由矩阵 + 8 项自检',                      th => QA('admin.html', {view:'routing', theme:th})],
+  ['账号',  '账号管理 · 角色分组 + 屏账号',             th => QA('admin.html', {view:'accounts', theme:th})],
+  ['查询',  '已完成查询 · 营业日 / 关键词 / 只看本机',  th => QA('admin.html', {view:'completed', theme:th})],
+  ['向导',  '首次初始化五步（与管理端同款）',           th => QA('admin.html', {view:'wizard', theme:th})],
 ];
 
-const S = { lang:'zh', view:'table' };
-const fA = document.getElementById('fA'), fB = document.getElementById('fB');
-const entryGrp = document.getElementById('entryGrp');
+const S = { theme:'b' };
 
-/* 入口可能落在不同文件：作业屏走 app.html（默认），管理端走 admin.html。
-   管理端的 view 参数必须显式带上（它的默认视图是 dash，不是 table）。 */
-function src(theme){
-  const e = entry();
-  const p = new URLSearchParams({theme});
-  if(S.lang !== 'zh') p.set('lang', S.lang);
-  if(e.file === 'admin.html'){
-    p.set('view', e.id);
-    /* 管理端要区分鼠标/触控两套密度：这里是「预览容器」，按当前设备的指针类型透传，
-       免得在触摸一体机上打开比稿页、却看到一屏子 28px 的小按钮而误判「管理端没法摸」 */
-    if(window.matchMedia && window.matchMedia('(pointer:coarse)').matches) p.set('input','touch');
-  }
-  else if(S.view !== 'table') p.set('view', S.view);
-  return (e.file || 'app.html') + '?' + p.toString();
-}
-/* 当前入口配置：入口按钮高亮、底部文案、翻页提示都从这里取 */
-function entry(){ return ENTRIES.find(e=>e.id===S.view) || ENTRIES[0]; }
-
-function syncEntries(){
-  entryGrp.querySelectorAll('[data-view]').forEach(b=>
-    b.classList.toggle('on', b.dataset.view===S.view));
-  const e = entry();
-  document.getElementById('footTip').innerHTML = e.tip;
-  /* 登录页没有卡片网格，翻页提示留着就是误导，跟着入口收起。
-     但「语言会暴露换行问题」这条要留 —— 登录页的六语言文案（请输入工号与 PIN 码）
-     长度差异比列表页还大，恰恰是最该用语言切换压测的一屏。 */
-  document.getElementById('footKey').hidden = !e.paged;
-  /* 两个预览框的设计尺寸跟着入口变：管理端是 1440×900，不能按作业屏的 1920×1080 出图 */
-  const dims = `${e.w||1920}×${e.h||1080}`;
-  ['dimsA','dimsB'].forEach(id=>{ const n=document.getElementById(id); if(n) n.textContent = dims; });
-  /* 顶栏徽标也跟着入口变：作业屏是触控 1920×1080，管理端是鼠标/触控 1440×900，
-     写死「1920×1080 等比预览」会让人以为管理端字太小是压缩出来的 */
-  document.getElementById('hdrTag').textContent = e.file === 'admin.html'
-    ? '管理端 · ' + dims : dims + ' 等比预览';
-  /* 快捷键范围由入口数量派生，加页面时不用回来改这里的数字 */
-  document.getElementById('footNav').innerHTML = `<kbd>1</kbd>–<kbd>${ENTRIES.length}</kbd> 切换入口`;
-  document.title = `KDS v2 · ${e.label} · 满铺自适应原型比稿`;
-  writeHash();
-}
-
-function load(){
-  fA.src = src('a');
-  fB.src = src('b');
-  document.querySelectorAll('.ph a').forEach(a=>{
-    const th = a.closest('.pane').id.endsWith('A') ? 'a' : 'b';
-    a.href = src(th);
-  });
-  syncEntries();
-  /* 换入口可能换文件、换设计尺寸，缩放必须跟着重算 */
-  requestAnimationFrame(fit);
-}
-
-/* 把当前入口写进 URL：比稿时可以直接把「语言 + 入口」的链接发给别人 */
-function writeHash(){
-  const q = new URLSearchParams({lang:S.lang, view:S.view}).toString();
-  try { history.replaceState(null,'','#'+q); }
-  catch(err) { location.hash = q; }   // file:// 下 replaceState 可能被拦
-}
-function readHash(){
-  const h = new URLSearchParams(location.hash.slice(1));
-  const lang = h.get('lang'), view = h.get('view');
-  if(lang && LANGS.includes(lang)) S.lang = lang;
-  if(view && ENTRIES.some(e=>e.id===view)) S.view = view;
-}
-/* 缩放基准取「当前入口的设计尺寸」，不是写死的 1920×1080 */
-function fit(){
-  const e = entry(), W = e.w || 1920, H = e.h || 1080;
-  document.querySelectorAll('.stage').forEach(st=>{
-    const f = st.querySelector('iframe');
-    f.style.width  = W + 'px';
-    f.style.height = H + 'px';
-    const k = Math.min(st.clientWidth/W, st.clientHeight/H);
-    f.style.transform = 'scale('+k+')';
-    f.style.left = ((st.clientWidth  - W*k)/2) + 'px';
-    f.style.top  = ((st.clientHeight - H*k)/2) + 'px';
-  });
-}
-const LANGS = [...document.querySelectorAll('[data-lang]')].map(b=>b.dataset.lang);
-
-/* 入口按钮由 ENTRIES 生成 —— 新增页面时这里不用动 */
-ENTRIES.forEach(e=>{
-  if(e.sep){ const s=document.createElement('span'); s.className='sep'; entryGrp.appendChild(s); }
-  const b = document.createElement('button');
-  b.dataset.view = e.id;
-  b.textContent = e.label;
-  b.title = e.label + '（' + e.id + '）';
-  b.onclick = ()=>{ S.view = e.id; load(); };
-  entryGrp.appendChild(b);
-});
-
-document.querySelectorAll('[data-lang]').forEach(b=>{
-  b.onclick = ()=>{
-    document.querySelectorAll('[data-lang]').forEach(x=>x.classList.remove('on'));
-    b.classList.add('on'); S.lang = b.dataset.lang; load();
+function renderLinks(){
+  const mk = (host, list) => {
+    host.innerHTML = list.map(([k, t, href]) =>
+      `<a class="lk" href="${href(S.theme)}"><span class="k">${k}</span><span>${t}</span><span class="go">打开 ↗</span></a>`
+    ).join('');
   };
+  mk(document.getElementById('linksApp'), APP_LINKS);
+  mk(document.getElementById('linksAdmin'), ADM_LINKS);
+  document.documentElement.dataset.theme = S.theme;
+  document.querySelectorAll('#themeSeg button').forEach(b =>
+    b.classList.toggle('on', b.dataset.th === S.theme));
+}
+
+/* 本页主题：?theme= 优先，其次记住上次（原型里用 hash 而不是 localStorage，
+   免得和 app.html 的偏好键互相干扰）。 */
+(function boot(){
+  const q = new URLSearchParams(location.search);
+  const th = q.get('theme');
+  if(th === 'a' || th === 'b') S.theme = th;
+  else if(location.hash === '#theme=a') S.theme = 'a';
+  renderLinks();
+  document.getElementById('cls').textContent = `${innerWidth}×${innerHeight}`;
+})();
+
+document.querySelectorAll('#themeSeg button').forEach(b => {
+  b.onclick = () => { S.theme = b.dataset.th; history.replaceState(null,'','#theme='+S.theme); renderLinks(); };
 });
-
-/* 数字键 1–4 直接切入口：比稿时来回切四个入口，比点按钮快 */
-document.addEventListener('keydown', ev=>{
-  if(ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  /* 0 键 = 第 10 个入口：入口超过 9 个时，不能让最后一个没有快捷键 */
-  const i = ev.key === '0' ? 9 : Number(ev.key) - 1;
-  if(Number.isInteger(i) && i>=0 && i<ENTRIES.length){ S.view = ENTRIES[i].id; load(); }
-});
-
-/* 恢复上次入口：先按 URL 的 hash，再刷新按钮高亮 */
-readHash();
-document.querySelectorAll('[data-lang]').forEach(x=>x.classList.toggle('on', x.dataset.lang===S.lang));
-
-window.addEventListener('resize', fit);
-load();
-new ResizeObserver(fit).observe(document.querySelector('main'));
-setTimeout(fit, 60);
+addEventListener('resize', () => { document.getElementById('cls').textContent = `${innerWidth}×${innerHeight}`; });
 </script>
 </body>
 </html>
