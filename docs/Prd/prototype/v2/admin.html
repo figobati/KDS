@@ -11,8 +11,9 @@
        accounts   账号管理（角色分组 + 屏账号）            PRD 10 §13.11.10/§13.11.11
        completed  已完成查询（营业日/关键词/只看本机）     PRD 08 §10.5.5
      主题：<html data-theme="a|b">，令牌全站共用 theme-a/b，本页不定义任何颜色。
-     文案：管理端仅简体中文（原型范围，未接 6 语言词典）；向导第 1 步的语言选项是
-           「配置值」示意，不切换管理端自身文案。
+     文案：6 语言词典（zh / yue / en / de / ru / ar，与作业屏同口径），渲染走 t('key')，
+           缺译回退 zh；ar 时 <html dir="rtl"> 整体镜像。语言选择存 localStorage，
+           首次进入按浏览器语言；深链 ?lang= 可覆盖（zh-TW / zh-Hant 落 yue）。
      ========================================================================== -->
 <html lang="zh-CN" dir="ltr" data-theme="a">
 <head>
@@ -39,12 +40,950 @@
    数据全在内存：原型不连库、不落 localStorage 的配置（PRD 06 §5.1 明确禁止把
    业务配置存本地）。所以「刷新即还原」是刻意的，不是没做完。
    ============================================================================ */
-const ROLE_CN = { Prep:'切配', Cook:'制作', Expo:'传菜' };
-const STAGE_CN = { Prep:'待切配', Cook:'待制作', Expo:'待传菜' };
+const ROLE_KEY  = { Prep:'rPrep', Cook:'rCook', Expo:'rExpo' };
+const STAGE_KEY = { Prep:'stPrep', Cook:'stCook', Expo:'stExpo' };
 const ALL_STAGES = ['Prep','Cook','Expo'];
 
+/* ============================================================================
+   0.0 多语言词典（与作业屏 app.html 同口径：zh / yue / en / de / ru / ar）
+   ----------------------------------------------------------------------------
+   1) 键用稳定 id（nav_term 之类），值按语言分表；渲染一律走 t('key')。
+   2) 缺译回退 zh，绝不把 key 或空白漏到界面上（作业屏同款底线）——
+      所以 zh 表必须覆盖代码里出现的每个键，缺 zh 视为 bug。
+   3) 繁体内部 key 沿用 'yue'（历史包袱，与作业屏一致），对外 tag 是 zh-TW。
+   4) 演示数据（菜名/档口名/屏名/人名）不是文案而是数据，走 dn() 翻译；
+      「文案」与「数据」分开，避免词典里混进一次性测试数据。
+   ============================================================================ */
+const LANG_META = {
+  zh :{tag:'zh-CN', dir:'ltr', name:'简体中文'},
+  yue:{tag:'zh-TW', dir:'ltr', name:'繁體中文'},
+  en :{tag:'en',    dir:'ltr', name:'English'},
+  de :{tag:'de',    dir:'ltr', name:'Deutsch'},
+  ru :{tag:'ru',    dir:'ltr', name:'Русский'},
+  ar :{tag:'ar',    dir:'rtl', name:'العربية'}
+};
+const LANG_ORDER = ['zh','yue','en','de','ru','ar'];
+const LANG_SHORT = {zh:'简体中文', yue:'繁體中文', en:'English', de:'Deutsch', ru:'Русский', ar:'العربية'};
+const LANG_KEY = 'kds.admin.lang';
+
+const L = {
+  zh:{
+    /* 外壳 */
+    brand:'KDS 管理端', env:'原型 · 数据不落库', themeLbl:'主题', themeA:'A 夜航', themeB:'B 晨光',
+    langLbl:'语言', logout:'退出', protoVer:'v1.0.0 · 原型',
+    roleOwner:'店长', roleManager:'值班经理', roleViewer:'老板看数', roleOperator:'操作员', roleCross:'跨角色',
+    rPrep:'切配', rCook:'制作', rExpo:'传菜', stPrep:'待切配', stCook:'待制作', stExpo:'待传菜',
+    cfgOnlyOwner:'配置（只有 Owner 能改）', opsGrp:'运营',
+    navTerminals:'终端管理', navStations:'档口管理', navRouting:'路由矩阵', navAccounts:'账号管理', navCompleted:'已完成查询',
+    navFoot:'配置全部落在 Master 的 <b>TerminalConfig</b> / <b>Station</b>，<br>终端只持只读缓存（06 §5.1）。',
+    save:'保存', cancel:'取消', close:'关闭', edit:'编辑', enable:'启用', disable:'停用',
+    stOn:'启用', stOff:'停用', screensN1:'{n} 块',
+    /* 登录 */
+    lgTitle:'KDS 厨房显示系统', lgSub:'管理端 · ', account:'账号', password:'密码',
+    userPh:'管理员账号', passPh:'密码', remember:'记住账号（不记密码）', loginBtn:'登 录',
+    initLead:'首次安装请点【初始化配置】', initNote:'原型：admin / 任意 6 位密码可登录；密码输 0000 演示失败',
+    initBtn:'初始化配置', errCred:'账号或密码错误',
+    toastLogout:'已退出登录（管理会话不做无感，下次需重新登录）', toastLoginOk:'登录成功 · {who}（{role}）',
+    /* 初始化向导 */
+    wzKicker:'首次初始化', wzTitle:'首次初始化配置',
+    wzLead:'首次启动先配置后登录；中断重入：第 3 步完成前退出不落盘，下次仍从第 1 步开始。',
+    wzBack:'返回登录', wzPrev:'上一步', wzNext:'下一步', wzFinish:'完成初始化', wzStepOf:'第 {n} / 5 步',
+    wzS1:'语言与地区', wzS2:'门店信息', wzS3:'数据库', wzS4:'营业日与餐段', wzS5:'创建管理员',
+    wzLang:'界面语言', wzLangNote:'选择后管理端界面立即切换；作业屏的语言在每块屏自己的设置里选。', wzTz:'时区',
+    wzTzNote:'固定取本机时区、只读 —— 时区配错会让所有时间戳错位且极难发现。',
+    wzCode:'门店编码', wzCodeNote:'创建后不可改（终端编码前缀与库名依赖它）。', wzName:'门店名称', wzBiz:'业态',
+    bizFull:'正餐', bizFast:'快餐', bizHotpot:'火锅', bizDrink:'饮品', wzBizNote:'业态只影响默认超时与餐段预设，之后都能改。',
+    wzDb:'数据库类型', dbSqlite:'SQLite（推荐 · 零配置）', dbMssql:'SQL Server（2012+）',
+    wzDataDir:'数据目录', wzDiskFree:'磁盘可用', wzDiskNote:'（低于 2 GB 阻止安装）',
+    wzServer:'服务器', wzDbName:'数据库名', wzTest:'检测连接', wzTested:'12 项检测通过', wzUntested:'未检测',
+    wzTest1:'实例可达 · 版本 15.0.4322', wzTest2:'排序规则 Chinese_PRC_CI_AS', wzTest3:'恢复模式 SIMPLE', wzTest4:'磁盘剩余 42.6 GB',
+    wzTestWarn:'WARN：TCP 1433 已开放，建议改用实例端口',
+    wzNoSwitch:'运行中不能换库：切库需停服并用 <b>Kds.DbSetup.exe</b>（13.10）。',
+    wzDayStart:'营业日边界', wzDayNote:'夜宵店请改（跨零点营业）—— 配错会让所有报表口径错位。',
+    wzTimeout:'超时阈值（秒）', wzTimeoutNote:'默认 1200 秒（20 分钟），快餐建议 300–600。', wzMeals:'餐段',
+    meal1:'早餐 06:00–10:30', meal2:'午餐 10:30–14:00', meal3:'晚餐 17:00–21:00', meal4:'夜宵 21:00–02:00',
+    wzMealNote:'餐段可为空（只按营业日统计）。',
+    wzDisp:'显示名', wzPwd:'密码', wzPwd2:'确认密码',
+    wzPwdNote:'至少 8 位，含字母与数字；禁止 <b>admin/123456</b> 这类默认弱口令（13.11.8）。',
+    wzAck:'我已记录该密码（无法找回，只能本机重置）',
+    errCodeName:'请填门店编码与名称', errTest:'SQL Server 分支必须先跑完 12 项检测',
+    errPwdWeak:'密码需 ≥ 8 位且同时含字母与数字', errPwdDiff:'两次输入的密码不一致', errAck:'请勾选「我已记录该密码」',
+    toastTestOk:'连接检测通过（12 项）', toastWzDone:'初始化完成：建库 / 迁移 / 写入管理员，请登录',
+    /* 终端管理 */
+    termTitle:'终端管理',
+    termSub:'一块屏一条记录。<b>DeviceKey 由 Master 分配</b>，角色 / 档口 / 可见工序 / 能否划单都在这里配 —— 屏只认领、不自助改业务配置（06 §5.1.2）。',
+    selfCheckBtn:'路由自检', newTerm:'+ 新建屏',
+    termOrderTip:'新建一块屏的顺序是固定的：<b>① 生成 DeviceKey → ② 挂档口 → ③ 定角色与可见工序 → ④ 屏登录凭 DeviceKey 拉配置</b>。反过来（屏自己声明是切配屏）不做 —— 角色由 Master 指定，终端不得自封。',
+    online:'在线', offline:'离线', termDisabled:'已停用', composite:'综合屏',
+    dkUnassigned:'未分配 · 屏无法认领配置', gen:'生成', reset:'重置',
+    roleLbl:'角色 Role', roleCrossOpt:'跨角色（综合屏）', roleBad:'角色与档口角色不一致 → 会收到错误阶段的品项',
+    visStages:'可见工序 VisibleStages', visStagesNote:'留空 = 按角色推导；手动扩只加不减，屏上无入口。',
+    bindStations:'绑定档口 StationIds', noStationWarn:'非综合屏必须绑定 ≥1 个档口，否则永远无数据',
+    cols:'每行列数', rows:'每列行数', font:'字号', screenTheme:'屏主题',
+    allowBump:'允许划单', screenAcc:'屏账号', pinSet:'PIN 已设', pinUnset:'未设 PIN', notCreated:'未创建',
+    createAcc:'为本屏创建账号',
+    ntTitle:'新建屏', flow1:'① 生成 DeviceKey', flow2:'② 挂档口', flow3:'③ 定角色/工序', flow4:'④ 保存',
+    ntCode:'终端编码', ntName:'屏幕名称', ntDkEmpty:'尚未分配 —— 点右侧按钮由 Master 生成',
+    ntType:'屏类型', typeStation:'档口屏', compRoleEmpty:'综合屏角色为空（跨角色）',
+    ntStagesNote:'默认按角色推导：切配屏 = 待切配，制作屏 = 待制作，传菜屏 = 待传菜；可手动扩。', savePush:'保存并下发',
+    toastDkAssigned:'DeviceKey 已分配：{k}（屏下次登录凭它拉配置）',
+    toastTermOn:'{n} 已启用', toastTermOff:'{n} 已停用（该终端所有会话失效）',
+    saveRejected:'保存被拒：{msg}', badRole:'非综合屏必须指定角色', badStation:'非综合屏必须绑定 ≥1 个档口',
+    badRoleMismatch:'角色与档口角色不一致（会被推错阶段的品项）', badDk:'尚未分配 DeviceKey',
+    toastSaved:'已保存并下发：ConfigVersion → {v}，屏收到 ConfigChanged 后重载',
+    toastDkGen:'DeviceKey 已生成（由 Master 分配）',
+    ntBadCode:'编码与名称必填', ntBadDk:'先点【生成】拿 DeviceKey', ntBadRole:'选角色', ntBadStation:'绑 ≥1 个档口',
+    toastScreenCreated:'屏已创建：等它用 DeviceKey 登录后即拉取本配置',
+    /* 档口管理 */
+    stTitle:'档口管理',
+    stSub:'三个反选字段决定「哪些品项落到这里」。口径 D1：<b>(类型命中 AND NOT 黑名单) OR (类型未命中 AND 白名单)</b> —— 黑名单优先。',
+    viewMatrix:'查看路由矩阵', newStation:'+ 新建档口',
+    thStation:'档口', thRole:'角色', thSort:'排序', thScreens:'绑定屏', thMatches:'命中品项', thRule:'反选规则', thStatus:'状态',
+    screensN:'{n} 块', typeLbl:'类型：', emptyLbl:'（空）', blacklist:'黑名单：', whitelist:'白名单：',
+    drTitle:'编辑档口 · {n}', nameLbl:'名称', sortLbl:'排序', enabledLbl:'启用',
+    partRoute:'参与路由匹配', offRoute:'停用后不参与路由，进行中订单仍按快照走', enableStationAria:'启用档口',
+    f1:'① 类型纳入 IncludeTypeIds（推荐）', f1Note:'为空 = 不纳入任何类型（不是"全部"）。',
+    f2:'② 单品黑名单 ExcludeItemIds', f2Note:'类型命中也剔除 —— 例如「热菜全部进这里，但这道菜太费工」。黑名单优先于白名单。',
+    f3:'③ 单品白名单 IncludeItemIds', f3Note:'仅当类型未命中时生效（类型已命中的品项不靠白名单进来）。',
+    preview:'匹配预览', sameResolver:'与路由矩阵同一解析器', hitN:'命中 {n} / {m} 项', hasScreen:'有屏承接',
+    noScreenLbl:'无屏承接 → 漏单', noMatchNow:'当前规则下不命中任何品项',
+    toastStSavedWarn:'已保存，但「{n}」没有屏承接（STATION_NO_SCREEN · 致命）',
+    toastStSaved:'已保存并下发；进行中订单仍按 StagePathSnapshot 走', toastStNew:'已新建档口，请补齐反选规则',
+    /* 路由矩阵 + 自检 */
+    rtTitle:'路由矩阵 + 自检',
+    rtSub:'品项 × 档口一张表看完（换菜单后复核、漏单时第一诊断工具）。四态与下面 8 项自检共用同一个解析器 —— 不允许两套实现。',
+    runCheck:'立即自检', exportCsv:'导出 CSV', matrixTitle:'全品项路由总表', matrixHint:'行=品项，列=档口（按角色）',
+    searchPh:'搜索品项 / 类型', onlyAbnormal:'只看异常', noItems:'没有匹配的品项',
+    thItem:'品项', thType:'类型', thAbnormal:'异常', abnMulti:'{s}多档口', abnNoScreen:'档口无屏',
+    lgOn:'命中且生效', lgSkip:'命中但阶段不在路径（实际收不到）', lgNone:'未命中',
+    lgNoScreen:'命中生效但档口无可用屏（漏单）',
+    checksTitle:'路由自检（8 项）', checksBad:'{n} 项待处理', checksAll:'全部通过',
+    chkPass:'通过', chkFatal:'致命', chkHigh:'高', chkMid:'中/低', fixIt:'去修复',
+    chkTip:'保存档口 / 终端配置时自动跑一次；<b>STATION_NO_SCREEN</b> 与 <b>MULTI_STATION_SAME_STAGE</b> 属致命，必须阻断或有明确风险确认（06 §5.1）。',
+    cNoScreen:'{n} 档口没有绑定任何启用屏', cNoScreenOk:'全部启用档口都有屏承接', fixBindTerms:'去终端管理绑定',
+    cStage:'{s} 阶段在本店无任何档口承接', cStageOk:'三个工序均有档口承接', fixNewStation:'去档口管理新建',
+    cRole:'{s} 角色没有启用中的屏', cRoleOk:'每个角色都有屏', fixTerms:'去终端管理',
+    cMulti:'{item} · {stage}命中 {n} 个档口（{names}）', cMultiMore:'…共 {n} 处', cMultiOk:'同阶段未出现多档口命中',
+    fixTighten:'去档口管理收紧类型/黑名单', cMismatch:'{term}（{role}）绑定了 {list}', cMismatchOk:'终端角色与档口角色一致',
+    fixTermRole:'去终端管理改角色/档口', cNoStation:'{names} 未绑定任何档口（该屏永远无数据）',
+    cNoStationOk:'非综合屏均已绑定档口', cDisabled:'{names}（已停用）仍绑着唯一屏的档口', cDisabledOk:'停用屏未造成档口无屏',
+    fixEnableUnbind:'启用或解绑', cAuto:'存在 {n} 个自动创建桌台，需补录桌台资料', cAutoOk:'无自动创建桌台',
+    fixTables:'去桌台管理补录',
+    toastCheckBad:'自检完成：{n} 项待处理（致命项必须阻断保存）', toastCheckOk:'自检完成：全部通过',
+    toastCsv:'已导出 CSV（原型示意）：当前筛选条件下 {n} 行 × {m} 列',
+    /* 账号管理 */
+    accTitle:'账号管理',
+    accSub:'按角色分组、表单随角色变（13.11.10）：管理账号 1~5 个；屏账号每屏 1 个，账号名预填 = 终端编码小写。POS 同步只同步身份、不同步密码（13.11.11）。',
+    syncPos:'从 POS 同步员工', newAdmin:'+ 新建管理账号',
+    grpOwner:'Owner · 店长', grpOwnerHint:'全部配置 / 账号 / 数据库',
+    grpManager:'Manager · 值班经理', grpManagerHint:'报表 / 撤销 / 报损，不改配置',
+    grpViewer:'Viewer · 老板看数', grpViewerHint:'只读报表与看板',
+    grpOps:'屏账号 · Operator', grpOpsHint:'只能划单 + 撤自己，拿不到管理端能力',
+    adjusted:'已手工调整', pinBtn:'PIN', changePin:'换 PIN', resetPwd:'重置密码',
+    accTip:'防呆：停用 <b>最后一个 Owner</b> 会被拒绝（"至少保留一个店长账号"）；停用账号 / 改密码 / 改角色 / 重置 DeviceKey 都会<b>立即撤销该账号或该终端的全部会话</b>（13.11.4）。',
+    toastLastOwner:'拒绝：至少保留一个店长（Owner）账号',
+    toastAccOn:'{u} 已启用', toastAccOff:'{u} 已停用，该账号所有会话立即失效',
+    toastPinOp:'{u}：已生成临时 PIN（首登强制修改）', toastPwdAdm:'{u}：临时密码已生成，首登强制修改',
+    toastSync:'已从 POS 同步 2 名员工（只同步身份，不同步密码；本地手工调整的保留标记）',
+    toastNewAcc:'新建管理账号：表单随角色变（Owner 必填数据库权限确认，Manager/Viewer 不显示该段）',
+    toastAccCreated:'已为 {n} 创建屏账号 {u}（预填 = 终端编码小写），请设置 PIN',
+    /* 已完成查询 */
+    cpTitle:'已完成查询',
+    cpSub:'按营业日查询终态条目（正常完成 / 退菜 / 跨日清理）。分页大小按窗口高度算（当前每页 <b>{n}</b> 条），不是固定 50 —— 服务端仅兜底上限 200（08 §10.5.5）。',
+    cpDate:'营业日', cpKw:'桌号 / 菜名', cpKwPh:'A05 / 宫保鸡丁', cpMine:'只看本机完成', totalN:'共 {n} 条',
+    thNo:'#', thTable:'桌号', thDish:'菜品', thDone:'完成 / 总数', thMark:'终态', thTime:'完成时刻', thOp:'操作人', thTerm:'终端',
+    cpEmpty:'该营业日没有匹配的条目', pgInfo:'第 {a} / {b} 页 · 每页 {n} 条（按窗口高度）',
+    prevPage:'上一页', nextPage:'下一页', mkDone:'正常完成', mkCancel:'退菜', mkClosed:'跨日清理',
+    toastCsvAll:'已导出 CSV（全量，不受分页限制）'
+  },
+  en:{
+    brand:'KDS Admin', env:'Prototype · data not persisted', themeLbl:'Theme', themeA:'A Night', themeB:'B Daylight',
+    langLbl:'Language', logout:'Log out', protoVer:'v1.0.0 · prototype',
+    roleOwner:'Owner', roleManager:'Manager', roleViewer:'Viewer', roleOperator:'Operator', roleCross:'Cross-role',
+    rPrep:'Prep', rCook:'Cook', rExpo:'Expo', stPrep:'To prep', stCook:'To cook', stExpo:'To serve',
+    cfgOnlyOwner:'Configuration (Owner only)', opsGrp:'Operations',
+    navTerminals:'Terminals', navStations:'Stations', navRouting:'Routing matrix', navAccounts:'Accounts', navCompleted:'Completed',
+    navFoot:'All configuration lives in Master\'s <b>TerminalConfig</b> / <b>Station</b>;<br>terminals only hold a read-only cache (06 §5.1).',
+    save:'Save', cancel:'Cancel', close:'Close', edit:'Edit', enable:'Enable', disable:'Disable',
+    stOn:'Enabled', stOff:'Disabled', screensN1:'{n} screen',
+    lgTitle:'KDS Kitchen Display', lgSub:'Admin · ', account:'Account', password:'Password',
+    userPh:'Administrator account', passPh:'Password', remember:'Remember account (not password)', loginBtn:'Sign in',
+    initLead:'First installation: use [Set up]', initNote:'Prototype: admin / any 6-character password; type 0000 to see a failure',
+    initBtn:'Set up', errCred:'Incorrect account or password',
+    toastLogout:'Signed out (admin sessions are not persistent; sign in again next time)',
+    toastLoginOk:'Signed in · {who} ({role})',
+    wzKicker:'First run', wzTitle:'First-time setup',
+    wzLead:'Configure before signing in. Resume rule: leaving before step 3 finishes saves nothing, so the next launch restarts at step 1.',
+    wzBack:'Back to sign-in', wzPrev:'Back', wzNext:'Next', wzFinish:'Finish setup', wzStepOf:'Step {n} of 5',
+    wzS1:'Language & region', wzS2:'Store', wzS3:'Database', wzS4:'Business day & meals', wzS5:'Administrator',
+    wzLang:'Interface language', wzLangNote:'The admin UI switches immediately; each work screen picks its own language in its settings.', wzTz:'Time zone',
+    wzTzNote:'Always the local time zone, read-only — a wrong zone shifts every timestamp and is very hard to spot.',
+    wzCode:'Store code', wzCodeNote:'Cannot be changed after creation (terminal code prefix and database name depend on it).',
+    wzName:'Store name', wzBiz:'Business type',
+    bizFull:'Full service', bizFast:'Fast food', bizHotpot:'Hot pot', bizDrink:'Beverages',
+    wzBizNote:'Business type only sets default timeout and meal presets; both can be changed later.',
+    wzDb:'Database type', dbSqlite:'SQLite (recommended · zero config)', dbMssql:'SQL Server (2012+)',
+    wzDataDir:'Data directory', wzDiskFree:'Disk free', wzDiskNote:'(below 2 GB blocks installation)',
+    wzServer:'Server', wzDbName:'Database name', wzTest:'Test connection', wzTested:'12 checks passed', wzUntested:'Not tested',
+    wzTest1:'Instance reachable · version 15.0.4322', wzTest2:'Collation Chinese_PRC_CI_AS', wzTest3:'Recovery model SIMPLE',
+    wzTest4:'Disk free 42.6 GB', wzTestWarn:'WARN: TCP 1433 is open, prefer a named instance port',
+    wzNoSwitch:'The database cannot be switched while running: stop the service and use <b>Kds.DbSetup.exe</b> (13.10).',
+    wzDayStart:'Business day start', wzDayNote:'Late-night venues must change this (day crosses midnight) — a wrong value offsets every report.',
+    wzTimeout:'Timeout threshold (seconds)', wzTimeoutNote:'Default 1200 s (20 min); fast food 300–600 is typical.', wzMeals:'Meal periods',
+    meal1:'Breakfast 06:00–10:30', meal2:'Lunch 10:30–14:00', meal3:'Dinner 17:00–21:00', meal4:'Late night 21:00–02:00',
+    wzMealNote:'Meal periods are optional (statistics can use the business day only).',
+    wzDisp:'Display name', wzPwd:'Password', wzPwd2:'Confirm password',
+    wzPwdNote:'At least 8 characters with letters and digits; defaults like <b>admin/123456</b> are rejected (13.11.8).',
+    wzAck:'I have recorded this password (it cannot be recovered, only reset locally)',
+    errCodeName:'Enter store code and name', errTest:'The SQL Server path requires the 12 checks to pass first',
+    errPwdWeak:'Password must be ≥ 8 characters and contain letters and digits',
+    errPwdDiff:'The two passwords do not match', errAck:'Please tick "I have recorded this password"',
+    toastTestOk:'Connection test passed (12 checks)', toastWzDone:'Setup complete: database created, migrated, admin written. Please sign in.',
+    termTitle:'Terminals',
+    termSub:'One record per screen. <b>Master allocates the DeviceKey</b>; role / stations / visible stages / bump rights are all configured here — screens claim config, they never self-assign (06 §5.1.2).',
+    selfCheckBtn:'Routing check', newTerm:'+ New screen',
+    termOrderTip:'The order for a new screen is fixed: <b>① generate DeviceKey → ② attach stations → ③ set role and visible stages → ④ screen signs in with the DeviceKey and pulls config</b>. The reverse (a screen declaring itself a prep screen) is not supported — Master assigns roles.',
+    online:'Online', offline:'Offline', termDisabled:'Disabled', composite:'Composite',
+    dkUnassigned:'Not assigned · screen cannot claim config', gen:'Generate', reset:'Reset',
+    roleLbl:'Role', roleCrossOpt:'Cross-role (composite)', roleBad:'Role differs from station role → items from the wrong stage will arrive',
+    visStages:'Visible stages', visStagesNote:'Empty = derived from role; manual extension only adds, the screen exposes no entry.',
+    bindStations:'Bound stations', noStationWarn:'A non-composite screen must bind at least one station, otherwise it never gets data',
+    cols:'Cards per row', rows:'Rows per column', font:'Font size', screenTheme:'Screen theme',
+    allowBump:'Allow bumping', screenAcc:'Screen account', pinSet:'PIN set', pinUnset:'No PIN', notCreated:'Not created',
+    createAcc:'Create account for this screen',
+    ntTitle:'New screen', flow1:'① Generate DeviceKey', flow2:'② Attach stations', flow3:'③ Role / stages', flow4:'④ Save',
+    ntCode:'Terminal code', ntName:'Screen name', ntDkEmpty:'Not assigned yet — use the button to have Master generate it',
+    ntType:'Screen type', typeStation:'Station screen', compRoleEmpty:'Composite screens have no role (cross-role)',
+    ntStagesNote:'Derived from role by default: prep screen = to prep, cook screen = to cook, pass screen = to serve; can be extended.',
+    savePush:'Save & publish',
+    toastDkAssigned:'DeviceKey assigned: {k} (the screen will pull config with it on next sign-in)',
+    toastTermOn:'{n} enabled', toastTermOff:'{n} disabled (all sessions of this terminal are invalidated)',
+    saveRejected:'Save rejected: {msg}', badRole:'A non-composite screen needs a role',
+    badStation:'A non-composite screen must bind at least one station',
+    badRoleMismatch:'Role differs from station role (items from the wrong stage will be pushed)',
+    badDk:'DeviceKey not assigned yet',
+    toastSaved:'Saved and published: ConfigVersion → {v}; the screen reloads after ConfigChanged',
+    toastDkGen:'DeviceKey generated (allocated by Master)',
+    ntBadCode:'Code and name are required', ntBadDk:'Generate the DeviceKey first', ntBadRole:'Choose a role',
+    ntBadStation:'Bind at least one station',
+    toastScreenCreated:'Screen created: it will pull this config after signing in with its DeviceKey',
+    stTitle:'Stations',
+    stSub:'Three inverted-selection fields decide which items land here. Rule D1: <b>(type hit AND NOT blacklist) OR (type miss AND whitelist)</b> — blacklist wins.',
+    viewMatrix:'View routing matrix', newStation:'+ New station',
+    thStation:'Station', thRole:'Role', thSort:'Order', thScreens:'Screens', thMatches:'Matched items', thRule:'Inverted rule', thStatus:'Status',
+    screensN:'{n} screens', typeLbl:'Types: ', emptyLbl:'(empty)', blacklist:'Blacklist: ', whitelist:'Whitelist: ',
+    drTitle:'Edit station · {n}', nameLbl:'Name', sortLbl:'Order', enabledLbl:'Enabled',
+    partRoute:'Participates in routing', offRoute:'Disabled stations skip routing; running orders still follow their snapshot',
+    enableStationAria:'Enable station',
+    f1:'① Included types (recommended)', f1Note:'Empty = no type is included (this is not "all").',
+    f2:'② Item blacklist', f2Note:'Excluded even when the type hits — e.g. "all hot dishes come here, except this labour-heavy one". Blacklist beats whitelist.',
+    f3:'③ Item whitelist', f3Note:'Only applies when the type misses (items already covered by type do not need the whitelist).',
+    preview:'Match preview', sameResolver:'Same resolver as the routing matrix', hitN:'Matched {n} / {m} items',
+    hasScreen:'Has a screen', noScreenLbl:'No screen → missed order', noMatchNow:'No item matches the current rule',
+    toastStSavedWarn:'Saved, but "{n}" has no screen to serve it (STATION_NO_SCREEN · fatal)',
+    toastStSaved:'Saved and published; running orders still follow StagePathSnapshot',
+    toastStNew:'Station created — complete the inverted rule',
+    rtTitle:'Routing matrix + checks',
+    rtSub:'Items × stations in one table (re-check after menu changes; the first diagnostic for missed orders). The four states and the 8 checks below share one resolver — two implementations are not allowed.',
+    runCheck:'Run check now', exportCsv:'Export CSV', matrixTitle:'Full routing table', matrixHint:'Rows = items, columns = stations (by role)',
+    searchPh:'Search item / type', onlyAbnormal:'Abnormal only', noItems:'No matching items',
+    thItem:'Item', thType:'Type', thAbnormal:'Issues', abnMulti:'{s}: multiple stations', abnNoScreen:'No screen',
+    lgOn:'Hit and effective', lgSkip:'Hit but stage not on path (never received)', lgNone:'No hit',
+    lgNoScreen:'Hit but station has no usable screen (missed order)',
+    checksTitle:'Routing self-check (8)', checksBad:'{n} to fix', checksAll:'All passed',
+    chkPass:'Pass', chkFatal:'Fatal', chkHigh:'High', chkMid:'Med/low', fixIt:'Fix',
+    chkTip:'Runs automatically when saving station / terminal config; <b>STATION_NO_SCREEN</b> and <b>MULTI_STATION_SAME_STAGE</b> are fatal and must block or be explicitly risk-accepted (06 §5.1).',
+    cNoScreen:'{n} station(s) bind no enabled screen', cNoScreenOk:'Every enabled station has a screen', fixBindTerms:'Bind in Terminals',
+    cStage:'{s} stage has no station in this store', cStageOk:'All three stages have stations', fixNewStation:'Create in Stations',
+    cRole:'{s} role has no enabled screen', cRoleOk:'Every role has a screen', fixTerms:'Go to Terminals',
+    cMulti:'{item} · {stage} hits {n} stations ({names})', cMultiMore:'…{n} in total', cMultiOk:'No multi-station hits in one stage',
+    fixTighten:'Tighten types/blacklist in Stations', cMismatch:'{term} ({role}) binds {list}', cMismatchOk:'Terminal roles match station roles',
+    fixTermRole:'Change role/stations in Terminals', cNoStation:'{names} binds no station (that screen never gets data)',
+    cNoStationOk:'All non-composite screens have stations', cDisabled:'{names} (disabled) still holds the only screen for a station',
+    cDisabledOk:'Disabled screens did not orphan any station', fixEnableUnbind:'Enable or unbind',
+    cAuto:'{n} auto-created tables need table records', cAutoOk:'No auto-created tables', fixTables:'Complete in Tables',
+    toastCheckBad:'Check done: {n} to fix (fatal ones must block saving)', toastCheckOk:'Check done: all passed',
+    toastCsv:'CSV exported (prototype): {n} rows × {m} columns under the current filter',
+    accTitle:'Accounts',
+    accSub:'Grouped by role, form varies by role (13.11.10): 1–5 admin accounts; one screen account per screen, name prefilled from the lowercase terminal code. POS sync copies identity only, never passwords (13.11.11).',
+    syncPos:'Sync staff from POS', newAdmin:'+ New admin account',
+    grpOwner:'Owner', grpOwnerHint:'All configuration / accounts / database',
+    grpManager:'Manager', grpManagerHint:'Reports / void / waste, no config',
+    grpViewer:'Viewer', grpViewerHint:'Read-only reports and boards',
+    grpOps:'Screen account · Operator', grpOpsHint:'Can bump and undo own bumps only, no admin capabilities',
+    adjusted:'Edited manually', pinBtn:'PIN', changePin:'New PIN', resetPwd:'Reset password',
+    accTip:'Guard: disabling the <b>last Owner</b> is rejected ("keep at least one store manager"); disabling an account, changing a password or role, and resetting a DeviceKey all <b>revoke every session of that account or terminal immediately</b> (13.11.4).',
+    toastLastOwner:'Rejected: keep at least one Owner account',
+    toastAccOn:'{u} enabled', toastAccOff:'{u} disabled, all sessions invalidated immediately',
+    toastPinOp:'{u}: temporary PIN generated (must change on first sign-in)',
+    toastPwdAdm:'{u}: temporary password generated (must change on first sign-in)',
+    toastSync:'2 staff synced from POS (identity only, no passwords; local manual edits keep their flag)',
+    toastNewAcc:'New admin account: the form follows the role (Owner requires database permission confirmation; Manager/Viewer do not see it)',
+    toastAccCreated:'Screen account {u} created for {n} (prefilled from the terminal code), please set a PIN',
+    cpTitle:'Completed',
+    cpSub:'Terminal-state entries by business day (completed / returned / cross-day cleanup). Page size follows window height (currently <b>{n}</b> per page), not a fixed 50 — the server only caps at 200 (08 §10.5.5).',
+    cpDate:'Business day', cpKw:'Table / dish', cpKwPh:'A05 / Kung Pao Chicken', cpMine:'This machine only', totalN:'{n} rows',
+    thNo:'#', thTable:'Table', thDish:'Dish', thDone:'Done / total', thMark:'Final state', thTime:'Completed at', thOp:'Operator', thTerm:'Terminal',
+    cpEmpty:'No matching entries for this business day', pgInfo:'Page {a} / {b} · {n} rows per page (by window height)',
+    prevPage:'Previous', nextPage:'Next', mkDone:'Completed', mkCancel:'Returned', mkClosed:'Cross-day cleanup',
+    toastCsvAll:'CSV exported (all rows, ignoring pagination)'
+  },
+  yue:{
+    brand:'KDS 管理端', env:'原型 · 資料不落庫', themeLbl:'主題', themeA:'A 夜航', themeB:'B 晨光',
+    langLbl:'語言', logout:'登出', protoVer:'v1.0.0 · 原型',
+    roleOwner:'店長', roleManager:'值班經理', roleViewer:'老闆睇數', roleOperator:'操作員', roleCross:'跨角色',
+    rPrep:'切配', rCook:'製作', rExpo:'傳菜', stPrep:'待切配', stCook:'待製作', stExpo:'待傳菜',
+    cfgOnlyOwner:'設定（只有 Owner 改得）', opsGrp:'營運',
+    navTerminals:'終端管理', navStations:'檔口管理', navRouting:'路由矩陣', navAccounts:'帳號管理', navCompleted:'已完成查詢',
+    navFoot:'設定全部落喺 Master 嘅 <b>TerminalConfig</b> / <b>Station</b>，<br>終端只持唯讀快取（06 §5.1）。',
+    save:'儲存', cancel:'取消', close:'關閉', edit:'編輯', enable:'啟用', disable:'停用',
+    stOn:'啟用', stOff:'停用', screensN1:'{n} 塊',
+    lgTitle:'KDS 廚房顯示系統', lgSub:'管理端 · ', account:'帳號', password:'密碼',
+    userPh:'管理員帳號', passPh:'密碼', remember:'記住帳號（唔記密碼）', loginBtn:'登 入',
+    initLead:'首次安裝請按【初始化設定】', initNote:'原型：admin / 任意 6 位密碼可登入；密碼輸入 0000 示範失敗',
+    initBtn:'初始化設定', errCred:'帳號或密碼錯誤',
+    toastLogout:'已登出（管理嘅 session 唔做無感，下次要重新登入）', toastLoginOk:'登入成功 · {who}（{role}）',
+    wzKicker:'首次初始化', wzTitle:'首次初始化設定',
+    wzLead:'首次啟動要先設定後登入；中斷重入：第 3 步完成前退出唔會落盤，下次仍然由第 1 步開始。',
+    wzBack:'返回登入', wzPrev:'上一步', wzNext:'下一步', wzFinish:'完成初始化', wzStepOf:'第 {n} / 5 步',
+    wzS1:'語言與地區', wzS2:'門店資料', wzS3:'資料庫', wzS4:'營業日與餐段', wzS5:'建立管理員',
+    wzLang:'介面語言', wzLangNote:'揀完管理端介面即刻切換；作業屏嘅語言喺每塊屏自己嘅設定度揀。', wzTz:'時區',
+    wzTzNote:'固定取本機時區、唯讀 —— 時區配錯會令所有時間戳錯位，而且極難發現。',
+    wzCode:'門店編碼', wzCodeNote:'建立後唔可以改（終端編碼前綴同庫名靠佢）。', wzName:'門店名稱', wzBiz:'業態',
+    bizFull:'正餐', bizFast:'快餐', bizHotpot:'火鍋', bizDrink:'飲品', wzBizNote:'業態只影響預設超時同餐段，之後都改得。',
+    wzDb:'資料庫類型', dbSqlite:'SQLite（推薦 · 零設定）', dbMssql:'SQL Server（2012+）',
+    wzDataDir:'資料目錄', wzDiskFree:'磁碟可用', wzDiskNote:'（少於 2 GB 會阻止安裝）',
+    wzServer:'伺服器', wzDbName:'資料庫名', wzTest:'檢測連線', wzTested:'12 項檢測通過', wzUntested:'未檢測',
+    wzTest1:'執行個體可達 · 版本 15.0.4322', wzTest2:'定序 Chinese_PRC_CI_AS', wzTest3:'復原模式 SIMPLE', wzTest4:'磁碟剩餘 42.6 GB',
+    wzTestWarn:'WARN：TCP 1433 已開放，建議改用執行個體埠',
+    wzNoSwitch:'執行中唔可以換庫：換庫要停服務並用 <b>Kds.DbSetup.exe</b>（13.10）。',
+    wzDayStart:'營業日邊界', wzDayNote:'夜宵店請改（跨零點營業）—— 配錯會令所有報表口徑錯位。',
+    wzTimeout:'超時門檻（秒）', wzTimeoutNote:'預設 1200 秒（20 分鐘），快餐建議 300–600。', wzMeals:'餐段',
+    meal1:'早餐 06:00–10:30', meal2:'午餐 10:30–14:00', meal3:'晚餐 17:00–21:00', meal4:'夜宵 21:00–02:00',
+    wzMealNote:'餐段可以留空（只按營業日統計）。',
+    wzDisp:'顯示名', wzPwd:'密碼', wzPwd2:'確認密碼',
+    wzPwdNote:'最少 8 位，要有字母同數字；禁止 <b>admin/123456</b> 呢類預設弱口令（13.11.8）。',
+    wzAck:'我已經記錄咗呢個密碼（搵唔返，只可以本機重設）',
+    errCodeName:'請填門店編碼同名稱', errTest:'SQL Server 分支必須先跑完 12 項檢測',
+    errPwdWeak:'密碼要 ≥ 8 位並且同時有字母同數字', errPwdDiff:'兩次輸入嘅密碼唔一致', errAck:'請勾選「我已記錄該密碼」',
+    toastTestOk:'連線檢測通過（12 項）', toastWzDone:'初始化完成：建庫 / 遷移 / 寫入管理員，請登入',
+    termTitle:'終端管理',
+    termSub:'一塊屏一條記錄。<b>DeviceKey 由 Master 分配</b>，角色 / 檔口 / 可見工序 / 可唔可以劃單都喺呢度設定 —— 屏只認領、唔會自己改業務設定（06 §5.1.2）。',
+    selfCheckBtn:'路由自檢', newTerm:'+ 新建屏',
+    termOrderTip:'新建一塊屏嘅次序係固定嘅：<b>① 產生 DeviceKey → ② 掛檔口 → ③ 定角色同可見工序 → ④ 屏登入憑 DeviceKey 拉設定</b>。反過嚟（屏自己話係切配屏）唔做 —— 角色由 Master 指定，終端唔可以自封。',
+    online:'線上', offline:'離線', termDisabled:'已停用', composite:'綜合屏',
+    dkUnassigned:'未分配 · 屏認領唔到設定', gen:'產生', reset:'重設',
+    roleLbl:'角色 Role', roleCrossOpt:'跨角色（綜合屏）', roleBad:'角色同檔口角色唔一致 → 會收到錯階段嘅品項',
+    visStages:'可見工序 VisibleStages', visStagesNote:'留空 = 按角色推導；手動擴只加唔減，屏上冇入口。',
+    bindStations:'綁定檔口 StationIds', noStationWarn:'非綜合屏必須綁 ≥1 個檔口，否則永遠冇資料',
+    cols:'每行卡數', rows:'每列行數', font:'字號', screenTheme:'屏主題',
+    allowBump:'允許劃單', screenAcc:'屏帳號', pinSet:'PIN 已設', pinUnset:'未設 PIN', notCreated:'未建立',
+    createAcc:'為本屏建立帳號',
+    ntTitle:'新建屏', flow1:'① 產生 DeviceKey', flow2:'② 掛檔口', flow3:'③ 定角色/工序', flow4:'④ 儲存',
+    ntCode:'終端編碼', ntName:'屏幕名稱', ntDkEmpty:'未分配 —— 按右邊按鈕由 Master 產生',
+    ntType:'屏類型', typeStation:'檔口屏', compRoleEmpty:'綜合屏角色為空（跨角色）',
+    ntStagesNote:'預設按角色推導：切配屏 = 待切配，製作屏 = 待製作，傳菜屏 = 待傳菜；可以手動擴。', savePush:'儲存並下發',
+    toastDkAssigned:'DeviceKey 已分配：{k}（屏下次登入憑佢拉設定）',
+    toastTermOn:'{n} 已啟用', toastTermOff:'{n} 已停用（該終端所有 session 失效）',
+    saveRejected:'儲存被拒：{msg}', badRole:'非綜合屏必須指定角色', badStation:'非綜合屏必須綁 ≥1 個檔口',
+    badRoleMismatch:'角色同檔口角色唔一致（會被推錯階段嘅品項）', badDk:'尚未分配 DeviceKey',
+    toastSaved:'已儲存並下發：ConfigVersion → {v}，屏收到 ConfigChanged 之後重載',
+    toastDkGen:'DeviceKey 已產生（由 Master 分配）',
+    ntBadCode:'編碼同名稱必填', ntBadDk:'先按【產生】攞 DeviceKey', ntBadRole:'揀角色', ntBadStation:'綁 ≥1 個檔口',
+    toastScreenCreated:'屏已建立：等佢用 DeviceKey 登入之後就會拉呢份設定',
+    stTitle:'檔口管理',
+    stSub:'三個反選欄位決定「邊啲品項會落嚟呢度」。口徑 D1：<b>(類型命中 AND NOT 黑名單) OR (類型未命中 AND 白名單)</b> —— 黑名單優先。',
+    viewMatrix:'睇路由矩陣', newStation:'+ 新建檔口',
+    thStation:'檔口', thRole:'角色', thSort:'排序', thScreens:'綁定屏', thMatches:'命中品項', thRule:'反選規則', thStatus:'狀態',
+    screensN:'{n} 塊', typeLbl:'類型：', emptyLbl:'（空）', blacklist:'黑名單：', whitelist:'白名單：',
+    drTitle:'編輯檔口 · {n}', nameLbl:'名稱', sortLbl:'排序', enabledLbl:'啟用',
+    partRoute:'參與路由匹配', offRoute:'停用後唔參與路由，進行中訂單仍然按快照行完', enableStationAria:'啟用檔口',
+    f1:'① 類型納入 IncludeTypeIds（推薦）', f1Note:'留空 = 唔納入任何類型（唔係"全部"）。',
+    f2:'② 單品黑名單 ExcludeItemIds', f2Note:'類型命中都剔除 —— 例如「熱菜全部入嚟，但呢道菜太費工」。黑名單優先於白名單。',
+    f3:'③ 單品白名單 IncludeItemIds', f3Note:'只喺類型未命中時生效（類型已命中嘅品項唔靠白名單入嚟）。',
+    preview:'匹配預覽', sameResolver:'同路由矩陣同一個解析器', hitN:'命中 {n} / {m} 項', hasScreen:'有屏承接',
+    noScreenLbl:'無屏承接 → 漏單', noMatchNow:'而家嘅規則唔命中任何品項',
+    toastStSavedWarn:'已儲存，但「{n}」冇屏承接（STATION_NO_SCREEN · 致命）',
+    toastStSaved:'已儲存並下發；進行中訂單仍然按 StagePathSnapshot 行', toastStNew:'已新建檔口，請補齊反選規則',
+    rtTitle:'路由矩陣 + 自檢',
+    rtSub:'品項 × 檔口一張表睇完（換菜單後覆核、漏單時第一診斷工具）。四態同下面 8 項自檢用同一個解析器 —— 唔准兩套實作。',
+    runCheck:'立即自檢', exportCsv:'匯出 CSV', matrixTitle:'全品項路由總表', matrixHint:'行=品項，列=檔口（按角色）',
+    searchPh:'搵品項 / 類型', onlyAbnormal:'只睇異常', noItems:'冇匹配嘅品項',
+    thItem:'品項', thType:'類型', thAbnormal:'異常', abnMulti:'{s}多檔口', abnNoScreen:'檔口冇屏',
+    lgOn:'命中且生效', lgSkip:'命中但階段唔喺路徑（實際收唔到）', lgNone:'未命中',
+    lgNoScreen:'命中生效但檔口冇可用屏（漏單）',
+    checksTitle:'路由自檢（8 項）', checksBad:'{n} 項待處理', checksAll:'全部通過',
+    chkPass:'通過', chkFatal:'致命', chkHigh:'高', chkMid:'中/低', fixIt:'去修復',
+    chkTip:'儲存檔口 / 終端設定時自動跑一次；<b>STATION_NO_SCREEN</b> 同 <b>MULTI_STATION_SAME_STAGE</b> 屬致命，必須阻斷或者有明確風險確認（06 §5.1）。',
+    cNoScreen:'{n} 檔口冇綁任何啟用屏', cNoScreenOk:'全部啟用檔口都有屏承接', fixBindTerms:'去終端管理綁定',
+    cStage:'{s} 階段喺本店冇任何檔口承接', cStageOk:'三個工序都有檔口承接', fixNewStation:'去檔口管理新建',
+    cRole:'{s} 角色冇啟用中嘅屏', cRoleOk:'每個角色都有屏', fixTerms:'去終端管理',
+    cMulti:'{item} · {stage}命中 {n} 個檔口（{names}）', cMultiMore:'…共 {n} 處', cMultiOk:'同階段冇出現多檔口命中',
+    fixTighten:'去檔口管理收緊類型/黑名單', cMismatch:'{term}（{role}）綁咗 {list}', cMismatchOk:'終端角色同檔口角色一致',
+    fixTermRole:'去終端管理改角色/檔口', cNoStation:'{names} 冇綁任何檔口（該屏永遠冇資料）',
+    cNoStationOk:'非綜合屏都已經綁檔口', cDisabled:'{names}（已停用）仍然綁住唯一屏嘅檔口', cDisabledOk:'停用屏冇令檔口冇屏',
+    fixEnableUnbind:'啟用或者解綁', cAuto:'有 {n} 個自動建立桌檯，要補錄桌檯資料', cAutoOk:'冇自動建立桌檯',
+    fixTables:'去桌檯管理補錄',
+    toastCheckBad:'自檢完成：{n} 項待處理（致命項必須阻斷儲存）', toastCheckOk:'自檢完成：全部通過',
+    toastCsv:'已匯出 CSV（原型示意）：而家嘅篩選條件下 {n} 行 × {m} 列',
+    accTitle:'帳號管理',
+    accSub:'按角色分組、表單隨角色變（13.11.10）：管理帳號 1~5 個；屏帳號每屏 1 個，帳號名預填 = 終端編碼細楷。POS 同步只同步身份、唔同步密碼（13.11.11）。',
+    syncPos:'由 POS 同步員工', newAdmin:'+ 新建管理帳號',
+    grpOwner:'Owner · 店長', grpOwnerHint:'全部設定 / 帳號 / 資料庫',
+    grpManager:'Manager · 值班經理', grpManagerHint:'報表 / 撤銷 / 報損，唔改設定',
+    grpViewer:'Viewer · 老闆睇數', grpViewerHint:'唯讀報表同看板',
+    grpOps:'屏帳號 · Operator', grpOpsHint:'只可以劃單 + 撤自己，攞唔到管理端能力',
+    adjusted:'已手動調整', pinBtn:'PIN', changePin:'換 PIN', resetPwd:'重設密碼',
+    accTip:'防呆：停用 <b>最後一個 Owner</b> 會被拒絕（"至少留一個店長帳號"）；停用帳號 / 改密碼 / 改角色 / 重設 DeviceKey 都會<b>即刻撤銷該帳號或該終端嘅全部 session</b>（13.11.4）。',
+    toastLastOwner:'拒絕：至少留一個店長（Owner）帳號',
+    toastAccOn:'{u} 已啟用', toastAccOff:'{u} 已停用，該帳號所有 session 即刻失效',
+    toastPinOp:'{u}：已產生臨時 PIN（首登強制修改）', toastPwdAdm:'{u}：臨時密碼已產生，首登強制修改',
+    toastSync:'已由 POS 同步 2 名員工（只同步身份，唔同步密碼；本機手動調整嘅保留標記）',
+    toastNewAcc:'新建管理帳號：表單隨角色變（Owner 必填資料庫權限確認，Manager/Viewer 唔顯示呢段）',
+    toastAccCreated:'已為 {n} 建立屏帳號 {u}（預填 = 終端編碼細楷），請設定 PIN',
+    cpTitle:'已完成查詢',
+    cpSub:'按營業日查終態條目（正常完成 / 退菜 / 跨日清理）。分頁大小按窗高計（而家每頁 <b>{n}</b> 條），唔係固定 50 —— 伺服器只兜底上限 200（08 §10.5.5）。',
+    cpDate:'營業日', cpKw:'檯號 / 菜名', cpKwPh:'A05 / 宮保雞丁', cpMine:'只睇本機完成', totalN:'共 {n} 條',
+    thNo:'#', thTable:'檯號', thDish:'菜品', thDone:'完成 / 總數', thMark:'終態', thTime:'完成時刻', thOp:'操作人', thTerm:'終端',
+    cpEmpty:'該營業日冇匹配嘅條目', pgInfo:'第 {a} / {b} 頁 · 每頁 {n} 條（按窗高）',
+    prevPage:'上一頁', nextPage:'下一頁', mkDone:'正常完成', mkCancel:'退菜', mkClosed:'跨日清理',
+    toastCsvAll:'已匯出 CSV（全量，唔受分頁限制）'
+  },
+  de:{
+    brand:'KDS Verwaltung', env:'Prototyp · Daten nicht gespeichert', themeLbl:'Design', themeA:'A Nacht', themeB:'B Tageslicht',
+    langLbl:'Sprache', logout:'Abmelden', protoVer:'v1.0.0 · Prototyp',
+    roleOwner:'Inhaber', roleManager:'Schichtleitung', roleViewer:'Ansicht', roleOperator:'Bediener', roleCross:'Rollenübergreifend',
+    rPrep:'Vorbereitung', rCook:'Zubereitung', rExpo:'Ausgabe', stPrep:'Zu Vorbereitung', stCook:'Zu Zubereitung', stExpo:'Zu Ausgabe',
+    cfgOnlyOwner:'Konfiguration (nur Inhaber)', opsGrp:'Betrieb',
+    navTerminals:'Terminals', navStations:'Stationen', navRouting:'Routing-Matrix', navAccounts:'Konten', navCompleted:'Abgeschlossen',
+    navFoot:'Die gesamte Konfiguration liegt in <b>TerminalConfig</b> / <b>Station</b> des Masters;<br>Terminals halten nur einen schreibgeschützten Cache (06 §5.1).',
+    save:'Speichern', cancel:'Abbrechen', close:'Schließen', edit:'Bearbeiten', enable:'Aktivieren', disable:'Deaktivieren',
+    stOn:'Aktiv', stOff:'Inaktiv', screensN1:'{n} Bildschirm',
+    lgTitle:'KDS Küchenanzeige', lgSub:'Verwaltung · ', account:'Konto', password:'Passwort',
+    userPh:'Administratorkonto', passPh:'Passwort', remember:'Konto merken (kein Passwort)', loginBtn:'Anmelden',
+    initLead:'Erstinstallation: bitte [Einrichten] wählen', initNote:'Prototyp: admin / beliebiges 6-stelliges Passwort; 0000 zeigt den Fehlerfall',
+    initBtn:'Einrichten', errCred:'Konto oder Passwort falsch',
+    toastLogout:'Abgemeldet (Verwaltungssitzungen laufen nicht weiter; nächste Anmeldung erforderlich)',
+    toastLoginOk:'Angemeldet · {who} ({role})',
+    wzKicker:'Erststart', wzTitle:'Ersteinrichtung',
+    wzLead:'Zuerst konfigurieren, dann anmelden. Unterbrechung: ein Abbruch vor Schritt 3 speichert nichts, der nächste Start beginnt bei Schritt 1.',
+    wzBack:'Zurück zur Anmeldung', wzPrev:'Zurück', wzNext:'Weiter', wzFinish:'Einrichtung abschließen', wzStepOf:'Schritt {n} von 5',
+    wzS1:'Sprache & Region', wzS2:'Filiale', wzS3:'Datenbank', wzS4:'Geschäftstag & Mahlzeiten', wzS5:'Administrator',
+    wzLang:'Oberflächensprache', wzLangNote:'Die Verwaltung wechselt sofort; jeder Arbeitsbildschirm wählt seine Sprache in den eigenen Einstellungen.', wzTz:'Zeitzone',
+    wzTzNote:'Immer die lokale Zeitzone, schreibgeschützt — eine falsche Zone verschiebt alle Zeitstempel und ist kaum zu finden.',
+    wzCode:'Filialcode', wzCodeNote:'Nach dem Anlegen nicht änderbar (Terminalcode-Präfix und Datenbankname hängen davon ab).',
+    wzName:'Filialname', wzBiz:'Betriebstyp',
+    bizFull:'À la carte', bizFast:'Fast Food', bizHotpot:'Hot Pot', bizDrink:'Getränke',
+    wzBizNote:'Der Betriebstyp setzt nur Standard-Timeout und Mahlzeitenvorlagen; beides ist später änderbar.',
+    wzDb:'Datenbanktyp', dbSqlite:'SQLite (empfohlen · ohne Konfiguration)', dbMssql:'SQL Server (2012+)',
+    wzDataDir:'Datenverzeichnis', wzDiskFree:'Freier Speicher', wzDiskNote:'(unter 2 GB wird die Installation blockiert)',
+    wzServer:'Server', wzDbName:'Datenbankname', wzTest:'Verbindung testen', wzTested:'12 Prüfungen bestanden', wzUntested:'Nicht geprüft',
+    wzTest1:'Instanz erreichbar · Version 15.0.4322', wzTest2:'Sortierung Chinese_PRC_CI_AS', wzTest3:'Wiederherstellungsmodell SIMPLE',
+    wzTest4:'Freier Speicher 42,6 GB', wzTestWarn:'WARNUNG: TCP 1433 ist offen, besser Instanzport verwenden',
+    wzNoSwitch:'Im Betrieb kein Datenbankwechsel: Dienst stoppen und <b>Kds.DbSetup.exe</b> verwenden (13.10).',
+    wzDayStart:'Beginn des Geschäftstags', wzDayNote:'Spätlokale müssen das ändern (Tag über Mitternacht) — ein falscher Wert verschiebt alle Auswertungen.',
+    wzTimeout:'Timeout-Schwelle (Sekunden)', wzTimeoutNote:'Standard 1200 s (20 Min.); Fast Food meist 300–600.', wzMeals:'Mahlzeiten',
+    meal1:'Frühstück 06:00–10:30', meal2:'Mittag 10:30–14:00', meal3:'Abend 17:00–21:00', meal4:'Spätnacht 21:00–02:00',
+    wzMealNote:'Mahlzeiten sind optional (Auswertung kann nur nach Geschäftstag laufen).',
+    wzDisp:'Anzeigename', wzPwd:'Passwort', wzPwd2:'Passwort bestätigen',
+    wzPwdNote:'Mindestens 8 Zeichen mit Buchstaben und Ziffern; Standardpasswörter wie <b>admin/123456</b> sind gesperrt (13.11.8).',
+    wzAck:'Ich habe dieses Passwort notiert (nicht wiederherstellbar, nur lokal zurücksetzbar)',
+    errCodeName:'Filialcode und Name eingeben', errTest:'Der SQL-Server-Pfad erfordert zuerst die 12 Prüfungen',
+    errPwdWeak:'Passwort muss ≥ 8 Zeichen haben und Buchstaben sowie Ziffern enthalten',
+    errPwdDiff:'Die beiden Passwörter stimmen nicht überein', errAck:'Bitte "Ich habe dieses Passwort notiert" ankreuzen',
+    toastTestOk:'Verbindungstest bestanden (12 Prüfungen)', toastWzDone:'Einrichtung fertig: Datenbank angelegt, migriert, Administrator geschrieben. Bitte anmelden.',
+    termTitle:'Terminals',
+    termSub:'Ein Datensatz pro Bildschirm. <b>Der DeviceKey wird vom Master vergeben</b>; Rolle / Stationen / sichtbare Schritte / Abhakrechte werden hier konfiguriert — Bildschirme übernehmen nur, sie konfigurieren sich nicht selbst (06 §5.1.2).',
+    selfCheckBtn:'Routing-Prüfung', newTerm:'+ Neuer Bildschirm',
+    termOrderTip:'Die Reihenfolge ist fest: <b>① DeviceKey erzeugen → ② Stationen zuordnen → ③ Rolle und sichtbare Schritte setzen → ④ Bildschirm meldet sich mit dem DeviceKey an und lädt die Konfiguration</b>. Umgekehrt (Bildschirm erklärt sich selbst zur Vorbereitung) gibt es nicht — Rollen vergibt der Master.',
+    online:'Online', offline:'Offline', termDisabled:'Deaktiviert', composite:'Sammelbildschirm',
+    dkUnassigned:'Nicht vergeben · Bildschirm kann keine Konfiguration übernehmen', gen:'Erzeugen', reset:'Zurücksetzen',
+    roleLbl:'Rolle', roleCrossOpt:'Rollenübergreifend (Sammelbildschirm)', roleBad:'Rolle weicht von der Stationsrolle ab → Gerichte aus dem falschen Schritt kommen an',
+    visStages:'Sichtbare Schritte', visStagesNote:'Leer = aus der Rolle abgeleitet; manuelles Erweitern fügt nur hinzu, der Bildschirm hat keinen Einstieg.',
+    bindStations:'Zugeordnete Stationen', noStationWarn:'Ein Bildschirm ohne Sammelfunktion braucht mindestens eine Station, sonst erhält er nie Daten',
+    cols:'Karten pro Zeile', rows:'Zeilen pro Spalte', font:'Schriftgröße', screenTheme:'Bildschirmdesign',
+    allowBump:'Abhaken erlauben', screenAcc:'Bildschirmkonto', pinSet:'PIN gesetzt', pinUnset:'Keine PIN', notCreated:'Nicht angelegt',
+    createAcc:'Konto für diesen Bildschirm anlegen',
+    ntTitle:'Neuer Bildschirm', flow1:'① DeviceKey erzeugen', flow2:'② Stationen zuordnen', flow3:'③ Rolle / Schritte', flow4:'④ Speichern',
+    ntCode:'Terminalcode', ntName:'Bildschirmname', ntDkEmpty:'Noch nicht vergeben — Schaltfläche rechts erzeugt ihn über den Master',
+    ntType:'Bildschirmtyp', typeStation:'Stationsbildschirm', compRoleEmpty:'Sammelbildschirme haben keine Rolle (rollenübergreifend)',
+    ntStagesNote:'Standard aus der Rolle: Vorbereitung = zu Vorbereitung, Zubereitung = zu Zubereitung, Ausgabe = zu Ausgabe; erweiterbar.',
+    savePush:'Speichern & verteilen',
+    toastDkAssigned:'DeviceKey vergeben: {k} (der Bildschirm lädt damit bei der nächsten Anmeldung die Konfiguration)',
+    toastTermOn:'{n} aktiviert', toastTermOff:'{n} deaktiviert (alle Sitzungen dieses Terminals werden ungültig)',
+    saveRejected:'Speichern abgelehnt: {msg}', badRole:'Ein Bildschirm ohne Sammelfunktion braucht eine Rolle',
+    badStation:'Ein Bildschirm ohne Sammelfunktion braucht mindestens eine Station',
+    badRoleMismatch:'Rolle weicht von der Stationsrolle ab (Gerichte aus dem falschen Schritt werden gepusht)',
+    badDk:'DeviceKey noch nicht vergeben',
+    toastSaved:'Gespeichert und verteilt: ConfigVersion → {v}; der Bildschirm lädt nach ConfigChanged neu',
+    toastDkGen:'DeviceKey erzeugt (vom Master vergeben)',
+    ntBadCode:'Code und Name sind Pflicht', ntBadDk:'Zuerst DeviceKey erzeugen', ntBadRole:'Rolle wählen',
+    ntBadStation:'Mindestens eine Station zuordnen',
+    toastScreenCreated:'Bildschirm angelegt: er lädt diese Konfiguration nach der Anmeldung mit seinem DeviceKey',
+    stTitle:'Stationen',
+    stSub:'Drei Ausschlussfelder entscheiden, welche Gerichte hier landen. Regel D1: <b>(Typ trifft AND NICHT Sperrliste) OR (Typ trifft nicht AND Positivliste)</b> — Sperrliste gewinnt.',
+    viewMatrix:'Routing-Matrix ansehen', newStation:'+ Neue Station',
+    thStation:'Station', thRole:'Rolle', thSort:'Reihenfolge', thScreens:'Bildschirme', thMatches:'Treffer', thRule:'Ausschlussregel', thStatus:'Status',
+    screensN:'{n} Bildschirme', typeLbl:'Typen: ', emptyLbl:'(leer)', blacklist:'Sperrliste: ', whitelist:'Positivliste: ',
+    drTitle:'Station bearbeiten · {n}', nameLbl:'Name', sortLbl:'Reihenfolge', enabledLbl:'Aktiv',
+    partRoute:'Nimmt am Routing teil', offRoute:'Deaktivierte Stationen werden nicht geroutet; laufende Bestellungen folgen ihrem Snapshot',
+    enableStationAria:'Station aktivieren',
+    f1:'① Enthaltene Typen', f1Note:'Leer = kein Typ enthalten (das ist nicht "alle").',
+    f2:'② Gericht-Sperrliste', f2Note:'Wird auch bei Typ-Treffer ausgeschlossen — z. B. "alle warmen Gerichte hierher, außer diesem aufwendigen". Sperrliste schlägt Positivliste.',
+    f3:'③ Gericht-Positivliste', f3Note:'Gilt nur, wenn der Typ nicht trifft (bereits über den Typ abgedeckte Gerichte brauchen sie nicht).',
+    preview:'Treffervorschau', sameResolver:'Gleicher Resolver wie die Routing-Matrix', hitN:'{n} / {m} Gerichte treffen',
+    hasScreen:'Bildschirm vorhanden', noScreenLbl:'Kein Bildschirm → verlorene Bestellung', noMatchNow:'Kein Gericht trifft die aktuelle Regel',
+    toastStSavedWarn:'Gespeichert, aber "{n}" hat keinen Bildschirm (STATION_NO_SCREEN · kritisch)',
+    toastStSaved:'Gespeichert und verteilt; laufende Bestellungen folgen weiterhin dem StagePathSnapshot',
+    toastStNew:'Station angelegt — bitte Ausschlussregel vervollständigen',
+    rtTitle:'Routing-Matrix + Prüfung',
+    rtSub:'Gerichte × Stationen in einer Tabelle (nach Menüwechsel prüfen; erstes Diagnosewerkzeug bei verlorenen Bestellungen). Die vier Zustände und die 8 Prüfungen nutzen denselben Resolver — zwei Implementierungen sind nicht erlaubt.',
+    runCheck:'Jetzt prüfen', exportCsv:'CSV exportieren', matrixTitle:'Vollständige Routing-Tabelle', matrixHint:'Zeilen = Gerichte, Spalten = Stationen (nach Rolle)',
+    searchPh:'Gericht / Typ suchen', onlyAbnormal:'Nur Auffälligkeiten', noItems:'Keine passenden Gerichte',
+    thItem:'Gericht', thType:'Typ', thAbnormal:'Auffällig', abnMulti:'{s}: mehrere Stationen', abnNoScreen:'Kein Bildschirm',
+    lgOn:'Trifft und wirksam', lgSkip:'Trifft, Schritt nicht im Pfad (kommt nie an)', lgNone:'Trifft nicht',
+    lgNoScreen:'Trifft, aber Station hat keinen nutzbaren Bildschirm (verlorene Bestellung)',
+    checksTitle:'Routing-Selbstprüfung (8)', checksBad:'{n} offen', checksAll:'Alle bestanden',
+    chkPass:'Bestanden', chkFatal:'Kritisch', chkHigh:'Hoch', chkMid:'Mittel/niedrig', fixIt:'Beheben',
+    chkTip:'Läuft beim Speichern von Station / Terminal automatisch; <b>STATION_NO_SCREEN</b> und <b>MULTI_STATION_SAME_STAGE</b> sind kritisch und müssen blockieren oder ausdrücklich risikoakzeptiert werden (06 §5.1).',
+    cNoScreen:'{n} Station(en) ohne aktiven Bildschirm', cNoScreenOk:'Jede aktive Station hat einen Bildschirm', fixBindTerms:'In Terminals zuordnen',
+    cStage:'Schritt {s} hat keine Station in dieser Filiale', cStageOk:'Alle drei Schritte haben Stationen', fixNewStation:'In Stationen anlegen',
+    cRole:'Rolle {s} hat keinen aktiven Bildschirm', cRoleOk:'Jede Rolle hat einen Bildschirm', fixTerms:'Zu Terminals',
+    cMulti:'{item} · {stage} trifft {n} Stationen ({names})', cMultiMore:'…insgesamt {n}', cMultiOk:'Keine Mehrfachtreffer im selben Schritt',
+    fixTighten:'Typen/Sperrliste in Stationen straffen', cMismatch:'{term} ({role}) ist {list} zugeordnet', cMismatchOk:'Terminal- und Stationsrollen stimmen überein',
+    fixTermRole:'Rolle/Stationen in Terminals ändern', cNoStation:'{names} hat keine Station (dieser Bildschirm erhält nie Daten)',
+    cNoStationOk:'Alle Bildschirme ohne Sammelfunktion haben Stationen', cDisabled:'{names} (deaktiviert) hält noch den einzigen Bildschirm einer Station',
+    cDisabledOk:'Deaktivierte Bildschirme haben keine Station verwaist', fixEnableUnbind:'Aktivieren oder lösen',
+    cAuto:'{n} automatisch angelegte Tische brauchen Stammdaten', cAutoOk:'Keine automatisch angelegten Tische', fixTables:'In Tische ergänzen',
+    toastCheckBad:'Prüfung fertig: {n} offen (kritische Punkte müssen das Speichern blockieren)', toastCheckOk:'Prüfung fertig: alles bestanden',
+    toastCsv:'CSV exportiert (Prototyp): {n} Zeilen × {m} Spalten im aktuellen Filter',
+    accTitle:'Konten',
+    accSub:'Nach Rolle gruppiert, Formular je Rolle (13.11.10): 1–5 Administratorkonten; ein Bildschirmkonto pro Bildschirm, Name vorbefüllt aus dem Terminalcode in Kleinbuchstaben. POS-Sync überträgt nur Identität, nie Passwörter (13.11.11).',
+    syncPos:'Personal aus POS synchronisieren', newAdmin:'+ Neues Administratorkonto',
+    grpOwner:'Inhaber', grpOwnerHint:'Gesamte Konfiguration / Konten / Datenbank',
+    grpManager:'Schichtleitung', grpManagerHint:'Berichte / Storno / Schwund, keine Konfiguration',
+    grpViewer:'Ansicht', grpViewerHint:'Nur lesende Berichte und Anzeigen',
+    grpOps:'Bildschirmkonto · Bediener', grpOpsHint:'Nur abhaken und eigenes Abhaken zurücknehmen, keine Verwaltungsrechte',
+    adjusted:'Manuell angepasst', pinBtn:'PIN', changePin:'Neue PIN', resetPwd:'Passwort zurücksetzen',
+    accTip:'Schutz: den <b>letzten Inhaber</b> zu deaktivieren wird abgelehnt ("mindestens ein Inhaberkonto behalten"); Konto deaktivieren, Passwort oder Rolle ändern und DeviceKey zurücksetzen <b>beendet sofort alle Sitzungen des Kontos oder Terminals</b> (13.11.4).',
+    toastLastOwner:'Abgelehnt: mindestens ein Inhaberkonto behalten',
+    toastAccOn:'{u} aktiviert', toastAccOff:'{u} deaktiviert, alle Sitzungen sofort ungültig',
+    toastPinOp:'{u}: temporäre PIN erzeugt (Änderung bei erster Anmeldung Pflicht)',
+    toastPwdAdm:'{u}: temporäres Passwort erzeugt (Änderung bei erster Anmeldung Pflicht)',
+    toastSync:'2 Mitarbeitende aus POS synchronisiert (nur Identität, keine Passwörter; lokale Anpassungen behalten ihre Markierung)',
+    toastNewAcc:'Neues Administratorkonto: Formular folgt der Rolle (Inhaber braucht Datenbankrechte-Bestätigung; Schichtleitung/Ansicht sehen sie nicht)',
+    toastAccCreated:'Bildschirmkonto {u} für {n} angelegt (vorbefüllt aus dem Terminalcode), bitte PIN setzen',
+    cpTitle:'Abgeschlossen',
+    cpSub:'Endzustände je Geschäftstag (abgeschlossen / retourniert / tagesübergreifend bereinigt). Seitengröße richtet sich nach der Fensterhöhe (aktuell <b>{n}</b> pro Seite), nicht fest 50 — der Server begrenzt nur auf 200 (08 §10.5.5).',
+    cpDate:'Geschäftstag', cpKw:'Tisch / Gericht', cpKwPh:'A05 / Kung Pao Hähnchen', cpMine:'Nur dieser Rechner', totalN:'{n} Zeilen',
+    thNo:'#', thTable:'Tisch', thDish:'Gericht', thDone:'Fertig / gesamt', thMark:'Endzustand', thTime:'Fertig um', thOp:'Bediener', thTerm:'Terminal',
+    cpEmpty:'Keine passenden Einträge an diesem Geschäftstag', pgInfo:'Seite {a} / {b} · {n} Zeilen pro Seite (nach Fensterhöhe)',
+    prevPage:'Zurück', nextPage:'Weiter', mkDone:'Abgeschlossen', mkCancel:'Retourniert', mkClosed:'Tagesübergreifend bereinigt',
+    toastCsvAll:'CSV exportiert (alle Zeilen, ohne Seitenbegrenzung)'
+  },
+  ru:{
+    brand:'KDS Администрирование', env:'Прототип · данные не сохраняются', themeLbl:'Тема', themeA:'A Ночь', themeB:'B День',
+    langLbl:'Язык', logout:'Выйти', protoVer:'v1.0.0 · прототип',
+    roleOwner:'Владелец', roleManager:'Менеджер смены', roleViewer:'Просмотр', roleOperator:'Оператор', roleCross:'Все роли',
+    rPrep:'Подготовка', rCook:'Приготовление', rExpo:'Подача', stPrep:'К подготовке', stCook:'К приготовлению', stExpo:'К подаче',
+    cfgOnlyOwner:'Настройки (только владелец)', opsGrp:'Эксплуатация',
+    navTerminals:'Терминалы', navStations:'Станции', navRouting:'Матрица маршрутов', navAccounts:'Учётные записи', navCompleted:'Завершённые',
+    navFoot:'Вся конфигурация хранится в <b>TerminalConfig</b> / <b>Station</b> на Master;<br>терминалы держат только кэш для чтения (06 §5.1).',
+    save:'Сохранить', cancel:'Отмена', close:'Закрыть', edit:'Изменить', enable:'Включить', disable:'Отключить',
+    stOn:'Включена', stOff:'Отключена', screensN1:'{n} экран',
+    lgTitle:'KDS — кухонный дисплей', lgSub:'Администрирование · ', account:'Учётная запись', password:'Пароль',
+    userPh:'Учётная запись администратора', passPh:'Пароль', remember:'Запомнить учётную запись (не пароль)', loginBtn:'Войти',
+    initLead:'При первой установке нажмите [Настройка]', initNote:'Прототип: admin / любой пароль из 6 символов; пароль 0000 показывает ошибку',
+    initBtn:'Настройка', errCred:'Неверная учётная запись или пароль',
+    toastLogout:'Вы вышли (сеансы администратора не продлеваются автоматически; потребуется новый вход)',
+    toastLoginOk:'Вход выполнен · {who} ({role})',
+    wzKicker:'Первый запуск', wzTitle:'Первичная настройка',
+    wzLead:'Сначала настройка, затем вход. При прерывании: выход до завершения шага 3 ничего не сохраняет, следующий запуск начнётся с шага 1.',
+    wzBack:'Назад ко входу', wzPrev:'Назад', wzNext:'Далее', wzFinish:'Завершить настройку', wzStepOf:'Шаг {n} из 5',
+    wzS1:'Язык и регион', wzS2:'Заведение', wzS3:'База данных', wzS4:'Рабочий день и приёмы пищи', wzS5:'Администратор',
+    wzLang:'Язык интерфейса', wzLangNote:'Интерфейс администрирования переключается сразу; каждый рабочий экран выбирает язык в своих настройках.', wzTz:'Часовой пояс',
+    wzTzNote:'Всегда локальный часовой пояс, только для чтения — неверный пояс смещает все отметки времени, и это трудно заметить.',
+    wzCode:'Код заведения', wzCodeNote:'После создания изменить нельзя (от него зависят префикс кода терминала и имя базы).',
+    wzName:'Название заведения', wzBiz:'Тип заведения',
+    bizFull:'Ресторан', bizFast:'Фастфуд', bizHotpot:'Хого', bizDrink:'Напитки',
+    wzBizNote:'Тип влияет только на тайм-аут по умолчанию и наборы приёмов пищи; позже всё можно изменить.',
+    wzDb:'Тип базы данных', dbSqlite:'SQLite (рекомендуется · без настройки)', dbMssql:'SQL Server (2012+)',
+    wzDataDir:'Каталог данных', wzDiskFree:'Свободно на диске', wzDiskNote:'(менее 2 ГБ блокирует установку)',
+    wzServer:'Сервер', wzDbName:'Имя базы', wzTest:'Проверить подключение', wzTested:'12 проверок пройдено', wzUntested:'Не проверено',
+    wzTest1:'Экземпляр доступен · версия 15.0.4322', wzTest2:'Параметры сортировки Chinese_PRC_CI_AS', wzTest3:'Модель восстановления SIMPLE',
+    wzTest4:'Свободно 42,6 ГБ', wzTestWarn:'ВНИМАНИЕ: TCP 1433 открыт, лучше использовать порт экземпляра',
+    wzNoSwitch:'Сменить базу на ходу нельзя: остановите службу и используйте <b>Kds.DbSetup.exe</b> (13.10).',
+    wzDayStart:'Начало рабочего дня', wzDayNote:'Ночным заведениям нужно изменить (день переходит через полночь) — ошибка смещает все отчёты.',
+    wzTimeout:'Порог тайм-аута (секунды)', wzTimeoutNote:'По умолчанию 1200 с (20 мин); для фастфуда обычно 300–600.', wzMeals:'Приёмы пищи',
+    meal1:'Завтрак 06:00–10:30', meal2:'Обед 10:30–14:00', meal3:'Ужин 17:00–21:00', meal4:'Ночь 21:00–02:00',
+    wzMealNote:'Приёмы пищи можно не задавать (учёт только по рабочему дню).',
+    wzDisp:'Отображаемое имя', wzPwd:'Пароль', wzPwd2:'Подтвердите пароль',
+    wzPwdNote:'Не менее 8 символов, буквы и цифры; пароли по умолчанию вроде <b>admin/123456</b> запрещены (13.11.8).',
+    wzAck:'Я записал этот пароль (восстановить нельзя, только сбросить локально)',
+    errCodeName:'Укажите код и название заведения', errTest:'Для SQL Server сначала нужны 12 проверок',
+    errPwdWeak:'Пароль должен быть ≥ 8 символов и содержать буквы и цифры',
+    errPwdDiff:'Пароли не совпадают', errAck:'Отметьте «Я записал этот пароль»',
+    toastTestOk:'Проверка подключения пройдена (12 проверок)',
+    toastWzDone:'Настройка завершена: база создана, миграции применены, администратор записан. Войдите.',
+    termTitle:'Терминалы',
+    termSub:'Одна запись — один экран. <b>DeviceKey выдаёт Master</b>; роль / станции / видимые этапы / право отмечать настраиваются здесь — экран только принимает конфигурацию и не задаёт её сам (06 §5.1.2).',
+    selfCheckBtn:'Проверка маршрутов', newTerm:'+ Новый экран',
+    termOrderTip:'Порядок фиксирован: <b>① создать DeviceKey → ② привязать станции → ③ задать роль и видимые этапы → ④ экран входит по DeviceKey и получает конфигурацию</b>. Обратный вариант (экран сам объявляет себя) не поддерживается — роли назначает Master.',
+    online:'В сети', offline:'Не в сети', termDisabled:'Отключён', composite:'Сводный экран',
+    dkUnassigned:'Не выдан · экран не может получить конфигурацию', gen:'Создать', reset:'Сбросить',
+    roleLbl:'Роль', roleCrossOpt:'Все роли (сводный экран)', roleBad:'Роль не совпадает с ролью станции → придут блюда не того этапа',
+    visStages:'Видимые этапы', visStagesNote:'Пусто = выводится из роли; ручное расширение только добавляет, на экране нет входа.',
+    bindStations:'Привязанные станции', noStationWarn:'Обычному экрану нужна хотя бы одна станция, иначе данных не будет',
+    cols:'Карточек в строке', rows:'Строк в столбце', font:'Размер шрифта', screenTheme:'Тема экрана',
+    allowBump:'Разрешить отметку', screenAcc:'Учётная запись экрана', pinSet:'PIN задан', pinUnset:'PIN не задан', notCreated:'Не создана',
+    createAcc:'Создать учётную запись для экрана',
+    ntTitle:'Новый экран', flow1:'① DeviceKey', flow2:'② Станции', flow3:'③ Роль / этапы', flow4:'④ Сохранить',
+    ntCode:'Код терминала', ntName:'Имя экрана', ntDkEmpty:'Ещё не выдан — кнопка справа запросит его у Master',
+    ntType:'Тип экрана', typeStation:'Экран станции', compRoleEmpty:'У сводного экрана роли нет (все роли)',
+    ntStagesNote:'По умолчанию из роли: подготовка = к подготовке, приготовление = к приготовлению, подача = к подаче; можно расширить.',
+    savePush:'Сохранить и разослать',
+    toastDkAssigned:'DeviceKey выдан: {k} (экран получит по нему конфигурацию при следующем входе)',
+    toastTermOn:'{n} включён', toastTermOff:'{n} отключён (все сеансы этого терминала недействительны)',
+    saveRejected:'Сохранение отклонено: {msg}', badRole:'Обычному экрану нужна роль',
+    badStation:'Обычному экрану нужна хотя бы одна станция',
+    badRoleMismatch:'Роль не совпадает с ролью станции (придут блюда не того этапа)',
+    badDk:'DeviceKey ещё не выдан',
+    toastSaved:'Сохранено и разослано: ConfigVersion → {v}; экран перезагрузится по ConfigChanged',
+    toastDkGen:'DeviceKey создан (выдан Master)',
+    ntBadCode:'Код и имя обязательны', ntBadDk:'Сначала создайте DeviceKey', ntBadRole:'Выберите роль',
+    ntBadStation:'Привяжите хотя бы одну станцию',
+    toastScreenCreated:'Экран создан: он получит эту конфигурацию после входа по DeviceKey',
+    stTitle:'Станции',
+    stSub:'Три поля обратного отбора решают, какие блюда попадут сюда. Правило D1: <b>(тип совпал AND НЕ чёрный список) OR (тип не совпал AND белый список)</b> — чёрный список важнее.',
+    viewMatrix:'Открыть матрицу маршрутов', newStation:'+ Новая станция',
+    thStation:'Станция', thRole:'Роль', thSort:'Порядок', thScreens:'Экраны', thMatches:'Блюда', thRule:'Правило отбора', thStatus:'Статус',
+    screensN:'{n} экр.', typeLbl:'Типы: ', emptyLbl:'(пусто)', blacklist:'Чёрный список: ', whitelist:'Белый список: ',
+    drTitle:'Станция · {n}', nameLbl:'Название', sortLbl:'Порядок', enabledLbl:'Включена',
+    partRoute:'Участвует в маршрутизации', offRoute:'Отключённые станции не участвуют в маршрутизации; текущие заказы идут по снимку',
+    enableStationAria:'Включить станцию',
+    f1:'① Включаемые типы', f1Note:'Пусто = ни один тип не включён (это не «все»).',
+    f2:'② Чёрный список блюд', f2Note:'Исключается даже при совпадении типа — например «все горячие сюда, кроме этого трудоёмкого». Чёрный список важнее белого.',
+    f3:'③ Белый список блюд', f3Note:'Действует только если тип не совпал (блюдам, уже покрытым типом, белый список не нужен).',
+    preview:'Предпросмотр совпадений', sameResolver:'Тот же разбор, что и в матрице маршрутов', hitN:'Совпало {n} / {m} блюд',
+    hasScreen:'Есть экран', noScreenLbl:'Нет экрана → потеря заказа', noMatchNow:'По текущему правилу блюд нет',
+    toastStSavedWarn:'Сохранено, но у «{n}» нет экрана (STATION_NO_SCREEN · критично)',
+    toastStSaved:'Сохранено и разослано; текущие заказы идут по StagePathSnapshot',
+    toastStNew:'Станция создана — заполните правило отбора',
+    rtTitle:'Матрица маршрутов + проверка',
+    rtSub:'Блюда × станции одной таблицей (проверять после смены меню; первый инструмент при потере заказов). Четыре состояния и 8 проверок ниже используют один разбор — двух реализаций быть не должно.',
+    runCheck:'Проверить сейчас', exportCsv:'Экспорт CSV', matrixTitle:'Полная таблица маршрутов', matrixHint:'Строки = блюда, столбцы = станции (по роли)',
+    searchPh:'Поиск блюда / типа', onlyAbnormal:'Только проблемы', noItems:'Нет подходящих блюд',
+    thItem:'Блюдо', thType:'Тип', thAbnormal:'Проблемы', abnMulti:'{s}: несколько станций', abnNoScreen:'Нет экрана',
+    lgOn:'Совпало и работает', lgSkip:'Совпало, но этапа нет в пути (не придёт)', lgNone:'Не совпало',
+    lgNoScreen:'Совпало, но у станции нет экрана (потеря заказа)',
+    checksTitle:'Самопроверка маршрутов (8)', checksBad:'{n} к исправлению', checksAll:'Всё пройдено',
+    chkPass:'Пройдено', chkFatal:'Критично', chkHigh:'Высоко', chkMid:'Сред./низ.', fixIt:'Исправить',
+    chkTip:'Запускается автоматически при сохранении станции / терминала; <b>STATION_NO_SCREEN</b> и <b>MULTI_STATION_SAME_STAGE</b> критичны: должны блокировать или требовать явного принятия риска (06 §5.1).',
+    cNoScreen:'{n} станц. без включённого экрана', cNoScreenOk:'У каждой включённой станции есть экран', fixBindTerms:'Привязать в терминалах',
+    cStage:'Этап {s} не обслуживается ни одной станцией', cStageOk:'Все три этапа имеют станции', fixNewStation:'Создать в станциях',
+    cRole:'У роли {s} нет включённого экрана', cRoleOk:'У каждой роли есть экран', fixTerms:'Перейти в терминалы',
+    cMulti:'{item} · {stage} попадает на {n} станций ({names})', cMultiMore:'…всего {n}', cMultiOk:'Дублирования станций в одном этапе нет',
+    fixTighten:'Уточнить типы/чёрный список', cMismatch:'{term} ({role}) привязан к {list}', cMismatchOk:'Роли терминалов совпадают с ролями станций',
+    fixTermRole:'Изменить роль/станции в терминалах', cNoStation:'{names}: не привязана ни одна станция (экран без данных)',
+    cNoStationOk:'Все обычные экраны привязаны к станциям', cDisabled:'{names} (отключён) остаётся единственным экраном станции',
+    cDisabledOk:'Отключённые экраны не оставили станции без экрана', fixEnableUnbind:'Включить или отвязать',
+    cAuto:'Автоматически создано столов: {n} — нужны карточки столов', cAutoOk:'Автоматически созданных столов нет', fixTables:'Дополнить в столах',
+    toastCheckBad:'Проверка завершена: {n} к исправлению (критичные должны блокировать сохранение)', toastCheckOk:'Проверка завершена: всё пройдено',
+    toastCsv:'CSV экспортирован (прототип): {n} строк × {m} столбцов по текущему фильтру',
+    accTitle:'Учётные записи',
+    accSub:'Группировка по ролям, форма зависит от роли (13.11.10): администраторов 1–5; один экранный аккаунт на экран, имя предзаполнено кодом терминала в нижнем регистре. Синхронизация с POS переносит только личность, не пароли (13.11.11).',
+    syncPos:'Синхронизировать сотрудников из POS', newAdmin:'+ Новый администратор',
+    grpOwner:'Владелец', grpOwnerHint:'Все настройки / учётные записи / база',
+    grpManager:'Менеджер смены', grpManagerHint:'Отчёты / отмена / списание, без настроек',
+    grpViewer:'Просмотр', grpViewerHint:'Только чтение отчётов и табло',
+    grpOps:'Экранный аккаунт · Оператор', grpOpsHint:'Только отметка и отмена своей отметки, без прав администратора',
+    adjusted:'Изменено вручную', pinBtn:'PIN', changePin:'Новый PIN', resetPwd:'Сбросить пароль',
+    accTip:'Защита: отключить <b>последнего владельца</b> нельзя («оставьте хотя бы одного владельца»); отключение аккаунта, смена пароля или роли и сброс DeviceKey <b>немедленно завершают все сеансы этого аккаунта или терминала</b> (13.11.4).',
+    toastLastOwner:'Отклонено: оставьте хотя бы одного владельца',
+    toastAccOn:'{u} включён', toastAccOff:'{u} отключён, все сеансы немедленно завершены',
+    toastPinOp:'{u}: создан временный PIN (смена при первом входе обязательна)',
+    toastPwdAdm:'{u}: создан временный пароль (смена при первом входе обязательна)',
+    toastSync:'Из POS синхронизировано 2 сотрудника (только личность, без паролей; ручные правки сохраняют отметку)',
+    toastNewAcc:'Новый администратор: форма зависит от роли (владельцу нужен подтверждающий блок о правах на базу; менеджер/просмотр его не видят)',
+    toastAccCreated:'Для {n} создан экранный аккаунт {u} (предзаполнен кодом терминала), задайте PIN',
+    cpTitle:'Завершённые',
+    cpSub:'Конечные записи по рабочему дню (завершено / возврат / очистка на следующий день). Размер страницы зависит от высоты окна (сейчас <b>{n}</b> на страницу), а не фиксированные 50 — сервер ограничивает только 200 (08 §10.5.5).',
+    cpDate:'Рабочий день', cpKw:'Стол / блюдо', cpKwPh:'A05 / Курица гунбао', cpMine:'Только этот терминал', totalN:'{n} записей',
+    thNo:'#', thTable:'Стол', thDish:'Блюдо', thDone:'Готово / всего', thMark:'Итог', thTime:'Завершено в', thOp:'Оператор', thTerm:'Терминал',
+    cpEmpty:'За этот рабочий день записей нет', pgInfo:'Стр. {a} / {b} · {n} записей (по высоте окна)',
+    prevPage:'Назад', nextPage:'Вперёд', mkDone:'Завершено', mkCancel:'Возврат', mkClosed:'Очистка на след. день',
+    toastCsvAll:'CSV экспортирован (все записи, без учёта страниц)'
+  },
+  ar:{
+    brand:'إدارة KDS', env:'نموذج أولي · البيانات غير محفوظة', themeLbl:'السمة', themeA:'A ليلي', themeB:'B نهاري',
+    langLbl:'اللغة', logout:'تسجيل الخروج', protoVer:'v1.0.0 · نموذج أولي',
+    roleOwner:'المالك', roleManager:'مدير الوردية', roleViewer:'مطالعة', roleOperator:'مشغّل', roleCross:'كل الأدوار',
+    rPrep:'التحضير', rCook:'الطهي', rExpo:'التقديم', stPrep:'بانتظار التحضير', stCook:'بانتظار الطهي', stExpo:'بانتظار التقديم',
+    cfgOnlyOwner:'الإعدادات (للمالك فقط)', opsGrp:'التشغيل',
+    navTerminals:'إدارة الطرفيات', navStations:'محطات العمل', navRouting:'مصفوفة التوجيه', navAccounts:'الحسابات', navCompleted:'المكتملة',
+    navFoot:'كل الإعدادات موجودة في <b>TerminalConfig</b> / <b>Station</b> على Master؛<br>الطرفيات تحتفظ بنسخة قراءة فقط (06 §5.1).',
+    save:'حفظ', cancel:'إلغاء', close:'إغلاق', edit:'تعديل', enable:'تفعيل', disable:'تعطيل',
+    stOn:'مفعّلة', stOff:'معطّلة', screensN1:'{n} شاشة',
+    lgTitle:'نظام شاشة المطبخ KDS', lgSub:'الإدارة · ', account:'الحساب', password:'كلمة المرور',
+    userPh:'حساب المسؤول', passPh:'كلمة المرور', remember:'تذكّر الحساب (وليس كلمة المرور)', loginBtn:'تسجيل الدخول',
+    initLead:'عند أول تثبيت اضغط [الإعداد]', initNote:'نموذج أولي: admin / أي كلمة مرور من 6 خانات؛ أدخل 0000 لعرض حالة الفشل',
+    initBtn:'الإعداد', errCred:'الحساب أو كلمة المرور غير صحيحة',
+    toastLogout:'تم تسجيل الخروج (جلسات الإدارة لا تُمدَّد تلقائيًا؛ ستُطلب إعادة الدخول)',
+    toastLoginOk:'تم الدخول · {who} ({role})',
+    wzKicker:'أول تشغيل', wzTitle:'الإعداد الأولي',
+    wzLead:'الإعداد أولًا ثم الدخول. عند الانقطاع: الخروج قبل إتمام الخطوة 3 لا يحفظ شيئًا، والتشغيل التالي يبدأ من الخطوة 1.',
+    wzBack:'رجوع لتسجيل الدخول', wzPrev:'السابق', wzNext:'التالي', wzFinish:'إنهاء الإعداد', wzStepOf:'الخطوة {n} من 5',
+    wzS1:'اللغة والمنطقة', wzS2:'بيانات المتجر', wzS3:'قاعدة البيانات', wzS4:'يوم العمل والوجبات', wzS5:'إنشاء المسؤول',
+    wzLang:'لغة الواجهة', wzLangNote:'تتغير واجهة الإدارة فورًا؛ وكل شاشة عمل تختار لغتها من إعداداتها.', wzTz:'المنطقة الزمنية',
+    wzTzNote:'تُؤخذ من الجهاز دائمًا وبدون تعديل — المنطقة الخاطئة تُزيح كل الطوابع الزمنية ويصعب اكتشافها.',
+    wzCode:'رمز المتجر', wzCodeNote:'لا يمكن تغييره بعد الإنشاء (بادئة رمز الطرفية واسم القاعدة يعتمدان عليه).',
+    wzName:'اسم المتجر', wzBiz:'نوع النشاط',
+    bizFull:'مطعم كامل الخدمة', bizFast:'وجبات سريعة', bizHotpot:'قدر ساخن', bizDrink:'مشروبات',
+    wzBizNote:'نوع النشاط يحدد المهلة الافتراضية وقوالب الوجبات فقط، وكلها قابلة للتغيير لاحقًا.',
+    wzDb:'نوع قاعدة البيانات', dbSqlite:'SQLite (مستحسن · بلا إعداد)', dbMssql:'SQL Server (2012+)',
+    wzDataDir:'مجلد البيانات', wzDiskFree:'المساحة المتاحة', wzDiskNote:'(أقل من 2 GB يمنع التثبيت)',
+    wzServer:'الخادم', wzDbName:'اسم قاعدة البيانات', wzTest:'اختبار الاتصال', wzTested:'نجحت 12 فحصًا', wzUntested:'لم يُختبر',
+    wzTest1:'المثيل متاح · الإصدار 15.0.4322', wzTest2:'الترتيب Chinese_PRC_CI_AS', wzTest3:'وضع الاستعادة SIMPLE',
+    wzTest4:'المساحة المتبقية 42.6 GB', wzTestWarn:'تحذير: المنفذ TCP 1433 مفتوح، يُفضّل استخدام منفذ المثيل',
+    wzNoSwitch:'لا يمكن تغيير القاعدة أثناء التشغيل: أوقف الخدمة واستخدم <b>Kds.DbSetup.exe</b> (13.10).',
+    wzDayStart:'بداية يوم العمل', wzDayNote:'المطاعم الليلية يجب أن تعدّله (اليوم يمتد بعد منتصف الليل) — الخطأ يُزيح كل التقارير.',
+    wzTimeout:'حد المهلة (ثانية)', wzTimeoutNote:'الافتراضي 1200 ثانية (20 دقيقة)؛ للوجبات السريعة عادة 300–600.', wzMeals:'فترات الوجبات',
+    meal1:'الفطور 06:00–10:30', meal2:'الغداء 10:30–14:00', meal3:'العشاء 17:00–21:00', meal4:'الليل 21:00–02:00',
+    wzMealNote:'فترات الوجبات اختيارية (يمكن الاعتماد على يوم العمل فقط).',
+    wzDisp:'الاسم المعروض', wzPwd:'كلمة المرور', wzPwd2:'تأكيد كلمة المرور',
+    wzPwdNote:'8 خانات على الأقل مع حروف وأرقام؛ كلمات المرور الافتراضية مثل <b>admin/123456</b> مرفوضة (13.11.8).',
+    wzAck:'سجّلت كلمة المرور هذه (لا يمكن استعادتها، فقط إعادة تعيين محليًا)',
+    errCodeName:'أدخل رمز المتجر واسمه', errTest:'مسار SQL Server يتطلب إتمام الفحوص الـ12 أولًا',
+    errPwdWeak:'كلمة المرور يجب أن تكون 8 خانات على الأقل وتحتوي حروفًا وأرقامًا',
+    errPwdDiff:'كلمتا المرور غير متطابقتين', errAck:'يرجى تحديد «سجّلت كلمة المرور هذه»',
+    toastTestOk:'نجح اختبار الاتصال (12 فحصًا)', toastWzDone:'اكتمل الإعداد: أُنشئت القاعدة ونُفّذت الترحيلات وكُتب المسؤول. يرجى تسجيل الدخول.',
+    termTitle:'إدارة الطرفيات',
+    termSub:'سجل واحد لكل شاشة. <b>DeviceKey يصدره Master</b>؛ الدور والمحطات والمراحل المرئية وحق التأشير تُضبط هنا — الشاشة تستلم الإعداد ولا تفرضه على نفسها (06 §5.1.2).',
+    selfCheckBtn:'فحص التوجيه', newTerm:'+ شاشة جديدة',
+    termOrderTip:'الترتيب ثابت: <b>① إنشاء DeviceKey → ② ربط المحطات → ③ تحديد الدور والمراحل المرئية → ④ الشاشة تدخل بـDeviceKey وتسحب الإعداد</b>. العكس (أن تعلن الشاشة نفسها) غير مدعوم — الأدوار يحددها Master.',
+    online:'متصل', offline:'غير متصل', termDisabled:'معطّلة', composite:'شاشة مجمّعة',
+    dkUnassigned:'غير مُصدر · الشاشة لا تستطيع استلام الإعداد', gen:'إنشاء', reset:'إعادة تعيين',
+    roleLbl:'الدور', roleCrossOpt:'كل الأدوار (شاشة مجمّعة)', roleBad:'الدور لا يطابق دور المحطة → ستصل أطباق من مرحلة خاطئة',
+    visStages:'المراحل المرئية', visStagesNote:'فارغ = يُستنتج من الدور؛ التوسيع اليدوي يضيف فقط، ولا يوجد مدخل على الشاشة.',
+    bindStations:'المحطات المرتبطة', noStationWarn:'الشاشة غير المجمّعة تحتاج محطة واحدة على الأقل، وإلا لن تصلها بيانات',
+    cols:'بطاقات لكل صف', rows:'صفوف لكل عمود', font:'حجم الخط', screenTheme:'سمة الشاشة',
+    allowBump:'السماح بالتأشير', screenAcc:'حساب الشاشة', pinSet:'PIN مضبوط', pinUnset:'بلا PIN', notCreated:'غير مُنشأ',
+    createAcc:'إنشاء حساب لهذه الشاشة',
+    ntTitle:'شاشة جديدة', flow1:'① إنشاء DeviceKey', flow2:'② ربط المحطات', flow3:'③ الدور/المراحل', flow4:'④ حفظ',
+    ntCode:'رمز الطرفية', ntName:'اسم الشاشة', ntDkEmpty:'غير مُصدر بعد — الزر على اليسار يطلبه من Master',
+    ntType:'نوع الشاشة', typeStation:'شاشة محطة', compRoleEmpty:'الشاشات المجمّعة بلا دور (كل الأدوار)',
+    ntStagesNote:'يُستنتج من الدور افتراضيًا: شاشة التحضير = بانتظار التحضير، الطهي = بانتظار الطهي، التقديم = بانتظار التقديم؛ قابل للتوسيع.',
+    savePush:'حفظ ونشر',
+    toastDkAssigned:'تم إصدار DeviceKey: {k} (ستسحب الشاشة الإعداد به عند الدخول التالي)',
+    toastTermOn:'تم تفعيل {n}', toastTermOff:'تم تعطيل {n} (كل جلسات هذه الطرفية باطلة)',
+    saveRejected:'تم رفض الحفظ: {msg}', badRole:'الشاشة غير المجمّعة تحتاج دورًا',
+    badStation:'الشاشة غير المجمّعة يجب أن ترتبط بمحطة واحدة على الأقل',
+    badRoleMismatch:'الدور لا يطابق دور المحطة (ستُدفع أطباق من مرحلة خاطئة)',
+    badDk:'لم يُصدر DeviceKey بعد',
+    toastSaved:'حُفظ ونُشر: ConfigVersion → {v}؛ الشاشة تُعيد التحميل بعد ConfigChanged',
+    toastDkGen:'تم إنشاء DeviceKey (يصدره Master)',
+    ntBadCode:'الرمز والاسم مطلوبان', ntBadDk:'أنشئ DeviceKey أولًا', ntBadRole:'اختر الدور',
+    ntBadStation:'اربط محطة واحدة على الأقل',
+    toastScreenCreated:'أُنشئت الشاشة: ستسحب هذا الإعداد بعد الدخول بـDeviceKey',
+    stTitle:'محطات العمل',
+    stSub:'ثلاثة حقول انتقاء عكسي تحدد الأطباق التي تصل هنا. القاعدة D1: <b>(مطابقة النوع AND ليس في القائمة السوداء) OR (عدم مطابقة النوع AND القائمة البيضاء)</b> — السوداء لها الأولوية.',
+    viewMatrix:'عرض مصفوفة التوجيه', newStation:'+ محطة جديدة',
+    thStation:'المحطة', thRole:'الدور', thSort:'الترتيب', thScreens:'الشاشات', thMatches:'الأطباق المطابقة', thRule:'قاعدة الانتقاء', thStatus:'الحالة',
+    screensN:'{n} شاشة', typeLbl:'الأنواع: ', emptyLbl:'(فارغ)', blacklist:'القائمة السوداء: ', whitelist:'القائمة البيضاء: ',
+    drTitle:'تعديل المحطة · {n}', nameLbl:'الاسم', sortLbl:'الترتيب', enabledLbl:'مفعّلة',
+    partRoute:'تشارك في التوجيه', offRoute:'المحطات المعطّلة لا تشارك في التوجيه؛ الطلبات الجارية تكمل حسب اللقطة',
+    enableStationAria:'تفعيل المحطة',
+    f1:'① الأنواع المشمولة', f1Note:'فارغ = لا يُشمل أي نوع (هذا ليس «الكل»).',
+    f2:'② القائمة السوداء للأطباق', f2Note:'يُستثنى حتى عند مطابقة النوع — مثل «كل الأطباق الساخنة هنا عدا هذا الطبق الكثير العمل». السوداء تتقدم على البيضاء.',
+    f3:'③ القائمة البيضاء للأطباق', f3Note:'تعمل فقط عند عدم مطابقة النوع (الأطباق المشمولة بالنوع لا تحتاج القائمة البيضاء).',
+    preview:'معاينة المطابقة', sameResolver:'نفس محلل مصفوفة التوجيه', hitN:'مطابق {n} / {m} طبقًا',
+    hasScreen:'لها شاشة', noScreenLbl:'بلا شاشة → طلب مفقود', noMatchNow:'لا يطابق أي طبق القاعدة الحالية',
+    toastStSavedWarn:'حُفظ، لكن «{n}» بلا شاشة تستقبله (STATION_NO_SCREEN · حرج)',
+    toastStSaved:'حُفظ ونُشر؛ الطلبات الجارية تكمل حسب StagePathSnapshot',
+    toastStNew:'أُنشئت المحطة — أكمل قاعدة الانتقاء',
+    rtTitle:'مصفوفة التوجيه + الفحص',
+    rtSub:'الأطباق × المحطات في جدول واحد (راجعها بعد تغيير القائمة؛ أول أداة تشخيص عند فقدان الطلبات). الحالات الأربع والفحوص الثمانية أدناه تستخدم نفس المحلل — لا يُسمح بتطبيقين.',
+    runCheck:'فحص الآن', exportCsv:'تصدير CSV', matrixTitle:'جدول التوجيه الكامل', matrixHint:'الصفوف = الأطباق، الأعمدة = المحطات (حسب الدور)',
+    searchPh:'ابحث عن طبق / نوع', onlyAbnormal:'المشاكل فقط', noItems:'لا أطباق مطابقة',
+    thItem:'الطبق', thType:'النوع', thAbnormal:'مشاكل', abnMulti:'{s}: محطات متعددة', abnNoScreen:'بلا شاشة',
+    lgOn:'مطابق وفعّال', lgSkip:'مطابق لكن المرحلة خارج المسار (لن يصل)', lgNone:'غير مطابق',
+    lgNoScreen:'مطابق لكن المحطة بلا شاشة صالحة (طلب مفقود)',
+    checksTitle:'الفحص الذاتي للتوجيه (8)', checksBad:'{n} بحاجة معالجة', checksAll:'كلها ناجحة',
+    chkPass:'ناجح', chkFatal:'حرج', chkHigh:'عالي', chkMid:'متوسط/منخفض', fixIt:'إصلاح',
+    chkTip:'يُشغَّل تلقائيًا عند حفظ المحطة / الطرفية؛ <b>STATION_NO_SCREEN</b> و<b>MULTI_STATION_SAME_STAGE</b> حرجان ويجب أن يمنعا الحفظ أو يُقبل الخطر صراحةً (06 §5.1).',
+    cNoScreen:'{n} محطة بلا شاشة مفعّلة', cNoScreenOk:'كل محطة مفعّلة لها شاشة', fixBindTerms:'اربط في الطرفيات',
+    cStage:'المرحلة {s} بلا أي محطة في المتجر', cStageOk:'المراحل الثلاث لها محطات', fixNewStation:'أنشئ في المحطات',
+    cRole:'الدور {s} بلا شاشة مفعّلة', cRoleOk:'كل دور له شاشة', fixTerms:'إلى الطرفيات',
+    cMulti:'{item} · {stage} يطابق {n} محطات ({names})', cMultiMore:'…إجمالًا {n}', cMultiOk:'لا تعدد محطات في المرحلة نفسها',
+    fixTighten:'شدّد الأنواع/السوداء في المحطات', cMismatch:'{term} ({role}) مرتبط بـ{list}', cMismatchOk:'أدوار الطرفيات تطابق أدوار المحطات',
+    fixTermRole:'غيّر الدور/المحطات في الطرفيات', cNoStation:'{names} بلا أي محطة (هذه الشاشة بلا بيانات دائمًا)',
+    cNoStationOk:'كل الشاشات غير المجمّعة مرتبطة بمحطات', cDisabled:'{names} (معطّلة) ما زالت الشاشة الوحيدة لمحطة',
+    cDisabledOk:'الشاشات المعطّلة لم تترك محطة بلا شاشة', fixEnableUnbind:'فعّل أو افصل',
+    cAuto:'{n} طاولة مُنشأة تلقائيًا تحتاج بيانات', cAutoOk:'لا طاولات مُنشأة تلقائيًا', fixTables:'أكمل في الطاولات',
+    toastCheckBad:'انتهى الفحص: {n} بحاجة معالجة (الحرجة يجب أن تمنع الحفظ)', toastCheckOk:'انتهى الفحص: كلها ناجحة',
+    toastCsv:'تم تصدير CSV (نموذج أولي): {n} صفًا × {m} عمودًا وفق التصفية الحالية',
+    accTitle:'الحسابات',
+    accSub:'مجمّعة حسب الدور، والنموذج يتغير بالدور (13.11.10): حسابات الإدارة 1–5؛ حساب شاشة واحد لكل شاشة، والاسم يُملأ من رمز الطرفية بحروف صغيرة. مزامنة POS تنقل الهوية فقط ولا تنقل كلمات المرور (13.11.11).',
+    syncPos:'مزامنة الموظفين من POS', newAdmin:'+ حساب إدارة جديد',
+    grpOwner:'المالك', grpOwnerHint:'كل الإعدادات / الحسابات / قاعدة البيانات',
+    grpManager:'مدير الوردية', grpManagerHint:'التقارير / الإلغاء / الهدر، بلا إعدادات',
+    grpViewer:'مطالعة', grpViewerHint:'تقارير ولوحات للقراءة فقط',
+    grpOps:'حساب شاشة · مشغّل', grpOpsHint:'يؤشّر ويسحب تأشيره فقط، بلا صلاحيات إدارة',
+    adjusted:'عُدّل يدويًا', pinBtn:'PIN', changePin:'PIN جديد', resetPwd:'إعادة تعيين كلمة المرور',
+    accTip:'حماية: تعطيل <b>آخر مالك</b> مرفوض («أبقِ مالكًا واحدًا على الأقل»)؛ تعطيل حساب أو تغيير كلمة مرور أو دور أو إعادة تعيين DeviceKey <b>يُبطل فورًا كل جلسات ذلك الحساب أو الطرفية</b> (13.11.4).',
+    toastLastOwner:'مرفوض: أبقِ حساب مالك واحدًا على الأقل',
+    toastAccOn:'تم تفعيل {u}', toastAccOff:'تم تعطيل {u}، وكل جلساته باطلة فورًا',
+    toastPinOp:'{u}: أُنشئ PIN مؤقت (التغيير إلزامي عند أول دخول)',
+    toastPwdAdm:'{u}: أُنشئت كلمة مرور مؤقتة (التغيير إلزامي عند أول دخول)',
+    toastSync:'تمت مزامنة موظفين من POS (الهوية فقط بلا كلمات مرور؛ التعديلات اليدوية تحتفظ بعلامتها)',
+    toastNewAcc:'حساب إدارة جديد: النموذج يتبع الدور (المالك يحتاج تأكيد صلاحيات القاعدة؛ المدير/المطالعة لا يرونه)',
+    toastAccCreated:'أُنشئ حساب الشاشة {u} لـ{n} (مملوء من رمز الطرفية)، يرجى ضبط PIN',
+    cpTitle:'المكتملة',
+    cpSub:'سجلات الحالة النهائية حسب يوم العمل (مكتمل / مرتجع / تنظيف عابر للأيام). حجم الصفحة يتبع ارتفاع النافذة (حاليًا <b>{n}</b> لكل صفحة) وليس 50 ثابتة — الخادم يحدّ بـ200 فقط (08 §10.5.5).',
+    cpDate:'يوم العمل', cpKw:'الطاولة / الطبق', cpKwPh:'A05 / دجاج كونغ باو', cpMine:'هذه الطرفية فقط', totalN:'{n} سجلًا',
+    thNo:'#', thTable:'الطاولة', thDish:'الطبق', thDone:'مكتمل / الإجمالي', thMark:'الحالة النهائية', thTime:'وقت الإكمال', thOp:'المشغّل', thTerm:'الطرفية',
+    cpEmpty:'لا سجلات مطابقة في يوم العمل هذا', pgInfo:'صفحة {a} / {b} · {n} سجلًا لكل صفحة (حسب ارتفاع النافذة)',
+    prevPage:'السابق', nextPage:'التالي', mkDone:'مكتمل', mkCancel:'مرتجع', mkClosed:'تنظيف عابر للأيام',
+    toastCsvAll:'تم تصدير CSV (كل السجلات دون حد الصفحات)'
+  },
+  /* <<LANG-END>> */
+};
+const D = {
+  zh:{
+    '热菜':'热菜','凉菜':'凉菜','汤品':'汤品','饮品':'饮品','小食':'小食',
+    '宫保鸡丁':'宫保鸡丁','水煮鱼':'水煮鱼','干锅花菜':'干锅花菜','拍黄瓜':'拍黄瓜','凉拌木耳':'凉拌木耳',
+    '蒜泥白肉':'蒜泥白肉','例汤':'例汤','可乐':'可乐','鲜榨橙汁':'鲜榨橙汁','预包装小食':'预包装小食',
+    '米饭':'米饭','酱牛肉':'酱牛肉','清蒸鲈鱼':'清蒸鲈鱼','佛跳墙':'佛跳墙',
+    '热菜切配1':'热菜切配1','热菜制作1':'热菜制作1','热菜制作2':'热菜制作2','凉菜制作':'凉菜制作',
+    '总传菜':'总传菜','吧台':'吧台','凉菜传菜':'凉菜传菜','新档口':'新档口',
+    '切配屏1':'切配屏1','制作屏1':'制作屏1','传菜屏1':'传菜屏1','吧台屏':'吧台屏','大厅综合屏':'大厅综合屏',
+    '凉菜备用屏':'凉菜备用屏','备用屏':'备用屏','误配屏':'误配屏',
+    '店长':'店长','李经理':'李经理','老板':'老板','张师傅':'张师傅','王师傅':'王师傅','刘师傅':'刘师傅','李师傅':'李师傅',
+    '思乐餐厅朝阳店':'思乐餐厅朝阳店','本地':'本地',
+    '今天 09:12':'今天 09:12','昨天 18:20':'昨天 18:20','今天 06:01':'今天 06:01','今天 06:02':'今天 06:02',
+    '客人不要了':'客人不要了','沽清':'沽清','跨日清理':'跨日清理','客人退菜':'客人退菜'
+  },
+  en:{
+    '热菜':'Hot dishes','凉菜':'Cold dishes','汤品':'Soups','饮品':'Drinks','小食':'Snacks',
+    '宫保鸡丁':'Kung Pao Chicken','水煮鱼':'Boiled Fish in Chili Oil','干锅花菜':'Dry-pot Cauliflower',
+    '拍黄瓜':'Smashed Cucumber','凉拌木耳':'Wood Ear Salad','蒜泥白肉':'Pork with Garlic Sauce',
+    '例汤':'Soup of the Day','可乐':'Cola','鲜榨橙汁':'Fresh Orange Juice','预包装小食':'Packaged Snack',
+    '米饭':'Steamed Rice','酱牛肉':'Braised Beef','清蒸鲈鱼':'Steamed Sea Bass','佛跳墙':'Buddha Jumps the Wall',
+    '热菜切配1':'Hot Prep 1','热菜制作1':'Hot Line 1','热菜制作2':'Hot Line 2','凉菜制作':'Cold Line',
+    '总传菜':'Main Pass','吧台':'Bar','凉菜传菜':'Cold Pass','新档口':'New Station',
+    '切配屏1':'Prep Screen 1','制作屏1':'Cook Screen 1','传菜屏1':'Pass Screen 1','吧台屏':'Bar Screen',
+    '大厅综合屏':'Hall Composite','凉菜备用屏':'Cold Standby','备用屏':'Spare Screen','误配屏':'Misconfigured Screen',
+    '店长':'Store Manager','李经理':'Manager Li','老板':'Boss','张师傅':'Chef Zhang','王师傅':'Chef Wang',
+    '刘师傅':'Chef Liu','李师傅':'Chef Li',
+    '思乐餐厅朝阳店':'Sile Restaurant · Chaoyang','本地':'Local',
+    '今天 09:12':'Today 09:12','昨天 18:20':'Yesterday 18:20','今天 06:01':'Today 06:01','今天 06:02':'Today 06:02',
+    '客人不要了':'Guest cancelled','沽清':'Sold out','跨日清理':'Cross-day cleanup','客人退菜':'Guest return'
+  },
+  yue:{
+    '热菜':'熱菜','凉菜':'涼菜','汤品':'湯品','饮品':'飲品','小食':'小食',
+    '宫保鸡丁':'宮保雞丁','水煮鱼':'水煮魚','干锅花菜':'乾鍋花菜','拍黄瓜':'拍黃瓜','凉拌木耳':'涼拌木耳',
+    '蒜泥白肉':'蒜泥白肉','例汤':'例湯','可乐':'可樂','鲜榨橙汁':'鮮榨橙汁','预包装小食':'預包裝小食',
+    '米饭':'白飯','酱牛肉':'醬牛肉','清蒸鲈鱼':'清蒸鱸魚','佛跳墙':'佛跳牆',
+    '热菜切配1':'熱菜切配1','热菜制作1':'熱菜製作1','热菜制作2':'熱菜製作2','凉菜制作':'涼菜製作',
+    '总传菜':'總傳菜','吧台':'吧檯','凉菜传菜':'涼菜傳菜','新档口':'新檔口',
+    '切配屏1':'切配屏1','制作屏1':'製作屏1','传菜屏1':'傳菜屏1','吧台屏':'吧檯屏','大厅综合屏':'大廳綜合屏',
+    '凉菜备用屏':'涼菜備用屏','备用屏':'備用屏','误配屏':'誤配屏',
+    '店长':'店長','李经理':'李經理','老板':'老闆','张师傅':'張師傅','王师傅':'王師傅','刘师傅':'劉師傅','李师傅':'李師傅',
+    '思乐餐厅朝阳店':'思樂餐廳朝陽店','本地':'本地',
+    '今天 09:12':'今日 09:12','昨天 18:20':'昨日 18:20','今天 06:01':'今日 06:01','今天 06:02':'今日 06:02',
+    '客人不要了':'客人唔要','沽清':'沽清','跨日清理':'跨日清理','客人退菜':'客人退菜'
+  },
+  de:{
+    '热菜':'Warme Gerichte','凉菜':'Kalte Gerichte','汤品':'Suppen','饮品':'Getränke','小食':'Snacks',
+    '宫保鸡丁':'Kung-Pao-Hähnchen','水煮鱼':'Fisch in Chiliöl','干锅花菜':'Blumenkohl im Trockentopf',
+    '拍黄瓜':'Gurkensalat','凉拌木耳':'Mu-Err-Salat','蒜泥白肉':'Schweinefleisch in Knoblauchsauce',
+    '例汤':'Tagessuppe','可乐':'Cola','鲜榨橙汁':'Frischer Orangensaft','预包装小食':'Verpackter Snack',
+    '米饭':'Reis','酱牛肉':'Geschmortes Rindfleisch','清蒸鲈鱼':'Gedämpfter Wolfsbarsch','佛跳墙':'Buddha-Sprung',
+    '热菜切配1':'Warm Vorbereitung 1','热菜制作1':'Warme Küche 1','热菜制作2':'Warme Küche 2','凉菜制作':'Kalte Küche',
+    '总传菜':'Hauptpass','吧台':'Bar','凉菜传菜':'Kalt-Pass','新档口':'Neue Station',
+    '切配屏1':'Vorbereitungsbildschirm 1','制作屏1':'Kochbildschirm 1','传菜屏1':'Pass-Bildschirm 1','吧台屏':'Barbildschirm',
+    '大厅综合屏':'Saal-Sammelbildschirm','凉菜备用屏':'Kalt-Reserve','备用屏':'Reservebildschirm','误配屏':'Fehlkonfigurierter Bildschirm',
+    '店长':'Filialleitung','李经理':'Manager Li','老板':'Inhaber','张师傅':'Koch Zhang','王师傅':'Koch Wang',
+    '刘师傅':'Koch Liu','李师傅':'Koch Li',
+    '思乐餐厅朝阳店':'Sile Restaurant · Chaoyang','本地':'Lokal',
+    '今天 09:12':'Heute 09:12','昨天 18:20':'Gestern 18:20','今天 06:01':'Heute 06:01','今天 06:02':'Heute 06:02',
+    '客人不要了':'Gast storniert','沽清':'Ausverkauft','跨日清理':'Tagesübergreifend bereinigt','客人退菜':'Gast retourniert'
+  },
+  ru:{
+    '热菜':'Горячие блюда','凉菜':'Холодные блюда','汤品':'Супы','饮品':'Напитки','小食':'Закуски',
+    '宫保鸡丁':'Курица гунбао','水煮鱼':'Рыба в остром масле','干锅花菜':'Цветная капуста в воке',
+    '拍黄瓜':'Салат из огурцов','凉拌木耳':'Салат из древесных грибов','蒜泥白肉':'Свинина с чесноком',
+    '例汤':'Суп дня','可乐':'Кола','鲜榨橙汁':'Свежий апельсиновый сок','预包装小食':'Упакованная закуска',
+    '米饭':'Рис','酱牛肉':'Тушёная говядина','清蒸鲈鱼':'Парной сибас','佛跳墙':'«Будда перепрыгивает стену»',
+    '热菜切配1':'Горячий цех подг. 1','热菜制作1':'Горячий цех 1','热菜制作2':'Горячий цех 2','凉菜制作':'Холодный цех',
+    '总传菜':'Главная подача','吧台':'Бар','凉菜传菜':'Холодная подача','新档口':'Новая станция',
+    '切配屏1':'Экран подготовки 1','制作屏1':'Экран приготовления 1','传菜屏1':'Экран подачи 1','吧台屏':'Экран бара',
+    '大厅综合屏':'Сводный экран зала','凉菜备用屏':'Холодный резерв','备用屏':'Резервный экран','误配屏':'Экран с ошибкой',
+    '店长':'Управляющий','李经理':'Менеджер Ли','老板':'Владелец','张师傅':'Шеф Чжан','王师傅':'Шеф Ван',
+    '刘师傅':'Шеф Лю','李师傅':'Шеф Ли',
+    '思乐餐厅朝阳店':'Ресторан Sile · Чаоян','本地':'Локально',
+    '今天 09:12':'Сегодня 09:12','昨天 18:20':'Вчера 18:20','今天 06:01':'Сегодня 06:01','今天 06:02':'Сегодня 06:02',
+    '客人不要了':'Гость отменил','沽清':'Нет в наличии','跨日清理':'Очистка на след. день','客人退菜':'Возврат гостя'
+  },
+  ar:{
+    '热菜':'أطباق ساخنة','凉菜':'أطباق باردة','汤品':'شوربات','饮品':'مشروبات','小食':'وجبات خفيفة',
+    '宫保鸡丁':'دجاج كونغ باو','水煮鱼':'سمك مسلوق بالفلفل','干锅花菜':'قرنبيط بالقدر الجاف',
+    '拍黄瓜':'خيار مدقوق','凉拌木耳':'سلطة الفطر الخشبي','蒜泥白肉':'لحم بالثوم',
+    '例汤':'شوربة اليوم','可乐':'كولا','鲜榨橙汁':'عصير برتقال طازج','预包装小食':'وجبة خفيفة معلبة',
+    '米饭':'أرز مطهو','酱牛肉':'لحم بقري مطهو','清蒸鲈鱼':'قاروص مطهو على البخار','佛跳墙':'بوذا يقفز السور',
+    '热菜切配1':'تحضير ساخن 1','热菜制作1':'خط ساخن 1','热菜制作2':'خط ساخن 2','凉菜制作':'خط بارد',
+    '总传菜':'التقديم الرئيسي','吧台':'البار','凉菜传菜':'تقديم بارد','新档口':'محطة جديدة',
+    '切配屏1':'شاشة التحضير 1','制作屏1':'شاشة الطهي 1','传菜屏1':'شاشة التقديم 1','吧台屏':'شاشة البار',
+    '大厅综合屏':'شاشة الصالة المجمّعة','凉菜备用屏':'احتياطي بارد','备用屏':'شاشة احتياطية','误配屏':'شاشة خاطئة الإعداد',
+    '店长':'مدير المتجر','李经理':'المدير لي','老板':'المالك','张师傅':'الشيف جانغ','王师傅':'الشيف وانغ',
+    '刘师傅':'الشيف ليو','李师傅':'الشيف لي',
+    '思乐餐厅朝阳店':'مطعم سايل · تشاويانغ','本地':'محلي',
+    '今天 09:12':'اليوم 09:12','昨天 18:20':'أمس 18:20','今天 06:01':'اليوم 06:01','今天 06:02':'اليوم 06:02',
+    '客人不要了':'ألغى الضيف','沽清':'نفد','跨日清理':'تنظيف عابر للأيام','客人退菜':'إرجاع الضيف'
+  },
+  /* <<DEMO-END>> */
+};
+function t(k, vars){
+  let s = (L[S.lang] || L.zh)[k];
+  if(s === undefined || s === '') s = L.zh[k];
+  if(s === undefined) s = k;                 /* 理论不可达：zh 表必须全覆盖 */
+  if(vars) s = s.replace(/\{(\w+)\}/g, (m, p) => (vars[p] === undefined || vars[p] === null) ? m : String(vars[p]));
+  return s;
+}
+function dn(s){ return (D[S.lang] || D.zh)[s] || D.zh[s] || s; }
+/* 列表分隔符：中文用顿号，其他语种用逗号 —— 印欧语里拿顿号当逗号用，一眼就像漏了空格 */
+const isCJK = () => S.lang === 'zh' || S.lang === 'yue';
+const LSEP = () => isCJK() ? '、' : ', ';
+const DSEP = () => isCJK() ? '；' : '; ';
+const screensText = n => n === 1 ? t('screensN1', {n}) : t('screensN', {n});
+function roleName(r){ return r ? t(ROLE_KEY[r] || 'roleCross') : t('roleCross'); }
+/* 账号角色（Owner/Manager/Viewer/Operator）与工序角色是两套枚举，不能共用一张映射表：
+   共用的结果是把「店长」显示成「跨角色」——这个坑上一版踩过。 */
+const ACCT_ROLE_KEY = { Owner:'roleOwner', Manager:'roleManager', Viewer:'roleViewer', Operator:'roleOperator' };
+const acctRole = r => r ? t(ACCT_ROLE_KEY[r] || 'roleCross') : t('roleCross');
+/* 中缀分隔：中文用「·」连写，拉丁语系两侧补空格，否则一串词粘成怪词 */
+const MSEP = () => isCJK() ? '·' : ' · ';
+function stageName(s){ return t(STAGE_KEY[s] || 'stExpo'); }
+/* 首次进入按浏览器语言，认不出就 zh；选择持久化到 localStorage（界面偏好，不是业务配置） */
+function pickLang(){
+  try{
+    const saved = localStorage.getItem(LANG_KEY);
+    if(saved && LANG_META[saved]) return saved;
+  }catch(e){ /* file:// 或隐私模式读不到，按默认走 */ }
+  const n = String(navigator.language || 'zh').toLowerCase();
+  if(/^zh-(tw|hk|mo|hant)/.test(n)) return 'yue';
+  if(n.indexOf('ar') === 0) return 'ar';
+  if(n.indexOf('de') === 0) return 'de';
+  if(n.indexOf('ru') === 0) return 'ru';
+  if(n.indexOf('en') === 0) return 'en';
+  return 'zh';
+}
+function saveLang(){
+  try{ localStorage.setItem(LANG_KEY, S.lang); }catch(e){}
+}
+
 const DATA = {
-  store:{ code:'S001', name:'思乐餐厅朝阳店', biz:'正餐', dayStart:6, timeout:1200 },
+  store:{ code:'S001', name:'思乐餐厅朝阳店', biz:'full', dayStart:6, timeout:1200 },
   types:[ {id:'t1',name:'热菜'}, {id:'t2',name:'凉菜'}, {id:'t3',name:'汤品'},
           {id:'t4',name:'饮品'}, {id:'t5',name:'小食'} ],
   items:[
@@ -157,7 +1096,7 @@ const S = {
   view: 'login',
   me: { user:'admin', disp:'店长', role:'Owner' },
   login: { user:'', pass:'', remember:false, err:'' },
-  wz: { step:0, err:'', d:{ lang:'zh', code:'S001', name:'思乐餐厅朝阳店', biz:'正餐', db:'sqlite',
+  wz: { step:0, err:'', d:{ lang:'zh', code:'S001', name:'思乐餐厅朝阳店', biz:'full', db:'sqlite',
         dayStart:6, meals:[true,true,true,false], timeout:1200, acc:'admin', disp:'店长', pwd:'', pwd2:'', ack:false, tested:false } },
   drawer: null,                /* 当前编辑的档口 id */
   modal: null,                 /* 新建终端的草稿 */
@@ -171,11 +1110,11 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byId = (arr, id) => arr.find(x => x.id === id);
 const stationsOf = t => t.stations.map(id => byId(DATA.stations, id)).filter(Boolean);
-const stationName = id => (byId(DATA.stations, id) || {}).name || id;
-const itemName = id => (byId(DATA.items, id) || {}).name || id;
-const typeName = id => (byId(DATA.types, id) || {}).name || id;
-const stageText = arr => arr.length ? arr.map(s => STAGE_CN[s]).join(' / ') : '—';
-const roleText = r => r ? (ROLE_CN[r] || r) : '跨角色';
+const stationName = id => dn((byId(DATA.stations, id) || {}).name || id);
+const itemName = id => dn((byId(DATA.items, id) || {}).name || id);
+const typeName = id => dn((byId(DATA.types, id) || {}).name || id);
+const stageText = arr => arr.length ? arr.map(stageName).join(' / ') : '—';
+const roleText = r => roleName(r);
 
 function toast(msg, kind){
   const t = $('#toast');
@@ -218,18 +1157,18 @@ function selfCheck(){
 
   const noScreen = enabledStations.filter(s => !stationHasScreen(s));
   out.push({ code:'STATION_NO_SCREEN', level:'fatal',
-    detail: noScreen.length ? noScreen.map(s => `${s.name} 档口没有绑定任何启用屏`).join('；') : '全部启用档口都有屏承接',
-    ok: !noScreen.length, fix:'去终端管理绑定' });
+    detail: noScreen.length ? noScreen.map(s => t('cNoScreen', {n:dn(s.name)})).join(DSEP()) : t('cNoScreenOk'),
+    ok: !noScreen.length, fix:t('fixBindTerms') });
 
   const stageNoStation = ALL_STAGES.filter(st => !enabledStations.some(s => s.role === st));
   out.push({ code:'STAGE_NO_STATION', level:'high',
-    detail: stageNoStation.length ? `${stageNoStation.map(s => STAGE_CN[s]).join('、')} 阶段在本店无任何档口承接` : '三个工序均有档口承接',
-    ok: !stageNoStation.length, fix:'去档口管理新建' });
+    detail: stageNoStation.length ? t('cStage', {s: stageNoStation.map(stageName).join(LSEP())}) : t('cStageOk'),
+    ok: !stageNoStation.length, fix:t('fixNewStation') });
 
   const roleNoScreen = ALL_STAGES.filter(st => !enabledTerms.some(t => t.role === st) && DATA.stations.some(s => s.role === st));
   out.push({ code:'ROLE_NO_SCREEN', level:'high',
-    detail: roleNoScreen.length ? `${roleNoScreen.map(s => ROLE_CN[s]).join('、')} 角色没有启用中的屏` : '每个角色都有屏',
-    ok: !roleNoScreen.length, fix:'去终端管理' });
+    detail: roleNoScreen.length ? t('cRole', {s: roleNoScreen.map(roleName).join(LSEP())}) : t('cRoleOk'),
+    ok: !roleNoScreen.length, fix:t('fixTerms') });
 
   /* 同阶段命中 >1 档口 = 重复出品风险（广播模式无运行期互斥，只能靠配置期查干净） */
   const multi = [];
@@ -237,33 +1176,35 @@ function selfCheck(){
     ALL_STAGES.forEach(st => {
       if(!it.stages.includes(st)) return;
       const hits = enabledStations.filter(s => s.role === st && hit(s, it));
-      if(hits.length > 1) multi.push(`${it.name} · ${STAGE_CN[st]}命中 ${hits.length} 个档口（${hits.map(h => h.name).join('、')}）`);
+      if(hits.length > 1) multi.push(t('cMulti', {item:dn(it.name), stage:stageName(st), n:hits.length,
+        names:hits.map(h => dn(h.name)).join(LSEP())}));
     });
   });
   out.push({ code:'MULTI_STATION_SAME_STAGE', level:'high',
-    detail: multi.length ? multi.slice(0, 3).join('；') + (multi.length > 3 ? ` …共 ${multi.length} 处` : '') : '同阶段未出现多档口命中',
-    ok: !multi.length, fix:'去档口管理收紧类型/黑名单' });
+    detail: multi.length ? multi.slice(0, 3).join(DSEP()) + (multi.length > 3 ? t('cMultiMore', {n:multi.length}) : '') : t('cMultiOk'),
+    ok: !multi.length, fix:t('fixTighten') });
 
   const mismatch = DATA.terminals.filter(t => t.type !== 'Composite' && t.role && t.stations.length &&
     stationsOf(t).some(s => s.role !== t.role));
   out.push({ code:'ROLE_MISMATCH', level:'high',
-    detail: mismatch.length ? mismatch.map(t => `${t.name}（${roleText(t.role)}）绑定了 ${stationsOf(t).map(s => s.name + '·' + roleText(s.role)).join('、')}`).join('；') : '终端角色与档口角色一致',
-    ok: !mismatch.length, fix:'去终端管理改角色/档口' });
+    detail: mismatch.length ? mismatch.map(x => t('cMismatch', {term:dn(x.name), role:roleText(x.role),
+      list:stationsOf(x).map(s => dn(s.name) + MSEP() + roleText(s.role)).join(LSEP())})).join(DSEP()) : t('cMismatchOk'),
+    ok: !mismatch.length, fix:t('fixTermRole') });
 
   const noStation = DATA.terminals.filter(t => t.type !== 'Composite' && !t.stations.length);
   out.push({ code:'SCREEN_NO_STATION', level:'mid',
-    detail: noStation.length ? noStation.map(t => t.name).join('、') + ' 未绑定任何档口（该屏永远无数据）' : '非综合屏均已绑定档口',
-    ok: !noStation.length, fix:'去终端管理绑定' });
+    detail: noStation.length ? t('cNoStation', {names: noStation.map(x => dn(x.name)).join(LSEP())}) : t('cNoStationOk'),
+    ok: !noStation.length, fix:t('fixBindTerms') });
 
   const disabledBound = DATA.terminals.filter(t => !t.enabled && t.stations.length &&
     t.stations.every(sid => !DATA.terminals.some(o => o.enabled && o.id !== t.id && o.stations.includes(sid))));
   out.push({ code:'SCREEN_DISABLED_BUT_BOUND', level:'mid',
-    detail: disabledBound.length ? disabledBound.map(t => t.name + '（已停用）仍绑着唯一屏的档口').join('、') : '停用屏未造成档口无屏',
-    ok: !disabledBound.length, fix:'启用或解绑' });
+    detail: disabledBound.length ? t('cDisabled', {names: disabledBound.map(x => dn(x.name)).join(LSEP())}) : t('cDisabledOk'),
+    ok: !disabledBound.length, fix:t('fixEnableUnbind') });
 
   out.push({ code:'AUTO_CREATED_TABLE', level:'low',
-    detail: DATA.autoCreatedTables ? `存在 ${DATA.autoCreatedTables} 个自动创建桌台，需补录桌台资料` : '无自动创建桌台',
-    ok: !DATA.autoCreatedTables, fix:'去桌台管理补录' });
+    detail: DATA.autoCreatedTables ? t('cAuto', {n:DATA.autoCreatedTables}) : t('cAutoOk'),
+    ok: !DATA.autoCreatedTables, fix:t('fixTables') });
 
   return out;
 }
@@ -272,46 +1213,57 @@ function selfCheck(){
    2. 外壳
    ============================================================================ */
 const NAV = [
-  { grp:'配置（只有 Owner 能改）' },
-  { id:'terminals', label:'终端管理', icon:'▤' },
-  { id:'stations',  label:'档口管理', icon:'▥' },
-  { id:'routing',   label:'路由矩阵', icon:'▦' },
-  { grp:'运营' },
-  { id:'accounts',  label:'账号管理', icon:'◍' },
-  { id:'completed', label:'已完成查询', icon:'▤' },
+  { grp:'cfgOnlyOwner' },
+  { id:'terminals', label:'navTerminals', icon:'▤' },
+  { id:'stations',  label:'navStations',  icon:'▥' },
+  { id:'routing',   label:'navRouting',   icon:'▦' },
+  { grp:'opsGrp' },
+  { id:'accounts',  label:'navAccounts',  icon:'◍' },
+  { id:'completed', label:'navCompleted', icon:'▤' },
 ];
 
 function themeSeg(){
-  return `<div class="adm-seg" role="group" aria-label="主题">
-    <button data-act="theme" data-v="a" class="${S.theme==='a'?'on':''}" aria-pressed="${S.theme==='a'}">A 夜航</button>
-    <button data-act="theme" data-v="b" class="${S.theme==='b'?'on':''}" aria-pressed="${S.theme==='b'}">B 晨光</button>
+  return `<div class="adm-seg" role="group" aria-label="${t('themeLbl')}">
+    <button data-act="theme" data-v="a" class="${S.theme==='a'?'on':''}" aria-pressed="${S.theme==='a'}">${t('themeA')}</button>
+    <button data-act="theme" data-v="b" class="${S.theme==='b'?'on':''}" aria-pressed="${S.theme==='b'}">${t('themeB')}</button>
   </div>`;
+}
+
+/* 语言切换：登录页 / 向导 / 顶栏共用同一个控件。
+   放顶栏而不是塞进「设置」：看不懂当前语言的人先要能找到它。 */
+function langSeg(){
+  return `<span class="adm-clabel">${t('langLbl')}</span>
+  <select class="adm-sel adm-lang" id="admLang" data-act="lang" aria-label="${t('langLbl')}">
+    ${LANG_ORDER.map(c => `<option value="${c}" ${S.lang===c?'selected':''} lang="${LANG_META[c].tag}">${LANG_SHORT[c]}</option>`).join('')}
+  </select>`;
 }
 
 function shell(inner){
   const bad = selfCheck().filter(c => !c.ok).length;
   const nav = NAV.map(n => {
-    if(n.grp) return `<div class="adm-nav-grp">${n.grp}</div>`;
+    if(n.grp) return `<div class="adm-nav-grp">${t(n.grp)}</div>`;
     const cnt = n.id === 'routing' ? `<span class="cnt ${bad?'':'zero'}">${bad}</span>` : '';
     return `<button class="adm-nav-item ${S.view===n.id?'on':''}" data-act="nav" data-v="${n.id}">
-      <span aria-hidden="true">${n.icon}</span><span class="lbl">${n.label}</span>${cnt}</button>`;
+      <span aria-hidden="true">${n.icon}</span><span class="lbl">${t(n.label)}</span>${cnt}</button>`;
   }).join('');
   return `
   <div class="adm-shell">
     <header class="adm-top">
-      <div class="adm-brand"><b>KDS 管理端</b><span>${esc(DATA.store.name)} · ${esc(DATA.store.code)}</span></div>
-      <span class="adm-env">原型 · 数据不落库</span>
+      <div class="adm-brand"><b>${t('brand')}</b><span>${esc(dn(DATA.store.name))} · ${esc(DATA.store.code)}</span></div>
+      <span class="adm-env">${t('env')}</span>
       <div class="adm-top-sp"></div>
-      <span class="adm-clabel">主题</span>${themeSeg()}
+      ${langSeg()}
+      <span class="adm-vsep"></span>
+      <span class="adm-clabel">${t('themeLbl')}</span>${themeSeg()}
       <span class="adm-vsep"></span>
       <div class="adm-user">
-        <div class="av">${esc(S.me.disp.slice(0,1))}</div>
-        <div><div class="nm">${esc(S.me.disp)}</div><div class="rl">${esc(S.me.role)} · ${esc(S.me.user)}</div></div>
+        <div class="av">${esc(dn(S.me.disp).slice(0,1))}</div>
+        <div><div class="nm">${esc(dn(S.me.disp))}</div><div class="rl">${esc(acctRole(S.me.role))} · ${esc(S.me.user)}</div></div>
       </div>
-      <button class="adm-btn sm ghost" data-act="logout">退出</button>
+      <button class="adm-btn sm ghost" data-act="logout">${t('logout')}</button>
     </header>
     <nav class="adm-nav">${nav}
-      <div class="adm-nav-foot">配置全部落在 Master 的 <b>TerminalConfig</b> / <b>Station</b>，<br>终端只持只读缓存（06 §5.1）。</div>
+      <div class="adm-nav-foot">${t('navFoot')}</div>
     </nav>
     <main class="adm-main">${inner}</main>
   </div>`;
@@ -323,122 +1275,123 @@ function shell(inner){
 function viewLogin(){
   return `
   <div class="adm-login">
-    <div class="adm-theme-corner"><span class="adm-clabel">主题</span>${themeSeg()}</div>
+    <div class="adm-theme-corner">${langSeg()}<span class="adm-vsep"></span><span class="adm-clabel">${t('themeLbl')}</span>${themeSeg()}</div>
     <div class="adm-login-card">
-      <div class="lg-brand"><b>KDS 厨房显示系统</b><span>管理端 · ${esc(DATA.store.name)}</span></div>
-      <div class="adm-field"><label for="admUser">账号</label>
-        <input class="adm-inp" id="admUser" value="${esc(S.login.user)}" autocomplete="username" placeholder="管理员账号"></div>
-      <div class="adm-field"><label for="admPass">密码</label>
-        <input class="adm-inp" id="admPass" type="password" value="${esc(S.login.pass)}" autocomplete="current-password" placeholder="密码"></div>
-      <label class="adm-check"><input type="checkbox" id="admRemember" ${S.login.remember?'checked':''}>记住账号（不记密码）</label>
+      <div class="lg-brand"><b>${t('lgTitle')}</b><span>${t('lgSub')}${esc(dn(DATA.store.name))}</span></div>
+      <div class="adm-field"><label for="admUser">${t('account')}</label>
+        <input class="adm-inp" id="admUser" value="${esc(S.login.user)}" autocomplete="username" placeholder="${t('userPh')}"></div>
+      <div class="adm-field"><label for="admPass">${t('password')}</label>
+        <input class="adm-inp" id="admPass" type="password" value="${esc(S.login.pass)}" autocomplete="current-password" placeholder="${t('passPh')}"></div>
+      <label class="adm-check"><input type="checkbox" id="admRemember" ${S.login.remember?'checked':''}>${t('remember')}</label>
       <div class="lg-err" role="status" aria-live="polite">${esc(S.login.err)}</div>
-      <button class="adm-btn primary" data-act="login" style="height:38px">登 录</button>
+      <button class="adm-btn primary" data-act="login" style="height:38px">${t('loginBtn')}</button>
       ${S.initialized ? '' : `<div class="lg-init">
-        <span>首次安装请点【初始化配置】<br><span style="font-size:10.5px">原型：admin / 任意 6 位密码可登录；密码输 0000 演示失败</span></span>
-        <button class="adm-btn sm" data-act="goWizard">初始化配置</button></div>`}
-      <div class="lg-foot"><span>语言 简体中文</span><span>v1.0.0 · 原型</span></div>
+        <span>${t('initLead')}<br><span style="font-size:10.5px">${t('initNote')}</span></span>
+        <button class="adm-btn sm" data-act="goWizard">${t('initBtn')}</button></div>`}
+      <div class="lg-foot"><span>${t('langLbl')} · ${LANG_SHORT[S.lang]}</span><span>${t('protoVer')}</span></div>
     </div>
   </div>`;
 }
 
 function viewWizard(){
   const d = S.wz.d, step = S.wz.step;
-  const steps = ['语言与地区','门店信息','数据库','营业日与餐段','创建管理员'];
-  const bar = steps.map((t,i) => `<li class="${i===step?'on':(i<step?'done':'')}"><b>${i+1}</b><span>${t}</span></li>`).join('');
+  const steps = ['wzS1','wzS2','wzS3','wzS4','wzS5'].map(k => t(k));
+  const bar = steps.map((s,i) => `<li class="${i===step?'on':(i<step?'done':'')}"><b>${i+1}</b><span>${s}</span></li>`).join('');
   let pane = '';
 
   if(step === 0){
     pane = `
-      <div class="adm-field"><label>界面语言</label>
-        <div class="adm-row">${['简体中文 (zh-CN)','English (en-US)','繁體中文 (zh-TW)'].map((t,i) =>
-          `<button class="adm-btn ${d.lang===(i===0?'zh':i===1?'en':'tw')?'primary':''}" data-act="wz:lang" data-v="${i===0?'zh':i===1?'en':'tw'}">${t}</button>`).join('')}</div>
+      <div class="adm-field"><label>${t('wzLang')}</label>
+        <div class="adm-row">${LANG_ORDER.map(c =>
+          `<button class="adm-btn ${S.lang===c?'primary':''}" data-act="wz:lang" data-v="${c}" lang="${LANG_META[c].tag}">${LANG_SHORT[c]}</button>`).join('')}</div>
+        <div class="note">${t('wzLangNote')}</div>
       </div>
-      <div class="adm-field"><label>时区</label>
+      <div class="adm-field"><label>${t('wzTz')}</label>
         <div class="adm-inp" style="display:flex;align-items:center;background:var(--ctl-bg);border-style:dashed;color:var(--text-2)">Asia/Shanghai (UTC+08:00)</div>
-        <div class="note">固定取本机时区、只读 —— 时区配错会让所有时间戳错位且极难发现。</div>
+        <div class="note">${t('wzTzNote')}</div>
       </div>`;
   }
   if(step === 1){
     pane = `
       <div class="adm-grid2">
-        <div class="adm-field"><label>门店编码</label><input class="adm-inp" id="wzCode" value="${esc(d.code)}">
-          <div class="note">创建后不可改（终端编码前缀与库名依赖它）。</div></div>
-        <div class="adm-field"><label>门店名称</label><input class="adm-inp" id="wzName" value="${esc(d.name)}"></div>
+        <div class="adm-field"><label>${t('wzCode')}</label><input class="adm-inp" id="wzCode" value="${esc(d.code)}">
+          <div class="note">${t('wzCodeNote')}</div></div>
+        <div class="adm-field"><label>${t('wzName')}</label><input class="adm-inp" id="wzName" value="${esc(d.name)}"></div>
       </div>
-      <div class="adm-field"><label>业态</label>
-        <div class="adm-row">${['正餐','快餐','火锅','饮品'].map(t =>
-          `<button class="adm-btn ${d.biz===t?'primary':''}" data-act="wz:biz" data-v="${t}">${t}</button>`).join('')}</div>
-        <div class="note">业态只影响默认超时与餐段预设，之后都能改。</div>
+      <div class="adm-field"><label>${t('wzBiz')}</label>
+        <div class="adm-row">${[['full','bizFull'],['fast','bizFast'],['hotpot','bizHotpot'],['drink','bizDrink']].map(([v,k]) =>
+          `<button class="adm-btn ${d.biz===v?'primary':''}" data-act="wz:biz" data-v="${v}">${t(k)}</button>`).join('')}</div>
+        <div class="note">${t('wzBizNote')}</div>
       </div>`;
   }
   if(step === 2){
     pane = `
-      <div class="adm-field"><label>数据库类型</label>
+      <div class="adm-field"><label>${t('wzDb')}</label>
         <div class="adm-row">
-          <button class="adm-btn ${d.db==='sqlite'?'primary':''}" data-act="wz:db" data-v="sqlite">SQLite（推荐 · 零配置）</button>
-          <button class="adm-btn ${d.db==='mssql'?'primary':''}" data-act="wz:db" data-v="mssql">SQL Server（2012+）</button>
+          <button class="adm-btn ${d.db==='sqlite'?'primary':''}" data-act="wz:db" data-v="sqlite">${t('dbSqlite')}</button>
+          <button class="adm-btn ${d.db==='mssql'?'primary':''}" data-act="wz:db" data-v="mssql">${t('dbMssql')}</button>
         </div>
       </div>
       ${d.db==='sqlite' ? `
-        <div class="adm-tip"><span>数据目录 <b>C:\\KDS\\Data\\KDS_Master.db</b> · 磁盘可用 <b>42.6 GB</b>（低于 2 GB 阻止安装）</span></div>
+        <div class="adm-tip"><span>${t('wzDataDir')} <b>C:\\KDS\\Data\\KDS_Master.db</b> · ${t('wzDiskFree')} <b>42.6 GB</b> ${t('wzDiskNote')}</span></div>
       ` : `
         <div class="adm-grid2">
-          <div class="adm-field"><label>服务器</label><input class="adm-inp mono" value="10.0.0.12\\KDS"></div>
-          <div class="adm-field"><label>数据库名</label><input class="adm-inp mono" value="KDS_Master"></div>
+          <div class="adm-field"><label>${t('wzServer')}</label><input class="adm-inp mono" value="10.0.0.12\\KDS"></div>
+          <div class="adm-field"><label>${t('wzDbName')}</label><input class="adm-inp mono" value="KDS_Master"></div>
         </div>
-        <div class="adm-row"><button class="adm-btn" data-act="wz:test">检测连接</button>
-          ${d.tested ? '<span class="adm-badge ok">12 项检测通过</span>' : '<span class="adm-badge mute">未检测</span>'}</div>
+        <div class="adm-row"><button class="adm-btn" data-act="wz:test">${t('wzTest')}</button>
+          ${d.tested ? `<span class="adm-badge ok">${t('wzTested')}</span>` : `<span class="adm-badge mute">${t('wzUntested')}</span>`}</div>
         ${d.tested ? `<ul style="margin:0;padding-inline-start:18px;font-size:12px;color:var(--text-2);line-height:1.8">
-          <li>实例可达 · 版本 15.0.4322</li><li>排序规则 Chinese_PRC_CI_AS</li><li>恢复模式 SIMPLE</li>
-          <li>磁盘剩余 42.6 GB</li><li style="color:var(--st-warn)">WARN：TCP 1433 已开放，建议改用实例端口</li></ul>` : ''}
+          <li>${t('wzTest1')}</li><li>${t('wzTest2')}</li><li>${t('wzTest3')}</li>
+          <li>${t('wzTest4')}</li><li style="color:var(--st-warn)">${t('wzTestWarn')}</li></ul>` : ''}
       `}
-      <div class="adm-tip warn"><span>运行中不能换库：切库需停服并用 <b>Kds.DbSetup.exe</b>（13.10）。</span></div>`;
+      <div class="adm-tip warn"><span>${t('wzNoSwitch')}</span></div>`;
   }
   if(step === 3){
     pane = `
       <div class="adm-grid2">
-        <div class="adm-field"><label>营业日边界</label>
+        <div class="adm-field"><label>${t('wzDayStart')}</label>
           <select class="adm-sel" id="wzDay">${Array.from({length:12},(_,h)=>`<option value="${h}" ${h===d.dayStart?'selected':''}>${String(h).padStart(2,'0')}:00</option>`).join('')}</select>
-          <div class="note warn">夜宵店请改（跨零点营业）—— 配错会让所有报表口径错位。</div></div>
-        <div class="adm-field"><label>超时阈值（秒）</label><input class="adm-inp" id="wzTimeout" type="number" min="60" step="60" value="${d.timeout}">
-          <div class="note">默认 1200 秒（20 分钟），快餐建议 300–600。</div></div>
+          <div class="note warn">${t('wzDayNote')}</div></div>
+        <div class="adm-field"><label>${t('wzTimeout')}</label><input class="adm-inp" id="wzTimeout" type="number" min="60" step="60" value="${d.timeout}">
+          <div class="note">${t('wzTimeoutNote')}</div></div>
       </div>
-      <div class="adm-field"><label>餐段</label>
-        <div class="adm-row">${['早餐 06:00–10:30','午餐 10:30–14:00','晚餐 17:00–21:00','夜宵 21:00–02:00'].map((t,i) =>
-          `<label class="adm-check"><input type="checkbox" data-act="wz:meal" data-v="${i}" ${d.meals[i]?'checked':''}>${t}</label>`).join('')}</div>
-        <div class="note">餐段可为空（只按营业日统计）。</div>
+      <div class="adm-field"><label>${t('wzMeals')}</label>
+        <div class="adm-row">${['meal1','meal2','meal3','meal4'].map((k,i) =>
+          `<label class="adm-check"><input type="checkbox" data-act="wz:meal" data-v="${i}" ${d.meals[i]?'checked':''}>${t(k)}</label>`).join('')}</div>
+        <div class="note">${t('wzMealNote')}</div>
       </div>`;
   }
   if(step === 4){
     pane = `
       <div class="adm-grid2">
-        <div class="adm-field"><label>账号</label><input class="adm-inp" id="wzAcc" value="${esc(d.acc)}"></div>
-        <div class="adm-field"><label>显示名</label><input class="adm-inp" id="wzDisp" value="${esc(d.disp)}"></div>
-        <div class="adm-field"><label>密码</label><input class="adm-inp" id="wzPwd" type="password" value="${esc(d.pwd)}"></div>
-        <div class="adm-field"><label>确认密码</label><input class="adm-inp" id="wzPwd2" type="password" value="${esc(d.pwd2)}"></div>
+        <div class="adm-field"><label>${t('account')}</label><input class="adm-inp" id="wzAcc" value="${esc(d.acc)}"></div>
+        <div class="adm-field"><label>${t('wzDisp')}</label><input class="adm-inp" id="wzDisp" value="${esc(d.disp)}"></div>
+        <div class="adm-field"><label>${t('wzPwd')}</label><input class="adm-inp" id="wzPwd" type="password" value="${esc(d.pwd)}"></div>
+        <div class="adm-field"><label>${t('wzPwd2')}</label><input class="adm-inp" id="wzPwd2" type="password" value="${esc(d.pwd2)}"></div>
       </div>
-      <div class="note">至少 8 位，含字母与数字；禁止 <b>admin/123456</b> 这类默认弱口令（13.11.8）。</div>
-      <label class="adm-check"><input type="checkbox" data-act="wz:ack" ${d.ack?'checked':''}>我已记录该密码（无法找回，只能本机重置）</label>`;
+      <div class="note">${t('wzPwdNote')}</div>
+      <label class="adm-check"><input type="checkbox" data-act="wz:ack" ${d.ack?'checked':''}>${t('wzAck')}</label>`;
   }
 
   return `
   <div class="adm-wizard">
-    <div class="adm-theme-corner"><span class="adm-clabel">主题</span>${themeSeg()}</div>
+    <div class="adm-theme-corner">${langSeg()}<span class="adm-vsep"></span><span class="adm-clabel">${t('themeLbl')}</span>${themeSeg()}</div>
     <div class="adm-wz-card">
       <div class="adm-row"><div>
-        <div class="adm-clabel" style="letter-spacing:.14em">首次初始化</div>
-        <h2 style="margin:2px 0 0;font-size:18px">首次初始化配置</h2>
-        <div class="note">首次启动先配置后登录；中断重入：第 3 步完成前退出不落盘，下次仍从第 1 步开始。</div>
+        <div class="adm-clabel" style="letter-spacing:.14em">${t('wzKicker')}</div>
+        <h2 style="margin:2px 0 0;font-size:18px">${t('wzTitle')}</h2>
+        <div class="note">${t('wzLead')}</div>
       </div><div style="flex:1"></div>
-      <button class="adm-btn sm ghost" data-act="wz:back">返回登录</button></div>
+      <button class="adm-btn sm ghost" data-act="wz:back">${t('wzBack')}</button></div>
       <ol class="adm-steps">${bar}</ol>
       <div class="adm-wz-pane">${pane}</div>
       <div class="adm-wz-foot">
-        <button class="adm-btn" data-act="wz:prev" ${step===0?'disabled':''}>上一步</button>
-        <span class="adm-clabel">第 ${step+1} / 5 步</span>
+        <button class="adm-btn" data-act="wz:prev" ${step===0?'disabled':''}>${t('wzPrev')}</button>
+        <span class="adm-clabel">${t('wzStepOf', {n:step+1})}</span>
         <div class="adm-wz-err">${esc(S.wz.err)}</div>
         <div class="sp"></div>
-        <button class="adm-btn primary" data-act="wz:next">${step===4?'完成初始化':'下一步'}</button>
+        <button class="adm-btn primary" data-act="wz:next">${step===4?t('wzFinish'):t('wzNext')}</button>
       </div>
     </div>
   </div>`;
@@ -447,74 +1400,74 @@ function viewWizard(){
 /* ============================================================================
    4. 终端管理（本轮核心）
    ============================================================================ */
-function termCard(t){
-  const sts = stationsOf(t);
-  const roleBad = t.type !== 'Composite' && t.role && sts.some(s => s.role !== t.role);
+function termCard(tr){
+  const sts = stationsOf(tr);
+  const roleBad = tr.type !== 'Composite' && tr.role && sts.some(s => s.role !== tr.role);
   return `
-  <article class="adm-term ${t.enabled?'':'off'}">
+  <article class="adm-term ${tr.enabled?'':'off'}">
     <div class="adm-term-hd">
-      <span class="tn">${esc(t.name)}</span>
-      <span class="tc">${esc(t.code)}</span>
+      <span class="tn">${esc(dn(tr.name))}</span>
+      <span class="tc">${esc(tr.code)}</span>
       <span class="sp"></span>
-      ${t.enabled ? (t.online?'<span class="adm-badge ok">在线</span>':'<span class="adm-badge mute">离线</span>')
-                  : '<span class="adm-badge bad">已停用</span>'}
-      ${t.type==='Composite' ? '<span class="adm-badge brand">综合屏</span>' : ''}
+      ${tr.enabled ? (tr.online?`<span class="adm-badge ok">${t('online')}</span>`:`<span class="adm-badge mute">${t('offline')}</span>`)
+                  : `<span class="adm-badge bad">${t('termDisabled')}</span>`}
+      ${tr.type==='Composite' ? `<span class="adm-badge brand">${t('composite')}</span>` : ''}
     </div>
     <div class="adm-term-bd">
       <div class="adm-row">
         <div class="adm-key" style="flex:1">
           <span class="lbl">DeviceKey</span>
-          <span class="val ${t.deviceKey?'':'empty'}">${t.deviceKey ? esc(t.deviceKey) : '未分配 · 屏无法认领配置'}</span>
-          <button class="adm-btn sm" data-act="term:gen" data-id="${t.id}">${t.deviceKey ? '重置' : '生成'}</button>
+          <span class="val ${tr.deviceKey?'':'empty'}">${tr.deviceKey ? esc(tr.deviceKey) : t('dkUnassigned')}</span>
+          <button class="adm-btn sm" data-act="term:gen" data-id="${tr.id}">${tr.deviceKey ? t('reset') : t('gen')}</button>
         </div>
       </div>
 
       <div class="adm-terms" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px">
-        <div class="adm-field"><label>角色 Role</label>
-          <select class="adm-sel" data-act="term:role" data-id="${t.id}">
-            <option value="" ${t.role===''?'selected':''}>跨角色（综合屏）</option>
-            ${Object.keys(ROLE_CN).map(r => `<option value="${r}" ${t.role===r?'selected':''}>${ROLE_CN[r]}（${r}）</option>`).join('')}
+        <div class="adm-field"><label>${t('roleLbl')}</label>
+          <select class="adm-sel" data-act="term:role" data-id="${tr.id}">
+            <option value="" ${tr.role===''?'selected':''}>${t('roleCrossOpt')}</option>
+            ${Object.keys(ROLE_KEY).map(r => `<option value="${r}" ${tr.role===r?'selected':''}>${roleName(r)}（${r}）</option>`).join('')}
           </select>
-          ${roleBad ? '<div class="note warn">角色与档口角色不一致 → 会收到错误阶段的品项</div>' : ''}
+          ${roleBad ? `<div class="note warn">${t('roleBad')}</div>` : ''}
         </div>
-        <div class="adm-field"><label>可见工序 VisibleStages</label>
+        <div class="adm-field"><label>${t('visStages')}</label>
           <div class="adm-chips">
-            ${ALL_STAGES.map(st => `<button class="adm-chip ${t.stages.includes(st)?'on':''}" data-act="term:stage" data-id="${t.id}" data-v="${st}">${STAGE_CN[st]}</button>`).join('')}
+            ${ALL_STAGES.map(st => `<button class="adm-chip ${tr.stages.includes(st)?'on':''}" data-act="term:stage" data-id="${tr.id}" data-v="${st}">${stageName(st)}</button>`).join('')}
           </div>
-          <div class="note">留空 = 按角色推导；手动扩只加不减，屏上无入口。</div>
+          <div class="note">${t('visStagesNote')}</div>
         </div>
       </div>
 
-      <div class="adm-field"><label>绑定档口 StationIds</label>
+      <div class="adm-field"><label>${t('bindStations')}</label>
         <div class="adm-chips">
           ${DATA.stations.filter(s => s.enabled).map(s =>
-            `<button class="adm-chip ${t.stations.includes(s.id)?'on':''}" data-act="term:station" data-id="${t.id}" data-v="${s.id}">
-              <span class="dot"></span>${esc(s.name)}·${ROLE_CN[s.role]}</button>`).join('')}
+            `<button class="adm-chip ${tr.stations.includes(s.id)?'on':''}" data-act="term:station" data-id="${tr.id}" data-v="${s.id}">
+              <span class="dot"></span>${esc(dn(s.name))}${MSEP()}${roleName(s.role)}</button>`).join('')}
         </div>
-        ${t.type!=='Composite' && !t.stations.length ? '<div class="note warn">非综合屏必须绑定 ≥1 个档口，否则永远无数据</div>' : ''}
+        ${tr.type!=='Composite' && !tr.stations.length ? `<div class="note warn">${t('noStationWarn')}</div>` : ''}
       </div>
 
       <div class="adm-term-grid">
-        <div class="adm-field"><label>每行列数</label><select class="adm-sel" data-act="term:pref" data-id="${t.id}" data-k="cols">
-          ${[2,3,4,5,6].map(n=>`<option ${t.cols===n?'selected':''}>${n}</option>`).join('')}</select></div>
-        <div class="adm-field"><label>每列行数</label><select class="adm-sel" data-act="term:pref" data-id="${t.id}" data-k="rows">
-          ${[1,2,3,4].map(n=>`<option ${t.rows===n?'selected':''}>${n}</option>`).join('')}</select></div>
-        <div class="adm-field"><label>字号</label><select class="adm-sel" data-act="term:pref" data-id="${t.id}" data-k="font">
-          ${['S','M','L'].map(n=>`<option ${t.font===n?'selected':''}>${n}</option>`).join('')}</select></div>
-        <div class="adm-field"><label>屏主题</label><select class="adm-sel" data-act="term:pref" data-id="${t.id}" data-k="theme">
-          ${['A','B'].map(n=>`<option ${t.theme===n?'selected':''}>${n}</option>`).join('')}</select></div>
+        <div class="adm-field"><label>${t('cols')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="cols">
+          ${[2,3,4,5,6].map(n=>`<option ${tr.cols===n?'selected':''}>${n}</option>`).join('')}</select></div>
+        <div class="adm-field"><label>${t('rows')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="rows">
+          ${[1,2,3,4].map(n=>`<option ${tr.rows===n?'selected':''}>${n}</option>`).join('')}</select></div>
+        <div class="adm-field"><label>${t('font')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="font">
+          ${['S','M','L'].map(n=>`<option ${tr.font===n?'selected':''}>${n}</option>`).join('')}</select></div>
+        <div class="adm-field"><label>${t('screenTheme')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="theme">
+          ${['A','B'].map(n=>`<option ${tr.theme===n?'selected':''}>${n}</option>`).join('')}</select></div>
       </div>
     </div>
     <div class="adm-term-foot">
-      <span class="sec-lb">允许划单</span>
-      <button class="adm-switch ${t.operate?'on':''}" data-act="term:operate" data-id="${t.id}" aria-pressed="${t.operate}" aria-label="允许划单"></button>
-      <span class="sec-lb" style="margin-inline-start:6px">屏账号</span>
-      ${t.account ? `<span class="adm-badge ok">${esc(t.account)}</span>${t.pin?'<span class="adm-badge mute">PIN 已设</span>':'<span class="adm-badge warn">未设 PIN</span>'}`
-                  : `<span class="adm-badge warn">未创建</span><button class="adm-link" data-act="acc:create" data-id="${t.id}">为本屏创建账号</button>`}
+      <span class="sec-lb">${t('allowBump')}</span>
+      <button class="adm-switch ${tr.operate?'on':''}" data-act="term:operate" data-id="${tr.id}" aria-pressed="${tr.operate}" aria-label="${t('allowBump')}"></button>
+      <span class="sec-lb" style="margin-inline-start:6px">${t('screenAcc')}</span>
+      ${tr.account ? `<span class="adm-badge ok">${esc(tr.account)}</span>${tr.pin?`<span class="adm-badge mute">${t('pinSet')}</span>`:`<span class="adm-badge warn">${t('pinUnset')}</span>`}`
+                  : `<span class="adm-badge warn">${t('notCreated')}</span><button class="adm-link" data-act="acc:create" data-id="${tr.id}">${t('createAcc')}</button>`}
       <span class="sp"></span>
-      <span class="adm-cfgver">ConfigVersion ${t.cfgVer}</span>
-      <button class="adm-btn sm" data-act="term:save" data-id="${t.id}">保存</button>
-      <button class="adm-btn sm ${t.enabled?'danger':'ghost'}" data-act="term:enabled" data-id="${t.id}">${t.enabled?'停用':'启用'}</button>
+      <span class="adm-cfgver">ConfigVersion ${tr.cfgVer}</span>
+      <button class="adm-btn sm" data-act="term:save" data-id="${tr.id}">${t('save')}</button>
+      <button class="adm-btn sm ${tr.enabled?'danger':'ghost'}" data-act="term:enabled" data-id="${tr.id}">${tr.enabled?t('disable'):t('enable')}</button>
     </div>
   </article>`;
 }
@@ -523,16 +1476,15 @@ function viewTerminals(){
   const bad = selfCheck().filter(c => !c.ok);
   return `
   <div class="adm-hd">
-    <div class="tl"><h1>终端管理</h1>
-      <div class="sub">一块屏一条记录。<b>DeviceKey 由 Master 分配</b>，角色 / 档口 / 可见工序 / 能否划单都在这里配 —— 屏只认领、不自助改业务配置（06 §5.1.2）。</div></div>
+    <div class="tl"><h1>${t('termTitle')}</h1>
+      <div class="sub">${t('termSub')}</div></div>
     <div class="adm-hd-actions">
-      <button class="adm-btn" data-act="nav" data-v="routing">路由自检 ${bad.length?`<span class="adm-badge bad">${bad.length}</span>`:'<span class="adm-badge ok">0</span>'}</button>
-      <button class="adm-btn primary" data-act="term:new">+ 新建屏</button>
+      <button class="adm-btn" data-act="nav" data-v="routing">${t('selfCheckBtn')} ${bad.length?`<span class="adm-badge bad">${bad.length}</span>`:`<span class="adm-badge ok">0</span>`}</button>
+      <button class="adm-btn primary" data-act="term:new">${t('newTerm')}</button>
     </div>
   </div>
   <div class="adm-tip" style="margin-bottom:14px">
-    <span>新建一块屏的顺序是固定的：<b>① 生成 DeviceKey → ② 挂档口 → ③ 定角色与可见工序 → ④ 屏登录凭 DeviceKey 拉配置</b>。
-    反过来（屏自己声明是切配屏）不做 —— 角色由 Master 指定，终端不得自封。</span>
+    <span>${t('termOrderTip')}</span>
   </div>
   <div class="adm-terms">${DATA.terminals.map(termCard).join('')}</div>
   ${S.modal ? modalNewTerm() : ''}`;
@@ -544,54 +1496,54 @@ function modalNewTerm(){
   return `
   <div class="adm-modal on" data-act="modal:bg">
     <div class="adm-modal-card" data-stop="1">
-      <div class="adm-modal-hd"><h2>新建屏</h2><span class="sp"></span>
-        <button class="adm-x" data-act="modal:close" aria-label="关闭">×</button></div>
+      <div class="adm-modal-hd"><h2>${t('ntTitle')}</h2><span class="sp"></span>
+        <button class="adm-x" data-act="modal:close" aria-label="${t('close')}">×</button></div>
       <div class="adm-modal-bd">
         <div class="adm-flow">
-          <span class="${stepNo===1?'on':''}">① 生成 DeviceKey</span>
-          <span class="${stepNo===2?'on':''}">② 挂档口</span>
-          <span class="${stepNo===3?'on':''}">③ 定角色/工序</span>
-          <span>④ 保存</span>
+          <span class="${stepNo===1?'on':''}">${t('flow1')}</span>
+          <span class="${stepNo===2?'on':''}">${t('flow2')}</span>
+          <span class="${stepNo===3?'on':''}">${t('flow3')}</span>
+          <span>${t('flow4')}</span>
         </div>
         <div class="adm-grid2">
-          <div class="adm-field"><label>终端编码</label><input class="adm-inp mono" id="ntCode" value="${esc(d.code)}"></div>
-          <div class="adm-field"><label>屏幕名称</label><input class="adm-inp" id="ntName" value="${esc(d.name)}"></div>
+          <div class="adm-field"><label>${t('ntCode')}</label><input class="adm-inp mono" id="ntCode" value="${esc(d.code)}"></div>
+          <div class="adm-field"><label>${t('ntName')}</label><input class="adm-inp" id="ntName" value="${esc(d.name)}"></div>
         </div>
         <div class="adm-key">
           <span class="lbl">DeviceKey</span>
-          <span class="val ${d.deviceKey?'':'empty'}">${d.deviceKey ? esc(d.deviceKey) : '尚未分配 —— 点右侧按钮由 Master 生成'}</span>
-          <button class="adm-btn sm" data-act="nt:gen">生成</button>
+          <span class="val ${d.deviceKey?'':'empty'}">${d.deviceKey ? esc(d.deviceKey) : t('ntDkEmpty')}</span>
+          <button class="adm-btn sm" data-act="nt:gen">${t('gen')}</button>
         </div>
-        <div class="adm-field"><label>屏类型</label>
+        <div class="adm-field"><label>${t('ntType')}</label>
           <div class="adm-row">
-            <button class="adm-btn ${d.type==='Station'?'primary':''}" data-act="nt:type" data-v="Station">档口屏</button>
-            <button class="adm-btn ${d.type==='Composite'?'primary':''}" data-act="nt:type" data-v="Composite">综合屏</button>
+            <button class="adm-btn ${d.type==='Station'?'primary':''}" data-act="nt:type" data-v="Station">${t('typeStation')}</button>
+            <button class="adm-btn ${d.type==='Composite'?'primary':''}" data-act="nt:type" data-v="Composite">${t('composite')}</button>
           </div>
         </div>
-        <div class="adm-field"><label>角色</label>
+        <div class="adm-field"><label>${t('thRole')}</label>
           <div class="adm-row">
             ${d.type==='Composite'
-              ? '<span class="adm-badge brand">综合屏角色为空（跨角色）</span>'
-              : Object.keys(ROLE_CN).map(r => `<button class="adm-btn ${d.role===r?'primary':''}" data-act="nt:role" data-v="${r}">${ROLE_CN[r]}</button>`).join('')}
+              ? `<span class="adm-badge brand">${t('compRoleEmpty')}</span>`
+              : Object.keys(ROLE_KEY).map(r => `<button class="adm-btn ${d.role===r?'primary':''}" data-act="nt:role" data-v="${r}">${roleName(r)}</button>`).join('')}
           </div>
         </div>
-        <div class="adm-field"><label>绑定档口</label>
+        <div class="adm-field"><label>${t('bindStations')}</label>
           <div class="adm-chips">
             ${DATA.stations.filter(s => s.enabled).map(s =>
-              `<button class="adm-chip ${d.stations.includes(s.id)?'on':''}" data-act="nt:station" data-v="${s.id}"><span class="dot"></span>${esc(s.name)}·${ROLE_CN[s.role]}</button>`).join('')}
+              `<button class="adm-chip ${d.stations.includes(s.id)?'on':''}" data-act="nt:station" data-v="${s.id}"><span class="dot"></span>${esc(dn(s.name))}${MSEP()}${roleName(s.role)}</button>`).join('')}
           </div>
         </div>
-        <div class="adm-field"><label>可见工序</label>
+        <div class="adm-field"><label>${t('visStages')}</label>
           <div class="adm-chips">
-            ${ALL_STAGES.map(st => `<button class="adm-chip ${d.stages.includes(st)?'on':''}" data-act="nt:stage" data-v="${st}">${STAGE_CN[st]}</button>`).join('')}
+            ${ALL_STAGES.map(st => `<button class="adm-chip ${d.stages.includes(st)?'on':''}" data-act="nt:stage" data-v="${st}">${stageName(st)}</button>`).join('')}
           </div>
-          <div class="note">默认按角色推导：切配屏 = 待切配，制作屏 = 待制作，传菜屏 = 待传菜；可手动扩。</div>
+          <div class="note">${t('ntStagesNote')}</div>
         </div>
       </div>
       <div class="adm-modal-ft">
-        <button class="adm-btn ghost" data-act="modal:close">取消</button>
+        <button class="adm-btn ghost" data-act="modal:close">${t('cancel')}</button>
         <span class="sp"></span>
-        <button class="adm-btn primary" data-act="nt:save">保存并下发</button>
+        <button class="adm-btn primary" data-act="nt:save">${t('savePush')}</button>
       </div>
     </div>
   </div>`;
@@ -604,29 +1556,29 @@ function viewStations(){
   const rows = DATA.stations.map(s => {
     const counts = DATA.items.filter(it => hit(s, it)).length;
     return `<tr>
-      <td><b>${esc(s.name)}</b><div class="muted" style="font-size:11px">${esc(s.code)}</div></td>
-      <td>${ROLE_CN[s.role]}</td>
+      <td><b>${esc(dn(s.name))}</b><div class="muted" style="font-size:11px">${esc(s.code)}</div></td>
+      <td>${roleName(s.role)}</td>
       <td class="num">${s.sort}</td>
-      <td class="num">${DATA.terminals.filter(t => t.stations.includes(s.id) && t.enabled).length} 块</td>
+      <td class="num">${screensText(DATA.terminals.filter(x => x.stations.includes(s.id) && x.enabled).length)}</td>
       <td class="num">${counts} / ${DATA.items.length}</td>
       <td class="muted" style="font-size:11.5px">
-        类型：${s.includeTypes.length ? s.includeTypes.map(typeName).join('、') : '（空）'}
-        ${s.excludeItems.length ? `<br>黑名单：${s.excludeItems.map(itemName).join('、')}` : ''}
-        ${s.includeItems.length ? `<br>白名单：${s.includeItems.map(itemName).join('、')}` : ''}
+        ${t('typeLbl')}${s.includeTypes.length ? s.includeTypes.map(typeName).join(LSEP()) : t('emptyLbl')}
+        ${s.excludeItems.length ? `<br>${t('blacklist')}${s.excludeItems.map(itemName).join(LSEP())}` : ''}
+        ${s.includeItems.length ? `<br>${t('whitelist')}${s.includeItems.map(itemName).join(LSEP())}` : ''}
       </td>
-      <td>${s.enabled?'<span class="adm-badge ok">启用</span>':'<span class="adm-badge mute">停用</span>'}</td>
-      <td><button class="adm-btn sm" data-act="st:edit" data-id="${s.id}">编辑</button></td>
+      <td>${s.enabled?`<span class="adm-badge ok">${t('stOn')}</span>`:`<span class="adm-badge mute">${t('stOff')}</span>`}</td>
+      <td><button class="adm-btn sm" data-act="st:edit" data-id="${s.id}">${t('edit')}</button></td>
     </tr>`;
   }).join('');
   return `
-  <div class="adm-hd"><div class="tl"><h1>档口管理</h1>
-    <div class="sub">三个反选字段决定「哪些品项落到这里」。口径 D1：<b>(类型命中 AND NOT 黑名单) OR (类型未命中 AND 白名单)</b> —— 黑名单优先。</div></div>
-    <div class="adm-hd-actions"><button class="adm-btn" data-act="nav" data-v="routing">查看路由矩阵</button>
-      <button class="adm-btn primary" data-act="st:new">+ 新建档口</button></div>
+  <div class="adm-hd"><div class="tl"><h1>${t('stTitle')}</h1>
+    <div class="sub">${t('stSub')}</div></div>
+    <div class="adm-hd-actions"><button class="adm-btn" data-act="nav" data-v="routing">${t('viewMatrix')}</button>
+      <button class="adm-btn primary" data-act="st:new">${t('newStation')}</button></div>
   </div>
   <div class="adm-card"><div class="adm-card-bd tight"><div class="adm-table-wrap">
     <table class="adm-table"><thead><tr>
-      <th>档口</th><th>角色</th><th>排序</th><th>绑定屏</th><th>命中品项</th><th>反选规则</th><th>状态</th><th></th>
+      <th>${t('thStation')}</th><th>${t('thRole')}</th><th>${t('thSort')}</th><th>${t('thScreens')}</th><th>${t('thMatches')}</th><th>${t('thRule')}</th><th>${t('thStatus')}</th><th></th>
     </tr></thead><tbody>${rows}</tbody></table>
   </div></div></div>
   ${S.drawer ? drawerStation() : ''}`;
@@ -639,50 +1591,50 @@ function drawerStation(){
   return `
   <div class="adm-drawer-scrim on" data-act="st:close"></div>
   <aside class="adm-drawer on">
-    <div class="adm-drawer-hd"><h2>编辑档口 · ${esc(s.name)}</h2><span class="sp"></span>
-      <button class="adm-x" data-act="st:close" aria-label="关闭">×</button></div>
+    <div class="adm-drawer-hd"><h2>${t('drTitle', {n:dn(s.name)})}</h2><span class="sp"></span>
+      <button class="adm-x" data-act="st:close" aria-label="${t('close')}">×</button></div>
     <div class="adm-drawer-bd">
       <div class="adm-grid2">
-        <div class="adm-field"><label>名称</label><input class="adm-inp" id="stName" value="${esc(s.name)}"></div>
-        <div class="adm-field"><label>角色</label><select class="adm-sel" id="stRole">
-          ${Object.keys(ROLE_CN).map(r=>`<option value="${r}" ${s.role===r?'selected':''}>${ROLE_CN[r]}（${r}）</option>`).join('')}
+        <div class="adm-field"><label>${t('nameLbl')}</label><input class="adm-inp" id="stName" value="${esc(s.name)}"></div>
+        <div class="adm-field"><label>${t('thRole')}</label><select class="adm-sel" id="stRole">
+          ${Object.keys(ROLE_KEY).map(r=>`<option value="${r}" ${s.role===r?'selected':''}>${roleName(r)}（${r}）</option>`).join('')}
         </select></div>
-        <div class="adm-field"><label>排序</label><input class="adm-inp" id="stSort" type="number" value="${s.sort}"></div>
-        <div class="adm-field"><label>启用</label>
-          <div class="adm-row"><button class="adm-switch ${s.enabled?'on':''}" data-act="st:enabled" aria-pressed="${s.enabled}" aria-label="启用档口"></button>
-            <span class="note">${s.enabled?'参与路由匹配':'停用后不参与路由，进行中订单仍按快照走完'}</span></div></div>
+        <div class="adm-field"><label>${t('sortLbl')}</label><input class="adm-inp" id="stSort" type="number" value="${s.sort}"></div>
+        <div class="adm-field"><label>${t('enabledLbl')}</label>
+          <div class="adm-row"><button class="adm-switch ${s.enabled?'on':''}" data-act="st:enabled" aria-pressed="${s.enabled}" aria-label="${t('enableStationAria')}"></button>
+            <span class="note">${s.enabled?t('partRoute'):t('offRoute')}</span></div></div>
       </div>
 
-      <div class="adm-field"><label>① 类型纳入 IncludeTypeIds（推荐）</label>
-        <div class="adm-chips">${DATA.types.map(t =>
-          `<button class="adm-chip ${s.includeTypes.includes(t.id)?'on':''}" data-act="st:type" data-v="${t.id}">${esc(t.name)}</button>`).join('')}</div>
-        <div class="note">为空 = 不纳入任何类型（不是"全部"）。</div>
+      <div class="adm-field"><label>${t('f1')}</label>
+        <div class="adm-chips">${DATA.types.map(ty =>
+          `<button class="adm-chip ${s.includeTypes.includes(ty.id)?'on':''}" data-act="st:type" data-v="${ty.id}">${esc(dn(ty.name))}</button>`).join('')}</div>
+        <div class="note">${t('f1Note')}</div>
       </div>
 
-      <div class="adm-field"><label>② 单品黑名单 ExcludeItemIds</label>
+      <div class="adm-field"><label>${t('f2')}</label>
         <div class="adm-chips">${DATA.items.map(it =>
-          `<button class="adm-chip ${s.excludeItems.includes(it.id)?'on':''}" data-act="st:excl" data-v="${it.id}">${esc(it.name)}</button>`).join('')}</div>
-        <div class="note">类型命中也剔除 —— 例如「热菜全部进这里，但这道菜太费工」。黑名单优先于白名单。</div>
+          `<button class="adm-chip ${s.excludeItems.includes(it.id)?'on':''}" data-act="st:excl" data-v="${it.id}">${esc(dn(it.name))}</button>`).join('')}</div>
+        <div class="note">${t('f2Note')}</div>
       </div>
 
-      <div class="adm-field"><label>③ 单品白名单 IncludeItemIds</label>
+      <div class="adm-field"><label>${t('f3')}</label>
         <div class="adm-chips">${DATA.items.map(it =>
-          `<button class="adm-chip ${s.includeItems.includes(it.id)?'on':''}" data-act="st:incl" data-v="${it.id}">${esc(it.name)}</button>`).join('')}</div>
-        <div class="note">仅当类型未命中时生效（类型已命中的品项不靠白名单进来）。</div>
+          `<button class="adm-chip ${s.includeItems.includes(it.id)?'on':''}" data-act="st:incl" data-v="${it.id}">${esc(dn(it.name))}</button>`).join('')}</div>
+        <div class="note">${t('f3Note')}</div>
       </div>
 
       <div class="adm-card" style="box-shadow:none">
-        <div class="adm-card-hd"><h2>匹配预览</h2><span class="hint">与路由矩阵同一解析器</span></div>
+        <div class="adm-card-hd"><h2>${t('preview')}</h2><span class="hint">${t('sameResolver')}</span></div>
         <div class="adm-card-bd">
-          <div class="adm-row" style="margin-bottom:8px"><span class="adm-badge brand">命中 ${matched.length} / ${DATA.items.length} 项</span>
-            ${stationHasScreen(s)?'<span class="adm-badge ok">有屏承接</span>':'<span class="adm-badge bad">无屏承接 → 漏单</span>'}</div>
-          <div class="adm-chips">${matched.map(it => `<span class="adm-chip">${esc(it.name)}</span>`).join('') || '<span class="note">当前规则下不命中任何品项</span>'}</div>
+          <div class="adm-row" style="margin-bottom:8px"><span class="adm-badge brand">${t('hitN', {n:matched.length, m:DATA.items.length})}</span>
+            ${stationHasScreen(s)?`<span class="adm-badge ok">${t('hasScreen')}</span>`:`<span class="adm-badge bad">${t('noScreenLbl')}</span>`}</div>
+          <div class="adm-chips">${matched.map(it => `<span class="adm-chip">${esc(dn(it.name))}</span>`).join('') || `<span class="note">${t('noMatchNow')}</span>`}</div>
         </div>
       </div>
     </div>
     <div class="adm-drawer-ft">
-      <button class="adm-btn ghost" data-act="st:close">取消</button><span class="sp"></span>
-      <button class="adm-btn primary" data-act="st:save">保存</button>
+      <button class="adm-btn ghost" data-act="st:close">${t('cancel')}</button><span class="sp"></span>
+      <button class="adm-btn primary" data-act="st:save">${t('save')}</button>
     </div>
   </aside>`;
 }
@@ -698,8 +1650,8 @@ function viewRouting(){
   const items = DATA.items.filter(it =>
     !S.routing.kw || it.name.includes(S.routing.kw) || typeName(it.type).includes(S.routing.kw));
 
-  const head = `<tr><th>品项</th><th>类型</th><th>StagePath</th>${sts.map(s =>
-    `<th class="role">${esc(s.name)}<br><span>${ROLE_CN[s.role]}</span></th>`).join('')}<th>异常</th></tr>`;
+  const head = `<tr><th>${t('thItem')}</th><th>${t('thType')}</th><th>StagePath</th>${sts.map(s =>
+    `<th class="role">${esc(dn(s.name))}<br><span>${roleName(s.role)}</span></th>`).join('')}<th>${t('thAbnormal')}</th></tr>`;
   const body = items.map(it => {
     const cells = routeCells(it);
     const byStation = {}; cells.forEach(c => byStation[c.sid] = c);
@@ -707,9 +1659,9 @@ function viewRouting(){
     ALL_STAGES.forEach(st => {
       if(!it.stages.includes(st)) return;
       const hits = sts.filter(s => byStation[s.id] && byStation[s.id].state === 'on' && s.role === st);
-      if(hits.length > 1) abnormal.push(`${STAGE_CN[st]}多档口`);
+      if(hits.length > 1) abnormal.push(t('abnMulti', {s:stageName(st)}));
     });
-    if(cells.some(c => c.state === 'noscreen')) abnormal.push('档口无屏');
+    if(cells.some(c => c.state === 'noscreen')) abnormal.push(t('abnNoScreen'));
     if(S.routing.abnormalOnly && !abnormal.length) return '';
     const mark = st => {
       const c = byStation[st.id];
@@ -720,10 +1672,10 @@ function viewRouting(){
       return '<td class="cell none">○</td>';
     };
     return `<tr class="${abnormal.length?'warn-row':''}">
-      <td><b>${esc(it.name)}</b></td><td>${typeName(it.type)}</td>
-      <td class="muted" style="font-size:11.5px">${it.stages.map(s2 => ROLE_CN[s2]).join('→')}</td>
+      <td><b>${esc(dn(it.name))}</b></td><td>${typeName(it.type)}</td>
+      <td class="muted" style="font-size:11.5px">${it.stages.map(st => roleName(st)).join('→')}</td>
       ${sts.map(mark).join('')}
-      <td style="font-size:11.5px;color:${abnormal.length?'var(--b-warn-fg)':'var(--text-3)'}">${abnormal.join('；') || '—'}</td>
+      <td style="font-size:11.5px;color:${abnormal.length?'var(--b-warn-fg)':'var(--text-3)'}">${abnormal.join(DSEP()) || '—'}</td>
     </tr>`;
   }).join('');
 
@@ -731,43 +1683,43 @@ function viewRouting(){
     <div class="adm-check-row ${c.ok?'ok':(c.level==='fatal'?'fatal':c.level==='high'?'high':'mid')}">
       <span class="code">${c.code}</span>
       <span class="detail">${esc(c.detail)}</span>
-      <span class="lv">${c.ok?'通过':(c.level==='fatal'?'致命':c.level==='high'?'高':'中/低')}</span>
-      ${c.ok?'':`<button class="adm-btn sm" data-act="nav" data-v="${c.code.includes('STATION')||c.code.includes('ROLE_MISMATCH')||c.code.includes('SCREEN')?'terminals':'stations'}">去修复</button>`}
+      <span class="lv">${c.ok?t('chkPass'):(c.level==='fatal'?t('chkFatal'):c.level==='high'?t('chkHigh'):t('chkMid'))}</span>
+      ${c.ok?'':`<button class="adm-btn sm" data-act="nav" data-v="${c.code.includes('STATION')||c.code.includes('ROLE_MISMATCH')||c.code.includes('SCREEN')?'terminals':'stations'}">${t('fixIt')}</button>`}
     </div>`).join('');
 
   return `
-  <div class="adm-hd"><div class="tl"><h1>路由矩阵 + 自检</h1>
-    <div class="sub">品项 × 档口一张表看完（换菜单后复核、漏单时第一诊断工具）。四态与下面 8 项自检共用同一个解析器 —— 不允许两套实现。</div></div>
+  <div class="adm-hd"><div class="tl"><h1>${t('rtTitle')}</h1>
+    <div class="sub">${t('rtSub')}</div></div>
     <div class="adm-hd-actions">
-      <button class="adm-btn" data-act="selfcheck">立即自检</button>
-      <button class="adm-btn primary" data-act="matrix:export">导出 CSV</button>
+      <button class="adm-btn" data-act="selfcheck">${t('runCheck')}</button>
+      <button class="adm-btn primary" data-act="matrix:export">${t('exportCsv')}</button>
     </div>
   </div>
 
   <div class="adm-grid2" style="grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);align-items:start;gap:16px">
     <section class="adm-card">
-      <div class="adm-card-hd"><h2>全品项路由总表</h2><span class="hint">行=品项，列=档口（按角色）</span><span class="sp"></span>
-        <input class="adm-inp" id="rtKw" placeholder="搜索品项 / 类型" value="${esc(S.routing.kw)}" style="width:150px">
-        <label class="adm-check"><input type="checkbox" data-act="rt:abnormal" ${S.routing.abnormalOnly?'checked':''}>只看异常</label>
+      <div class="adm-card-hd"><h2>${t('matrixTitle')}</h2><span class="hint">${t('matrixHint')}</span><span class="sp"></span>
+        <input class="adm-inp" id="rtKw" placeholder="${t('searchPh')}" value="${esc(S.routing.kw)}" style="width:150px">
+        <label class="adm-check"><input type="checkbox" data-act="rt:abnormal" ${S.routing.abnormalOnly?'checked':''}>${t('onlyAbnormal')}</label>
       </div>
       <div class="adm-card-bd tight"><div class="adm-table-wrap" style="max-height:520px">
-        <table class="adm-table adm-matrix"><thead>${head}</thead><tbody>${body || '<tr><td colspan="99" class="adm-empty">没有匹配的品项</td></tr>'}</tbody></table>
+        <table class="adm-table adm-matrix"><thead>${head}</thead><tbody>${body || `<tr><td colspan="99" class="adm-empty">${t('noItems')}</td></tr>`}</tbody></table>
       </div></div>
       <div class="adm-card-bd" style="border-top:1px solid var(--row-line)">
         <div class="adm-legend">
-          <span><i class="adm-i on">●</i>命中且生效</span>
-          <span><i class="adm-i skip">◐</i>命中但阶段不在路径（实际收不到）</span>
-          <span><i class="adm-i none">○</i>未命中</span>
-          <span><i class="adm-i noscreen">●!</i>命中生效但档口无可用屏（漏单）</span>
+          <span><i class="adm-i on">●</i>${t('lgOn')}</span>
+          <span><i class="adm-i skip">◐</i>${t('lgSkip')}</span>
+          <span><i class="adm-i none">○</i>${t('lgNone')}</span>
+          <span><i class="adm-i noscreen">●!</i>${t('lgNoScreen')}</span>
         </div>
       </div>
     </section>
 
     <section class="adm-card">
-      <div class="adm-card-hd"><h2>路由自检（8 项）</h2>
-        <span class="adm-badge ${bad?'bad':'ok'}">${bad?bad+' 项待处理':'全部通过'}</span></div>
+      <div class="adm-card-hd"><h2>${t('checksTitle')}</h2>
+        <span class="adm-badge ${bad?'bad':'ok'}">${bad?t('checksBad',{n:bad}):t('checksAll')}</span></div>
       <div class="adm-card-bd"><div class="adm-checks">${checkRows}</div>
-        <div class="adm-tip warn" style="margin-top:12px"><span>保存档口 / 终端配置时自动跑一次；<b>STATION_NO_SCREEN</b> 与 <b>MULTI_STATION_SAME_STAGE</b> 属致命，必须阻断或有明确风险确认（06 §5.1）。</span></div>
+        <div class="adm-tip warn" style="margin-top:12px"><span>${t('chkTip')}</span></div>
       </div>
     </section>
   </div>`;
@@ -783,13 +1735,13 @@ function viewAccounts(){
         <span class="adm-badge mute">${list.length}</span></h3>
       <ul class="adm-acc-list">${list.map(a => `
         <li>
-          <span class="av">${esc(a.disp.slice(0,1))}</span>
-          <span class="nm"><b>${esc(a.disp)}${a.override?' <span class="adm-badge warn" style="height:18px">已手工调整</span>':''}</b>
-            <span>${esc(a.user)} · ${esc(a.source)} · ${esc(a.last)}</span></span>
+          <span class="av">${esc(dn(a.disp).slice(0,1))}</span>
+          <span class="nm"><b>${esc(dn(a.disp))}${a.override?` <span class="adm-badge warn" style="height:18px">${t('adjusted')}</span>`:''}</b>
+            <span>${esc(a.user)} · ${esc(dn(a.source))} · ${esc(dn(a.last))}</span></span>
           ${a.type==='Operator'
-            ? `<button class="adm-btn sm" data-act="acc:pin" data-id="${a.id}">${a.user.startsWith('term')?'PIN':'换 PIN'}</button>`
-            : `<button class="adm-btn sm ghost" data-act="acc:pin" data-id="${a.id}">重置密码</button>`}
-          <button class="adm-btn sm ${a.enabled?'ghost':'danger'}" data-act="acc:toggle" data-id="${a.id}">${a.enabled?'停用':'启用'}</button>
+            ? `<button class="adm-btn sm" data-act="acc:pin" data-id="${a.id}">${a.user.startsWith('term')?t('pinBtn'):t('changePin')}</button>`
+            : `<button class="adm-btn sm ghost" data-act="acc:pin" data-id="${a.id}">${t('resetPwd')}</button>`}
+          <button class="adm-btn sm ${a.enabled?'ghost':'danger'}" data-act="acc:toggle" data-id="${a.id}">${a.enabled?t('disable'):t('enable')}</button>
         </li>`).join('')}</ul>
     </section>`;
 
@@ -797,20 +1749,20 @@ function viewAccounts(){
   const ops = DATA.accounts.filter(a => a.type === 'Operator');
 
   return `
-  <div class="adm-hd"><div class="tl"><h1>账号管理</h1>
-    <div class="sub">按角色分组、表单随角色变（13.11.10）：管理账号 1~5 个；屏账号每屏 1 个，账号名预填 = 终端编码小写。POS 同步只同步身份、不同步密码（13.11.11）。</div></div>
+  <div class="adm-hd"><div class="tl"><h1>${t('accTitle')}</h1>
+    <div class="sub">${t('accSub')}</div></div>
     <div class="adm-hd-actions">
-      <button class="adm-btn" data-act="acc:sync">从 POS 同步员工</button>
-      <button class="adm-btn primary" data-act="acc:new">+ 新建管理账号</button>
+      <button class="adm-btn" data-act="acc:sync">${t('syncPos')}</button>
+      <button class="adm-btn primary" data-act="acc:new">${t('newAdmin')}</button>
     </div>
   </div>
   <div class="adm-acc-groups">
-    ${grp('Owner · 店长', '全部配置 / 账号 / 数据库', admins.filter(a=>a.role==='Owner'))}
-    ${grp('Manager · 值班经理', '报表 / 撤销 / 报损，不改配置', admins.filter(a=>a.role==='Manager'))}
-    ${grp('Viewer · 老板看数', '只读报表与看板', admins.filter(a=>a.role==='Viewer'))}
-    ${grp('屏账号 · Operator', '只能划单 + 撤自己，拿不到管理端能力', ops)}
+    ${grp(t('grpOwner'), t('grpOwnerHint'), admins.filter(a=>a.role==='Owner'))}
+    ${grp(t('grpManager'), t('grpManagerHint'), admins.filter(a=>a.role==='Manager'))}
+    ${grp(t('grpViewer'), t('grpViewerHint'), admins.filter(a=>a.role==='Viewer'))}
+    ${grp(t('grpOps'), t('grpOpsHint'), ops)}
   </div>
-  <div class="adm-tip" style="margin-top:14px"><span>防呆：停用<b>最后一个 Owner</b> 会被拒绝（"至少保留一个店长账号"）；停用账号 / 改密码 / 改角色 / 重置 DeviceKey 都会<b>立即撤销该账号或该终端的全部会话</b>（13.11.4）。</span></div>`;
+  <div class="adm-tip" style="margin-top:14px"><span>${t('accTip')}</span></div>`;
 }
 
 /* ============================================================================
@@ -828,45 +1780,45 @@ function viewCompleted(){
   S.comp.page = Math.min(S.comp.page, pages);
   const start = (S.comp.page - 1) * S.pageSize;
   const rows = list.slice(start, start + S.pageSize).map((r, i) => {
-    const mark = r.mark === 'Done' ? '<span class="adm-badge ok">正常完成</span>'
-      : r.mark === 'Cancelled' ? '<span class="adm-badge bad">退菜</span>'
-      : '<span class="adm-badge mute">跨日清理</span>';
+    const mark = r.mark === 'Done' ? `<span class="adm-badge ok">${t('mkDone')}</span>`
+      : r.mark === 'Cancelled' ? `<span class="adm-badge bad">${t('mkCancel')}</span>`
+      : `<span class="adm-badge mute">${t('mkClosed')}</span>`;
     return `<tr>
       <td class="num muted">${start + i + 1}</td>
       <td><b>${esc(r.no)}</b></td>
-      <td>${esc(r.dish)}</td>
+      <td>${esc(dn(r.dish))}</td>
       <td class="num">${r.done} / ${r.qty}</td>
-      <td>${mark}${r.reason?`<div class="muted" style="font-size:11px">${esc(r.reason)}</div>`:''}</td>
+      <td>${mark}${r.reason?`<div class="muted" style="font-size:11px">${esc(dn(r.reason))}</div>`:''}</td>
       <td class="num">${esc(r.time)}</td>
-      <td>${esc(r.op)}</td>
+      <td>${esc(dn(r.op))}</td>
       <td class="muted mono" style="font-size:11px">${esc(r.term)}</td>
     </tr>`;
   }).join('');
 
   return `
-  <div class="adm-hd"><div class="tl"><h1>已完成查询</h1>
-    <div class="sub">按营业日查询终态条目（正常完成 / 退菜 / 跨日清理）。分页大小按窗口高度算（当前每页 <b>${S.pageSize}</b> 条），不是固定 50 —— 服务端仅兜底上限 200（08 §10.5.5）。</div></div>
-    <div class="adm-hd-actions"><button class="adm-btn" data-act="comp:export">导出 CSV</button></div>
+  <div class="adm-hd"><div class="tl"><h1>${t('cpTitle')}</h1>
+    <div class="sub">${t('cpSub', {n:S.pageSize})}</div></div>
+    <div class="adm-hd-actions"><button class="adm-btn" data-act="comp:export">${t('exportCsv')}</button></div>
   </div>
   <section class="adm-card">
     <div class="adm-filters">
-      <div class="adm-field"><label>营业日</label><input class="adm-inp" type="date" value="${S.comp.date}"></div>
-      <div class="adm-field"><label>桌号 / 菜名</label><input class="adm-inp" id="cpKw" placeholder="A05 / 宫保鸡丁" value="${esc(S.comp.kw)}" style="width:170px"></div>
-      <label class="adm-check" style="padding-bottom:8px"><input type="checkbox" data-act="comp:mine" ${S.comp.mine?'checked':''}>只看本机完成</label>
+      <div class="adm-field"><label>${t('cpDate')}</label><input class="adm-inp" type="date" value="${S.comp.date}"></div>
+      <div class="adm-field"><label>${t('cpKw')}</label><input class="adm-inp" id="cpKw" placeholder="${t('cpKwPh')}" value="${esc(S.comp.kw)}" style="width:170px"></div>
+      <label class="adm-check" style="padding-bottom:8px"><input type="checkbox" data-act="comp:mine" ${S.comp.mine?'checked':''}>${t('cpMine')}</label>
       <div style="flex:1"></div>
-      <span class="adm-badge brand">共 ${list.length} 条</span>
+      <span class="adm-badge brand">${t('totalN', {n:list.length})}</span>
     </div>
     <div class="adm-card-bd tight"><div class="adm-table-wrap">
       <table class="adm-table"><thead><tr>
-        <th>#</th><th>桌号</th><th>菜品</th><th>完成 / 总数</th><th>终态</th><th>完成时刻</th><th>操作人</th><th>终端</th>
-      </tr></thead><tbody>${rows || '<tr><td colspan="8" class="adm-empty">该营业日没有匹配的条目</td></tr>'}</tbody></table>
+        <th>${t('thNo')}</th><th>${t('thTable')}</th><th>${t('thDish')}</th><th>${t('thDone')}</th><th>${t('thMark')}</th><th>${t('thTime')}</th><th>${t('thOp')}</th><th>${t('thTerm')}</th>
+      </tr></thead><tbody>${rows || `<tr><td colspan="8" class="adm-empty">${t('cpEmpty')}</td></tr>`}</tbody></table>
     </div></div>
     <div class="adm-pager">
-      <span class="pg-info">第 ${S.comp.page} / ${pages} 页 · 每页 ${S.pageSize} 条（按窗口高度）</span>
+      <span class="pg-info">${t('pgInfo', {a:S.comp.page, b:pages, n:S.pageSize})}</span>
       <span class="sp"></span>
       <button class="adm-btn sm" data-act="comp:page" data-v="1" ${S.comp.page===1?'disabled':''}>«</button>
-      <button class="adm-btn sm" data-act="comp:page" data-v="${S.comp.page-1}" ${S.comp.page===1?'disabled':''}>上一页</button>
-      <button class="adm-btn sm" data-act="comp:page" data-v="${S.comp.page+1}" ${S.comp.page===pages?'disabled':''}>下一页</button>
+      <button class="adm-btn sm" data-act="comp:page" data-v="${S.comp.page-1}" ${S.comp.page===1?'disabled':''}>${t('prevPage')}</button>
+      <button class="adm-btn sm" data-act="comp:page" data-v="${S.comp.page+1}" ${S.comp.page===pages?'disabled':''}>${t('nextPage')}</button>
       <button class="adm-btn sm" data-act="comp:page" data-v="${pages}" ${S.comp.page===pages?'disabled':''}>»</button>
     </div>
   </section>`;
@@ -877,6 +1829,11 @@ function viewCompleted(){
    ============================================================================ */
 function render(){
   document.documentElement.dataset.theme = S.theme;
+  /* 语言与书写方向挂在 <html> 上：抽屉 / 弹窗 / toast 等 #root 之外的元素同样跟随 */
+  const lm = LANG_META[S.lang] || LANG_META.zh;
+  document.documentElement.lang = lm.tag;
+  document.documentElement.dir = lm.dir;
+  document.title = t('brand') + ' · KDS v7.5';
   let html;
   if(!S.authed && S.view === 'wizard') html = viewWizard();
   else if(!S.authed) html = viewLogin();
@@ -914,6 +1871,9 @@ function bindInputs(){
   if(stRole) stRole.onchange = e => { const s = byId(DATA.stations, S.drawer); if(s) s.role = e.target.value; render(); };
   const rem = document.getElementById('admRemember');
   if(rem) rem.onchange = e => S.login.remember = e.target.checked;
+  /* 语言切换：select 走 change（点击事件在 option 上不可靠），选择落 localStorage */
+  const lg = document.getElementById('admLang');
+  if(lg) lg.onchange = e => { S.lang = e.target.value; saveLang(); render(); };
   /* 终端卡上的下拉（角色/偏好）走 change */
   document.querySelectorAll('[data-act="term:role"],[data-act="term:pref"]').forEach(el => {
     el.onchange = () => act(el.dataset.act, el.dataset, el);
@@ -923,7 +1883,7 @@ function bindInputs(){
 const ROLE_DEFAULT_STAGES = { Prep:['Prep'], Cook:['Cook'], Expo:['Expo'], '':['Prep','Cook','Expo'] };
 
 function act(a, ds, el){
-  const t = ds.id ? byId(DATA.terminals, ds.id) : null;
+  const term = ds.id ? byId(DATA.terminals, ds.id) : null;
 
   switch(a){
     case 'theme': S.theme = ds.v; render(); break;
@@ -931,18 +1891,18 @@ function act(a, ds, el){
       S.view = ds.v; S.drawer = null; render(); break;
     case 'logout':
       S.authed = false; S.view = 'login'; S.login.pass = ''; S.login.err = '';
-      toast('已退出登录（管理会话不做无感，下次需重新登录）', 'warn'); render(); break;
+      toast(t('toastLogout'), 'warn'); render(); break;
 
     /* ---- 登录 ---- */
     case 'login': {
       const u = (S.login.user || '').trim(), p = S.login.pass || '';
-      if(!u || p.length < 6){ S.login.err = '账号或密码错误'; }
-      else if(p === '0000'){ S.login.err = '账号或密码错误'; }
+      if(!u || p.length < 6){ S.login.err = t('errCred'); }
+      else if(p === '0000'){ S.login.err = t('errCred'); }
       else {
         const acc = DATA.accounts.find(x => x.user.toLowerCase() === u.toLowerCase() && x.type === 'Admin');
         S.me = { user:u, disp:(acc && acc.disp) || u, role:(acc && acc.role) || 'Owner' };
         S.authed = true; S.view = 'terminals'; S.login.err = '';
-        toast(`登录成功 · ${S.me.disp}（${S.me.role}）`, 'ok');
+        toast(t('toastLoginOk', {who:dn(S.me.disp), role:acctRole(S.me.role)}), 'ok');
       }
       render(); break;
     }
@@ -950,73 +1910,74 @@ function act(a, ds, el){
 
     /* ---- 向导 ---- */
     case 'wz:back': S.view = 'login'; render(); break;
-    case 'wz:lang': S.wz.d.lang = ds.v; render(); break;
+    /* 第 1 步选语言同时切管理端界面：向导本身就是「配置值」，别让它与界面语言分叉 */
+    case 'wz:lang': S.wz.d.lang = ds.v; S.lang = ds.v; saveLang(); render(); break;
     case 'wz:biz': S.wz.d.biz = ds.v; render(); break;
     case 'wz:db': S.wz.d.db = ds.v; S.wz.d.tested = false; render(); break;
-    case 'wz:test': S.wz.d.tested = true; toast('连接检测通过（12 项）', 'ok'); render(); break;
+    case 'wz:test': S.wz.d.tested = true; toast(t('toastTestOk'), 'ok'); render(); break;
     case 'wz:meal': S.wz.d.meals[Number(ds.v)] = !S.wz.d.meals[Number(ds.v)]; render(); break;
     case 'wz:ack': S.wz.d.ack = !S.wz.d.ack; render(); break;
     case 'wz:prev': S.wz.err = ''; S.wz.step = Math.max(0, S.wz.step - 1); render(); break;
     case 'wz:next': {
       const d = S.wz.d;
-      if(S.wz.step === 1 && (!d.code.trim() || !d.name.trim())) { S.wz.err = '请填门店编码与名称'; render(); return; }
-      if(S.wz.step === 2 && d.db === 'mssql' && !d.tested) { S.wz.err = 'SQL Server 分支必须先跑完 12 项检测'; render(); return; }
+      if(S.wz.step === 1 && (!d.code.trim() || !d.name.trim())) { S.wz.err = t('errCodeName'); render(); return; }
+      if(S.wz.step === 2 && d.db === 'mssql' && !d.tested) { S.wz.err = t('errTest'); render(); return; }
       if(S.wz.step === 4){
         const strong = d.pwd.length >= 8 && /[A-Za-z]/.test(d.pwd) && /[0-9]/.test(d.pwd) && !/^(admin|123456)$/i.test(d.pwd);
-        if(!strong){ S.wz.err = '密码需 ≥ 8 位且同时含字母与数字'; render(); return; }
-        if(d.pwd !== d.pwd2){ S.wz.err = '两次输入的密码不一致'; render(); return; }
-        if(!d.ack){ S.wz.err = '请勾选「我已记录该密码」'; render(); return; }
+        if(!strong){ S.wz.err = t('errPwdWeak'); render(); return; }
+        if(d.pwd !== d.pwd2){ S.wz.err = t('errPwdDiff'); render(); return; }
+        if(!d.ack){ S.wz.err = t('errAck'); render(); return; }
         DATA.store.code = d.code; DATA.store.name = d.name; DATA.store.biz = d.biz;
         DATA.store.dayStart = d.dayStart; DATA.store.timeout = d.timeout;
         S.initialized = true; S.view = 'login'; S.login.user = d.acc; S.login.err = '';
-        toast('初始化完成：建库 / 迁移 / 写入管理员，请登录', 'ok'); render(); return;
+        toast(t('toastWzDone'), 'ok'); render(); return;
       }
       S.wz.err = ''; S.wz.step = Math.min(4, S.wz.step + 1); render(); break;
     }
 
     /* ---- 终端 ---- */
     case 'term:gen': {
-      t.deviceKey = 'DK-' + randHex(6) + '-' + randHex(4);
-      t.cfgVer += 1;
-      toast(`DeviceKey 已分配：${t.deviceKey}（屏下次登录凭它拉配置）`, 'ok'); render(); break;
+      term.deviceKey = 'DK-' + randHex(6) + '-' + randHex(4);
+      term.cfgVer += 1;
+      toast(t('toastDkAssigned', {k:term.deviceKey}), 'ok'); render(); break;
     }
     case 'term:role': {
-      t.role = el.value;
+      term.role = el.value;
       /* 可见工序默认按 Role 推导：改角色后没手动扩过的，跟着走 */
-      t.stages = ROLE_DEFAULT_STAGES[t.role] || ['Prep','Cook','Expo'];
+      term.stages = ROLE_DEFAULT_STAGES[term.role] || ['Prep','Cook','Expo'];
       render(); break;
     }
     case 'term:stage': {
       const st = ds.v;
-      t.stages = t.stages.includes(st) ? t.stages.filter(x => x !== st) : [...t.stages, st].sort((x,y)=>ALL_STAGES.indexOf(x)-ALL_STAGES.indexOf(y));
-      if(!t.stages.length) t.stages = ROLE_DEFAULT_STAGES[t.role] || ['Prep'];
+      term.stages = term.stages.includes(st) ? term.stages.filter(x => x !== st) : [...term.stages, st].sort((x,y)=>ALL_STAGES.indexOf(x)-ALL_STAGES.indexOf(y));
+      if(!term.stages.length) term.stages = ROLE_DEFAULT_STAGES[term.role] || ['Prep'];
       render(); break;
     }
     case 'term:station': {
       const sid = ds.v;
-      t.stations = t.stations.includes(sid) ? t.stations.filter(x => x !== sid) : [...t.stations, sid];
+      term.stations = term.stations.includes(sid) ? term.stations.filter(x => x !== sid) : [...term.stations, sid];
       render(); break;
     }
     case 'term:pref': {
       const k = ds.k;
-      t[k] = (k === 'font' || k === 'theme') ? el.value : Number(el.value);
+      term[k] = (k === 'font' || k === 'theme') ? el.value : Number(el.value);
       render(); break;
     }
-    case 'term:operate': t.operate = !t.operate; render(); break;
+    case 'term:operate': term.operate = !term.operate; render(); break;
     case 'term:enabled':
-      t.enabled = !t.enabled;
-      toast(`${t.name} 已${t.enabled?'启用':'停用'}${t.enabled?'':'（该终端所有会话失效）'}`, t.enabled?'ok':'warn');
+      term.enabled = !term.enabled;
+      toast(term.enabled ? t('toastTermOn', {n:dn(term.name)}) : t('toastTermOff', {n:dn(term.name)}), term.enabled?'ok':'warn');
       render(); break;
     case 'term:save': {
       const bad = [];
-      if(t.type !== 'Composite' && !t.role) bad.push('非综合屏必须指定角色');
-      if(t.type !== 'Composite' && !t.stations.length) bad.push('非综合屏必须绑定 ≥1 个档口');
-      const sts = stationsOf(t);
-      if(t.type !== 'Composite' && t.role && sts.some(s => s.role !== t.role)) bad.push('角色与档口角色不一致（会被推错阶段的品项）');
-      if(!t.deviceKey) bad.push('尚未分配 DeviceKey');
-      if(bad.length){ toast('保存被拒：' + bad.join('；'), 'bad'); render(); return; }
-      t.cfgVer += 1;
-      toast(`已保存并下发：ConfigVersion → ${t.cfgVer}，屏收到 ConfigChanged 后重载`, 'ok');
+      if(term.type !== 'Composite' && !term.role) bad.push(t('badRole'));
+      if(term.type !== 'Composite' && !term.stations.length) bad.push(t('badStation'));
+      const sts = stationsOf(term);
+      if(term.type !== 'Composite' && term.role && sts.some(s => s.role !== term.role)) bad.push(t('badRoleMismatch'));
+      if(!term.deviceKey) bad.push(t('badDk'));
+      if(bad.length){ toast(t('saveRejected', {msg:bad.join(DSEP())}), 'bad'); render(); return; }
+      term.cfgVer += 1;
+      toast(t('toastSaved', {v:term.cfgVer}), 'ok');
       render(); break;
     }
     case 'term:new':
@@ -1024,7 +1985,7 @@ function act(a, ds, el){
       render(); break;
     case 'modal:close': S.modal = null; render(); break;
     case 'modal:bg': if(el === document.querySelector('.adm-modal')) { S.modal = null; render(); } break;
-    case 'nt:gen': S.modal.deviceKey = 'DK-' + randHex(6) + '-' + randHex(4); toast('DeviceKey 已生成（由 Master 分配）', 'ok'); render(); break;
+    case 'nt:gen': S.modal.deviceKey = 'DK-' + randHex(6) + '-' + randHex(4); toast(t('toastDkGen'), 'ok'); render(); break;
     case 'nt:type':
       S.modal.type = ds.v;
       if(ds.v === 'Composite'){ S.modal.role = ''; S.modal.stages = ['Prep','Cook','Expo']; }
@@ -1042,18 +2003,18 @@ function act(a, ds, el){
     }
     case 'nt:save': {
       const d = S.modal, bad = [];
-      if(!d.code.trim() || !d.name.trim()) bad.push('编码与名称必填');
-      if(!d.deviceKey) bad.push('先点【生成】拿 DeviceKey');
-      if(d.type !== 'Composite' && !d.role) bad.push('选角色');
-      if(d.type !== 'Composite' && !d.stations.length) bad.push('绑 ≥1 个档口');
-      if(bad.length){ toast('保存被拒：' + bad.join('；'), 'bad'); return; }
+      if(!d.code.trim() || !d.name.trim()) bad.push(t('ntBadCode'));
+      if(!d.deviceKey) bad.push(t('ntBadDk'));
+      if(d.type !== 'Composite' && !d.role) bad.push(t('ntBadRole'));
+      if(d.type !== 'Composite' && !d.stations.length) bad.push(t('ntBadStation'));
+      if(bad.length){ toast(t('saveRejected', {msg:bad.join(DSEP())}), 'bad'); return; }
       DATA.terminals.push({
         id:'T' + (DATA.terminals.length + 1) + 'x', code:d.code, name:d.name, type:d.type, role:d.role,
         stations:[...d.stations], stages:[...d.stages], operate:d.type !== 'Composite', enabled:true,
         deviceKey:d.deviceKey, cols:4, rows:3, font:'M', theme:'B', account:'', pin:'', cfgVer:1, online:false
       });
       S.modal = null;
-      toast('屏已创建：等它用 DeviceKey 登录后即拉取本配置', 'ok'); render(); break;
+      toast(t('toastScreenCreated'), 'ok'); render(); break;
     }
 
     /* ---- 档口 ---- */
@@ -1063,7 +2024,7 @@ function act(a, ds, el){
       const id = 's' + (DATA.stations.length + 1);
       DATA.stations.push({ id, code:'ST-N'+id, name:'新档口', role:'Cook', sort:99, enabled:true,
         includeTypes:[], excludeItems:[], includeItems:[] });
-      S.drawer = id; toast('已新建档口，请补齐反选规则', 'warn'); render(); break;
+      S.drawer = id; toast(t('toastStNew'), 'warn'); render(); break;
     }
     case 'st:type': { const s = byId(DATA.stations, S.drawer); toggle(s.includeTypes, ds.v); render(); break; }
     case 'st:excl': { const s = byId(DATA.stations, S.drawer); toggle(s.excludeItems, ds.v); render(); break; }
@@ -1072,8 +2033,7 @@ function act(a, ds, el){
     case 'st:save': {
       const s = byId(DATA.stations, S.drawer);
       const noScreen = s.enabled && !stationHasScreen(s);
-      toast(noScreen ? `已保存，但「${s.name}」没有屏承接（STATION_NO_SCREEN · 致命）`
-                     : '已保存并下发；进行中订单仍按 StagePathSnapshot 走', noScreen?'warn':'ok');
+      toast(noScreen ? t('toastStSavedWarn', {n:dn(s.name)}) : t('toastStSaved'), noScreen?'warn':'ok');
       render(); break;
     }
 
@@ -1081,44 +2041,44 @@ function act(a, ds, el){
     case 'rt:abnormal': S.routing.abnormalOnly = !S.routing.abnormalOnly; render(); break;
     case 'selfcheck': {
       const bad = selfCheck().filter(c => !c.ok).length;
-      toast(bad ? `自检完成：${bad} 项待处理（致命项必须阻断保存）` : '自检完成：全部通过', bad?'warn':'ok');
+      toast(bad ? t('toastCheckBad', {n:bad}) : t('toastCheckOk'), bad?'warn':'ok');
       render(); break;
     }
-    case 'matrix:export': toast('已导出 CSV（原型示意）：当前筛选条件下 ' + DATA.items.length + ' 行 × ' + DATA.stations.length + ' 列', 'ok'); break;
+    case 'matrix:export': toast(t('toastCsv', {n:DATA.items.length, m:DATA.stations.length}), 'ok'); break;
 
     /* ---- 账号 ---- */
     case 'acc:toggle': {
       const a = byId(DATA.accounts, ds.id);
       if(a.enabled && a.role === 'Owner' && DATA.accounts.filter(x => x.type==='Admin' && x.role==='Owner' && x.enabled).length === 1){
-        toast('拒绝：至少保留一个店长（Owner）账号', 'bad'); return;
+        toast(t('toastLastOwner'), 'bad'); return;
       }
       a.enabled = !a.enabled;
-      toast(`${a.user} 已${a.enabled?'启用':'停用'}${a.enabled?'':'，该账号所有会话立即失效'}`, a.enabled?'ok':'warn');
+      toast(a.enabled ? t('toastAccOn', {u:a.user}) : t('toastAccOff', {u:a.user}), a.enabled?'ok':'warn');
       render(); break;
     }
     case 'acc:pin': {
       const a = byId(DATA.accounts, ds.id);
-      toast(a.type==='Operator' ? `${a.user}：已生成临时 PIN（首登强制修改）` : `${a.user}：临时密码已生成，首登强制修改`, 'ok');
+      toast(a.type==='Operator' ? t('toastPinOp', {u:a.user}) : t('toastPwdAdm', {u:a.user}), 'ok');
       break;
     }
-    case 'acc:sync': toast('已从 POS 同步 2 名员工（只同步身份，不同步密码；本地手工调整的保留标记）', 'ok'); break;
-    case 'acc:new': toast('新建管理账号：表单随角色变（Owner 必填数据库权限确认，Manager/Viewer 不显示该段）', 'ok'); break;
+    case 'acc:sync': toast(t('toastSync'), 'ok'); break;
+    case 'acc:new': toast(t('toastNewAcc'), 'ok'); break;
     case 'acc:create': {
-      const term = byId(DATA.terminals, ds.id);
-      const user = term.code.toLowerCase();
+      const tr = byId(DATA.terminals, ds.id);
+      const user = tr.code.toLowerCase();
       if(!DATA.accounts.some(a => a.user === user)){
-        DATA.accounts.push({ id:'a'+Date.now(), user, disp:term.name, type:'Operator', role:'Operator',
+        DATA.accounts.push({ id:'a'+Date.now(), user, disp:tr.name, type:'Operator', role:'Operator',
           source:'本地', enabled:true, last:'—', override:false });
       }
-      term.account = user; term.pin = '未设';
-      toast(`已为 ${term.name} 创建屏账号 ${user}（预填 = 终端编码小写），请设置 PIN`, 'ok');
+      tr.account = user; tr.pin = '未设';
+      toast(t('toastAccCreated', {n:dn(tr.name), u:user}), 'ok');
       render(); break;
     }
 
     /* ---- 已完成 ---- */
     case 'comp:mine': S.comp.mine = !S.comp.mine; S.comp.page = 1; render(); break;
     case 'comp:page': S.comp.page = Math.max(1, Number(ds.v)); render(); break;
-    case 'comp:export': toast('已导出 CSV（全量，不受分页限制）', 'ok'); break;
+    case 'comp:export': toast(t('toastCsvAll'), 'ok'); break;
   }
 }
 function toggle(arr, v){
@@ -1137,9 +2097,14 @@ document.addEventListener('click', e => {
   act(el.dataset.act, el.dataset, el);
 });
 
-/* ---------- 启动：深链 view / theme / init ---------- */
+/* ---------- 启动：深链 view / theme / lang / init ---------- */
 (function boot(){
   const q = new URLSearchParams(location.search);
+  /* 语言：深链 > localStorage > 浏览器语言 > zh */
+  const ql = (q.get('lang') || '').toLowerCase();
+  const alias = {'zh-tw':'yue','zh-hk':'yue','zh-hant':'yue','zh-cn':'zh','zh':'zh'};
+  const want = ql ? (LANG_META[ql] ? ql : alias[ql]) : null;
+  S.lang = (want && LANG_META[want]) ? want : pickLang();
   if(q.get('theme') === 'b' || q.get('theme') === 'a') S.theme = q.get('theme');
   if(q.get('init') === 'done') S.initialized = true;
   if(q.get('init') === 'new')  S.initialized = false;
