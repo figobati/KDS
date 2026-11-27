@@ -114,6 +114,8 @@ const L = {
     termSub:'一块屏一条记录。<b>DeviceKey 由 Master 分配</b>，角色 / 档口 / 可见工序 / 能否划单都在这里配 —— 屏只认领、不自助改业务配置（06 §5.1.2）。',
     selfCheckBtn:'路由自检', newTerm:'+ 新建屏',
     termOrderTip:'新建一块屏的顺序是固定的：<b>① 生成 DeviceKey → ② 挂档口 → ③ 定角色与可见工序 → ④ 屏登录凭 DeviceKey 拉配置</b>。反过来（屏自己声明是切配屏）不做 —— 角色由 Master 指定，终端不得自封。',
+    termStep1:'生成 DeviceKey', termStep2:'挂档口', termStep3:'定角色与可见工序', termStep4:'屏登录凭 DeviceKey 拉配置',
+    termStepNote:'顺序固定。<b>反过来（屏自己声明是切配屏）不做</b> —— 角色由 Master 指定，终端不得自封。',
     online:'在线', offline:'离线', termDisabled:'已停用', composite:'综合屏',
     dkUnassigned:'未分配 · 屏无法认领配置', gen:'生成', reset:'重置',
     roleLbl:'角色 Role', roleCrossOpt:'跨角色（综合屏）', roleBad:'角色与档口角色不一致 → 会收到错误阶段的品项',
@@ -122,7 +124,7 @@ const L = {
     cols:'每行列数', rows:'每列行数', font:'字号', screenTheme:'屏主题',
     allowBump:'允许划单', screenAcc:'屏账号', pinSet:'PIN 已设', pinUnset:'未设 PIN', notCreated:'未创建',
     createAcc:'为本屏创建账号',
-    ntTitle:'新建屏', flow1:'① 生成 DeviceKey', flow2:'② 挂档口', flow3:'③ 定角色/工序', flow4:'④ 保存',
+    ntTitle:'新建屏', flow1:'生成 DeviceKey', flow2:'挂档口', flow3:'定角色/工序', flow4:'保存',
     ntCode:'终端编码', ntName:'屏幕名称', ntDkEmpty:'尚未分配 —— 点右侧按钮由 Master 生成',
     ntType:'屏类型', typeStation:'档口屏', compRoleEmpty:'综合屏角色为空（跨角色）',
     ntStagesNote:'默认按角色推导：切配屏 = 待切配，制作屏 = 待制作，传菜屏 = 待传菜；可手动扩。', savePush:'保存并下发',
@@ -243,6 +245,8 @@ const L = {
     termSub:'One record per screen. <b>Master allocates the DeviceKey</b>; role / stations / visible stages / bump rights are all configured here — screens claim config, they never self-assign (06 §5.1.2).',
     selfCheckBtn:'Routing check', newTerm:'+ New screen',
     termOrderTip:'The order for a new screen is fixed: <b>① generate DeviceKey → ② attach stations → ③ set role and visible stages → ④ screen signs in with the DeviceKey and pulls config</b>. The reverse (a screen declaring itself a prep screen) is not supported — Master assigns roles.',
+    termStep1:'Generate DeviceKey', termStep2:'Attach stations', termStep3:'Set role and visible stages', termStep4:'Screen signs in with the DeviceKey and pulls config',
+    termStepNote:'The order is fixed. <b>The reverse (a screen declaring itself) is not supported</b> — Master assigns roles, screens never self-assign.',
     online:'Online', offline:'Offline', termDisabled:'Disabled', composite:'Composite',
     dkUnassigned:'Not assigned · screen cannot claim config', gen:'Generate', reset:'Reset',
     roleLbl:'Role', roleCrossOpt:'Cross-role (composite)', roleBad:'Role differs from station role → items from the wrong stage will arrive',
@@ -251,7 +255,7 @@ const L = {
     cols:'Cards per row', rows:'Rows per column', font:'Font size', screenTheme:'Screen theme',
     allowBump:'Allow bumping', screenAcc:'Screen account', pinSet:'PIN set', pinUnset:'No PIN', notCreated:'Not created',
     createAcc:'Create account for this screen',
-    ntTitle:'New screen', flow1:'① Generate DeviceKey', flow2:'② Attach stations', flow3:'③ Role / stages', flow4:'④ Save',
+    ntTitle:'New screen', flow1:'Generate DeviceKey', flow2:'Attach stations', flow3:'Role / stages', flow4:'Save',
     ntCode:'Terminal code', ntName:'Screen name', ntDkEmpty:'Not assigned yet — use the button to have Master generate it',
     ntType:'Screen type', typeStation:'Station screen', compRoleEmpty:'Composite screens have no role (cross-role)',
     ntStagesNote:'Derived from role by default: prep screen = to prep, cook screen = to cook, pass screen = to serve; can be extended.',
@@ -371,6 +375,8 @@ const L = {
     termSub:'一塊屏一條記錄。<b>DeviceKey 由 Master 分配</b>，角色 / 檔口 / 可見工序 / 可唔可以劃單都喺呢度設定 —— 屏只認領、唔會自己改業務設定（06 §5.1.2）。',
     selfCheckBtn:'路由自檢', newTerm:'+ 新建屏',
     termOrderTip:'新建一塊屏嘅次序係固定嘅：<b>① 產生 DeviceKey → ② 掛檔口 → ③ 定角色同可見工序 → ④ 屏登入憑 DeviceKey 拉設定</b>。反過嚟（屏自己話係切配屏）唔做 —— 角色由 Master 指定，終端唔可以自封。',
+    termStep1:'產生 DeviceKey', termStep2:'掛檔口', termStep3:'定角色同可見工序', termStep4:'屏登入憑 DeviceKey 拉設定',
+    termStepNote:'次序固定。<b>反過嚟（屏自己話係切配屏）唔做</b> —— 角色由 Master 指定，終端唔可以自封。',
     online:'線上', offline:'離線', termDisabled:'已停用', composite:'綜合屏',
     dkUnassigned:'未分配 · 屏認領唔到設定', gen:'產生', reset:'重設',
     roleLbl:'角色 Role', roleCrossOpt:'跨角色（綜合屏）', roleBad:'角色同檔口角色唔一致 → 會收到錯階段嘅品項',
@@ -379,7 +385,7 @@ const L = {
     cols:'每行卡數', rows:'每列行數', font:'字號', screenTheme:'屏主題',
     allowBump:'允許劃單', screenAcc:'屏帳號', pinSet:'PIN 已設', pinUnset:'未設 PIN', notCreated:'未建立',
     createAcc:'為本屏建立帳號',
-    ntTitle:'新建屏', flow1:'① 產生 DeviceKey', flow2:'② 掛檔口', flow3:'③ 定角色/工序', flow4:'④ 儲存',
+    ntTitle:'新建屏', flow1:'產生 DeviceKey', flow2:'掛檔口', flow3:'定角色/工序', flow4:'儲存',
     ntCode:'終端編碼', ntName:'屏幕名稱', ntDkEmpty:'未分配 —— 按右邊按鈕由 Master 產生',
     ntType:'屏類型', typeStation:'檔口屏', compRoleEmpty:'綜合屏角色為空（跨角色）',
     ntStagesNote:'預設按角色推導：切配屏 = 待切配，製作屏 = 待製作，傳菜屏 = 待傳菜；可以手動擴。', savePush:'儲存並下發',
@@ -496,6 +502,8 @@ const L = {
     termSub:'Ein Datensatz pro Bildschirm. <b>Der DeviceKey wird vom Master vergeben</b>; Rolle / Stationen / sichtbare Schritte / Abhakrechte werden hier konfiguriert — Bildschirme übernehmen nur, sie konfigurieren sich nicht selbst (06 §5.1.2).',
     selfCheckBtn:'Routing-Prüfung', newTerm:'+ Neuer Bildschirm',
     termOrderTip:'Die Reihenfolge ist fest: <b>① DeviceKey erzeugen → ② Stationen zuordnen → ③ Rolle und sichtbare Schritte setzen → ④ Bildschirm meldet sich mit dem DeviceKey an und lädt die Konfiguration</b>. Umgekehrt (Bildschirm erklärt sich selbst zur Vorbereitung) gibt es nicht — Rollen vergibt der Master.',
+    termStep1:'DeviceKey erzeugen', termStep2:'Stationen zuordnen', termStep3:'Rolle und sichtbare Schritte setzen', termStep4:'Bildschirm meldet sich mit dem DeviceKey an',
+    termStepNote:'Die Reihenfolge ist fest. <b>Umgekehrt (Bildschirm erklärt sich selbst) gibt es nicht</b> — Rollen vergibt der Master.',
     online:'Online', offline:'Offline', termDisabled:'Deaktiviert', composite:'Sammelbildschirm',
     dkUnassigned:'Nicht vergeben · Bildschirm kann keine Konfiguration übernehmen', gen:'Erzeugen', reset:'Zurücksetzen',
     roleLbl:'Rolle', roleCrossOpt:'Rollenübergreifend (Sammelbildschirm)', roleBad:'Rolle weicht von der Stationsrolle ab → Gerichte aus dem falschen Schritt kommen an',
@@ -504,7 +512,7 @@ const L = {
     cols:'Karten pro Zeile', rows:'Zeilen pro Spalte', font:'Schriftgröße', screenTheme:'Bildschirmdesign',
     allowBump:'Abhaken erlauben', screenAcc:'Bildschirmkonto', pinSet:'PIN gesetzt', pinUnset:'Keine PIN', notCreated:'Nicht angelegt',
     createAcc:'Konto für diesen Bildschirm anlegen',
-    ntTitle:'Neuer Bildschirm', flow1:'① DeviceKey erzeugen', flow2:'② Stationen zuordnen', flow3:'③ Rolle / Schritte', flow4:'④ Speichern',
+    ntTitle:'Neuer Bildschirm', flow1:'DeviceKey erzeugen', flow2:'Stationen zuordnen', flow3:'Rolle / Schritte', flow4:'Speichern',
     ntCode:'Terminalcode', ntName:'Bildschirmname', ntDkEmpty:'Noch nicht vergeben — Schaltfläche rechts erzeugt ihn über den Master',
     ntType:'Bildschirmtyp', typeStation:'Stationsbildschirm', compRoleEmpty:'Sammelbildschirme haben keine Rolle (rollenübergreifend)',
     ntStagesNote:'Standard aus der Rolle: Vorbereitung = zu Vorbereitung, Zubereitung = zu Zubereitung, Ausgabe = zu Ausgabe; erweiterbar.',
@@ -629,6 +637,8 @@ const L = {
     termSub:'Одна запись — один экран. <b>DeviceKey выдаёт Master</b>; роль / станции / видимые этапы / право отмечать настраиваются здесь — экран только принимает конфигурацию и не задаёт её сам (06 §5.1.2).',
     selfCheckBtn:'Проверка маршрутов', newTerm:'+ Новый экран',
     termOrderTip:'Порядок фиксирован: <b>① создать DeviceKey → ② привязать станции → ③ задать роль и видимые этапы → ④ экран входит по DeviceKey и получает конфигурацию</b>. Обратный вариант (экран сам объявляет себя) не поддерживается — роли назначает Master.',
+    termStep1:'Создать DeviceKey', termStep2:'Привязать станции', termStep3:'Задать роль и видимые этапы', termStep4:'Экран входит по DeviceKey и получает конфигурацию',
+    termStepNote:'Порядок фиксирован. <b>Обратный вариант (экран сам объявляет себя) не поддерживается</b> — роли назначает Master.',
     online:'В сети', offline:'Не в сети', termDisabled:'Отключён', composite:'Сводный экран',
     dkUnassigned:'Не выдан · экран не может получить конфигурацию', gen:'Создать', reset:'Сбросить',
     roleLbl:'Роль', roleCrossOpt:'Все роли (сводный экран)', roleBad:'Роль не совпадает с ролью станции → придут блюда не того этапа',
@@ -637,7 +647,7 @@ const L = {
     cols:'Карточек в строке', rows:'Строк в столбце', font:'Размер шрифта', screenTheme:'Тема экрана',
     allowBump:'Разрешить отметку', screenAcc:'Учётная запись экрана', pinSet:'PIN задан', pinUnset:'PIN не задан', notCreated:'Не создана',
     createAcc:'Создать учётную запись для экрана',
-    ntTitle:'Новый экран', flow1:'① DeviceKey', flow2:'② Станции', flow3:'③ Роль / этапы', flow4:'④ Сохранить',
+    ntTitle:'Новый экран', flow1:'DeviceKey', flow2:'Станции', flow3:'Роль / этапы', flow4:'Сохранить',
     ntCode:'Код терминала', ntName:'Имя экрана', ntDkEmpty:'Ещё не выдан — кнопка справа запросит его у Master',
     ntType:'Тип экрана', typeStation:'Экран станции', compRoleEmpty:'У сводного экрана роли нет (все роли)',
     ntStagesNote:'По умолчанию из роли: подготовка = к подготовке, приготовление = к приготовлению, подача = к подаче; можно расширить.',
@@ -761,6 +771,8 @@ const L = {
     termSub:'سجل واحد لكل شاشة. <b>DeviceKey يصدره Master</b>؛ الدور والمحطات والمراحل المرئية وحق التأشير تُضبط هنا — الشاشة تستلم الإعداد ولا تفرضه على نفسها (06 §5.1.2).',
     selfCheckBtn:'فحص التوجيه', newTerm:'+ شاشة جديدة',
     termOrderTip:'الترتيب ثابت: <b>① إنشاء DeviceKey → ② ربط المحطات → ③ تحديد الدور والمراحل المرئية → ④ الشاشة تدخل بـDeviceKey وتسحب الإعداد</b>. العكس (أن تعلن الشاشة نفسها) غير مدعوم — الأدوار يحددها Master.',
+    termStep1:'إنشاء DeviceKey', termStep2:'ربط المحطات', termStep3:'تحديد الدور والمراحل المرئية', termStep4:'الشاشة تدخل بـDeviceKey وتسحب الإعداد',
+    termStepNote:'الترتيب ثابت. <b>العكس (أن تعلن الشاشة نفسها) غير مدعوم</b> — الأدوار يحددها Master.',
     online:'متصل', offline:'غير متصل', termDisabled:'معطّلة', composite:'شاشة مجمّعة',
     dkUnassigned:'غير مُصدر · الشاشة لا تستطيع استلام الإعداد', gen:'إنشاء', reset:'إعادة تعيين',
     roleLbl:'الدور', roleCrossOpt:'كل الأدوار (شاشة مجمّعة)', roleBad:'الدور لا يطابق دور المحطة → ستصل أطباق من مرحلة خاطئة',
@@ -769,7 +781,7 @@ const L = {
     cols:'بطاقات لكل صف', rows:'صفوف لكل عمود', font:'حجم الخط', screenTheme:'سمة الشاشة',
     allowBump:'السماح بالتأشير', screenAcc:'حساب الشاشة', pinSet:'PIN مضبوط', pinUnset:'بلا PIN', notCreated:'غير مُنشأ',
     createAcc:'إنشاء حساب لهذه الشاشة',
-    ntTitle:'شاشة جديدة', flow1:'① إنشاء DeviceKey', flow2:'② ربط المحطات', flow3:'③ الدور/المراحل', flow4:'④ حفظ',
+    ntTitle:'شاشة جديدة', flow1:'إنشاء DeviceKey', flow2:'ربط المحطات', flow3:'الدور/المراحل', flow4:'حفظ',
     ntCode:'رمز الطرفية', ntName:'اسم الشاشة', ntDkEmpty:'غير مُصدر بعد — الزر على اليسار يطلبه من Master',
     ntType:'نوع الشاشة', typeStation:'شاشة محطة', compRoleEmpty:'الشاشات المجمّعة بلا دور (كل الأدوار)',
     ntStagesNote:'يُستنتج من الدور افتراضيًا: شاشة التحضير = بانتظار التحضير، الطهي = بانتظار الطهي، التقديم = بانتظار التقديم؛ قابل للتوسيع.',
@@ -1214,13 +1226,35 @@ function selfCheck(){
    ============================================================================ */
 const NAV = [
   { grp:'cfgOnlyOwner' },
-  { id:'terminals', label:'navTerminals', icon:'▤' },
-  { id:'stations',  label:'navStations',  icon:'▥' },
-  { id:'routing',   label:'navRouting',   icon:'▦' },
+  { id:'terminals', label:'navTerminals', icon:'screen' },
+  { id:'stations',  label:'navStations',  icon:'station' },
+  { id:'routing',   label:'navRouting',   icon:'matrix' },
   { grp:'opsGrp' },
-  { id:'accounts',  label:'navAccounts',  icon:'◍' },
-  { id:'completed', label:'navCompleted', icon:'▤' },
+  { id:'accounts',  label:'navAccounts',  icon:'users' },
+  { id:'completed', label:'navCompleted', icon:'done' },
 ];
+
+/* 侧栏图标：统一 24 栅格 / 1.7 线宽 / 圆角端点，每枚带一处品牌色块（.ic-hi）做视觉锚点。
+   不用 unicode 字符（▤▥▦◍ 在不同字体下行高与粗细都不一致，且太单薄）。 */
+const NAV_ICONS = {
+  screen:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2.5" y="4" width="19" height="12.5" rx="2.2"/><path d="M9 20h6M12 16.5V20"/>
+    <rect class="ic-hi" x="5.5" y="7" width="5" height="3.6" rx="1.1"/></svg>`,
+  station:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/>
+    <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect class="ic-hi" x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/></svg>`,
+  matrix:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2.5" y="3.5" width="19" height="17" rx="2.2"/><path d="M2.5 9h19M2.5 14.8h19M9 3.5v17M15 3.5v17"/>
+    <circle class="ic-hi" cx="12" cy="12" r="2.1" stroke="none"/></svg>`,
+  users:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="8" r="3.3"/><path d="M2.8 20c0-3.4 2.8-5.6 6.2-5.6s6.2 2.2 6.2 5.6"/>
+    <path d="M16.4 5.2a3.1 3.1 0 0 1 0 5.9M18 14.8c2.2.5 3.6 2.1 3.6 4.6"/>
+    <circle class="ic-hi" cx="9" cy="8" r="1.3" stroke="none"/></svg>`,
+  done:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M7.8 12.3l2.9 2.9 5.6-6"/>
+    <circle class="ic-hi" cx="12" cy="12" r="9" stroke="none" opacity=".16"/></svg>`,
+};
+function navIcon(name){ return NAV_ICONS[name] || ''; }
 
 function themeSeg(){
   return `<div class="adm-seg" role="group" aria-label="${t('themeLbl')}">
@@ -1244,7 +1278,7 @@ function shell(inner){
     if(n.grp) return `<div class="adm-nav-grp">${t(n.grp)}</div>`;
     const cnt = n.id === 'routing' ? `<span class="cnt ${bad?'':'zero'}">${bad}</span>` : '';
     return `<button class="adm-nav-item ${S.view===n.id?'on':''}" data-act="nav" data-v="${n.id}">
-      <span aria-hidden="true">${n.icon}</span><span class="lbl">${t(n.label)}</span>${cnt}</button>`;
+      <span class="ic" aria-hidden="true">${navIcon(n.icon)}</span><span class="lbl">${t(n.label)}</span>${cnt}</button>`;
   }).join('');
   return `
   <div class="adm-shell">
@@ -1284,9 +1318,9 @@ function viewLogin(){
         <input class="adm-inp" id="admPass" type="password" value="${esc(S.login.pass)}" autocomplete="current-password" placeholder="${t('passPh')}"></div>
       <label class="adm-check"><input type="checkbox" id="admRemember" ${S.login.remember?'checked':''}>${t('remember')}</label>
       <div class="lg-err" role="status" aria-live="polite">${esc(S.login.err)}</div>
-      <button class="adm-btn primary" data-act="login" style="height:38px">${t('loginBtn')}</button>
+      <button class="adm-btn primary lg-submit" data-act="login">${t('loginBtn')}</button>
       ${S.initialized ? '' : `<div class="lg-init">
-        <span>${t('initLead')}<br><span style="font-size:10.5px">${t('initNote')}</span></span>
+        <span>${t('initLead')}<br><span class="lg-init-note">${t('initNote')}</span></span>
         <button class="adm-btn sm" data-act="goWizard">${t('initBtn')}</button></div>`}
       <div class="lg-foot"><span>${t('langLbl')} · ${LANG_SHORT[S.lang]}</span><span>${t('protoVer')}</span></div>
     </div>
@@ -1307,7 +1341,7 @@ function viewWizard(){
         <div class="note">${t('wzLangNote')}</div>
       </div>
       <div class="adm-field"><label>${t('wzTz')}</label>
-        <div class="adm-inp" style="display:flex;align-items:center;background:var(--ctl-bg);border-style:dashed;color:var(--text-2)">Asia/Shanghai (UTC+08:00)</div>
+        <div class="adm-inp ro">Asia/Shanghai (UTC+08:00)</div>
         <div class="note">${t('wzTzNote')}</div>
       </div>`;
   }
@@ -1341,7 +1375,7 @@ function viewWizard(){
         </div>
         <div class="adm-row"><button class="adm-btn" data-act="wz:test">${t('wzTest')}</button>
           ${d.tested ? `<span class="adm-badge ok">${t('wzTested')}</span>` : `<span class="adm-badge mute">${t('wzUntested')}</span>`}</div>
-        ${d.tested ? `<ul style="margin:0;padding-inline-start:18px;font-size:12px;color:var(--text-2);line-height:1.8">
+        ${d.tested ? `<ul class="wz-test-list">
           <li>${t('wzTest1')}</li><li>${t('wzTest2')}</li><li>${t('wzTest3')}</li>
           <li>${t('wzTest4')}</li><li style="color:var(--st-warn)">${t('wzTestWarn')}</li></ul>` : ''}
       `}
@@ -1379,9 +1413,9 @@ function viewWizard(){
     <div class="adm-theme-corner">${langSeg()}<span class="adm-vsep"></span><span class="adm-clabel">${t('themeLbl')}</span>${themeSeg()}</div>
     <div class="adm-wz-card">
       <div class="adm-row"><div>
-        <div class="adm-clabel" style="letter-spacing:.14em">${t('wzKicker')}</div>
-        <h2 style="margin:2px 0 0;font-size:18px">${t('wzTitle')}</h2>
-        <div class="note">${t('wzLead')}</div>
+        <div class="wz-kicker">${t('wzKicker')}</div>
+        <h2 class="wz-title">${t('wzTitle')}</h2>
+        <div class="wz-lead">${t('wzLead')}</div>
       </div><div style="flex:1"></div>
       <button class="adm-btn sm ghost" data-act="wz:back">${t('wzBack')}</button></div>
       <ol class="adm-steps">${bar}</ol>
@@ -1418,11 +1452,11 @@ function termCard(tr){
         <div class="adm-key" style="flex:1">
           <span class="lbl">DeviceKey</span>
           <span class="val ${tr.deviceKey?'':'empty'}">${tr.deviceKey ? esc(tr.deviceKey) : t('dkUnassigned')}</span>
-          <button class="adm-btn sm" data-act="term:gen" data-id="${tr.id}">${tr.deviceKey ? t('reset') : t('gen')}</button>
+          <button class="adm-btn sm ghost" data-act="term:gen" data-id="${tr.id}">${tr.deviceKey ? t('reset') : t('gen')}</button>
         </div>
       </div>
 
-      <div class="adm-terms" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px">
+      <div class="adm-role-grid">
         <div class="adm-field"><label>${t('roleLbl')}</label>
           <select class="adm-sel" data-act="term:role" data-id="${tr.id}">
             <option value="" ${tr.role===''?'selected':''}>${t('roleCrossOpt')}</option>
@@ -1483,9 +1517,15 @@ function viewTerminals(){
       <button class="adm-btn primary" data-act="term:new">${t('newTerm')}</button>
     </div>
   </div>
-  <div class="adm-tip" style="margin-bottom:14px">
-    <span>${t('termOrderTip')}</span>
-  </div>
+  <section class="adm-order">
+    <ol>
+      <li>${t('termStep1')}</li>
+      <li>${t('termStep2')}</li>
+      <li>${t('termStep3')}</li>
+      <li>${t('termStep4')}</li>
+    </ol>
+    <p class="ord-note">${t('termStepNote')}</p>
+  </section>
   <div class="adm-terms">${DATA.terminals.map(termCard).join('')}</div>
   ${S.modal ? modalNewTerm() : ''}`;
 }
@@ -1556,12 +1596,12 @@ function viewStations(){
   const rows = DATA.stations.map(s => {
     const counts = DATA.items.filter(it => hit(s, it)).length;
     return `<tr>
-      <td><b>${esc(dn(s.name))}</b><div class="muted" style="font-size:11px">${esc(s.code)}</div></td>
+      <td><b>${esc(dn(s.name))}</b><div class="muted mono">${esc(s.code)}</div></td>
       <td>${roleName(s.role)}</td>
       <td class="num">${s.sort}</td>
       <td class="num">${screensText(DATA.terminals.filter(x => x.stations.includes(s.id) && x.enabled).length)}</td>
       <td class="num">${counts} / ${DATA.items.length}</td>
-      <td class="muted" style="font-size:11.5px">
+      <td class="muted">
         ${t('typeLbl')}${s.includeTypes.length ? s.includeTypes.map(typeName).join(LSEP()) : t('emptyLbl')}
         ${s.excludeItems.length ? `<br>${t('blacklist')}${s.excludeItems.map(itemName).join(LSEP())}` : ''}
         ${s.includeItems.length ? `<br>${t('whitelist')}${s.includeItems.map(itemName).join(LSEP())}` : ''}
@@ -1623,14 +1663,14 @@ function drawerStation(){
         <div class="note">${t('f3Note')}</div>
       </div>
 
-      <div class="adm-card" style="box-shadow:none">
-        <div class="adm-card-hd"><h2>${t('preview')}</h2><span class="hint">${t('sameResolver')}</span></div>
-        <div class="adm-card-bd">
+      <section class="adm-preview">
+        <div class="adm-preview-hd"><h3>${t('preview')}</h3><span class="hint">${t('sameResolver')}</span></div>
+        <div class="adm-preview-bd">
           <div class="adm-row" style="margin-bottom:8px"><span class="adm-badge brand">${t('hitN', {n:matched.length, m:DATA.items.length})}</span>
             ${stationHasScreen(s)?`<span class="adm-badge ok">${t('hasScreen')}</span>`:`<span class="adm-badge bad">${t('noScreenLbl')}</span>`}</div>
           <div class="adm-chips">${matched.map(it => `<span class="adm-chip">${esc(dn(it.name))}</span>`).join('') || `<span class="note">${t('noMatchNow')}</span>`}</div>
         </div>
-      </div>
+      </section>
     </div>
     <div class="adm-drawer-ft">
       <button class="adm-btn ghost" data-act="st:close">${t('cancel')}</button><span class="sp"></span>
@@ -1673,9 +1713,9 @@ function viewRouting(){
     };
     return `<tr class="${abnormal.length?'warn-row':''}">
       <td><b>${esc(dn(it.name))}</b></td><td>${typeName(it.type)}</td>
-      <td class="muted" style="font-size:11.5px">${it.stages.map(st => roleName(st)).join('→')}</td>
+      <td class="muted">${it.stages.map(st => roleName(st)).join('→')}</td>
       ${sts.map(mark).join('')}
-      <td style="font-size:11.5px;color:${abnormal.length?'var(--b-warn-fg)':'var(--text-3)'}">${abnormal.join(DSEP()) || '—'}</td>
+      <td style="font-weight:600;color:${abnormal.length?'var(--b-warn-fg)':'var(--text-2)'}">${abnormal.join(DSEP()) || '—'}</td>
     </tr>`;
   }).join('');
 
@@ -1788,10 +1828,10 @@ function viewCompleted(){
       <td><b>${esc(r.no)}</b></td>
       <td>${esc(dn(r.dish))}</td>
       <td class="num">${r.done} / ${r.qty}</td>
-      <td>${mark}${r.reason?`<div class="muted" style="font-size:11px">${esc(dn(r.reason))}</div>`:''}</td>
+      <td>${mark}${r.reason?`<div class="muted">${esc(dn(r.reason))}</div>`:''}</td>
       <td class="num">${esc(r.time)}</td>
       <td>${esc(dn(r.op))}</td>
-      <td class="muted mono" style="font-size:11px">${esc(r.term)}</td>
+      <td class="muted mono">${esc(r.term)}</td>
     </tr>`;
   }).join('');
 
