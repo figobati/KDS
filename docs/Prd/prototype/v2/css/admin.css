@@ -221,7 +221,8 @@ html[lang="ru"] body.adm-body,html[lang="de"] body.adm-body{
   box-shadow:inset 0 -1px 0 var(--border);
 }
 .adm-table tbody tr:hover{background:var(--ctl-bg)}
-.adm-table td.num{font-variant-numeric:tabular-nums;font-weight:600}
+.adm-table td.num{font-variant-numeric:tabular-nums;font-weight:600;text-align:center}
+.adm-table th.num{text-align:center}
 .adm-table td.mono{font-family:var(--mono);font-size:12.5px;letter-spacing:.03em}
 .adm-table .muted{color:var(--text-2);font-weight:400}
 .adm-table tr.warn-row td{background:color-mix(in srgb,var(--b-warn-bg) 52%,transparent)}
@@ -389,7 +390,7 @@ html[lang="ru"] body.adm-body,html[lang="de"] body.adm-body{
 .adm-acc-list li > .adm-btn.danger:hover{background:var(--b-timeout-bg)}
 
 /* ============================ 已完成查询 ============================ */
-.adm-filters{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;padding:16px 18px;border-bottom:1px solid var(--row-line)}
+.adm-filters{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:16px 18px;border-bottom:1px solid var(--row-line)}
 .adm-filters .adm-field{flex:none;width:auto}
 .adm-pager{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--row-line);flex-wrap:wrap}
 .adm-pager .pg-info{font-size:12.5px;color:var(--text-2);font-weight:500}

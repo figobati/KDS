@@ -1071,7 +1071,7 @@ const DATA = {
     {no:'E07', dish:'凉拌木耳', qty:1, done:1, mark:'Done',      time:'18:15:40', op:'李师傅', term:'TERM-001'},
     {no:'F01', dish:'鲜榨橙汁', qty:2, done:2, mark:'Done',      time:'18:16:18', op:'王师傅', term:'TERM-002'},
     {no:'F01', dish:'宫保鸡丁', qty:1, done:1, mark:'Done',      time:'18:17:01', op:'王师傅', term:'TERM-002'},
-    {no:'G02', dish:'例汤',     qty:1, done:1, mark:'Closed',    time:'18:18:33', op:'张师傅', term:'TERM-002', reason:'跨日清理'},
+    {no:'G02', dish:'例汤',     qty:1, done:1, mark:'Closed',    time:'18:18:33', op:'张师傅', term:'TERM-002'},
     {no:'G02', dish:'米饭',     qty:1, done:1, mark:'Done',      time:'18:18:40', op:'张师傅', term:'TERM-002'},
     {no:'H05', dish:'拍黄瓜',   qty:1, done:1, mark:'Done',      time:'18:20:11', op:'李师傅', term:'TERM-001'},
     {no:'H05', dish:'水煮鱼',   qty:1, done:1, mark:'Done',      time:'18:21:02', op:'李师傅', term:'TERM-002'},
@@ -1836,13 +1836,13 @@ function viewCompleted(){
     <div class="adm-filters">
       <div class="adm-field"><label>${t('cpDate')}</label><input class="adm-inp" type="date" value="${S.comp.date}"></div>
       <div class="adm-field"><label>${t('cpKw')}</label><input class="adm-inp" id="cpKw" placeholder="${t('cpKwPh')}" value="${esc(S.comp.kw)}" style="width:170px"></div>
-      <label class="adm-check" style="padding-bottom:8px"><input type="checkbox" data-act="comp:mine" ${S.comp.mine?'checked':''}>${t('cpMine')}</label>
+      <label class="adm-check"><input type="checkbox" data-act="comp:mine" ${S.comp.mine?'checked':''}>${t('cpMine')}</label>
       <div style="flex:1"></div>
       <span class="adm-badge brand">${t('totalN', {n:list.length})}</span>
     </div>
     <div class="adm-card-bd tight"><div class="adm-table-wrap">
       <table class="adm-table"><thead><tr>
-        <th>${t('thNo')}</th><th>${t('thTable')}</th><th>${t('thDish')}</th><th>${t('thDone')}</th><th>${t('thMark')}</th><th>${t('thTime')}</th><th>${t('thOp')}</th><th>${t('thTerm')}</th>
+        <th class="num">${t('thNo')}</th><th>${t('thTable')}</th><th>${t('thDish')}</th><th class="num">${t('thDone')}</th><th>${t('thMark')}</th><th class="num">${t('thTime')}</th><th>${t('thOp')}</th><th>${t('thTerm')}</th>
       </tr></thead><tbody>${rows || `<tr><td colspan="8" class="adm-empty">${t('cpEmpty')}</td></tr>`}</tbody></table>
     </div></div>
     <div class="adm-pager">
