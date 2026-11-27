@@ -204,7 +204,7 @@ public async Task<T> WriteAsync<T>(Func<DbConnection, Task<T>> action, Cancellat
 | `UX_TerminalConfig_Code` | 终端绑定（`TerminalCode` 换屏重绑） |
 | `UX_DishItem_Code` / `IX_DishItem_Type` | 菜单同步 / 按品类筛选 |
 | `UX_DishType_Code` / `UX_DiningTable_Code` / `UX_DiningTable_External` / `IX_DiningTable_Sort` | 主数据 |
-| `UX_Station_Code` / `IX_Station_Role` | 档口匹配（启动时一次性加载进内存） |
+| `UX_Station_Code`（v7.7 起不再需要 `IX_Station_Role`，随实现卡删除） | 档口匹配（启动时一次性加载进内存） |
 | `UX_Workflow_Scope` | 流程配置查找 |
 | `UX_VoiceTemplate` | 播报模板查找（缓存后低频） |
 | `IX_PrinterConfig_Station` / `IX_PrinterConfig_Executor` | 打印路由 / 本机队列 |

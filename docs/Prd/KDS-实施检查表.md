@@ -182,9 +182,9 @@ WHERE   s.command LIKE '%BACKUP LOG%Kds%';
 
 | # | 检查项 | 通过标准 | ✔ |
 |:-:|--------|----------|:-:|
-| 4.1 | 🔴 **档口（Station）** | 每个档口有名称、角色、排序；**启用** | ☐ |
+| 4.1 | 🔴 **档口（Station）** | 每个档口有名称、排序（v7.7 起无角色字段）；**启用** | ☐ |
 | 4.2 | 🔴 **档口反选规则** | 每个档口配了"包含品类 / 排除品项 / 包含品项"至少一项 | ☐ |
-| 4.3 | 🔴 **终端（TerminalConfig）** | 每块屏一条记录，绑定对应档口，`Role` 与档口一致 | ☐ |
+| 4.3 | 🔴 **终端（TerminalConfig）** | 每块屏一条记录，绑定对应档口；`Role` 只决定本屏工序（v7.7：档口无角色，已取消一致性校验） | ☐ |
 | 4.4 | 🔴 **综合屏** | `TerminalType = Composite`，`Role` 为空，决定是否开 `EnableOperate` | ☐ |
 | 4.5 | 🔴 **品项导入** | 品项 / 品类 / 桌台完整；**无 `IsAutoCreated = 1` 的桌台** | ☐ |
 | 4.6 | ⚪ **StagePath** | 需要特殊流程的品项配了阶段序列（如免切配） | ☐ |
@@ -203,7 +203,7 @@ WHERE   s.command LIKE '%BACKUP LOG%Kds%';
 
 > 三项共用同一个"健康检查"页，结果模型统一（`Code` / `Level` / `Category`），可导出报告签收。
 
-### 5.A　路由自检（10 项，§2.11.2）
+### 5.A　路由自检（9 项，§2.11.2）
 
 | 检查项 | 级别 | 通过标准 | ✔ |
 |--------|:----:|----------|:-:|
@@ -211,7 +211,6 @@ WHERE   s.command LIKE '%BACKUP LOG%Kds%';
 | 🔴 `STAGE_NO_STATION` 阶段无档口承接 | 高 | 0 | ☐ |
 | 🔴 `ROLE_NO_SCREEN` 角色无屏 | 高 | 0 | ☐ |
 | 🔴 `MULTI_STATION_SAME_STAGE` 同阶段命中多档口 | 高 | 0（否则**重复出品**） | ☐ |
-| 🔴 `ROLE_MISMATCH` 终端角色与档口不一致 | 高 | 0 | ☐ |
 | ⚪ `SCREEN_NO_STATION` 屏未绑档口 | 中 | 0 | ☐ |
 | ⚪ `SCREEN_DISABLED_BUT_BOUND` 停用屏仍绑定 | 中 | 0 | ☐ |
 | ⚪ `AUTO_CREATED_TABLE` 自动创建桌台 | 低 | 0（需补录） | ☐ |

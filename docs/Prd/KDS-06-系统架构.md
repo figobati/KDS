@@ -22,18 +22,19 @@
 
 **MAUI / 移动端性能要点**（若启用）：CollectionView 虚拟化、delta 推送局部更新、全局 DispatcherTimer、MessagePack、本地 SQLite 离线缓存、Android `KeepScreenOn`。
 
-### 5.1 配置归属：**全部在 Master，终端只持只读缓存**
+### 5.1 配置归属：**业务配置全部在 Master；显示偏好在终端本地**（v7.7）
 
-> 一句话：**屏幕配置存在 Master 的 `TerminalConfig` 里，由管理端维护；终端本地不保存任何"配置"，只保存身份和一份只读缓存。**
+> 一句话：**扮演角色的配置（角色 / 档口 / 可见工序 / 划单权限 / 合并规则）存在 Master 的 `TerminalConfig` 里，由管理端维护；"看得舒服"的 9 项显示偏好存在终端本地（`localStorage` / 本机文件）。** 终端只额外保存身份和一份只读缓存。
 > 注意区分：**屏幕级**配置允许各屏不同（这是特性）；**门店级**规则（流转开关等）才要求全店一致。
 
-**三类数据，三个落点（不要混）**
+**四类数据，四个落点（不要混）**
 
 | 类别 | 例子 | 权威存放 | 终端是否可改 |
 |------|------|----------|--------------|
-| **① 屏幕配置** | 角色（`Role`）、绑定档口（`StationIds`）、**可见工序（`VisibleStages`）**、`BaseGroupMode`、`DefaultView`、`EnableOperate`、`Merge_*` 合并条件、**每工序配菜开关（`Merge_Topping_Prep/Cook/Expo`）**、**每工序合菜覆盖（`MergeRuleByStageJson`）**、`CurrentLang`、`PageSize`、`EnableVoice`、`DeviceKey` | **Master `TerminalConfig`**（管理端维护；**显示偏好可由屏上设置页写回**，见 §5.1.1） | ❌ 只读（**§5.1.1 的显示偏好写回除外**） |
-| **② 运行时状态** | 当前模式（`ActiveView`）、各模式排序（`TableView_SortMode` 等）、展开/收起、滚动位置 | **终端本地**（持久化） | ✅ 可改 |
-| **③ 身份凭据** | `TerminalId`、`DeviceKey` | Master 生成并签发；终端**本地保存副本**用于自动登录 | ❌ 不可改（只能重绑） |
+| **① 屏幕配置（业务）** | 角色（`Role`）、绑定档口（`StationIds`）、**可见工序（`VisibleStages`）**、`BaseGroupMode`、`DefaultView`、`EnableOperate`、`Merge_*` 合并条件、**每工序配菜开关（`Merge_Topping_Prep/Cook/Expo`）**、**每工序合菜覆盖（`MergeRuleByStageJson`）**、`CurrentLang`、`PageSize`、`EnableVoice`、`DeviceKey` | **Master `TerminalConfig`**（仅管理端维护） | ❌ 只读 |
+| **② 显示偏好（v7.7）** | `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows`（行列数）、`FontScale`（字号）、`Theme`（主题）、`DisplayStyle`、`TableCardDishNameLines`（桌台卡菜名行数）、`ShowGiftBadge`（赠菜徽标） | **终端本地**（浏览器 `localStorage` / Win 客户端本机文件），**不进 Master、不进 `ConfigVersion`** | ✅ 可改（本地即时生效） |
+| **③ 运行时状态** | 当前模式（`ActiveView`）、展开/收起、滚动位置、卡内分页 | **终端本地**（持久化） | ✅ 可改 |
+| **④ 身份凭据** | `TerminalId`、`DeviceKey` | Master 生成并签发；终端**本地保存副本**用于自动登录 | ❌ 不可改（只能重绑） |
 
 **先分清三层语义（很多误解都出在这里）**
 
@@ -41,11 +42,12 @@
 |----|--------|------|----------|
 | **门店级** | 全店统一的后厨业务规则 | `EnableWorkflowState`、`FlowMode`、**总超时阈值**（`DefaultTotalTimeoutSeconds` / `WarnRatio`）、营业日、默认语言 | `StoreConfig`（一个门店一份，**必须全店一致**） |
 | **屏幕级** | 单块屏的取数与展示方式 | 角色 `Role`、绑定档口、`BaseGroupMode`、`DefaultView`、`EnableOperate`、7 项合并条件、`CurrentLang`、分页 | `TerminalConfig`（**一屏一份，允许各屏不同**） |
-| **档口级** | 品项路由的业务分组 | `Station.Role`、反选三字段（`IncludeTypeIds` / `ExcludeItemIds` / `IncludeItemIds`） | `Station`（**逻辑路由单位，不是物理位置**） |
+| **档口级** | 品项路由的业务分组（**只有"哪些品项"，没有角色**） | 反选三字段（`IncludeTypeIds` / `ExcludeItemIds` / `IncludeItemIds`） | `Station`（**逻辑路由单位，不是物理位置**） |
+| **终端本地级**（v7.7） | 纯观感偏好，与出餐/账务/权限无关 | 行列数、字号、主题、显示样式、桌台卡菜名行数、赠菜徽标（9 项） | `localStorage` / 本机文件（**一机一份，换屏即丢**） |
 
 > **超时阈值只有两级（门店默认 + 菜品特例）**，见 §4.4.2；**档口不参与超时判定**（`Station.StageTimeoutSeconds` 已于 v6.55 废弃）。
 
-> **档口是路由单位，不是"房间"**：品项靠反选规则落到档口，档口绑定角色与屏幕，屏幕只拉自己该看的品项（§2.1 / §2.2）。
+> **档口是路由单位，不是"房间"**：品项靠反选规则落到档口，**屏幕（带角色）绑定档口**，屏幕按自己的可见工序拉取品项（§2.1 / §2.2）。**档口没有角色**——所以同一个档口可以被切配屏、制作屏、传菜屏同时绑定，这正是"一档口跨多工序"的门店能跑起来的原因（v7.7）。
 > 因此**同一档口挂两块屏，这两块屏的视图、合并条件、语言完全可以不同**——这是特性，不是不一致。例如：一块用桌台模式、一块用菜品模式（合并形态）；一块中文、一块英文。
 
 **那为什么屏幕级配置还是要放在 Master？**
@@ -60,10 +62,12 @@
 
 > ⚠️ **不要用"多屏一致"当理由**：屏幕级配置本来就允许各屏不同。真正要求一致的只有**门店级**规则（`StoreConfig`），那部分才是"全店一套"。
 
+> **这五条只对「① 业务配置」成立（v7.7 边界）**：显示偏好 9 项**故意不满足**上面任何一条——它不决定"收哪些菜"（换屏重配最多是"字号又变回中档"），不需要集中管理（师傅自己调更快），排障价值低（看不看得到字号不影响出餐），也不必版本化（改了不影响数据）。**判断标准一句话**：*这项配置改错了会不会导致漏单 / 重复出品 / 越权划单？* 会 → Master；不会 → 可以放终端本地。
+
 **禁止的做法（明确写死）**
 
-- ❌ 把角色 / 绑定档口 / 合并条件存进浏览器 `localStorage` 或本机配置文件——会退化成"每块屏一套私配置"，运维无法收敛；
-- ❌ 单机部署时"因为 Master 在这台机器上"就把配置写进本机文件——**即使 Master 与屏同机，配置仍走 `TerminalConfig` 表**，保持模型统一；
+- ❌ 把**业务配置**（角色 / 绑定档口 / `VisibleStages` / `EnableOperate` / 合并条件 / 语言）存进浏览器 `localStorage` 或本机配置文件——会退化成"每块屏一套私配置"，运维无法收敛；**✅ 唯一例外是 9 项显示偏好**（§5.1.1），除此之外 `localStorage` 只准存运行时状态与身份副本；
+- ❌ 单机部署时"因为 Master 在这台机器上"就把配置写进本机文件——**即使 Master 与屏同机，业务配置仍走 `TerminalConfig` 表**，保持模型统一；
 - ❌ 终端自行决定 Role 或档口（例如"我看到这个档口没屏，就当切配屏"）；
 - ❌ 把门店级规则（流转开关 / 自动流转 / 营业日）下放到屏幕级——那会导致同一门店不同屏的工序口径不一致。
 
@@ -71,7 +75,8 @@
 
 | 校验 | 规则 | 违反后果 |
 |------|------|----------|
-| 角色与档口匹配 | `TerminalConfig.Role` 必须等于其绑定档口的 `Station.Role`（`TerminalType = Composite` 的综合屏除外） | 切配屏收到制作阶段品项，或某个阶段无屏承接而静默跳过 |
+| 品项的每个工序都有屏承接 | 每个品项 StagePath 内的每个工序，至少存在一块启用屏「可见该工序（`Role`/`VisibleStages`）且绑定其命中档口」；见 §2.11.2 `ROLE_NO_SCREEN` | 该工序静默跳过 → 漏单 |
+| ~~角色与档口匹配~~ | **v7.7 取消**：档口无 `Role`，不存在"屏角色必须与档口一致"这条约束——一块屏可以绑定任意档口，角色只决定它看哪个工序 | — |
 | 档口至少绑一屏 | 每个启用的 `Station` 至少被一块启用的终端绑定 | 该档口品项**无人接单**（漏单） |
 | 屏幕至少绑一档口 | 非综合屏必须绑定 ≥1 个档口 | 屏幕永远无数据 |
 | 合并条件与模式 | `BaseGroupMode` / 合并条件在 `ActiveView` 下的组合必须合法（如 `SingleView_SortMode` 仅在菜品模式 · 拆成单份形态生效、`ItemView_SortMode` 仅在合并形态生效） | 配了不生效，现场以为坏了 |
@@ -101,21 +106,23 @@
 | 版本对账 | 终端在心跳中上报 `AppliedConfigVersion`；落后则 Master 主动补推 `ConfigChanged` |
 | 禁用屏 | `TerminalConfig.IsEnabled = 0` → 拒绝连接（`UNAUTHORIZED` / `TERMINAL_DISABLED`），屏幕上显示"本终端已被停用，请联系管理员" |
 
-> **唯一允许放终端的"配置性"数据**：UI 语言包文本（纯静态资源，随程序发布）与缓存副本。**行为参数（角色、档口、视图默认值、合并条件、超时阈值）一律不在终端立法。**
+> **唯一允许放终端的"配置性"数据（v7.7 更新）**：① **9 项显示偏好**（§5.1.1）——只影响观感；② UI 语言包文本（纯静态资源，随程序发布）与缓存副本。**行为参数（角色、档口、可见工序、视图默认值、合并条件、超时阈值、语言）一律不在终端立法。**
 
-#### 5.1.1 屏上配置分级与权限（v7.5）
+#### 5.1.1 屏上配置分级与权限（v7.5 引入 → v7.7 改口径）
 
-> **一句话**：**业务配置只在 Master 配，屏上只改"看得舒服"的东西**；屏上改的每一项都写回 Master 的 `TerminalConfig`，**终端不落地任何配置**。
+> **一句话**：**业务配置只在 Master 配，屏上只改"看得舒服"的东西，而且只在本地生效、不回写 Master。**
 
-| 级别 | 内容 | 入口 | 权限 |
-|------|------|------|------|
-| **业务配置**（屏上只读） | `Role`、`StationIds`、`VisibleStages`、`EnableOperate`、`PageSize`、`Merge_*`、`Merge_Topping_*`、`MergeRuleByStageJson` | **仅 Master 管理端** | 屏上**不提供修改入口**（不是置灰，是不渲染） |
-| **显示偏好**（屏上可改） | 每行/每列数（`DishColumns` / `DishRows`）、字号档（`FontScale`）、主题（`Theme`）、显示样式（`DisplayStyle`）、桌台卡菜名行数（`TableCardDishNameLines`）、赠菜徽标（`ShowGiftBadge`） | 屏上设置页 / **首页顶栏主题切换** | 设置页**需管理员 PIN**；主题切换**常驻顶栏、无 PIN** |
+| 级别 | 内容 | 入口 | 存储 | 权限 |
+|------|------|------|------|------|
+| **业务配置**（屏上只读） | `Role`、`StationIds`、`VisibleStages`、`EnableOperate`、`PageSize`、`Merge_*`、`Merge_Topping_*`、`MergeRuleByStageJson`、`CurrentLang` | **仅 Master 管理端** | `TerminalConfig` | 屏上**不提供修改入口**（不是置灰，是不渲染） |
+| **显示偏好**（屏上可改，**v7.7 起本地**） | 行列数（`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows`）、字号档（`FontScale`）、主题（`Theme`）、显示样式（`DisplayStyle`）、桌台卡菜名行数（`TableCardDishNameLines`）、赠菜徽标（`ShowGiftBadge`） | 屏上设置页 / **首页顶栏主题切换** | **终端本地（`localStorage` / 本机文件）** | 设置页**需管理员 PIN**；主题切换**常驻顶栏、无 PIN** |
 
-- **写回路径唯一**：屏上改动 → `PUT /api/Terminal/{terminalId}/Config` → Master 校验**字段白名单** → 写 `TerminalConfig` → `ConfigVersion + 1` → 推 `ConfigChanged`。**禁止存 `localStorage` / 本机文件**（违反即破本节的铁律）。
-- **白名单外的字段一律拒绝**（`FORBIDDEN_FIELD`）：屏上提交 `Role` / `StationIds` / `VisibleStages` / `EnableOperate` 属越权，**必须报错而不是静默忽略**——静默忽略会让现场以为"改了没保存"。
-- **为什么主题不进设置页**：换主题是"看不动了就换一眼"，加一层 PIN 等于把人挡在门外；而主题不改变任何业务行为，无权限风险。主题切换**即时写回**，客户端 300ms 防抖合并（避免连点刷 `ConfigVersion`）。
-- **为什么显示偏好也要写回 Master**：换屏 / 清缓存后偏好不丢；远程排障能看到"这块屏实际长什么样"。
+- **存储路径唯一（v7.7）**：屏上改动 → **直接写本地**（`localStorage` / 本机文件）→ **即时生效**。**不调 Master、不写 `TerminalConfig`、不递增 `ConfigVersion`、不推 `ConfigChanged`**。
+- **`PUT /api/Terminal/{terminalId}/Config` 已停用**：v7.5 的白名单写入路径**整体下线**（白名单清空），任何字段提交返回 `FORBIDDEN_FIELD`；端点号段保留，V2 若重新引入"屏上可写回字段"再启用（08 §10.5）。
+- **`localStorage` 只准存 9 项显示偏好 + 运行时状态 + 身份副本**：`Role` / `StationIds` / `VisibleStages` / `EnableOperate` / `Merge_*` / `CurrentLang` / `DeviceKey` **禁止**落本地（越界 = 实现缺陷，评审直接打回）。
+- **白名单外的字段一律拒绝**（`FORBIDDEN_FIELD`）：若仍按旧逻辑向 Master 提交业务字段（`Role` / `StationIds` / `VisibleStages` / `EnableOperate`），**必须报错而不是静默忽略**——静默忽略会让现场以为"改了没保存"。
+- **为什么主题不进设置页**：换主题是"看不动了就换一眼"，加一层 PIN 等于把人挡在门外；而主题不改变任何业务行为，无权限风险。主题切换**即时写本地**，客户端 300ms 防抖合并（避免连点刷存储）。
+- **为什么显示偏好不再写回 Master（v7.7 推翻 v7.5）**：v7.5 的理由是"换屏/清缓存后偏好不丢 + 远程能看到屏长什么样"。实测代价大于收益：① 屏上改字号要绕一圈 Master 才生效，现场最容易投诉"改了没反应"；② 9 个字段在 `TerminalConfig` 里占列、参与配置快照与版本递增，为纯观感服务；③ 换屏后重调一次是可接受的人工成本。**取舍已记录在 07 附录 9A.5（含代价）**。
 - **点卡行为固定、不设配置项**：点卡片/行 = **单击即划单**（04 §3.5.2），**不引入 `CardClickAction` 一类的"点击行为"配置**（决策 8）。理由：两种行为共存时，师傅永远不知道自己这一点会划菜还是弹窗，且弹明细已有【明细】按钮与卡内分页承担。原草案中该项**不落库、不进配置表**。
 
 #### 5.1.2 终端注册、配置下发与换人（v7.5）

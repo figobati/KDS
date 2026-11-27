@@ -274,7 +274,7 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/api/Terminal/Bind` | **终端首次绑定 / 重装重绑**：入参 `TerminalCode` + 管理员口令 → 返回 `TerminalId` + `DeviceKey`（终端本地保存，§5.1） |
-| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、视图、联动、**每工序配菜/合菜开关**、**显示偏好（字号/主题/列数/菜名行数/赠菜徽标）**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`） |
+| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、视图、联动、**每工序配菜/合菜开关**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`） |
 | GET | `/api/Terminal/{terminalId}/ActiveItems` | 拉当前本屏全量菜品（初始化 / 重连 / 轮询要求全量）：`?stages=Prep,Cook&include=cardSummary`（缺省 = 本屏 `VisibleStages` 全部）。返回**明细行 + `CardSummaries[]` + `Revision` + `ServerNow`** |
 | GET | `/api/Terminal/{terminalId}/Poll?sinceRevision={n}` | **本机轻量轮询**（§2.10.2）：无变化只返回 `RevChanged=false`；窗口内返回增量；窗口外返回 `RequiredFullSync=true` |
 | POST | `/api/Terminal/{terminalId}/Heartbeat` | 心跳：上报 `LastAppliedRevision` + `AppliedConfigVersion`；Master **只更新内存中的在线状态与已应用版本**（`LastHeartbeatAt` / `LastAppliedRevision` **不落库**，§5.1 / §9.2） |
@@ -283,7 +283,7 @@
 | GET | `/api/Terminal/{terminalId}/Menu/SearchIndex` | **【新增 v7.5】拼音检索索引**：`?menuRevision=` 命中则 `304`；返回 `{ MenuRevision, Items:[{ ItemCode, Pinyin, Initials }] }`（~15 KB，会话级缓存，客户端本地匹配） |
 | POST | `/api/Terminal/{terminalId}/Call` | **【新增 v7.5】叫号提交**：`{ TableId, OrderId, TableNo }` → `{ CalledAt, RenderedText, CooldownSeconds }`；写 `CallLog` + TTS 广播（§3.5.3）。离线补发走 `Action=CallTable` |
 | GET | `/api/Admin/Stations` | 档口列表 |
-| PUT | `/api/Admin/Stations/{stationId}` | 档口配置（含角色、反选规则、超时阈值） |
+| PUT | `/api/Admin/Stations/{stationId}` | 档口配置（反选规则、超时阈值；**v7.7 起档口无角色**） |
 | POST | `/api/Admin/Stations/{stationId}/MatchPreview` | **档口匹配可视化预览**（反向）：给定档口，列出它当前能接哪些品项 |
 | GET | `/api/Admin/Routing/Trace?itemCode={code}` | **品项可见性追溯**（§2.11.1）：给定品项，按阶段返回命中档口、接收屏幕与规则来源 |
 | GET | `/api/Admin/Routing/SelfCheck` | **路由自检**（§2.11.2）：全量扫描，返回问题清单（含严重度、影响品项数） |
@@ -332,6 +332,8 @@
 ```json
 {
   "TerminalId": "guid-terminal",
+  // v7.7：显示偏好 9 项（行列数 / 字号 / 主题 / 显示样式 / 桌台卡菜名行数 / 赠菜徽标）已下放终端本地，
+  // 不由 Config 下发、也不上报（06 §5.1.1、07 附录 9A.5）；其余视图类字段（排序 / 明细策略 / 分页）仍由 Master 下发
   "TerminalType": "Station",
   "Role": "Cook",
   "StationIds": ["guid-station-1", "guid-station-2"],
@@ -359,12 +361,6 @@
     "Cook": { "Merge_DiffOrder": true, "Merge_DiffFlavor": false, "Merge_DineInTakeaway": true,
               "Merge_ComboAndNormal": true, "Merge_Timeout": true, "Merge_Rush": true, "Merge_Hold": true }
   },
-  "Theme": "B",                                // v7.5：A=夜航(深) / B=晨光(浅)；顶栏可切、无 PIN
-  "FontScale": "M",
-  "DishColumns": 8,
-  "DishRows": 6,
-  "TableCardDishNameLines": 1,                 // v7.5：1=单行省略 / 2=两行截断
-  "ShowGiftBadge": true,                        // v7.5
   "ItemView_DetailMode": "SinglePortion",
   "TableView_SortMode": "TableOrder",
   "EnableOperate": true,
@@ -652,7 +648,7 @@
 
 | 方法 | 路径 | 说明 |
 |:---|:---|:---|
-| PUT | `/api/Terminal/{terminalId}/Config` | **屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
+| PUT | `/api/Terminal/{terminalId}/Config` | ⚠️ **v7.7 停用**：9 项显示偏好改为终端本地保存，白名单**清空**，任何字段提交一律 `FORBIDDEN_FIELD`（端点号段保留，V2 若重引入"屏上可写回字段"再启用）。以下为 v7.5 原文（历史）：**屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
 | GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声" |
 
 > **计数（v7.5 实测，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **36 行**（无合并 → 36 条方法）= **REST 89 个端点 / 92 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub"）。
