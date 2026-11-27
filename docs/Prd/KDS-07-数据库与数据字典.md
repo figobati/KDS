@@ -616,9 +616,9 @@ Kds.Infrastructure/
 | `TableView_SortMode` | Enum | 否 | `TableOrder` | **桌台模式**排序（V2 订单模式同理）：`TableOrder`（按桌台排序号，默认）/ `WaitDuration` |
 | **`SearchBumpWholeTable`** | bit | 否 | **0** | 搜索框索引划单。**必为两步确认**：回车只定位选中该桌卡，再回车或点【划菜】才执行（§17.6）。一次输入绝不直接改数据 |
 | **`FixDishPosition`** | bit | 否 | 0 | **菜品位置是否固定**：1 = 新菜到达不重排（位置稳定，便于师傅形成肌肉记忆） |
-| **`OrderColumns`** | int | 否 | **2** | **订单模式整屏列数**（2~12），附建议值提示 |
-| **`OrderRows`** | int | 否 | **2** | **订单模式整屏行数**（1~10） |
-| **`CardSize`** | Enum | 否 | `S` | **订单模式卡片大小**：`S` / `M` / `L`（影响内边距与菜名行数，与 `FontScale` 独立） |
+| ~~`OrderColumns`~~ | — | — | — | **v7.7 移出本表**：订单模式整屏列数（2~12）改存**终端本地**（附录 9A.5），不进 `TerminalConfig`、不下发、不上报 |
+| ~~`OrderRows`~~ | — | — | — | **v7.7 移出本表**：订单模式整屏行数（1~10）改存**终端本地**（附录 9A.5） |
+| **`CardSize`** | Enum | 否 | `S` | **订单模式卡片大小**：`S` / `M` / `L`（影响内边距与菜名行数，与字号档 `FontScale` 独立；`FontScale` 自 v7.7 起为终端本地） |
 | **`DishSortMode`** | Enum | 否 | `OrderSeq` | **品项显示顺序**（桌台/订单模式共用）：`OrderSeq` **下单顺序** / `ItemTypeSeq` **品项类型顺序**（先按 `DishType.SortOrder`，再按下单时间） |
 | **`ShowCompleted`** | bit | 否 | 1 | 是否显示已划明细 |
 | **`ConfirmWholeTable`** | bit | 否 | **1** | 整桌划是否弹框提示 |
