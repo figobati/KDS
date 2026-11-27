@@ -113,15 +113,14 @@ const L = {
     termTitle:'终端管理',
     termSub:'一块屏一条记录。<b>DeviceKey 由 Master 分配</b>，角色 / 档口 / 可见工序 / 能否划单都在这里配 —— 屏只认领、不自助改业务配置（06 §5.1.2）。',
     selfCheckBtn:'路由自检', newTerm:'+ 新建屏',
-    termOrderTip:'新建一块屏的顺序是固定的：<b>① 生成 DeviceKey → ② 挂档口 → ③ 定角色与可见工序 → ④ 屏登录凭 DeviceKey 拉配置</b>。反过来（屏自己声明是切配屏）不做 —— 角色由 Master 指定，终端不得自封。',
     termStep1:'生成 DeviceKey', termStep2:'挂档口', termStep3:'定角色与可见工序', termStep4:'屏登录凭 DeviceKey 拉配置',
     termStepNote:'顺序固定。<b>反过来（屏自己声明是切配屏）不做</b> —— 角色由 Master 指定，终端不得自封。',
     online:'在线', offline:'离线', termDisabled:'已停用', composite:'综合屏',
     dkUnassigned:'未分配 · 屏无法认领配置', gen:'生成', reset:'重置',
-    roleLbl:'角色 Role', roleCrossOpt:'跨角色（综合屏）', roleBad:'角色与档口角色不一致 → 会收到错误阶段的品项',
+    roleLbl:'角色 Role', roleCrossOpt:'跨角色（综合屏）',
     visStages:'可见工序 VisibleStages', visStagesNote:'留空 = 按角色推导；手动扩只加不减，屏上无入口。',
     bindStations:'绑定档口 StationIds', noStationWarn:'非综合屏必须绑定 ≥1 个档口，否则永远无数据',
-    cols:'每行列数', rows:'每列行数', font:'字号', screenTheme:'屏主题',
+    dispPrefNote:'显示偏好（每行列数 / 每列行数 / 字号 / 主题）由终端本地配置，管理端不再下发（PRD v7.7）。',
     allowBump:'允许划单', screenAcc:'屏账号', pinSet:'PIN 已设', pinUnset:'未设 PIN', notCreated:'未创建',
     createAcc:'为本屏创建账号',
     ntTitle:'新建屏', flow1:'生成 DeviceKey', flow2:'挂档口', flow3:'定角色/工序', flow4:'保存',
@@ -131,7 +130,7 @@ const L = {
     toastDkAssigned:'DeviceKey 已分配：{k}（屏下次登录凭它拉配置）',
     toastTermOn:'{n} 已启用', toastTermOff:'{n} 已停用（该终端所有会话失效）',
     saveRejected:'保存被拒：{msg}', badRole:'非综合屏必须指定角色', badStation:'非综合屏必须绑定 ≥1 个档口',
-    badRoleMismatch:'角色与档口角色不一致（会被推错阶段的品项）', badDk:'尚未分配 DeviceKey',
+    badDk:'尚未分配 DeviceKey',
     toastSaved:'已保存并下发：ConfigVersion → {v}，屏收到 ConfigChanged 后重载',
     toastDkGen:'DeviceKey 已生成（由 Master 分配）',
     ntBadCode:'编码与名称必填', ntBadDk:'先点【生成】拿 DeviceKey', ntBadRole:'选角色', ntBadStation:'绑 ≥1 个档口',
@@ -140,9 +139,9 @@ const L = {
     stTitle:'档口管理',
     stSub:'三个反选字段决定「哪些品项落到这里」。口径 D1：<b>(类型命中 AND NOT 黑名单) OR (类型未命中 AND 白名单)</b> —— 黑名单优先。',
     viewMatrix:'查看路由矩阵', newStation:'+ 新建档口',
-    thStation:'档口', thRole:'角色', thSort:'排序', thScreens:'绑定屏', thMatches:'命中品项', thRule:'反选规则', thStatus:'状态',
+    thStation:'档口', thSort:'排序', thScreens:'绑定屏', thMatches:'命中品项', thRule:'反选规则', thStatus:'状态',
     screensN:'{n} 块', typeLbl:'类型：', emptyLbl:'（空）', blacklist:'黑名单：', whitelist:'白名单：',
-    drTitle:'编辑档口 · {n}', nameLbl:'名称', sortLbl:'排序', enabledLbl:'启用',
+    drTitle:'编辑档口 · {n}', nameLbl:'名称', sortLbl:'排序', enabledLbl:'启用', stCodeLbl:'档口编码', stVoice:'语音播报',
     partRoute:'参与路由匹配', offRoute:'停用后不参与路由，进行中订单仍按快照走', enableStationAria:'启用档口',
     f1:'① 类型纳入 IncludeTypeIds（推荐）', f1Note:'为空 = 不纳入任何类型（不是"全部"）。',
     f2:'② 单品黑名单 ExcludeItemIds', f2Note:'类型命中也剔除 —— 例如「热菜全部进这里，但这道菜太费工」。黑名单优先于白名单。',
@@ -153,21 +152,20 @@ const L = {
     toastStSaved:'已保存并下发；进行中订单仍按 StagePathSnapshot 走', toastStNew:'已新建档口，请补齐反选规则',
     /* 路由矩阵 + 自检 */
     rtTitle:'路由矩阵 + 自检',
-    rtSub:'品项 × 档口一张表看完（换菜单后复核、漏单时第一诊断工具）。四态与下面 8 项自检共用同一个解析器 —— 不允许两套实现。',
-    runCheck:'立即自检', exportCsv:'导出 CSV', matrixTitle:'全品项路由总表', matrixHint:'行=品项，列=档口（按角色）',
+    rtSub:'品项 × 档口一张表看完（换菜单后复核、漏单时第一诊断工具）。四态与下面 7 项自检共用同一个解析器 —— 不允许两套实现。',
+    runCheck:'立即自检', exportCsv:'导出 CSV', matrixTitle:'全品项路由总表', matrixHint:'行=品项，列=档口',
     searchPh:'搜索品项 / 类型', onlyAbnormal:'只看异常', noItems:'没有匹配的品项',
     thItem:'品项', thType:'类型', thAbnormal:'异常', abnMulti:'{s}多档口', abnNoScreen:'档口无屏',
-    lgOn:'命中且生效', lgSkip:'命中但阶段不在路径（实际收不到）', lgNone:'未命中',
-    lgNoScreen:'命中生效但档口无可用屏（漏单）',
-    checksTitle:'路由自检（8 项）', checksBad:'{n} 项待处理', checksAll:'全部通过',
+    lgOn:'命中且全部工序都有屏', lgSkip:'命中但部分工序无屏（该工序收不到）', lgNone:'未命中',
+    lgNoScreen:'命中但该档口无可用屏（漏单）',
+    checksTitle:'路由自检（7 项）', checksBad:'{n} 项待处理', checksAll:'全部通过',
     chkPass:'通过', chkFatal:'致命', chkHigh:'高', chkMid:'中/低', fixIt:'去修复',
     chkTip:'保存档口 / 终端配置时自动跑一次；<b>STATION_NO_SCREEN</b> 与 <b>MULTI_STATION_SAME_STAGE</b> 属致命，必须阻断或有明确风险确认（06 §5.1）。',
     cNoScreen:'{n} 档口没有绑定任何启用屏', cNoScreenOk:'全部启用档口都有屏承接', fixBindTerms:'去终端管理绑定',
-    cStage:'{s} 阶段在本店无任何档口承接', cStageOk:'三个工序均有档口承接', fixNewStation:'去档口管理新建',
-    cRole:'{s} 角色没有启用中的屏', cRoleOk:'每个角色都有屏', fixTerms:'去终端管理',
+    cStage:'{s} 未命中任何启用档口（不会出现在任何屏幕）', cStageOk:'全部品项都有档口承接', fixNewStation:'去档口管理新建',
+    cRole:'{s} 没有可见该工序的屏（该工序会被跳过）', cRoleOk:'各品项的工序均有屏承接', fixTerms:'去终端管理',
     cMulti:'{item} · {stage}命中 {n} 个档口（{names}）', cMultiMore:'…共 {n} 处', cMultiOk:'同阶段未出现多档口命中',
-    fixTighten:'去档口管理收紧类型/黑名单', cMismatch:'{term}（{role}）绑定了 {list}', cMismatchOk:'终端角色与档口角色一致',
-    fixTermRole:'去终端管理改角色/档口', cNoStation:'{names} 未绑定任何档口（该屏永远无数据）',
+    fixTighten:'去档口管理收紧类型/黑名单', cNoStation:'{names} 未绑定任何档口（该屏永远无数据）',
     cNoStationOk:'非综合屏均已绑定档口', cDisabled:'{names}（已停用）仍绑着唯一屏的档口', cDisabledOk:'停用屏未造成档口无屏',
     fixEnableUnbind:'启用或解绑', cAuto:'存在 {n} 个自动创建桌台，需补录桌台资料', cAutoOk:'无自动创建桌台',
     fixTables:'去桌台管理补录',
@@ -244,15 +242,14 @@ const L = {
     termTitle:'Terminals',
     termSub:'One record per screen. <b>Master allocates the DeviceKey</b>; role / stations / visible stages / bump rights are all configured here — screens claim config, they never self-assign (06 §5.1.2).',
     selfCheckBtn:'Routing check', newTerm:'+ New screen',
-    termOrderTip:'The order for a new screen is fixed: <b>① generate DeviceKey → ② attach stations → ③ set role and visible stages → ④ screen signs in with the DeviceKey and pulls config</b>. The reverse (a screen declaring itself a prep screen) is not supported — Master assigns roles.',
     termStep1:'Generate DeviceKey', termStep2:'Attach stations', termStep3:'Set role and visible stages', termStep4:'Screen signs in with the DeviceKey and pulls config',
     termStepNote:'The order is fixed. <b>The reverse (a screen declaring itself) is not supported</b> — Master assigns roles, screens never self-assign.',
     online:'Online', offline:'Offline', termDisabled:'Disabled', composite:'Composite',
     dkUnassigned:'Not assigned · screen cannot claim config', gen:'Generate', reset:'Reset',
-    roleLbl:'Role', roleCrossOpt:'Cross-role (composite)', roleBad:'Role differs from station role → items from the wrong stage will arrive',
+    roleLbl:'Role', roleCrossOpt:'Cross-role (composite)',
     visStages:'Visible stages', visStagesNote:'Empty = derived from role; manual extension only adds, the screen exposes no entry.',
     bindStations:'Bound stations', noStationWarn:'A non-composite screen must bind at least one station, otherwise it never gets data',
-    cols:'Cards per row', rows:'Rows per column', font:'Font size', screenTheme:'Screen theme',
+    dispPrefNote:'Display preferences (cards per row, rows per column, font size, theme) are configured locally on each screen; Master no longer sends them (PRD v7.7).',
     allowBump:'Allow bumping', screenAcc:'Screen account', pinSet:'PIN set', pinUnset:'No PIN', notCreated:'Not created',
     createAcc:'Create account for this screen',
     ntTitle:'New screen', flow1:'Generate DeviceKey', flow2:'Attach stations', flow3:'Role / stages', flow4:'Save',
@@ -264,7 +261,6 @@ const L = {
     toastTermOn:'{n} enabled', toastTermOff:'{n} disabled (all sessions of this terminal are invalidated)',
     saveRejected:'Save rejected: {msg}', badRole:'A non-composite screen needs a role',
     badStation:'A non-composite screen must bind at least one station',
-    badRoleMismatch:'Role differs from station role (items from the wrong stage will be pushed)',
     badDk:'DeviceKey not assigned yet',
     toastSaved:'Saved and published: ConfigVersion → {v}; the screen reloads after ConfigChanged',
     toastDkGen:'DeviceKey generated (allocated by Master)',
@@ -274,9 +270,9 @@ const L = {
     stTitle:'Stations',
     stSub:'Three inverted-selection fields decide which items land here. Rule D1: <b>(type hit AND NOT blacklist) OR (type miss AND whitelist)</b> — blacklist wins.',
     viewMatrix:'View routing matrix', newStation:'+ New station',
-    thStation:'Station', thRole:'Role', thSort:'Order', thScreens:'Screens', thMatches:'Matched items', thRule:'Inverted rule', thStatus:'Status',
+    thStation:'Station', thSort:'Order', thScreens:'Screens', thMatches:'Matched items', thRule:'Inverted rule', thStatus:'Status',
     screensN:'{n} screens', typeLbl:'Types: ', emptyLbl:'(empty)', blacklist:'Blacklist: ', whitelist:'Whitelist: ',
-    drTitle:'Edit station · {n}', nameLbl:'Name', sortLbl:'Order', enabledLbl:'Enabled',
+    drTitle:'Edit station · {n}', nameLbl:'Name', sortLbl:'Order', enabledLbl:'Enabled', stCodeLbl:'Station code', stVoice:'Voice announcement',
     partRoute:'Participates in routing', offRoute:'Disabled stations skip routing; running orders still follow their snapshot',
     enableStationAria:'Enable station',
     f1:'① Included types (recommended)', f1Note:'Empty = no type is included (this is not "all").',
@@ -288,21 +284,20 @@ const L = {
     toastStSaved:'Saved and published; running orders still follow StagePathSnapshot',
     toastStNew:'Station created — complete the inverted rule',
     rtTitle:'Routing matrix + checks',
-    rtSub:'Items × stations in one table (re-check after menu changes; the first diagnostic for missed orders). The four states and the 8 checks below share one resolver — two implementations are not allowed.',
-    runCheck:'Run check now', exportCsv:'Export CSV', matrixTitle:'Full routing table', matrixHint:'Rows = items, columns = stations (by role)',
+    rtSub:'Items × stations in one table (re-check after menu changes; the first diagnostic for missed orders). The four states and the 7 checks below share one resolver — two implementations are not allowed.',
+    runCheck:'Run check now', exportCsv:'Export CSV', matrixTitle:'Full routing table', matrixHint:'Rows = items, columns = stations',
     searchPh:'Search item / type', onlyAbnormal:'Abnormal only', noItems:'No matching items',
     thItem:'Item', thType:'Type', thAbnormal:'Issues', abnMulti:'{s}: multiple stations', abnNoScreen:'No screen',
-    lgOn:'Hit and effective', lgSkip:'Hit but stage not on path (never received)', lgNone:'No hit',
-    lgNoScreen:'Hit but station has no usable screen (missed order)',
-    checksTitle:'Routing self-check (8)', checksBad:'{n} to fix', checksAll:'All passed',
+    lgOn:'Hit, every stage has a screen', lgSkip:'Hit, but some stage has no screen (that stage is lost)', lgNone:'No hit',
+    lgNoScreen:'Hit, but the station has no usable screen (missed order)',
+    checksTitle:'Routing self-check (7)', checksBad:'{n} to fix', checksAll:'All passed',
     chkPass:'Pass', chkFatal:'Fatal', chkHigh:'High', chkMid:'Med/low', fixIt:'Fix',
     chkTip:'Runs automatically when saving station / terminal config; <b>STATION_NO_SCREEN</b> and <b>MULTI_STATION_SAME_STAGE</b> are fatal and must block or be explicitly risk-accepted (06 §5.1).',
     cNoScreen:'{n} station(s) bind no enabled screen', cNoScreenOk:'Every enabled station has a screen', fixBindTerms:'Bind in Terminals',
-    cStage:'{s} stage has no station in this store', cStageOk:'All three stages have stations', fixNewStation:'Create in Stations',
-    cRole:'{s} role has no enabled screen', cRoleOk:'Every role has a screen', fixTerms:'Go to Terminals',
+    cStage:'{s} hits no enabled station (never appears on any screen)', cStageOk:'Every item hits at least one station', fixNewStation:'Create in Stations',
+    cRole:'{s} has no screen showing that stage (the stage is skipped)', cRoleOk:'Every item stage has a screen', fixTerms:'Go to Terminals',
     cMulti:'{item} · {stage} hits {n} stations ({names})', cMultiMore:'…{n} in total', cMultiOk:'No multi-station hits in one stage',
-    fixTighten:'Tighten types/blacklist in Stations', cMismatch:'{term} ({role}) binds {list}', cMismatchOk:'Terminal roles match station roles',
-    fixTermRole:'Change role/stations in Terminals', cNoStation:'{names} binds no station (that screen never gets data)',
+    fixTighten:'Tighten types/blacklist in Stations', cNoStation:'{names} binds no station (that screen never gets data)',
     cNoStationOk:'All non-composite screens have stations', cDisabled:'{names} (disabled) still holds the only screen for a station',
     cDisabledOk:'Disabled screens did not orphan any station', fixEnableUnbind:'Enable or unbind',
     cAuto:'{n} auto-created tables need table records', cAutoOk:'No auto-created tables', fixTables:'Complete in Tables',
@@ -374,15 +369,14 @@ const L = {
     termTitle:'終端管理',
     termSub:'一塊屏一條記錄。<b>DeviceKey 由 Master 分配</b>，角色 / 檔口 / 可見工序 / 可唔可以劃單都喺呢度設定 —— 屏只認領、唔會自己改業務設定（06 §5.1.2）。',
     selfCheckBtn:'路由自檢', newTerm:'+ 新建屏',
-    termOrderTip:'新建一塊屏嘅次序係固定嘅：<b>① 產生 DeviceKey → ② 掛檔口 → ③ 定角色同可見工序 → ④ 屏登入憑 DeviceKey 拉設定</b>。反過嚟（屏自己話係切配屏）唔做 —— 角色由 Master 指定，終端唔可以自封。',
     termStep1:'產生 DeviceKey', termStep2:'掛檔口', termStep3:'定角色同可見工序', termStep4:'屏登入憑 DeviceKey 拉設定',
     termStepNote:'次序固定。<b>反過嚟（屏自己話係切配屏）唔做</b> —— 角色由 Master 指定，終端唔可以自封。',
     online:'線上', offline:'離線', termDisabled:'已停用', composite:'綜合屏',
     dkUnassigned:'未分配 · 屏認領唔到設定', gen:'產生', reset:'重設',
-    roleLbl:'角色 Role', roleCrossOpt:'跨角色（綜合屏）', roleBad:'角色同檔口角色唔一致 → 會收到錯階段嘅品項',
+    roleLbl:'角色 Role', roleCrossOpt:'跨角色（綜合屏）',
     visStages:'可見工序 VisibleStages', visStagesNote:'留空 = 按角色推導；手動擴只加唔減，屏上冇入口。',
     bindStations:'綁定檔口 StationIds', noStationWarn:'非綜合屏必須綁 ≥1 個檔口，否則永遠冇資料',
-    cols:'每行卡數', rows:'每列行數', font:'字號', screenTheme:'屏主題',
+    dispPrefNote:'顯示偏好（每行卡數 / 每列行數 / 字號 / 主題）由終端本地配置，管理端唔再下發（PRD v7.7）。',
     allowBump:'允許劃單', screenAcc:'屏帳號', pinSet:'PIN 已設', pinUnset:'未設 PIN', notCreated:'未建立',
     createAcc:'為本屏建立帳號',
     ntTitle:'新建屏', flow1:'產生 DeviceKey', flow2:'掛檔口', flow3:'定角色/工序', flow4:'儲存',
@@ -392,7 +386,7 @@ const L = {
     toastDkAssigned:'DeviceKey 已分配：{k}（屏下次登入憑佢拉設定）',
     toastTermOn:'{n} 已啟用', toastTermOff:'{n} 已停用（該終端所有 session 失效）',
     saveRejected:'儲存被拒：{msg}', badRole:'非綜合屏必須指定角色', badStation:'非綜合屏必須綁 ≥1 個檔口',
-    badRoleMismatch:'角色同檔口角色唔一致（會被推錯階段嘅品項）', badDk:'尚未分配 DeviceKey',
+    badDk:'尚未分配 DeviceKey',
     toastSaved:'已儲存並下發：ConfigVersion → {v}，屏收到 ConfigChanged 之後重載',
     toastDkGen:'DeviceKey 已產生（由 Master 分配）',
     ntBadCode:'編碼同名稱必填', ntBadDk:'先按【產生】攞 DeviceKey', ntBadRole:'揀角色', ntBadStation:'綁 ≥1 個檔口',
@@ -400,9 +394,9 @@ const L = {
     stTitle:'檔口管理',
     stSub:'三個反選欄位決定「邊啲品項會落嚟呢度」。口徑 D1：<b>(類型命中 AND NOT 黑名單) OR (類型未命中 AND 白名單)</b> —— 黑名單優先。',
     viewMatrix:'睇路由矩陣', newStation:'+ 新建檔口',
-    thStation:'檔口', thRole:'角色', thSort:'排序', thScreens:'綁定屏', thMatches:'命中品項', thRule:'反選規則', thStatus:'狀態',
+    thStation:'檔口', thSort:'排序', thScreens:'綁定屏', thMatches:'命中品項', thRule:'反選規則', thStatus:'狀態',
     screensN:'{n} 塊', typeLbl:'類型：', emptyLbl:'（空）', blacklist:'黑名單：', whitelist:'白名單：',
-    drTitle:'編輯檔口 · {n}', nameLbl:'名稱', sortLbl:'排序', enabledLbl:'啟用',
+    drTitle:'編輯檔口 · {n}', nameLbl:'名稱', sortLbl:'排序', enabledLbl:'啟用', stCodeLbl:'檔口編碼', stVoice:'語音播報',
     partRoute:'參與路由匹配', offRoute:'停用後唔參與路由，進行中訂單仍然按快照行完', enableStationAria:'啟用檔口',
     f1:'① 類型納入 IncludeTypeIds（推薦）', f1Note:'留空 = 唔納入任何類型（唔係"全部"）。',
     f2:'② 單品黑名單 ExcludeItemIds', f2Note:'類型命中都剔除 —— 例如「熱菜全部入嚟，但呢道菜太費工」。黑名單優先於白名單。',
@@ -412,21 +406,20 @@ const L = {
     toastStSavedWarn:'已儲存，但「{n}」冇屏承接（STATION_NO_SCREEN · 致命）',
     toastStSaved:'已儲存並下發；進行中訂單仍然按 StagePathSnapshot 行', toastStNew:'已新建檔口，請補齊反選規則',
     rtTitle:'路由矩陣 + 自檢',
-    rtSub:'品項 × 檔口一張表睇完（換菜單後覆核、漏單時第一診斷工具）。四態同下面 8 項自檢用同一個解析器 —— 唔准兩套實作。',
-    runCheck:'立即自檢', exportCsv:'匯出 CSV', matrixTitle:'全品項路由總表', matrixHint:'行=品項，列=檔口（按角色）',
+    rtSub:'品項 × 檔口一張表睇完（換菜單後覆核、漏單時第一診斷工具）。四態同下面 7 項自檢用同一個解析器 —— 唔准兩套實作。',
+    runCheck:'立即自檢', exportCsv:'匯出 CSV', matrixTitle:'全品項路由總表', matrixHint:'行=品項，列=檔口',
     searchPh:'搵品項 / 類型', onlyAbnormal:'只睇異常', noItems:'冇匹配嘅品項',
     thItem:'品項', thType:'類型', thAbnormal:'異常', abnMulti:'{s}多檔口', abnNoScreen:'檔口冇屏',
-    lgOn:'命中且生效', lgSkip:'命中但階段唔喺路徑（實際收唔到）', lgNone:'未命中',
-    lgNoScreen:'命中生效但檔口冇可用屏（漏單）',
-    checksTitle:'路由自檢（8 項）', checksBad:'{n} 項待處理', checksAll:'全部通過',
+    lgOn:'命中兼全部工序都有屏', lgSkip:'命中但部分工序冇屏（該工序收唔到）', lgNone:'未命中',
+    lgNoScreen:'命中但檔口冇可用屏（漏單）',
+    checksTitle:'路由自檢（7 項）', checksBad:'{n} 項待處理', checksAll:'全部通過',
     chkPass:'通過', chkFatal:'致命', chkHigh:'高', chkMid:'中/低', fixIt:'去修復',
     chkTip:'儲存檔口 / 終端設定時自動跑一次；<b>STATION_NO_SCREEN</b> 同 <b>MULTI_STATION_SAME_STAGE</b> 屬致命，必須阻斷或者有明確風險確認（06 §5.1）。',
     cNoScreen:'{n} 檔口冇綁任何啟用屏', cNoScreenOk:'全部啟用檔口都有屏承接', fixBindTerms:'去終端管理綁定',
-    cStage:'{s} 階段喺本店冇任何檔口承接', cStageOk:'三個工序都有檔口承接', fixNewStation:'去檔口管理新建',
-    cRole:'{s} 角色冇啟用中嘅屏', cRoleOk:'每個角色都有屏', fixTerms:'去終端管理',
+    cStage:'{s} 冇命中任何啟用檔口（唔會出現喺任何屏）', cStageOk:'全部品項都有檔口承接', fixNewStation:'去檔口管理新建',
+    cRole:'{s} 冇屏睇到呢個工序（該工序會被跳過）', cRoleOk:'各品項工序都有屏承接', fixTerms:'去終端管理',
     cMulti:'{item} · {stage}命中 {n} 個檔口（{names}）', cMultiMore:'…共 {n} 處', cMultiOk:'同階段冇出現多檔口命中',
-    fixTighten:'去檔口管理收緊類型/黑名單', cMismatch:'{term}（{role}）綁咗 {list}', cMismatchOk:'終端角色同檔口角色一致',
-    fixTermRole:'去終端管理改角色/檔口', cNoStation:'{names} 冇綁任何檔口（該屏永遠冇資料）',
+    fixTighten:'去檔口管理收緊類型/黑名單', cNoStation:'{names} 冇綁任何檔口（該屏永遠冇資料）',
     cNoStationOk:'非綜合屏都已經綁檔口', cDisabled:'{names}（已停用）仍然綁住唯一屏嘅檔口', cDisabledOk:'停用屏冇令檔口冇屏',
     fixEnableUnbind:'啟用或者解綁', cAuto:'有 {n} 個自動建立桌檯，要補錄桌檯資料', cAutoOk:'冇自動建立桌檯',
     fixTables:'去桌檯管理補錄',
@@ -501,15 +494,14 @@ const L = {
     termTitle:'Terminals',
     termSub:'Ein Datensatz pro Bildschirm. <b>Der DeviceKey wird vom Master vergeben</b>; Rolle / Stationen / sichtbare Schritte / Abhakrechte werden hier konfiguriert — Bildschirme übernehmen nur, sie konfigurieren sich nicht selbst (06 §5.1.2).',
     selfCheckBtn:'Routing-Prüfung', newTerm:'+ Neuer Bildschirm',
-    termOrderTip:'Die Reihenfolge ist fest: <b>① DeviceKey erzeugen → ② Stationen zuordnen → ③ Rolle und sichtbare Schritte setzen → ④ Bildschirm meldet sich mit dem DeviceKey an und lädt die Konfiguration</b>. Umgekehrt (Bildschirm erklärt sich selbst zur Vorbereitung) gibt es nicht — Rollen vergibt der Master.',
     termStep1:'DeviceKey erzeugen', termStep2:'Stationen zuordnen', termStep3:'Rolle und sichtbare Schritte setzen', termStep4:'Bildschirm meldet sich mit dem DeviceKey an',
     termStepNote:'Die Reihenfolge ist fest. <b>Umgekehrt (Bildschirm erklärt sich selbst) gibt es nicht</b> — Rollen vergibt der Master.',
     online:'Online', offline:'Offline', termDisabled:'Deaktiviert', composite:'Sammelbildschirm',
     dkUnassigned:'Nicht vergeben · Bildschirm kann keine Konfiguration übernehmen', gen:'Erzeugen', reset:'Zurücksetzen',
-    roleLbl:'Rolle', roleCrossOpt:'Rollenübergreifend (Sammelbildschirm)', roleBad:'Rolle weicht von der Stationsrolle ab → Gerichte aus dem falschen Schritt kommen an',
+    roleLbl:'Rolle', roleCrossOpt:'Rollenübergreifend (Sammelbildschirm)',
     visStages:'Sichtbare Schritte', visStagesNote:'Leer = aus der Rolle abgeleitet; manuelles Erweitern fügt nur hinzu, der Bildschirm hat keinen Einstieg.',
     bindStations:'Zugeordnete Stationen', noStationWarn:'Ein Bildschirm ohne Sammelfunktion braucht mindestens eine Station, sonst erhält er nie Daten',
-    cols:'Karten pro Zeile', rows:'Zeilen pro Spalte', font:'Schriftgröße', screenTheme:'Bildschirmdesign',
+    dispPrefNote:'Anzeigeeinstellungen (Karten pro Zeile, Zeilen pro Spalte, Schriftgröße, Design) werden lokal am Bildschirm konfiguriert; der Master sendet sie nicht mehr (PRD v7.7).',
     allowBump:'Abhaken erlauben', screenAcc:'Bildschirmkonto', pinSet:'PIN gesetzt', pinUnset:'Keine PIN', notCreated:'Nicht angelegt',
     createAcc:'Konto für diesen Bildschirm anlegen',
     ntTitle:'Neuer Bildschirm', flow1:'DeviceKey erzeugen', flow2:'Stationen zuordnen', flow3:'Rolle / Schritte', flow4:'Speichern',
@@ -521,7 +513,6 @@ const L = {
     toastTermOn:'{n} aktiviert', toastTermOff:'{n} deaktiviert (alle Sitzungen dieses Terminals werden ungültig)',
     saveRejected:'Speichern abgelehnt: {msg}', badRole:'Ein Bildschirm ohne Sammelfunktion braucht eine Rolle',
     badStation:'Ein Bildschirm ohne Sammelfunktion braucht mindestens eine Station',
-    badRoleMismatch:'Rolle weicht von der Stationsrolle ab (Gerichte aus dem falschen Schritt werden gepusht)',
     badDk:'DeviceKey noch nicht vergeben',
     toastSaved:'Gespeichert und verteilt: ConfigVersion → {v}; der Bildschirm lädt nach ConfigChanged neu',
     toastDkGen:'DeviceKey erzeugt (vom Master vergeben)',
@@ -531,9 +522,9 @@ const L = {
     stTitle:'Stationen',
     stSub:'Drei Ausschlussfelder entscheiden, welche Gerichte hier landen. Regel D1: <b>(Typ trifft AND NICHT Sperrliste) OR (Typ trifft nicht AND Positivliste)</b> — Sperrliste gewinnt.',
     viewMatrix:'Routing-Matrix ansehen', newStation:'+ Neue Station',
-    thStation:'Station', thRole:'Rolle', thSort:'Reihenfolge', thScreens:'Bildschirme', thMatches:'Treffer', thRule:'Ausschlussregel', thStatus:'Status',
+    thStation:'Station', thSort:'Reihenfolge', thScreens:'Bildschirme', thMatches:'Treffer', thRule:'Ausschlussregel', thStatus:'Status',
     screensN:'{n} Bildschirme', typeLbl:'Typen: ', emptyLbl:'(leer)', blacklist:'Sperrliste: ', whitelist:'Positivliste: ',
-    drTitle:'Station bearbeiten · {n}', nameLbl:'Name', sortLbl:'Reihenfolge', enabledLbl:'Aktiv',
+    drTitle:'Station bearbeiten · {n}', nameLbl:'Name', sortLbl:'Reihenfolge', enabledLbl:'Aktiv', stCodeLbl:'Stationscode', stVoice:'Sprachansage',
     partRoute:'Nimmt am Routing teil', offRoute:'Deaktivierte Stationen werden nicht geroutet; laufende Bestellungen folgen ihrem Snapshot',
     enableStationAria:'Station aktivieren',
     f1:'① Enthaltene Typen', f1Note:'Leer = kein Typ enthalten (das ist nicht "alle").',
@@ -545,21 +536,20 @@ const L = {
     toastStSaved:'Gespeichert und verteilt; laufende Bestellungen folgen weiterhin dem StagePathSnapshot',
     toastStNew:'Station angelegt — bitte Ausschlussregel vervollständigen',
     rtTitle:'Routing-Matrix + Prüfung',
-    rtSub:'Gerichte × Stationen in einer Tabelle (nach Menüwechsel prüfen; erstes Diagnosewerkzeug bei verlorenen Bestellungen). Die vier Zustände und die 8 Prüfungen nutzen denselben Resolver — zwei Implementierungen sind nicht erlaubt.',
-    runCheck:'Jetzt prüfen', exportCsv:'CSV exportieren', matrixTitle:'Vollständige Routing-Tabelle', matrixHint:'Zeilen = Gerichte, Spalten = Stationen (nach Rolle)',
+    rtSub:'Gerichte × Stationen in einer Tabelle (nach Menüwechsel prüfen; erstes Diagnosewerkzeug bei verlorenen Bestellungen). Die vier Zustände und die 7 Prüfungen nutzen denselben Resolver — zwei Implementierungen sind nicht erlaubt.',
+    runCheck:'Jetzt prüfen', exportCsv:'CSV exportieren', matrixTitle:'Vollständige Routing-Tabelle', matrixHint:'Zeilen = Gerichte, Spalten = Stationen',
     searchPh:'Gericht / Typ suchen', onlyAbnormal:'Nur Auffälligkeiten', noItems:'Keine passenden Gerichte',
     thItem:'Gericht', thType:'Typ', thAbnormal:'Auffällig', abnMulti:'{s}: mehrere Stationen', abnNoScreen:'Kein Bildschirm',
-    lgOn:'Trifft und wirksam', lgSkip:'Trifft, Schritt nicht im Pfad (kommt nie an)', lgNone:'Trifft nicht',
+    lgOn:'Trifft, jeder Schritt hat einen Bildschirm', lgSkip:'Trifft, aber ein Schritt ohne Bildschirm (geht verloren)', lgNone:'Trifft nicht',
     lgNoScreen:'Trifft, aber Station hat keinen nutzbaren Bildschirm (verlorene Bestellung)',
-    checksTitle:'Routing-Selbstprüfung (8)', checksBad:'{n} offen', checksAll:'Alle bestanden',
+    checksTitle:'Routing-Selbstprüfung (7)', checksBad:'{n} offen', checksAll:'Alle bestanden',
     chkPass:'Bestanden', chkFatal:'Kritisch', chkHigh:'Hoch', chkMid:'Mittel/niedrig', fixIt:'Beheben',
     chkTip:'Läuft beim Speichern von Station / Terminal automatisch; <b>STATION_NO_SCREEN</b> und <b>MULTI_STATION_SAME_STAGE</b> sind kritisch und müssen blockieren oder ausdrücklich risikoakzeptiert werden (06 §5.1).',
     cNoScreen:'{n} Station(en) ohne aktiven Bildschirm', cNoScreenOk:'Jede aktive Station hat einen Bildschirm', fixBindTerms:'In Terminals zuordnen',
-    cStage:'Schritt {s} hat keine Station in dieser Filiale', cStageOk:'Alle drei Schritte haben Stationen', fixNewStation:'In Stationen anlegen',
-    cRole:'Rolle {s} hat keinen aktiven Bildschirm', cRoleOk:'Jede Rolle hat einen Bildschirm', fixTerms:'Zu Terminals',
+    cStage:'{s} trifft keine aktive Station (erscheint auf keinem Bildschirm)', cStageOk:'Jedes Gericht trifft mindestens eine Station', fixNewStation:'In Stationen anlegen',
+    cRole:'{s} hat keinen Bildschirm für diesen Schritt (der Schritt wird übersprungen)', cRoleOk:'Jeder Gerichtsschritt hat einen Bildschirm', fixTerms:'Zu Terminals',
     cMulti:'{item} · {stage} trifft {n} Stationen ({names})', cMultiMore:'…insgesamt {n}', cMultiOk:'Keine Mehrfachtreffer im selben Schritt',
-    fixTighten:'Typen/Sperrliste in Stationen straffen', cMismatch:'{term} ({role}) ist {list} zugeordnet', cMismatchOk:'Terminal- und Stationsrollen stimmen überein',
-    fixTermRole:'Rolle/Stationen in Terminals ändern', cNoStation:'{names} hat keine Station (dieser Bildschirm erhält nie Daten)',
+    fixTighten:'Typen/Sperrliste in Stationen straffen', cNoStation:'{names} hat keine Station (dieser Bildschirm erhält nie Daten)',
     cNoStationOk:'Alle Bildschirme ohne Sammelfunktion haben Stationen', cDisabled:'{names} (deaktiviert) hält noch den einzigen Bildschirm einer Station',
     cDisabledOk:'Deaktivierte Bildschirme haben keine Station verwaist', fixEnableUnbind:'Aktivieren oder lösen',
     cAuto:'{n} automatisch angelegte Tische brauchen Stammdaten', cAutoOk:'Keine automatisch angelegten Tische', fixTables:'In Tische ergänzen',
@@ -636,15 +626,14 @@ const L = {
     termTitle:'Терминалы',
     termSub:'Одна запись — один экран. <b>DeviceKey выдаёт Master</b>; роль / станции / видимые этапы / право отмечать настраиваются здесь — экран только принимает конфигурацию и не задаёт её сам (06 §5.1.2).',
     selfCheckBtn:'Проверка маршрутов', newTerm:'+ Новый экран',
-    termOrderTip:'Порядок фиксирован: <b>① создать DeviceKey → ② привязать станции → ③ задать роль и видимые этапы → ④ экран входит по DeviceKey и получает конфигурацию</b>. Обратный вариант (экран сам объявляет себя) не поддерживается — роли назначает Master.',
     termStep1:'Создать DeviceKey', termStep2:'Привязать станции', termStep3:'Задать роль и видимые этапы', termStep4:'Экран входит по DeviceKey и получает конфигурацию',
     termStepNote:'Порядок фиксирован. <b>Обратный вариант (экран сам объявляет себя) не поддерживается</b> — роли назначает Master.',
     online:'В сети', offline:'Не в сети', termDisabled:'Отключён', composite:'Сводный экран',
     dkUnassigned:'Не выдан · экран не может получить конфигурацию', gen:'Создать', reset:'Сбросить',
-    roleLbl:'Роль', roleCrossOpt:'Все роли (сводный экран)', roleBad:'Роль не совпадает с ролью станции → придут блюда не того этапа',
+    roleLbl:'Роль', roleCrossOpt:'Все роли (сводный экран)',
     visStages:'Видимые этапы', visStagesNote:'Пусто = выводится из роли; ручное расширение только добавляет, на экране нет входа.',
     bindStations:'Привязанные станции', noStationWarn:'Обычному экрану нужна хотя бы одна станция, иначе данных не будет',
-    cols:'Карточек в строке', rows:'Строк в столбце', font:'Размер шрифта', screenTheme:'Тема экрана',
+    dispPrefNote:'Параметры отображения (карточек в строке, строк в столбце, размер шрифта, тема) настраиваются локально на экране; Master их больше не передаёт (PRD v7.7).',
     allowBump:'Разрешить отметку', screenAcc:'Учётная запись экрана', pinSet:'PIN задан', pinUnset:'PIN не задан', notCreated:'Не создана',
     createAcc:'Создать учётную запись для экрана',
     ntTitle:'Новый экран', flow1:'DeviceKey', flow2:'Станции', flow3:'Роль / этапы', flow4:'Сохранить',
@@ -656,7 +645,6 @@ const L = {
     toastTermOn:'{n} включён', toastTermOff:'{n} отключён (все сеансы этого терминала недействительны)',
     saveRejected:'Сохранение отклонено: {msg}', badRole:'Обычному экрану нужна роль',
     badStation:'Обычному экрану нужна хотя бы одна станция',
-    badRoleMismatch:'Роль не совпадает с ролью станции (придут блюда не того этапа)',
     badDk:'DeviceKey ещё не выдан',
     toastSaved:'Сохранено и разослано: ConfigVersion → {v}; экран перезагрузится по ConfigChanged',
     toastDkGen:'DeviceKey создан (выдан Master)',
@@ -666,9 +654,9 @@ const L = {
     stTitle:'Станции',
     stSub:'Три поля обратного отбора решают, какие блюда попадут сюда. Правило D1: <b>(тип совпал AND НЕ чёрный список) OR (тип не совпал AND белый список)</b> — чёрный список важнее.',
     viewMatrix:'Открыть матрицу маршрутов', newStation:'+ Новая станция',
-    thStation:'Станция', thRole:'Роль', thSort:'Порядок', thScreens:'Экраны', thMatches:'Блюда', thRule:'Правило отбора', thStatus:'Статус',
+    thStation:'Станция', thSort:'Порядок', thScreens:'Экраны', thMatches:'Блюда', thRule:'Правило отбора', thStatus:'Статус',
     screensN:'{n} экр.', typeLbl:'Типы: ', emptyLbl:'(пусто)', blacklist:'Чёрный список: ', whitelist:'Белый список: ',
-    drTitle:'Станция · {n}', nameLbl:'Название', sortLbl:'Порядок', enabledLbl:'Включена',
+    drTitle:'Станция · {n}', nameLbl:'Название', sortLbl:'Порядок', enabledLbl:'Включена', stCodeLbl:'Код станции', stVoice:'Голосовое объявление',
     partRoute:'Участвует в маршрутизации', offRoute:'Отключённые станции не участвуют в маршрутизации; текущие заказы идут по снимку',
     enableStationAria:'Включить станцию',
     f1:'① Включаемые типы', f1Note:'Пусто = ни один тип не включён (это не «все»).',
@@ -680,21 +668,20 @@ const L = {
     toastStSaved:'Сохранено и разослано; текущие заказы идут по StagePathSnapshot',
     toastStNew:'Станция создана — заполните правило отбора',
     rtTitle:'Матрица маршрутов + проверка',
-    rtSub:'Блюда × станции одной таблицей (проверять после смены меню; первый инструмент при потере заказов). Четыре состояния и 8 проверок ниже используют один разбор — двух реализаций быть не должно.',
-    runCheck:'Проверить сейчас', exportCsv:'Экспорт CSV', matrixTitle:'Полная таблица маршрутов', matrixHint:'Строки = блюда, столбцы = станции (по роли)',
+    rtSub:'Блюда × станции одной таблицей (проверять после смены меню; первый инструмент при потере заказов). Четыре состояния и 7 проверок ниже используют один разбор — двух реализаций быть не должно.',
+    runCheck:'Проверить сейчас', exportCsv:'Экспорт CSV', matrixTitle:'Полная таблица маршрутов', matrixHint:'Строки = блюда, столбцы = станции',
     searchPh:'Поиск блюда / типа', onlyAbnormal:'Только проблемы', noItems:'Нет подходящих блюд',
     thItem:'Блюдо', thType:'Тип', thAbnormal:'Проблемы', abnMulti:'{s}: несколько станций', abnNoScreen:'Нет экрана',
-    lgOn:'Совпало и работает', lgSkip:'Совпало, но этапа нет в пути (не придёт)', lgNone:'Не совпало',
+    lgOn:'Совпало, все этапы имеют экран', lgSkip:'Совпало, но часть этапов без экрана (теряются)', lgNone:'Не совпало',
     lgNoScreen:'Совпало, но у станции нет экрана (потеря заказа)',
-    checksTitle:'Самопроверка маршрутов (8)', checksBad:'{n} к исправлению', checksAll:'Всё пройдено',
+    checksTitle:'Самопроверка маршрутов (7)', checksBad:'{n} к исправлению', checksAll:'Всё пройдено',
     chkPass:'Пройдено', chkFatal:'Критично', chkHigh:'Высоко', chkMid:'Сред./низ.', fixIt:'Исправить',
     chkTip:'Запускается автоматически при сохранении станции / терминала; <b>STATION_NO_SCREEN</b> и <b>MULTI_STATION_SAME_STAGE</b> критичны: должны блокировать или требовать явного принятия риска (06 §5.1).',
     cNoScreen:'{n} станц. без включённого экрана', cNoScreenOk:'У каждой включённой станции есть экран', fixBindTerms:'Привязать в терминалах',
-    cStage:'Этап {s} не обслуживается ни одной станцией', cStageOk:'Все три этапа имеют станции', fixNewStation:'Создать в станциях',
-    cRole:'У роли {s} нет включённого экрана', cRoleOk:'У каждой роли есть экран', fixTerms:'Перейти в терминалы',
+    cStage:'{s} не попадает ни в одну включённую станцию (не появится ни на одном экране)', cStageOk:'Каждое блюдо попадает хотя бы в одну станцию', fixNewStation:'Создать в станциях',
+    cRole:'{s} — нет экрана с этим этапом (этап будет пропущен)', cRoleOk:'У каждого этапа блюда есть экран', fixTerms:'Перейти в терминалы',
     cMulti:'{item} · {stage} попадает на {n} станций ({names})', cMultiMore:'…всего {n}', cMultiOk:'Дублирования станций в одном этапе нет',
-    fixTighten:'Уточнить типы/чёрный список', cMismatch:'{term} ({role}) привязан к {list}', cMismatchOk:'Роли терминалов совпадают с ролями станций',
-    fixTermRole:'Изменить роль/станции в терминалах', cNoStation:'{names}: не привязана ни одна станция (экран без данных)',
+    fixTighten:'Уточнить типы/чёрный список', cNoStation:'{names}: не привязана ни одна станция (экран без данных)',
     cNoStationOk:'Все обычные экраны привязаны к станциям', cDisabled:'{names} (отключён) остаётся единственным экраном станции',
     cDisabledOk:'Отключённые экраны не оставили станции без экрана', fixEnableUnbind:'Включить или отвязать',
     cAuto:'Автоматически создано столов: {n} — нужны карточки столов', cAutoOk:'Автоматически созданных столов нет', fixTables:'Дополнить в столах',
@@ -770,15 +757,14 @@ const L = {
     termTitle:'إدارة الطرفيات',
     termSub:'سجل واحد لكل شاشة. <b>DeviceKey يصدره Master</b>؛ الدور والمحطات والمراحل المرئية وحق التأشير تُضبط هنا — الشاشة تستلم الإعداد ولا تفرضه على نفسها (06 §5.1.2).',
     selfCheckBtn:'فحص التوجيه', newTerm:'+ شاشة جديدة',
-    termOrderTip:'الترتيب ثابت: <b>① إنشاء DeviceKey → ② ربط المحطات → ③ تحديد الدور والمراحل المرئية → ④ الشاشة تدخل بـDeviceKey وتسحب الإعداد</b>. العكس (أن تعلن الشاشة نفسها) غير مدعوم — الأدوار يحددها Master.',
     termStep1:'إنشاء DeviceKey', termStep2:'ربط المحطات', termStep3:'تحديد الدور والمراحل المرئية', termStep4:'الشاشة تدخل بـDeviceKey وتسحب الإعداد',
     termStepNote:'الترتيب ثابت. <b>العكس (أن تعلن الشاشة نفسها) غير مدعوم</b> — الأدوار يحددها Master.',
     online:'متصل', offline:'غير متصل', termDisabled:'معطّلة', composite:'شاشة مجمّعة',
     dkUnassigned:'غير مُصدر · الشاشة لا تستطيع استلام الإعداد', gen:'إنشاء', reset:'إعادة تعيين',
-    roleLbl:'الدور', roleCrossOpt:'كل الأدوار (شاشة مجمّعة)', roleBad:'الدور لا يطابق دور المحطة → ستصل أطباق من مرحلة خاطئة',
+    roleLbl:'الدور', roleCrossOpt:'كل الأدوار (شاشة مجمّعة)',
     visStages:'المراحل المرئية', visStagesNote:'فارغ = يُستنتج من الدور؛ التوسيع اليدوي يضيف فقط، ولا يوجد مدخل على الشاشة.',
     bindStations:'المحطات المرتبطة', noStationWarn:'الشاشة غير المجمّعة تحتاج محطة واحدة على الأقل، وإلا لن تصلها بيانات',
-    cols:'بطاقات لكل صف', rows:'صفوف لكل عمود', font:'حجم الخط', screenTheme:'سمة الشاشة',
+    dispPrefNote:'تفضيلات العرض (البطاقات لكل صف، الصفوف لكل عمود، حجم الخط، السمة) تُضبط محليًا على الشاشة؛ لم يعد Master يرسلها (PRD v7.7).',
     allowBump:'السماح بالتأشير', screenAcc:'حساب الشاشة', pinSet:'PIN مضبوط', pinUnset:'بلا PIN', notCreated:'غير مُنشأ',
     createAcc:'إنشاء حساب لهذه الشاشة',
     ntTitle:'شاشة جديدة', flow1:'إنشاء DeviceKey', flow2:'ربط المحطات', flow3:'الدور/المراحل', flow4:'حفظ',
@@ -790,7 +776,6 @@ const L = {
     toastTermOn:'تم تفعيل {n}', toastTermOff:'تم تعطيل {n} (كل جلسات هذه الطرفية باطلة)',
     saveRejected:'تم رفض الحفظ: {msg}', badRole:'الشاشة غير المجمّعة تحتاج دورًا',
     badStation:'الشاشة غير المجمّعة يجب أن ترتبط بمحطة واحدة على الأقل',
-    badRoleMismatch:'الدور لا يطابق دور المحطة (ستُدفع أطباق من مرحلة خاطئة)',
     badDk:'لم يُصدر DeviceKey بعد',
     toastSaved:'حُفظ ونُشر: ConfigVersion → {v}؛ الشاشة تُعيد التحميل بعد ConfigChanged',
     toastDkGen:'تم إنشاء DeviceKey (يصدره Master)',
@@ -800,9 +785,9 @@ const L = {
     stTitle:'محطات العمل',
     stSub:'ثلاثة حقول انتقاء عكسي تحدد الأطباق التي تصل هنا. القاعدة D1: <b>(مطابقة النوع AND ليس في القائمة السوداء) OR (عدم مطابقة النوع AND القائمة البيضاء)</b> — السوداء لها الأولوية.',
     viewMatrix:'عرض مصفوفة التوجيه', newStation:'+ محطة جديدة',
-    thStation:'المحطة', thRole:'الدور', thSort:'الترتيب', thScreens:'الشاشات', thMatches:'الأطباق المطابقة', thRule:'قاعدة الانتقاء', thStatus:'الحالة',
+    thStation:'المحطة', thSort:'الترتيب', thScreens:'الشاشات', thMatches:'الأطباق المطابقة', thRule:'قاعدة الانتقاء', thStatus:'الحالة',
     screensN:'{n} شاشة', typeLbl:'الأنواع: ', emptyLbl:'(فارغ)', blacklist:'القائمة السوداء: ', whitelist:'القائمة البيضاء: ',
-    drTitle:'تعديل المحطة · {n}', nameLbl:'الاسم', sortLbl:'الترتيب', enabledLbl:'مفعّلة',
+    drTitle:'تعديل المحطة · {n}', nameLbl:'الاسم', sortLbl:'الترتيب', enabledLbl:'مفعّلة', stCodeLbl:'رمز المحطة', stVoice:'الإعلان الصوتي',
     partRoute:'تشارك في التوجيه', offRoute:'المحطات المعطّلة لا تشارك في التوجيه؛ الطلبات الجارية تكمل حسب اللقطة',
     enableStationAria:'تفعيل المحطة',
     f1:'① الأنواع المشمولة', f1Note:'فارغ = لا يُشمل أي نوع (هذا ليس «الكل»).',
@@ -814,21 +799,20 @@ const L = {
     toastStSaved:'حُفظ ونُشر؛ الطلبات الجارية تكمل حسب StagePathSnapshot',
     toastStNew:'أُنشئت المحطة — أكمل قاعدة الانتقاء',
     rtTitle:'مصفوفة التوجيه + الفحص',
-    rtSub:'الأطباق × المحطات في جدول واحد (راجعها بعد تغيير القائمة؛ أول أداة تشخيص عند فقدان الطلبات). الحالات الأربع والفحوص الثمانية أدناه تستخدم نفس المحلل — لا يُسمح بتطبيقين.',
-    runCheck:'فحص الآن', exportCsv:'تصدير CSV', matrixTitle:'جدول التوجيه الكامل', matrixHint:'الصفوف = الأطباق، الأعمدة = المحطات (حسب الدور)',
+    rtSub:'الأطباق × المحطات في جدول واحد (راجعها بعد تغيير القائمة؛ أول أداة تشخيص عند فقدان الطلبات). الحالات الأربع والفحوص السبعة أدناه تستخدم نفس المحلل — لا يُسمح بتطبيقين.',
+    runCheck:'فحص الآن', exportCsv:'تصدير CSV', matrixTitle:'جدول التوجيه الكامل', matrixHint:'الصفوف = الأطباق، الأعمدة = المحطات',
     searchPh:'ابحث عن طبق / نوع', onlyAbnormal:'المشاكل فقط', noItems:'لا أطباق مطابقة',
     thItem:'الطبق', thType:'النوع', thAbnormal:'مشاكل', abnMulti:'{s}: محطات متعددة', abnNoScreen:'بلا شاشة',
-    lgOn:'مطابق وفعّال', lgSkip:'مطابق لكن المرحلة خارج المسار (لن يصل)', lgNone:'غير مطابق',
+    lgOn:'مطابق، وكل المراحل لها شاشة', lgSkip:'مطابق، لكن بعض المراحل بلا شاشة (تُفقد)', lgNone:'غير مطابق',
     lgNoScreen:'مطابق لكن المحطة بلا شاشة صالحة (طلب مفقود)',
-    checksTitle:'الفحص الذاتي للتوجيه (8)', checksBad:'{n} بحاجة معالجة', checksAll:'كلها ناجحة',
+    checksTitle:'الفحص الذاتي للتوجيه (7)', checksBad:'{n} بحاجة معالجة', checksAll:'كلها ناجحة',
     chkPass:'ناجح', chkFatal:'حرج', chkHigh:'عالي', chkMid:'متوسط/منخفض', fixIt:'إصلاح',
     chkTip:'يُشغَّل تلقائيًا عند حفظ المحطة / الطرفية؛ <b>STATION_NO_SCREEN</b> و<b>MULTI_STATION_SAME_STAGE</b> حرجان ويجب أن يمنعا الحفظ أو يُقبل الخطر صراحةً (06 §5.1).',
     cNoScreen:'{n} محطة بلا شاشة مفعّلة', cNoScreenOk:'كل محطة مفعّلة لها شاشة', fixBindTerms:'اربط في الطرفيات',
-    cStage:'المرحلة {s} بلا أي محطة في المتجر', cStageOk:'المراحل الثلاث لها محطات', fixNewStation:'أنشئ في المحطات',
-    cRole:'الدور {s} بلا شاشة مفعّلة', cRoleOk:'كل دور له شاشة', fixTerms:'إلى الطرفيات',
+    cStage:'{s} لا تطابق أي محطة مفعّلة (لن يظهر على أي شاشة)', cStageOk:'كل طبق يطابق محطة واحدة على الأقل', fixNewStation:'أنشئ في المحطات',
+    cRole:'{s} بلا شاشة تعرض هذه المرحلة (ستُتخطى المرحلة)', cRoleOk:'كل مرحلة لكل طبق لها شاشة', fixTerms:'إلى الطرفيات',
     cMulti:'{item} · {stage} يطابق {n} محطات ({names})', cMultiMore:'…إجمالًا {n}', cMultiOk:'لا تعدد محطات في المرحلة نفسها',
-    fixTighten:'شدّد الأنواع/السوداء في المحطات', cMismatch:'{term} ({role}) مرتبط بـ{list}', cMismatchOk:'أدوار الطرفيات تطابق أدوار المحطات',
-    fixTermRole:'غيّر الدور/المحطات في الطرفيات', cNoStation:'{names} بلا أي محطة (هذه الشاشة بلا بيانات دائمًا)',
+    fixTighten:'شدّد الأنواع/السوداء في المحطات', cNoStation:'{names} بلا أي محطة (هذه الشاشة بلا بيانات دائمًا)',
     cNoStationOk:'كل الشاشات غير المجمّعة مرتبطة بمحطات', cDisabled:'{names} (معطّلة) ما زالت الشاشة الوحيدة لمحطة',
     cDisabledOk:'الشاشات المعطّلة لم تترك محطة بلا شاشة', fixEnableUnbind:'فعّل أو افصل',
     cAuto:'{n} طاولة مُنشأة تلقائيًا تحتاج بيانات', cAutoOk:'لا طاولات مُنشأة تلقائيًا', fixTables:'أكمل في الطاولات',
@@ -1010,53 +994,56 @@ const DATA = {
     {id:'i9', name:'鲜榨橙汁',  type:'t4', stages:['Cook','Expo']},
     {id:'i10',name:'预包装小食',type:'t5', stages:['Expo']}
   ],
-  /* 档口：反选三字段（D1 口径：类型命中且不在黑名单，或类型未命中但在白名单） */
+  /* 档口：只有「显示哪些品项」——反选三字段（D1 口径：类型命中且不在黑名单，或类型未命中但在白名单）。
+     v7.7：档口已无角色/Role，角色是屏的属性（决定屏看哪个工序），档口与阶段解耦 */
   stations:[
-    {id:'s1', code:'ST-P1', name:'热菜切配1', role:'Prep', sort:10, enabled:true,
+    {id:'s1', code:'ST-P1', name:'热菜切配1', sort:10, enabled:true, voice:true,
      includeTypes:['t1'], excludeItems:[], includeItems:[]},
-    {id:'s2', code:'ST-C1', name:'热菜制作1', role:'Cook', sort:10, enabled:true,
+    {id:'s2', code:'ST-C1', name:'热菜制作1', sort:10, enabled:true, voice:true,
      includeTypes:['t1','t3'], excludeItems:['i2'], includeItems:[]},
-    {id:'s3', code:'ST-C2', name:'热菜制作2', role:'Cook', sort:20, enabled:true,
+    {id:'s3', code:'ST-C2', name:'热菜制作2', sort:20, enabled:true, voice:true,
      includeTypes:['t1'], excludeItems:[], includeItems:[]},
-    {id:'s4', code:'ST-C3', name:'凉菜制作',  role:'Cook', sort:30, enabled:true,
+    {id:'s4', code:'ST-C3', name:'凉菜制作', sort:30, enabled:true, voice:true,
      includeTypes:['t2'], excludeItems:[], includeItems:[]},
-    {id:'s5', code:'ST-E1', name:'总传菜',    role:'Expo', sort:10, enabled:true,
+    {id:'s5', code:'ST-E1', name:'总传菜', sort:10, enabled:true, voice:false,
      includeTypes:['t1','t2','t3','t4','t5'], excludeItems:[], includeItems:[]},
-    {id:'s6', code:'ST-C4', name:'吧台',      role:'Cook', sort:40, enabled:true,
+    {id:'s6', code:'ST-C4', name:'吧台', sort:40, enabled:true, voice:true,
      includeTypes:['t4'], excludeItems:[], includeItems:['i10']},
     /* 白名单独有效果的档口：类型一条都不选，只靠单品白名单接菜 */
-    {id:'s7', code:'ST-E2', name:'凉菜传菜',  role:'Expo', sort:20, enabled:true,
+    {id:'s7', code:'ST-E2', name:'凉菜传菜', sort:20, enabled:true, voice:true,
      includeTypes:[], excludeItems:[], includeItems:['i5']}
   ],
-  /* 终端：一块屏一条记录。DeviceKey 由 Master 分配（PRD 06 §5.1.2） */
+  /* 终端：一块屏一条记录。DeviceKey 由 Master 分配（PRD 06 §5.1.2）。
+     v7.7：显示偏好（行列 / 字号 / 主题）不再存在 Master，改由终端本地配置 */
   terminals:[
     {id:'T1', code:'TERM-001', name:'切配屏1', type:'Station', role:'Prep',
      stations:['s1'], stages:['Prep'], operate:true, enabled:true, deviceKey:'DK-7F3A2C-9B14',
-     cols:4, rows:3, font:'M', theme:'B', account:'term-001', pin:'✓ 已设', cfgVer:7, online:true},
+     account:'term-001', pin:'✓ 已设', cfgVer:7, online:true},
     {id:'T2', code:'TERM-002', name:'制作屏1', type:'Station', role:'Cook',
      stations:['s2','s3'], stages:['Cook'], operate:true, enabled:true, deviceKey:'DK-2B81E4-77C0',
-     cols:3, rows:2, font:'M', theme:'B', account:'term-002', pin:'', cfgVer:12, online:true},
+     account:'term-002', pin:'', cfgVer:12, online:true},
     {id:'T3', code:'TERM-003', name:'传菜屏1', type:'Station', role:'Expo',
      stations:['s5'], stages:['Expo'], operate:true, enabled:true, deviceKey:'DK-9C44A1-3E26',
-     cols:4, rows:2, font:'M', theme:'B', account:'term-003', pin:'✓ 已设', cfgVer:5, online:true},
+     account:'term-003', pin:'✓ 已设', cfgVer:5, online:true},
     {id:'T4', code:'TERM-004', name:'吧台屏',  type:'Station', role:'Cook',
      stations:['s6'], stages:['Cook','Expo'], operate:true, enabled:true, deviceKey:'DK-51D3B8-0F62',
-     cols:3, rows:2, font:'L', theme:'A', account:'term-004', pin:'✓ 已设', cfgVer:3, online:false},
+     account:'term-004', pin:'✓ 已设', cfgVer:3, online:false},
     {id:'T5', code:'TERM-009', name:'大厅综合屏', type:'Composite', role:'',
      stations:['s1','s2','s3','s4','s5','s6','s7'], stages:['Prep','Cook','Expo'], operate:false, enabled:true,
-     deviceKey:'DK-EE70C5-11A9', cols:5, rows:3, font:'L', theme:'A', account:'', pin:'', cfgVer:9, online:true},
+     deviceKey:'DK-EE70C5-11A9', account:'', pin:'', cfgVer:9, online:true},
     /* 停用屏仍绑着档口，且该档口没有别的屏 → SCREEN_DISABLED_BUT_BOUND + STATION_NO_SCREEN */
     {id:'T6', code:'TERM-005', name:'凉菜备用屏', type:'Station', role:'Cook',
      stations:['s4'], stages:['Cook'], operate:true, enabled:false, deviceKey:'DK-3A9F27-6D18',
-     cols:3, rows:2, font:'M', theme:'B', account:'', pin:'', cfgVer:2, online:false},
+     account:'', pin:'', cfgVer:2, online:false},
     /* 非综合屏却没绑档口 → SCREEN_NO_STATION */
     {id:'T7', code:'TERM-006', name:'备用屏', type:'Station', role:'Prep',
      stations:[], stages:['Prep'], operate:true, enabled:true, deviceKey:'',
-     cols:4, rows:3, font:'M', theme:'B', account:'', pin:'', cfgVer:1, online:false},
-    /* 角色与档口角色不一致 → ROLE_MISMATCH */
+     account:'', pin:'', cfgVer:1, online:false},
+    /* 切配屏绑了制作档口：v7.7 起合法（角色只决定看哪个工序，档口无角色可对不上），
+       此处演示「同一档口被不同工序的屏绑定」 */
     {id:'T8', code:'TERM-007', name:'误配屏', type:'Station', role:'Prep',
      stations:['s2'], stages:['Prep'], operate:false, enabled:true, deviceKey:'DK-0D62FB-58E3',
-     cols:3, rows:2, font:'M', theme:'B', account:'term-007', pin:'', cfgVer:1, online:false}
+     account:'term-007', pin:'', cfgVer:1, online:false}
   ],
   accounts:[
     {id:'a1', user:'admin',    disp:'店长',   type:'Admin',    role:'Owner',   source:'本地', enabled:true, last:'今天 09:12', override:false},
@@ -1121,12 +1108,10 @@ const S = {
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byId = (arr, id) => arr.find(x => x.id === id);
-const stationsOf = t => t.stations.map(id => byId(DATA.stations, id)).filter(Boolean);
 const stationName = id => dn((byId(DATA.stations, id) || {}).name || id);
 const itemName = id => dn((byId(DATA.items, id) || {}).name || id);
 const typeName = id => dn((byId(DATA.types, id) || {}).name || id);
 const stageText = arr => arr.length ? arr.map(stageName).join(' / ') : '—';
-const roleText = r => roleName(r);
 
 function toast(msg, kind){
   const t = $('#toast');
@@ -1151,43 +1136,60 @@ function hit(station, item){
 function stationHasScreen(station){
   return DATA.terminals.some(t => t.enabled && t.stations.includes(station.id) && t.type !== 'Composite');
 }
+/* v7.7：档口无角色 —— 「某道菜的某个工序归谁」只能由屏回答（PRD 03 §2.11.4）：
+   屏的有效可见工序 = VisibleStages（手动扩过就用它，空则按屏角色推导），
+   屏绑定的档口 = StationIds；两者相交即「这块档口在这个工序上有屏承接」。 */
+function screenStages(t){
+  return (t.stages && t.stages.length) ? t.stages : (ROLE_DEFAULT_STAGES[t.role] || ['Prep','Cook','Expo']);
+}
+function servedStages(station, item){
+  const terms = DATA.terminals.filter(t => t.enabled && t.type !== 'Composite' && t.stations.includes(station.id));
+  return item.stages.filter(st => terms.some(t => screenStages(t).includes(st)));
+}
 function routeCells(item){
   return DATA.stations.filter(s => s.enabled).map(s => {
-    const h = hit(s, item);
-    const inPath = item.stages.includes(s.role);
-    if(!h) return { sid:s.id, state:'none', inPath };
-    if(!inPath) return { sid:s.id, state:'skip', inPath };
-    return { sid:s.id, state: stationHasScreen(s) ? 'on' : 'noscreen', inPath };
+    if(!hit(s, item)) return { sid:s.id, state:'none', served:[] };
+    const served = servedStages(s, item);
+    /* on=全部工序都有屏承接 / skip=部分工序无屏（那些工序静默跳过）/ noscreen=该档口一块可用屏都没有 */
+    const state = served.length === item.stages.length ? 'on' : (served.length ? 'skip' : 'noscreen');
+    return { sid:s.id, state, served };
   });
 }
 
-/* 8 项自检：全部由数据算出来，不写死文案（写死就成了一张假报表） */
+/* 7 项自检（v7.7：档口无角色，ROLE_MISMATCH 已删）：全部由数据算出来，不写死文案（写死就成了一张假报表） */
 function selfCheck(){
   const out = [];
   const enabledStations = DATA.stations.filter(s => s.enabled);
-  const enabledTerms = DATA.terminals.filter(t => t.enabled);
 
   const noScreen = enabledStations.filter(s => !stationHasScreen(s));
   out.push({ code:'STATION_NO_SCREEN', level:'fatal',
     detail: noScreen.length ? noScreen.map(s => t('cNoScreen', {n:dn(s.name)})).join(DSEP()) : t('cNoScreenOk'),
     ok: !noScreen.length, fix:t('fixBindTerms') });
 
-  const stageNoStation = ALL_STAGES.filter(st => !enabledStations.some(s => s.role === st));
-  out.push({ code:'STAGE_NO_STATION', level:'high',
-    detail: stageNoStation.length ? t('cStage', {s: stageNoStation.map(stageName).join(LSEP())}) : t('cStageOk'),
-    ok: !stageNoStation.length, fix:t('fixNewStation') });
+  /* 档口与阶段解耦后：品项没命中任何启用档口 = 全程无屏可显示（致命） */
+  const noStationItems = DATA.items.filter(it => !enabledStations.some(s => hit(s, it)));
+  out.push({ code:'STAGE_NO_STATION', level:'fatal',
+    detail: noStationItems.length ? t('cStage', {s: noStationItems.map(it => dn(it.name)).join(LSEP())}) : t('cStageOk'),
+    ok: !noStationItems.length, fix:t('fixNewStation') });
 
-  const roleNoScreen = ALL_STAGES.filter(st => !enabledTerms.some(t => t.role === st) && DATA.stations.some(s => s.role === st));
+  /* 品项的某工序：命中档口里没有一块屏可见该工序 → 该工序被静默跳过 */
+  const stageGaps = [];
+  DATA.items.forEach(it => {
+    const hits = enabledStations.filter(s => hit(s, it));
+    it.stages.forEach(st => {
+      if(!hits.some(s => servedStages(s, it).includes(st)))
+        stageGaps.push(t('cRole', {s: dn(it.name) + MSEP() + stageName(st)}));
+    });
+  });
   out.push({ code:'ROLE_NO_SCREEN', level:'high',
-    detail: roleNoScreen.length ? t('cRole', {s: roleNoScreen.map(roleName).join(LSEP())}) : t('cRoleOk'),
-    ok: !roleNoScreen.length, fix:t('fixTerms') });
+    detail: stageGaps.length ? stageGaps.slice(0, 3).join(DSEP()) + (stageGaps.length > 3 ? t('cMultiMore', {n:stageGaps.length}) : '') : t('cRoleOk'),
+    ok: !stageGaps.length, fix:t('fixTerms') });
 
-  /* 同阶段命中 >1 档口 = 重复出品风险（广播模式无运行期互斥，只能靠配置期查干净） */
+  /* 同一工序下命中 >1 个档口且都被该工序的屏覆盖 = 重复出品风险（广播模式无运行期互斥，只能靠配置期查干净） */
   const multi = [];
   DATA.items.forEach(it => {
-    ALL_STAGES.forEach(st => {
-      if(!it.stages.includes(st)) return;
-      const hits = enabledStations.filter(s => s.role === st && hit(s, it));
+    it.stages.forEach(st => {
+      const hits = enabledStations.filter(s => hit(s, it) && servedStages(s, it).includes(st));
       if(hits.length > 1) multi.push(t('cMulti', {item:dn(it.name), stage:stageName(st), n:hits.length,
         names:hits.map(h => dn(h.name)).join(LSEP())}));
     });
@@ -1195,13 +1197,6 @@ function selfCheck(){
   out.push({ code:'MULTI_STATION_SAME_STAGE', level:'high',
     detail: multi.length ? multi.slice(0, 3).join(DSEP()) + (multi.length > 3 ? t('cMultiMore', {n:multi.length}) : '') : t('cMultiOk'),
     ok: !multi.length, fix:t('fixTighten') });
-
-  const mismatch = DATA.terminals.filter(t => t.type !== 'Composite' && t.role && t.stations.length &&
-    stationsOf(t).some(s => s.role !== t.role));
-  out.push({ code:'ROLE_MISMATCH', level:'high',
-    detail: mismatch.length ? mismatch.map(x => t('cMismatch', {term:dn(x.name), role:roleText(x.role),
-      list:stationsOf(x).map(s => dn(s.name) + MSEP() + roleText(s.role)).join(LSEP())})).join(DSEP()) : t('cMismatchOk'),
-    ok: !mismatch.length, fix:t('fixTermRole') });
 
   const noStation = DATA.terminals.filter(t => t.type !== 'Composite' && !t.stations.length);
   out.push({ code:'SCREEN_NO_STATION', level:'mid',
@@ -1435,8 +1430,6 @@ function viewWizard(){
    4. 终端管理（本轮核心）
    ============================================================================ */
 function termCard(tr){
-  const sts = stationsOf(tr);
-  const roleBad = tr.type !== 'Composite' && tr.role && sts.some(s => s.role !== tr.role);
   return `
   <article class="adm-term ${tr.enabled?'':'off'}">
     <div class="adm-term-hd">
@@ -1462,7 +1455,6 @@ function termCard(tr){
             <option value="" ${tr.role===''?'selected':''}>${t('roleCrossOpt')}</option>
             ${Object.keys(ROLE_KEY).map(r => `<option value="${r}" ${tr.role===r?'selected':''}>${roleName(r)}（${r}）</option>`).join('')}
           </select>
-          ${roleBad ? `<div class="note warn">${t('roleBad')}</div>` : ''}
         </div>
         <div class="adm-field"><label>${t('visStages')}</label>
           <div class="adm-chips">
@@ -1476,21 +1468,12 @@ function termCard(tr){
         <div class="adm-chips">
           ${DATA.stations.filter(s => s.enabled).map(s =>
             `<button class="adm-chip ${tr.stations.includes(s.id)?'on':''}" data-act="term:station" data-id="${tr.id}" data-v="${s.id}">
-              <span class="dot"></span>${esc(dn(s.name))}${MSEP()}${roleName(s.role)}</button>`).join('')}
+              <span class="dot"></span>${esc(dn(s.name))}</button>`).join('')}
         </div>
         ${tr.type!=='Composite' && !tr.stations.length ? `<div class="note warn">${t('noStationWarn')}</div>` : ''}
       </div>
 
-      <div class="adm-term-grid">
-        <div class="adm-field"><label>${t('cols')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="cols">
-          ${[2,3,4,5,6].map(n=>`<option ${tr.cols===n?'selected':''}>${n}</option>`).join('')}</select></div>
-        <div class="adm-field"><label>${t('rows')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="rows">
-          ${[1,2,3,4].map(n=>`<option ${tr.rows===n?'selected':''}>${n}</option>`).join('')}</select></div>
-        <div class="adm-field"><label>${t('font')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="font">
-          ${['S','M','L'].map(n=>`<option ${tr.font===n?'selected':''}>${n}</option>`).join('')}</select></div>
-        <div class="adm-field"><label>${t('screenTheme')}</label><select class="adm-sel" data-act="term:pref" data-id="${tr.id}" data-k="theme">
-          ${['A','B'].map(n=>`<option ${tr.theme===n?'selected':''}>${n}</option>`).join('')}</select></div>
-      </div>
+      <div class="adm-field"><div class="note">${t('dispPrefNote')}</div></div>
     </div>
     <div class="adm-term-foot">
       <span class="sec-lb">${t('allowBump')}</span>
@@ -1560,7 +1543,7 @@ function modalNewTerm(){
             <button class="adm-btn ${d.type==='Composite'?'primary':''}" data-act="nt:type" data-v="Composite">${t('composite')}</button>
           </div>
         </div>
-        <div class="adm-field"><label>${t('thRole')}</label>
+        <div class="adm-field"><label>${t('roleLbl')}</label>
           <div class="adm-row">
             ${d.type==='Composite'
               ? `<span class="adm-badge brand">${t('compRoleEmpty')}</span>`
@@ -1570,7 +1553,7 @@ function modalNewTerm(){
         <div class="adm-field"><label>${t('bindStations')}</label>
           <div class="adm-chips">
             ${DATA.stations.filter(s => s.enabled).map(s =>
-              `<button class="adm-chip ${d.stations.includes(s.id)?'on':''}" data-act="nt:station" data-v="${s.id}"><span class="dot"></span>${esc(dn(s.name))}${MSEP()}${roleName(s.role)}</button>`).join('')}
+              `<button class="adm-chip ${d.stations.includes(s.id)?'on':''}" data-act="nt:station" data-v="${s.id}"><span class="dot"></span>${esc(dn(s.name))}</button>`).join('')}
           </div>
         </div>
         <div class="adm-field"><label>${t('visStages')}</label>
@@ -1597,7 +1580,6 @@ function viewStations(){
     const counts = DATA.items.filter(it => hit(s, it)).length;
     return `<tr>
       <td><b>${esc(dn(s.name))}</b><div class="muted mono">${esc(s.code)}</div></td>
-      <td>${roleName(s.role)}</td>
       <td class="num">${s.sort}</td>
       <td class="num">${screensText(DATA.terminals.filter(x => x.stations.includes(s.id) && x.enabled).length)}</td>
       <td class="num">${counts} / ${DATA.items.length}</td>
@@ -1618,7 +1600,7 @@ function viewStations(){
   </div>
   <div class="adm-card"><div class="adm-card-bd tight"><div class="adm-table-wrap">
     <table class="adm-table"><thead><tr>
-      <th>${t('thStation')}</th><th>${t('thRole')}</th><th>${t('thSort')}</th><th>${t('thScreens')}</th><th>${t('thMatches')}</th><th>${t('thRule')}</th><th>${t('thStatus')}</th><th></th>
+      <th>${t('thStation')}</th><th>${t('thSort')}</th><th>${t('thScreens')}</th><th>${t('thMatches')}</th><th>${t('thRule')}</th><th>${t('thStatus')}</th><th></th>
     </tr></thead><tbody>${rows}</tbody></table>
   </div></div></div>
   ${S.drawer ? drawerStation() : ''}`;
@@ -1635,14 +1617,14 @@ function drawerStation(){
       <button class="adm-x" data-act="st:close" aria-label="${t('close')}">×</button></div>
     <div class="adm-drawer-bd">
       <div class="adm-grid2">
+        <div class="adm-field"><label>${t('stCodeLbl')}</label><input class="adm-inp mono" id="stCode" value="${esc(s.code)}"></div>
         <div class="adm-field"><label>${t('nameLbl')}</label><input class="adm-inp" id="stName" value="${esc(s.name)}"></div>
-        <div class="adm-field"><label>${t('thRole')}</label><select class="adm-sel" id="stRole">
-          ${Object.keys(ROLE_KEY).map(r=>`<option value="${r}" ${s.role===r?'selected':''}>${roleName(r)}（${r}）</option>`).join('')}
-        </select></div>
         <div class="adm-field"><label>${t('sortLbl')}</label><input class="adm-inp" id="stSort" type="number" value="${s.sort}"></div>
         <div class="adm-field"><label>${t('enabledLbl')}</label>
           <div class="adm-row"><button class="adm-switch ${s.enabled?'on':''}" data-act="st:enabled" aria-pressed="${s.enabled}" aria-label="${t('enableStationAria')}"></button>
             <span class="note">${s.enabled?t('partRoute'):t('offRoute')}</span></div></div>
+        <div class="adm-field"><label>${t('stVoice')}</label>
+          <div class="adm-row"><button class="adm-switch ${s.voice?'on':''}" data-act="st:voice" aria-pressed="${s.voice}" aria-label="${t('stVoice')}"></button></div></div>
       </div>
 
       <div class="adm-field"><label>${t('f1')}</label>
@@ -1690,15 +1672,16 @@ function viewRouting(){
   const items = DATA.items.filter(it =>
     !S.routing.kw || it.name.includes(S.routing.kw) || typeName(it.type).includes(S.routing.kw));
 
+  /* v7.7：档口无角色 —— 列头只显示档口名，不再带「·角色」子行 */
   const head = `<tr><th>${t('thItem')}</th><th>${t('thType')}</th><th>StagePath</th>${sts.map(s =>
-    `<th class="role">${esc(dn(s.name))}<br><span>${roleName(s.role)}</span></th>`).join('')}<th>${t('thAbnormal')}</th></tr>`;
+    `<th class="role">${esc(dn(s.name))}</th>`).join('')}<th>${t('thAbnormal')}</th></tr>`;
   const body = items.map(it => {
     const cells = routeCells(it);
     const byStation = {}; cells.forEach(c => byStation[c.sid] = c);
     const abnormal = [];
     ALL_STAGES.forEach(st => {
       if(!it.stages.includes(st)) return;
-      const hits = sts.filter(s => byStation[s.id] && byStation[s.id].state === 'on' && s.role === st);
+      const hits = sts.filter(s => byStation[s.id] && byStation[s.id].served.includes(st));
       if(hits.length > 1) abnormal.push(t('abnMulti', {s:stageName(st)}));
     });
     if(cells.some(c => c.state === 'noscreen')) abnormal.push(t('abnNoScreen'));
@@ -1719,12 +1702,21 @@ function viewRouting(){
     </tr>`;
   }).join('');
 
+  /* 修复入口：按检查项落到对应页面（v7.7 档口无角色，ROLE_MISMATCH 已删） */
+  const fixPage = code => ({
+    STATION_NO_SCREEN:'terminals',
+    STAGE_NO_STATION:'stations',
+    ROLE_NO_SCREEN:'terminals',
+    MULTI_STATION_SAME_STAGE:'stations',
+    SCREEN_NO_STATION:'terminals',
+    SCREEN_DISABLED_BUT_BOUND:'terminals'
+  }[code] || 'stations');
   const checkRows = checks.map(c => `
     <div class="adm-check-row ${c.ok?'ok':(c.level==='fatal'?'fatal':c.level==='high'?'high':'mid')}">
       <span class="code">${c.code}</span>
       <span class="detail">${esc(c.detail)}</span>
       <span class="lv">${c.ok?t('chkPass'):(c.level==='fatal'?t('chkFatal'):c.level==='high'?t('chkHigh'):t('chkMid'))}</span>
-      ${c.ok?'':`<button class="adm-btn sm" data-act="nav" data-v="${c.code.includes('STATION')||c.code.includes('ROLE_MISMATCH')||c.code.includes('SCREEN')?'terminals':'stations'}">${t('fixIt')}</button>`}
+      ${c.ok?'':`<button class="adm-btn sm" data-act="nav" data-v="${fixPage(c.code)}">${t('fixIt')}</button>`}
     </div>`).join('');
 
   return `
@@ -1902,20 +1894,19 @@ function bindInputs(){
   on('ntCode', v => S.modal && (S.modal.code = v));
   on('ntName', v => S.modal && (S.modal.name = v));
   on('stName', v => { const s = byId(DATA.stations, S.drawer); if(s) s.name = v; });
+  on('stCode', v => { const s = byId(DATA.stations, S.drawer); if(s) s.code = v; });
   on('stSort', v => { const s = byId(DATA.stations, S.drawer); if(s) s.sort = Number(v) || 0; });
   on('rtKw', v => { S.routing.kw = v; render(); setTimeout(()=>{ const e=$('#rtKw'); if(e){ e.focus(); e.selectionStart = e.value.length; } },0); });
   on('cpKw', v => { S.comp.kw = v; S.comp.page = 1; render(); setTimeout(()=>{ const e=$('#cpKw'); if(e){ e.focus(); e.selectionStart = e.value.length; } },0); });
   const day = document.getElementById('wzDay');
   if(day) day.onchange = e => S.wz.d.dayStart = Number(e.target.value);
-  const stRole = document.getElementById('stRole');
-  if(stRole) stRole.onchange = e => { const s = byId(DATA.stations, S.drawer); if(s) s.role = e.target.value; render(); };
   const rem = document.getElementById('admRemember');
   if(rem) rem.onchange = e => S.login.remember = e.target.checked;
   /* 语言切换：select 走 change（点击事件在 option 上不可靠），选择落 localStorage */
   const lg = document.getElementById('admLang');
   if(lg) lg.onchange = e => { S.lang = e.target.value; saveLang(); render(); };
-  /* 终端卡上的下拉（角色/偏好）走 change */
-  document.querySelectorAll('[data-act="term:role"],[data-act="term:pref"]').forEach(el => {
+  /* 终端卡上的角色下拉走 change（显示偏好已下放终端本地，管理端不再有下拉） */
+  document.querySelectorAll('[data-act="term:role"]').forEach(el => {
     el.onchange = () => act(el.dataset.act, el.dataset, el);
   });
 }
@@ -1998,11 +1989,6 @@ function act(a, ds, el){
       term.stations = term.stations.includes(sid) ? term.stations.filter(x => x !== sid) : [...term.stations, sid];
       render(); break;
     }
-    case 'term:pref': {
-      const k = ds.k;
-      term[k] = (k === 'font' || k === 'theme') ? el.value : Number(el.value);
-      render(); break;
-    }
     case 'term:operate': term.operate = !term.operate; render(); break;
     case 'term:enabled':
       term.enabled = !term.enabled;
@@ -2012,8 +1998,6 @@ function act(a, ds, el){
       const bad = [];
       if(term.type !== 'Composite' && !term.role) bad.push(t('badRole'));
       if(term.type !== 'Composite' && !term.stations.length) bad.push(t('badStation'));
-      const sts = stationsOf(term);
-      if(term.type !== 'Composite' && term.role && sts.some(s => s.role !== term.role)) bad.push(t('badRoleMismatch'));
       if(!term.deviceKey) bad.push(t('badDk'));
       if(bad.length){ toast(t('saveRejected', {msg:bad.join(DSEP())}), 'bad'); render(); return; }
       term.cfgVer += 1;
@@ -2051,7 +2035,7 @@ function act(a, ds, el){
       DATA.terminals.push({
         id:'T' + (DATA.terminals.length + 1) + 'x', code:d.code, name:d.name, type:d.type, role:d.role,
         stations:[...d.stations], stages:[...d.stages], operate:d.type !== 'Composite', enabled:true,
-        deviceKey:d.deviceKey, cols:4, rows:3, font:'M', theme:'B', account:'', pin:'', cfgVer:1, online:false
+        deviceKey:d.deviceKey, account:'', pin:'', cfgVer:1, online:false
       });
       S.modal = null;
       toast(t('toastScreenCreated'), 'ok'); render(); break;
@@ -2062,7 +2046,7 @@ function act(a, ds, el){
     case 'st:close': S.drawer = null; render(); break;
     case 'st:new': {
       const id = 's' + (DATA.stations.length + 1);
-      DATA.stations.push({ id, code:'ST-N'+id, name:'新档口', role:'Cook', sort:99, enabled:true,
+      DATA.stations.push({ id, code:'ST-N'+id, name:'新档口', voice:true, sort:99, enabled:true,
         includeTypes:[], excludeItems:[], includeItems:[] });
       S.drawer = id; toast(t('toastStNew'), 'warn'); render(); break;
     }
@@ -2070,6 +2054,7 @@ function act(a, ds, el){
     case 'st:excl': { const s = byId(DATA.stations, S.drawer); toggle(s.excludeItems, ds.v); render(); break; }
     case 'st:incl': { const s = byId(DATA.stations, S.drawer); toggle(s.includeItems, ds.v); render(); break; }
     case 'st:enabled': { const s = byId(DATA.stations, S.drawer); s.enabled = !s.enabled; render(); break; }
+    case 'st:voice': { const s = byId(DATA.stations, S.drawer); s.voice = !s.voice; render(); break; }
     case 'st:save': {
       const s = byId(DATA.stations, S.drawer);
       const noScreen = s.enabled && !stationHasScreen(s);
