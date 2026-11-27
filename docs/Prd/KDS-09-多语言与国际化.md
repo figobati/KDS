@@ -268,7 +268,7 @@ foreach (var ov in ScreenLangPackOverrides)              // 门店覆盖
 
 | 自检类别 | 检查数 | 详见 |
 |----------|:------:|------|
-| 路由自检 | 10 项 | §2.11.2 |
+| 路由自检 | 9 项 | §2.11.2 |
 | 打印自检 | 7 项 | §16.7 |
 | **语言包自检** | **9 项** | §11.7.2 |
 
@@ -329,7 +329,7 @@ foreach (var ov in ScreenLangPackOverrides)              // 门店覆盖
   "StoreId": "guid",
   "ExportedAt": "2026-10-21T11:00:00+08:00",
   "StoreConfig": { "EnableWorkflowState": true, "DefaultLang": "zh-CN", … },
-  "Stations": [ { "StationId": "…", "Role": "Cook", "IncludeTypeIds": ",t1,t2,", … } ],
+  "Stations": [ { "StationId": "…", "IncludeTypeIds": ",t1,t2,", … } ],
   "TerminalConfigs": [ { "TerminalId": "…", "Role": "Cook", "StationIds": ",s1,", "BaseGroupMode": "TableMode" } ],
   "PrintRules": [ … ], "PrintTemplates": [ … ], "Workflows": [ … ],
   "DishTypes": [ … ], "DishItems": [ … ]
