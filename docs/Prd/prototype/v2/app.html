@@ -67,18 +67,12 @@
     <span class="hint">实时生效</span>
     <button class="x" id="pnClose" title="关闭（Esc）"><svg class="kds-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16"></path></svg></button>
   </div>
-  <div class="pn-bd"><nav class="iteration-settings-nav"><button class="iteration-settings-nav-button on">基础设置</button><button class="iteration-settings-nav-button">待切配</button><button class="iteration-settings-nav-button">待制作</button><button class="iteration-settings-nav-button">待传菜</button><button class="iteration-settings-nav-button">界面视觉</button><button class="iteration-settings-nav-button">显示的菜品</button><button class="iteration-settings-nav-button">显示的桌台</button><button class="iteration-settings-nav-button">菜品超时设置</button><button class="iteration-settings-nav-button">菜品流程工序</button></nav><section class="iteration-settings-section" id="settingsBasic"><div class="grp iteration-group" id="processSettings"><label>流程工序</label><div class="opts" id="newProcesses"><button class="on">待切配</button><button class="on">待制作</button><button class="on">待传菜</button></div></div></section><section class="iteration-settings-section" id="settingsStage" hidden=""><div class="grp iteration-group" id="singleCombineSettings"><h2 id="singleStageHeading">待切配</h2><div id="sideStageSettings"><div class="iter-setting-row side-stage-row"><span class="side-stage-description">配菜是否与主菜合并显示及划菜</span><button class="iter-toggle" aria-label="待切配：配菜是否与主菜合并显示及划菜"></button></div></div><h3 id="singleCombineHeading">菜品模式合菜设置</h3><div class="iter-merge-options" id="mergeOptions"><div class="iter-setting-row single-combine-row is-disabled"><span>拆成单份</span><button class="iter-toggle" disabled="" aria-label="拆成单份"></button></div><div class="iter-setting-row single-combine-row"><span>不同订单合并</span><button class="iter-toggle on" aria-label="不同订单合并"></button></div><h4 class="iter-subheading">合并条件</h4><div class="iter-setting-row single-combine-row"><span>堂食与外卖合并</span><button class="iter-toggle on" aria-label="堂食与外卖合并"></button></div><div class="iter-setting-row single-combine-row"><span>不同做法合并</span><button class="iter-toggle on" aria-label="不同做法合并"></button></div><div class="iter-setting-row single-combine-row"><span>套餐与普通菜合并</span><button class="iter-toggle on" aria-label="套餐与普通菜合并"></button></div><div class="iter-setting-row single-combine-row"><span>赠菜与普通菜合并</span><button class="iter-toggle on" aria-label="赠菜与普通菜合并"></button></div><h4 class="iter-subheading">点击卡片</h4><div class="iter-click-choices"><button class="iter-click-choice" aria-pressed="false">立即全划菜</button><button class="iter-click-choice on" aria-pressed="true">弹窗显示明细，在明细中划菜</button></div></div></div></section><section class="iteration-settings-section" id="settingsVisual" hidden=""><div class="grp">
-      <label>视觉方案</label>
-      <div class="opts" id="optTheme">
-        <button data-v="a">A · 夜航</button>
-        <button data-v="b" class="on">B · 晨光</button>
-      </div>
-    </div><div class="grp">
-      <label>环境</label>
+  <div class="pn-bd"><nav class="iteration-settings-nav"><button class="iteration-settings-nav-button on" type="button">界面视觉</button></nav><section class="iteration-settings-section" id="settingsVisual"><div class="grp">
+      <label>对比度</label>
       <div class="opts" id="optContrast">
         <button data-v="normal" class="on">标准</button><button data-v="hi">强反光</button>
       </div>
-    </div><div class="grp iteration-group" id="displaySettings"><label>显示模式</label><div class="opts" id="newModes"><button class="on">订单</button><button>菜品</button></div><div class="iter-setting-row"><span>按屏幕自动定行列</span><button id="newAuto" class="iter-toggle on"></button></div><div class="iter-setting-row"><span>每行卡片数</span><div class="opts" id="newCols"><button class="on">2</button><button>3</button><button>4</button><button>5</button><button>6</button></div></div><div class="iter-setting-row"><span>每列行数</span><div class="opts" id="newRows"><button class="on">1</button><button>2</button><button>3</button><button>4</button></div></div><div class="iter-setting-row"><span>字号缩放 <b id="newScaleText">100%</b></span><input id="newScale" type="range" min="0.75" max="1.35" step="0.05"></div><div class="iter-setting-row"><span>桌台卡菜名</span><div class="opts" id="newLines"><button class="on">单行省略</button><button>两行截断</button></div></div><div class="iter-setting-row"><span>显示赠菜徽标</span><button id="newGiftBadge" class="iter-toggle on"></button></div></div></section><section class="iteration-settings-section inline-picker-section" id="dishesSettings" hidden=""><h2 id="dishesHeading">显示的菜品</h2><div class="inline-picker-toolbar"><input id="dishSearch" type="search" placeholder="搜索"><span id="dishCount"></span><button id="dishClear" type="button">清空选择</button></div><div class="inline-picker-list" id="dishList"></div></section><section class="iteration-settings-section inline-picker-section" id="tablesSettings" hidden=""><h2 id="tablesHeading">显示的桌台</h2><div class="inline-picker-toolbar"><input id="tableSearch" type="search" placeholder="搜索"><span id="tableCount"></span><button id="tableClear" type="button">清空选择</button></div><div class="inline-picker-list" id="tableList"></div></section><section class="iteration-settings-section timeout-settings" id="timeoutSettings" hidden=""><h2>菜品超时设置</h2><p>按类别设置从下单起算的预警与超时时间；菜品可单独调整，留空则沿用所属类别。</p><div class="inline-picker-toolbar"><input id="timeoutSearch" type="search" placeholder="搜索菜品"><span id="timeoutCount"></span></div><div class="timeout-workspace"><nav id="timeoutCategories" class="timeout-categories" aria-label="菜品类别"></nav><div class="timeout-table-wrap"><div id="timeoutCategoryEditor" class="timeout-category-editor"></div><div class="timeout-table-head"><span>菜品</span><span>预警时间</span><span>超时时间</span></div><div id="timeoutList"></div></div></div></section><section class="iteration-settings-section flow-settings" id="flowSettings" hidden=""><h2>菜品流程工序</h2><p>按菜品类别批量设置，再按单个菜品调整。设置立即作用于未完成菜品。</p><div class="inline-picker-toolbar"><input id="flowSearch" type="search" placeholder="搜索菜品"><span id="flowCount"></span></div><div class="flow-workspace"><nav id="flowCategories" class="timeout-categories" aria-label="菜品类别"></nav><div class="flow-table-wrap"><div id="flowCategoryEditor" class="flow-category-editor"></div><div id="flowList"></div></div></div></section>
+    </div><div class="grp iteration-group" id="displaySettings"><label>显示模式</label><div class="opts" id="newModes"><button class="on">订单</button><button>菜品</button></div><div class="iter-setting-row"><span>按屏幕自动定行列</span><button id="newAuto" class="iter-toggle on"></button></div><div class="iter-setting-row"><span>每行卡片数</span><div class="opts" id="newCols"><button class="on">2</button><button>3</button><button>4</button><button>5</button><button>6</button></div></div><div class="iter-setting-row"><span>每列行数</span><div class="opts" id="newRows"><button class="on">1</button><button>2</button><button>3</button><button>4</button></div></div><div class="iter-setting-row"><span>字号缩放 <b id="newScaleText">100%</b></span><input id="newScale" type="range" min="0.75" max="1.35" step="0.05"></div><div class="iter-setting-row"><span>桌台卡菜名</span><div class="opts" id="newLines"><button class="on">单行省略</button><button>两行截断</button></div></div><div class="iter-setting-row"><span>显示赠菜徽标</span><button id="newGiftBadge" class="iter-toggle on"></button></div></div></section>
     <div class="grp legacy-group">
       <label>配置对象 <em id="viewNote">桌台</em></label>
       <div class="opts" id="optView">
@@ -2709,7 +2703,6 @@ function bindOpts(id, key, cast=v=>v){
     b.classList.toggle('on', String(S[key])===b.dataset.v);
   });
 }
-bindOpts('#optTheme','theme');
 bindOpts('#optLang','lang');
 bindOpts('#optLines','lines',Number);
 bindOpts('#optContrast','contrast');
@@ -2885,9 +2878,8 @@ S.autoModes={table:true,merge:true,single:true};
 S.lineModes={table:1,merge:1,single:1};
 S.mergeRules={flavor:true,type:true};
 const defaultSingleCombine=()=>({split:false,merge:true,mixType:true,mixMethods:true,mixSetMeal:true,mixGift:true,clickAction:'details'});
-let settingsSection='basic';
+let settingsSection='visual';
 S.singleCombineByStage=Object.fromEntries(FLOW.map(stage=>[stage,defaultSingleCombine()]));
-let singleConfigStage='待切配';
 let mergeSelection='';
 let mergeMethodSelection='';
 const cardPages=new Map();
@@ -3210,12 +3202,12 @@ function showToast(message,undo,ms=3000){
   bar.classList.add('on');toastTimer=setTimeout(()=>{bar.classList.remove('on');clearInterval(toastCountdown)},ms);
 }
 const U={
- zh:{prep:'待切配',cook:'待制作',expo:'待传菜',done:'已完成',merge:'汇总菜',dine:'堂食',take:'外卖',urge:'催菜',timeout:'超时',added:'加菜',hold:'等叫',sold:'沽清',settings:'设置',process:'流程工序',display:'显示设置',dishes:'显示的菜品',tables:'显示的桌台',auto:'按屏幕自动定行列',cols:'每行卡片数',rows:'每列行数',scale:'字号缩放',dishLines:'桌台卡菜名',choose:'选择',all:'全部',close:'关闭',closeBlocked:'浏览器不允许页面自行关闭，请关闭当前标签页',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已划',undo:'撤回',undoSuccess:'已撤销划菜',undoDenied:'无法撤销：该菜尚无可撤销的划菜记录或已进入后续流程',whole:'整桌划',wholeBumped:'已整桌划',portions:'桌'},
- yue:{prep:'待切配',cook:'待製作',expo:'待傳菜',done:'已完成',merge:'匯總菜',dine:'堂食',take:'外賣',urge:'催菜',timeout:'超時',added:'加菜',hold:'等叫',sold:'沽清',settings:'設定',process:'流程工序',display:'顯示設定',dishes:'顯示菜品',tables:'顯示檯號',auto:'按螢幕自動排行列',cols:'每行卡片數',rows:'每列行數',scale:'字號縮放',dishLines:'檯卡菜名',choose:'選擇',all:'全部',close:'關閉',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已劃',undo:'撤回',undoSuccess:'已撤銷劃菜',undoDenied:'無法撤銷',whole:'整檯劃',wholeBumped:'已整檯劃',portions:'檯'},
- en:{prep:'To Prep',cook:'To Cook',expo:'To Serve',done:'Completed',merge:'Grouped Dishes',dine:'Dine-in',take:'Takeout',urge:'Rush',timeout:'Overdue',added:'Added',hold:'Hold',sold:'Sold Out',settings:'Settings',process:'Stages',display:'Display Settings',dishes:'Shown Dishes',tables:'Shown Tables',auto:'Auto rows and columns',cols:'Cards per row',rows:'Rows per column',scale:'Font scale',dishLines:'Dish name lines',choose:'Choose',all:'All',close:'Close',closeBlocked:'The browser blocked closing this tab. Please close it manually.',fullscreen:'Full screen',exitFull:'Exit full screen',bumped:'bumped',undo:'Undo',undoSuccess:'Bump undone',undoDenied:'Cannot undo: no eligible bump or later stage already started',whole:'Bump table',wholeBumped:'Table bumped',portions:'tables'},
- de:{prep:'Vorbereitung',cook:'Zubereitung',expo:'Ausgabe',done:'Fertig',merge:'Gerichte gesamt',dine:'Im Lokal',take:'Mitnahme',urge:'Eilig',timeout:'Überfällig',added:'Nachbestellt',hold:'Warten',sold:'Ausverkauft',settings:'Einstellungen',process:'Abläufe',display:'Anzeige',dishes:'Gerichte anzeigen',tables:'Tische anzeigen',auto:'Zeilen und Spalten automatisch',cols:'Karten pro Zeile',rows:'Zeilen pro Spalte',scale:'Schriftgröße',dishLines:'Gerichtenamen',choose:'Wählen',all:'Alle',close:'Schließen',fullscreen:'Vollbild',exitFull:'Vollbild verlassen',bumped:'abgehakt',undo:'Rückgängig',undoSuccess:'Rückgängig gemacht',undoDenied:'Rückgängig nicht möglich',whole:'Tisch abhaken',wholeBumped:'Tisch abgehakt',portions:'Tische'},
- ru:{prep:'К подготовке',cook:'К приготовлению',expo:'К подаче',done:'Готово',merge:'Сводка блюд',dine:'В зале',take:'Навынос',urge:'Срочно',timeout:'Просрочено',added:'Дозаказ',hold:'Ожидание',sold:'Нет в наличии',settings:'Настройки',process:'Этапы',display:'Настройки экрана',dishes:'Показывать блюда',tables:'Показывать столы',auto:'Автостроки и столбцы',cols:'Карточек в строке',rows:'Строк в столбце',scale:'Размер шрифта',dishLines:'Название блюда',choose:'Выбрать',all:'Все',close:'Закрыть',fullscreen:'Полный экран',exitFull:'Выйти из полного экрана',bumped:'отмечено',undo:'Отменить',undoSuccess:'Отмена выполнена',undoDenied:'Отмена невозможна',whole:'Отметить стол',wholeBumped:'Стол отмечен',portions:'столов'},
- ar:{prep:'بانتظار التحضير',cook:'بانتظار الطهي',expo:'بانتظار التقديم',done:'مكتمل',merge:'ملخص الأطباق',dine:'داخل المطعم',take:'سفري',urge:'عاجل',timeout:'متأخر',added:'إضافة',hold:'انتظار',sold:'نفد',settings:'الإعدادات',process:'المراحل',display:'إعدادات العرض',dishes:'الأطباق المعروضة',tables:'الطاولات المعروضة',auto:'صفوف وأعمدة تلقائية',cols:'بطاقات لكل صف',rows:'صفوف لكل عمود',scale:'حجم الخط',dishLines:'اسم الطبق',choose:'اختر',all:'الكل',close:'إغلاق',fullscreen:'ملء الشاشة',exitFull:'الخروج من ملء الشاشة',bumped:'تم التأشير',undo:'تراجع',undoSuccess:'تم التراجع',undoDenied:'لا يمكن التراجع',whole:'تأشير الطاولة',wholeBumped:'تم تأشير الطاولة',portions:'طاولات'}
+ zh:{prep:'待切配',cook:'待制作',expo:'待传菜',done:'已完成',merge:'汇总菜',dine:'堂食',take:'外卖',urge:'催菜',timeout:'超时',added:'加菜',hold:'等叫',sold:'沽清',settings:'设置',auto:'按屏幕自动定行列',cols:'每行卡片数',rows:'每列行数',scale:'字号缩放',dishLines:'桌台卡菜名',all:'全部',close:'关闭',closeBlocked:'浏览器不允许页面自行关闭，请关闭当前标签页',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已划',undo:'撤回',undoSuccess:'已撤销划菜',undoDenied:'无法撤销：该菜尚无可撤销的划菜记录或已进入后续流程',whole:'整桌划',wholeBumped:'已整桌划',portions:'桌'},
+ yue:{prep:'待切配',cook:'待製作',expo:'待傳菜',done:'已完成',merge:'匯總菜',dine:'堂食',take:'外賣',urge:'催菜',timeout:'超時',added:'加菜',hold:'等叫',sold:'沽清',settings:'設定',auto:'按螢幕自動排行列',cols:'每行卡片數',rows:'每列行數',scale:'字號縮放',dishLines:'檯卡菜名',all:'全部',close:'關閉',fullscreen:'全屏',exitFull:'退出全屏',bumped:'已劃',undo:'撤回',undoSuccess:'已撤銷劃菜',undoDenied:'無法撤銷',whole:'整檯劃',wholeBumped:'已整檯劃',portions:'檯'},
+ en:{prep:'To Prep',cook:'To Cook',expo:'To Serve',done:'Completed',merge:'Grouped Dishes',dine:'Dine-in',take:'Takeout',urge:'Rush',timeout:'Overdue',added:'Added',hold:'Hold',sold:'Sold Out',settings:'Settings',auto:'Auto rows and columns',cols:'Cards per row',rows:'Rows per column',scale:'Font scale',dishLines:'Dish name lines',all:'All',close:'Close',closeBlocked:'The browser blocked closing this tab. Please close it manually.',fullscreen:'Full screen',exitFull:'Exit full screen',bumped:'bumped',undo:'Undo',undoSuccess:'Bump undone',undoDenied:'Cannot undo: no eligible bump or later stage already started',whole:'Bump table',wholeBumped:'Table bumped',portions:'tables'},
+ de:{prep:'Vorbereitung',cook:'Zubereitung',expo:'Ausgabe',done:'Fertig',merge:'Gerichte gesamt',dine:'Im Lokal',take:'Mitnahme',urge:'Eilig',timeout:'Überfällig',added:'Nachbestellt',hold:'Warten',sold:'Ausverkauft',settings:'Einstellungen',auto:'Zeilen und Spalten automatisch',cols:'Karten pro Zeile',rows:'Zeilen pro Spalte',scale:'Schriftgröße',dishLines:'Gerichtenamen',all:'Alle',close:'Schließen',fullscreen:'Vollbild',exitFull:'Vollbild verlassen',bumped:'abgehakt',undo:'Rückgängig',undoSuccess:'Rückgängig gemacht',undoDenied:'Rückgängig nicht möglich',whole:'Tisch abhaken',wholeBumped:'Tisch abgehakt',portions:'Tische'},
+ ru:{prep:'К подготовке',cook:'К приготовлению',expo:'К подаче',done:'Готово',merge:'Сводка блюд',dine:'В зале',take:'Навынос',urge:'Срочно',timeout:'Просрочено',added:'Дозаказ',hold:'Ожидание',sold:'Нет в наличии',settings:'Настройки',auto:'Автостроки и столбцы',cols:'Карточек в строке',rows:'Строк в столбце',scale:'Размер шрифта',dishLines:'Название блюда',all:'Все',close:'Закрыть',fullscreen:'Полный экран',exitFull:'Выйти из полного экрана',bumped:'отмечено',undo:'Отменить',undoSuccess:'Отмена выполнена',undoDenied:'Отмена невозможна',whole:'Отметить стол',wholeBumped:'Стол отмечен',portions:'столов'},
+ ar:{prep:'بانتظار التحضير',cook:'بانتظار الطهي',expo:'بانتظار التقديم',done:'مكتمل',merge:'ملخص الأطباق',dine:'داخل المطعم',take:'سفري',urge:'عاجل',timeout:'متأخر',added:'إضافة',hold:'انتظار',sold:'نفد',settings:'الإعدادات',auto:'صفوف وأعمدة تلقائية',cols:'بطاقات لكل صف',rows:'صفوف لكل عمود',scale:'حجم الخط',dishLines:'اسم الطبق',all:'الكل',close:'إغلاق',fullscreen:'ملء الشاشة',exitFull:'الخروج من ملء الشاشة',bumped:'تم التأشير',undo:'تراجع',undoSuccess:'تم التراجع',undoDenied:'لا يمكن التراجع',whole:'تأشير الطاولة',wholeBumped:'تم تأشير الطاولة',portions:'طاولات'}
 };
 const BUMP_ACTIONS={
   zh:{bumpAll:'全部划菜',undoBump:'撤销上一步',redoBump:'重划',noBump:'暂无可撤销的操作'},
@@ -3228,32 +3220,31 @@ const BUMP_ACTIONS={
 function ui(k){return (BUMP_ACTIONS[S.lang]||BUMP_ACTIONS.zh)[k]||(U[S.lang]||U.zh)[k]||U.zh[k]||k}
 function cancelLabel(){return ({zh:'取消',yue:'取消',en:'Cancel',de:'Abbrechen',ru:'Отмена',ar:'إلغاء'})[S.lang]||'取消'}
 const EXTRA={
- zh:{one:'单行省略',two:'两行截断',mergeSettings:'合菜设置',splitFlavor:'不同做法分开',splitType:'堂食外卖分开',search:'搜索',selected:'已选',match:'匹配',clear:'清空选择',confirm:'确定',save:'保存',soldNote:'选择沽清菜品；已有订单仍保留在作业屏。',currentUser:'当前用户',myBumps:'我的划单',handover:'换人',logout:'退出登录',theme:'视觉方案',environment:'环境',night:'夜航',day:'晨光',standard:'标准',glare:'强反光',up:'上翻',down:'下翻'},
- yue:{one:'單行省略',two:'兩行截斷',mergeSettings:'合菜設定',splitFlavor:'不同做法分開',splitType:'堂食外賣分開',search:'搜尋',selected:'已選',match:'符合',clear:'清空選擇',confirm:'確定',save:'儲存',soldNote:'選擇沽清菜品；已有訂單仍保留。',currentUser:'目前用戶',myBumps:'我的劃單',handover:'換人',logout:'登出',theme:'視覺方案',environment:'環境',night:'夜航',day:'晨光',standard:'標準',glare:'強反光',up:'上翻',down:'下翻'},
- en:{one:'One line',two:'Two lines',mergeSettings:'Grouping Settings',splitFlavor:'Separate preparations',splitType:'Separate dine-in and takeout',search:'Search',selected:'selected',match:'matches',clear:'Clear selection',confirm:'Confirm',save:'Save',soldNote:'Choose sold-out dishes; existing orders remain visible.',currentUser:'Current user',myBumps:'My bumps',handover:'Switch user',logout:'Log out',theme:'Theme',environment:'Environment',night:'Night',day:'Day',standard:'Standard',glare:'High glare',up:'Scroll up',down:'Scroll down'},
- de:{one:'Eine Zeile',two:'Zwei Zeilen',mergeSettings:'Gruppierung',splitFlavor:'Zubereitungen trennen',splitType:'Lokal und Mitnahme trennen',search:'Suchen',selected:'ausgewählt',match:'Treffer',clear:'Auswahl löschen',confirm:'Bestätigen',save:'Speichern',soldNote:'Ausverkaufte Gerichte wählen; bestehende Bestellungen bleiben sichtbar.',currentUser:'Aktueller Benutzer',myBumps:'Meine Vorgänge',handover:'Benutzer wechseln',logout:'Abmelden',theme:'Design',environment:'Umgebung',night:'Nacht',day:'Tag',standard:'Standard',glare:'Starkes Licht',up:'Nach oben',down:'Nach unten'},
- ru:{one:'Одна строка',two:'Две строки',mergeSettings:'Группировка',splitFlavor:'Разделять варианты',splitType:'Разделять зал и вынос',search:'Поиск',selected:'выбрано',match:'совпадений',clear:'Очистить выбор',confirm:'Подтвердить',save:'Сохранить',soldNote:'Выберите отсутствующие блюда; текущие заказы останутся видимыми.',currentUser:'Текущий пользователь',myBumps:'Мои отметки',handover:'Сменить пользователя',logout:'Выйти',theme:'Тема',environment:'Среда',night:'Ночь',day:'День',standard:'Обычный',glare:'Яркий свет',up:'Вверх',down:'Вниз'},
- ar:{one:'سطر واحد',two:'سطران',mergeSettings:'إعدادات التجميع',splitFlavor:'فصل طرق التحضير',splitType:'فصل المحلي والسفري',search:'بحث',selected:'محدد',match:'نتائج',clear:'مسح التحديد',confirm:'تأكيد',save:'حفظ',soldNote:'اختر الأطباق النافدة؛ تبقى الطلبات الحالية ظاهرة.',currentUser:'المستخدم الحالي',myBumps:'تأشيراتي',handover:'تبديل المستخدم',logout:'تسجيل الخروج',theme:'السمة',environment:'البيئة',night:'ليلي',day:'نهاري',standard:'عادي',glare:'ضوء قوي',up:'أعلى',down:'أسفل'}
+ zh:{one:'单行省略',two:'两行截断',confirm:'确定',save:'保存',soldNote:'选择沽清菜品；已有订单仍保留在作业屏。',currentUser:'当前用户',myBumps:'我的划单',handover:'换人',logout:'退出登录',theme:'视觉方案',contrast:'对比度',night:'夜航',day:'晨光',standard:'标准',glare:'强反光',up:'上翻',down:'下翻'},
+ yue:{one:'單行省略',two:'兩行截斷',confirm:'確定',save:'儲存',soldNote:'選擇沽清菜品；已有訂單仍保留。',currentUser:'目前用戶',myBumps:'我的劃單',handover:'換人',logout:'登出',theme:'視覺方案',contrast:'對比度',night:'夜航',day:'晨光',standard:'標準',glare:'強反光',up:'上翻',down:'下翻'},
+ en:{one:'One line',two:'Two lines',confirm:'Confirm',save:'Save',soldNote:'Choose sold-out dishes; existing orders remain visible.',currentUser:'Current user',myBumps:'My bumps',handover:'Switch user',logout:'Log out',theme:'Theme',contrast:'Contrast',night:'Night',day:'Day',standard:'Standard',glare:'High glare',up:'Scroll up',down:'Scroll down'},
+ de:{one:'Eine Zeile',two:'Zwei Zeilen',confirm:'Bestätigen',save:'Speichern',soldNote:'Ausverkaufte Gerichte wählen; bestehende Bestellungen bleiben sichtbar.',currentUser:'Aktueller Benutzer',myBumps:'Meine Vorgänge',handover:'Benutzer wechseln',logout:'Abmelden',theme:'Design',contrast:'Kontrast',night:'Nacht',day:'Tag',standard:'Standard',glare:'Starkes Licht',up:'Nach oben',down:'Nach unten'},
+ ru:{one:'Одна строка',two:'Две строки',confirm:'Подтвердить',save:'Сохранить',soldNote:'Выберите отсутствующие блюда; текущие заказы останутся видимыми.',currentUser:'Текущий пользователь',myBumps:'Мои отметки',handover:'Сменить пользователя',logout:'Выйти',theme:'Тема',contrast:'Контрастность',night:'Ночь',day:'День',standard:'Обычный',glare:'Яркий свет',up:'Вверх',down:'Вниз'},
+ ar:{one:'سطر واحد',two:'سطران',confirm:'تأكيد',save:'حفظ',soldNote:'اختر الأطباق النافدة؛ تبقى الطلبات الحالية ظاهرة.',currentUser:'المستخدم الحالي',myBumps:'تأشيراتي',handover:'تبديل المستخدم',logout:'تسجيل الخروج',theme:'السمة',contrast:'التباين',night:'ليلي',day:'نهاري',standard:'عادي',glare:'ضوء قوي',up:'أعلى',down:'أسفل'}
 };
 function tx(k){return (EXTRA[S.lang]||EXTRA.zh)[k]||EXTRA.zh[k]||k}
 function giftBadgeSettingLabel(){return ({zh:'显示赠菜徽标',yue:'顯示送菜徽標',en:'Show gift badge',de:'Gratis-Marker anzeigen',ru:'Показывать подарок',ar:'إظهار علامة الهدية'})[S.lang]||'显示赠菜徽标'}
-function sideMergeSettingLabel(){return ({zh:'配菜是否与主菜合并显示及划菜',yue:'配菜是否與主菜合併顯示及劃菜',en:'Show and bump sides with main dish',de:'Beilagen mit Hauptgericht anzeigen und abhaken',ru:'Показывать и отмечать гарнир с основным блюдом',ar:'عرض وتأشير الطبق الجانبي مع الطبق الرئيسي'})[S.lang]||'配菜是否与主菜合并显示及划菜'}
 const SINGLE_COMBINE_TEXT={
-  zh:{heading:'菜品合菜',demo:'合菜',detail:'明细',split:'拆成单份',merge:'不同订单合并',mixType:'堂食与外卖合并',mixMethods:'不同做法合并',mixSetMeal:'套餐与普通菜合并',mixGift:'赠菜与普通菜合并',differentMethods:'不同做法',differentNotes:'不同备注'},
-  yue:{heading:'菜品合菜',demo:'合菜',detail:'明細',split:'拆成單份',merge:'不同訂單合併',mixType:'堂食與外賣合併',mixMethods:'不同做法合併',mixSetMeal:'套餐與普通菜合併',mixGift:'贈菜與普通菜合併',differentMethods:'不同做法',differentNotes:'不同備註'},
-  en:{heading:'Single dish grouping',demo:'Combine',detail:'Details',split:'Split into portions',merge:'Merge order lines',mixType:'Merge dine-in and takeout',mixMethods:'Merge different preparations',mixSetMeal:'Merge set and regular dishes',mixGift:'Merge gifted and regular dishes',differentMethods:'Different preparations',differentNotes:'Different notes'},
-  de:{heading:'Einzelgerichte gruppieren',demo:'Zusammenfassen',detail:'Details',split:'In Portionen teilen',merge:'Bestellzeilen zusammenfassen',mixType:'Lokal und Mitnahme mischen',mixMethods:'Unterschiedliche Zubereitung mischen',mixSetMeal:'Menü und Einzelgericht mischen',mixGift:'Gratis und regulär mischen',differentMethods:'Andere Zubereitung',differentNotes:'Andere Notizen'},
-  ru:{heading:'Группировка отдельных блюд',demo:'Объединение',detail:'Детали',split:'Разделить по порциям',merge:'Объединять заказы',mixType:'Объединять зал и вынос',mixMethods:'Объединять разные способы',mixSetMeal:'Объединять набор и обычное',mixGift:'Объединять подарок и обычное',differentMethods:'Разные способы',differentNotes:'Разные примечания'},
-  ar:{heading:'تجميع الأطباق المفردة',demo:'دمج',detail:'تفاصيل',split:'تقسيم إلى حصص',merge:'دمج بنود الطلبات',mixType:'دمج المحلي والسفري',mixMethods:'دمج طرق التحضير المختلفة',mixSetMeal:'دمج الوجبة والعادي',mixGift:'دمج الهدية والعادي',differentMethods:'طرق تحضير مختلفة',differentNotes:'ملاحظات مختلفة'}
+  zh:{heading:'菜品合菜',demo:'合菜',detail:'明细',split:'拆成单份',merge:'不同订单合并',differentMethods:'不同做法',differentNotes:'不同备注'},
+  yue:{heading:'菜品合菜',demo:'合菜',detail:'明細',split:'拆成單份',merge:'不同訂單合併',differentMethods:'不同做法',differentNotes:'不同備註'},
+  en:{heading:'Single dish grouping',demo:'Combine',detail:'Details',split:'Split into portions',merge:'Merge order lines',differentMethods:'Different preparations',differentNotes:'Different notes'},
+  de:{heading:'Einzelgerichte gruppieren',demo:'Zusammenfassen',detail:'Details',split:'In Portionen teilen',merge:'Bestellzeilen zusammenfassen',differentMethods:'Andere Zubereitung',differentNotes:'Andere Notizen'},
+  ru:{heading:'Группировка отдельных блюд',demo:'Объединение',detail:'Детали',split:'Разделить по порциям',merge:'Объединять заказы',differentMethods:'Разные способы',differentNotes:'Разные примечания'},
+  ar:{heading:'تجميع الأطباق المفردة',demo:'دمج',detail:'تفاصيل',split:'تقسيم إلى حصص',merge:'دمج بنود الطلبات',differentMethods:'طرق تحضير مختلفة',differentNotes:'ملاحظات مختلفة'}
 };
 function singleCombineText(key){return (SINGLE_COMBINE_TEXT[S.lang]||SINGLE_COMBINE_TEXT.zh)[key]}
 const SETTINGS_HIERARCHY={
- zh:{basic:'基础设置',visual:'界面视觉',displayMode:'显示模式',orderMode:'桌台',dishMode:'菜品',stageSettings:'工序设置',singleCombine:'菜品模式合菜设置',mergeConditions:'合并条件',clickCard:'点击卡片',immediate:'立即全划菜',detailsAction:'弹窗显示明细，在明细中划菜'},
- yue:{basic:'基礎設定',visual:'介面視覺',displayMode:'顯示模式',orderMode:'桌檯',dishMode:'菜品',stageSettings:'工序設定',singleCombine:'菜品模式合菜設定',mergeConditions:'合併條件',clickCard:'點擊卡片',immediate:'立即全劃菜',detailsAction:'彈窗顯示明細，在明細中劃菜'},
- en:{basic:'Basic settings',visual:'Interface',displayMode:'Display mode',orderMode:'Tables',dishMode:'Dishes',stageSettings:'Stage settings',singleCombine:'Dish grouping',mergeConditions:'Merge conditions',clickCard:'Tap card',immediate:'Bump all immediately',detailsAction:'Open details and bump there'},
- de:{basic:'Grundeinstellungen',visual:'Oberfläche',displayMode:'Anzeigemodus',orderMode:'Tische',dishMode:'Gerichte',stageSettings:'Schritteinstellungen',singleCombine:'Gerichte gruppieren',mergeConditions:'Gruppierungsregeln',clickCard:'Karte antippen',immediate:'Alle sofort abhaken',detailsAction:'Details öffnen und dort abhaken'},
- ru:{basic:'Основные настройки',visual:'Интерфейс',displayMode:'Режим отображения',orderMode:'Столы',dishMode:'Блюда',stageSettings:'Настройки этапа',singleCombine:'Группировка блюд',mergeConditions:'Условия объединения',clickCard:'Нажатие карточки',immediate:'Отметить всё сразу',detailsAction:'Открыть детали и отметить там'},
- ar:{basic:'الإعدادات الأساسية',visual:'واجهة العرض',displayMode:'وضع العرض',orderMode:'الطاولات',dishMode:'الأطباق',stageSettings:'إعدادات المرحلة',singleCombine:'تجميع الأطباق',mergeConditions:'شروط الدمج',clickCard:'النقر على البطاقة',immediate:'تأشير الكل فورًا',detailsAction:'عرض التفاصيل والتأشير فيها'}
+ zh:{visual:'界面视觉',displayMode:'显示模式',orderMode:'桌台',dishMode:'菜品'},
+ yue:{visual:'介面視覺',displayMode:'顯示模式',orderMode:'桌檯',dishMode:'菜品'},
+ en:{visual:'Interface',displayMode:'Display mode',orderMode:'Tables',dishMode:'Dishes'},
+ de:{visual:'Oberfläche',displayMode:'Anzeigemodus',orderMode:'Tische',dishMode:'Gerichte'},
+ ru:{visual:'Интерфейс',displayMode:'Режим отображения',orderMode:'Столы',dishMode:'Блюда'},
+ ar:{visual:'واجهة العرض',displayMode:'وضع العرض',orderMode:'الطاولات',dishMode:'الأطباق'}
 };
 function settingsText(k){return (SETTINGS_HIERARCHY[S.lang]||SETTINGS_HIERARCHY.zh)[k]}
 Object.entries({zh:'搜索菜品/桌号',yue:'搜尋菜品/檯號',en:'Search dish/table',de:'Gericht/Tisch suchen',ru:'Поиск блюда/стола',ar:'ابحث عن طبق/طاولة'}).forEach(([lang,label])=>{T[lang].search=label});
@@ -3357,7 +3348,6 @@ TABLES.forEach(tb=>tb.dishes.forEach(d=>{d._orderAt=demoOrderClock-elapsedOrderM
 const originalSetPanel=setPanel;
 setPanel=function(open){
   if(open&&!$('#panel').classList.contains('open')){
-    singleConfigStage=FLOW.includes(S.stage)?S.stage:S.processes[0];
     settingsSnapshot={
       processes:[...S.processes],visibleDishes:[...S.visibleDishes],visibleTables:[...S.visibleTables],dishStages:TABLES.flatMap(tb=>tb.dishes.map(d=>[d._id,d._stage,d._doneFor,d._doneDeviceId])),
       dens:JSON.parse(JSON.stringify(S.dens)),fonts:{...S.fonts},autoModes:{...S.autoModes},lineModes:{...S.lineModes},
@@ -3453,16 +3443,14 @@ renderChrome=function(){
   const deleteButton=$('#kbDelete');if(deleteButton)deleteButton.setAttribute('aria-label',searchText('delete'));
   const railToggle=$('#searchRailToggle');if(railToggle){const collapsed=$('#iterationSide').classList.contains('collapsed');railToggle.textContent=S.lang==='ar'?(collapsed?'‹':'›'):(collapsed?'›':'‹');railToggle.setAttribute('aria-label',searchText(collapsed?'expand':'collapse'))}
   $('#kbBtn').setAttribute('aria-label',searchText('keyboard'));
-  if($('#newProcesses')){
+  if($('#settingsVisual')){
     syncIterationSettings();
-    $('#optTheme').closest('.grp').querySelector('label').textContent=tx('theme');
-    $('#optContrast').closest('.grp').querySelector('label').textContent=tx('environment');
-    $('#optTheme').querySelector('[data-v=a]').textContent='A · '+tx('night');
-    $('#optTheme').querySelector('[data-v=b]').textContent='B · '+tx('day');
+    $('#optContrast').closest('.grp').querySelector('label').textContent=tx('contrast');
     $('#optContrast').querySelector('[data-v=normal]').textContent=tx('standard');
     $('#optContrast').querySelector('[data-v=hi]').textContent=tx('glare');
     $('#pnUp').textContent='▲ '+tx('up');$('#pnDown').textContent='▼ '+tx('down');
   }
+  syncThemeToggle();
   renderSide();refreshKdsIcons();
 };
 const originalPager=renderPager;
@@ -3865,7 +3853,12 @@ function setupIteration(){
   const filters=el('div','iteration-filters'),tagFilters=el('div','iteration-filter-group'),typeFilters=el('div','iteration-filter-group');
   filters.id='iterationFilters';tagFilters.id='iterationTagFilters';typeFilters.id='iterationTypeFilters';
   filters.append($('#scope'),$('#tabs'),tagFilters,typeFilters);
-  const info=el('div','iteration-info');info.id='iterationInfo';info.append($('#top .who'),clock,full,close);
+  const info=el('div','iteration-info');info.id='iterationInfo';
+  /* 主题常驻首页顶栏、无 PIN 切换（PRD 04 §3.10）；不再藏进设置面板 */
+  const themeToggle=el('button','iter-header-button');themeToggle.id='topThemeToggle';themeToggle.type='button';
+  let themeSaveTimer=null;
+  themeToggle.onclick=()=>{S.theme=S.theme==='a'?'b':'a';render();clearTimeout(themeSaveTimer);themeSaveTimer=setTimeout(saveDemo,300)};
+  info.append($('#top .who'),themeToggle,clock,full,close);
   $('#top').prepend(filters);$('#top').append(info);
   const railToggle=el('button','search-rail-toggle','‹');railToggle.id='searchRailToggle';railToggle.setAttribute('aria-label','收起搜索区');
   sidebar.append(railToggle,$('#top .search'),$('#kb'));
@@ -3899,24 +3892,14 @@ function setupIteration(){
   settingsFooter.querySelector('#settingsSave').onclick=()=>{settingsSaving=true;saveDemo();setPanel(false);S.page=0;render()};
   $('#optLang').closest('.grp').classList.add('legacy-group');
   [...panel.children].forEach(x=>x.classList.add('legacy-group'));
-  const process=el('div','grp iteration-group','<label>流程工序</label><div class="opts" id="newProcesses"></div>');process.id='processSettings';
-  const combine=el('div','grp iteration-group','<h2 id="singleStageHeading"></h2><div id="sideStageSettings"></div><h3 id="singleCombineHeading"></h3><div class="iter-merge-options" id="mergeOptions"></div>');combine.id='singleCombineSettings';
   const display=el('div','grp iteration-group','<label>显示模式</label><div class="opts" id="newModes"></div><div class="iter-setting-row"><span>按屏幕自动定行列</span><button id="newAuto" class="iter-toggle"></button></div><div class="iter-setting-row"><span>每行卡片数</span><div class="opts" id="newCols"></div></div><div class="iter-setting-row"><span>每列行数</span><div class="opts" id="newRows"></div></div><div class="iter-setting-row"><span>字号缩放 <b id="newScaleText">100%</b></span><input id="newScale" type="range" min="0.75" max="1.35" step="0.05"></div><div class="iter-setting-row"><span>桌台卡菜名</span><div class="opts" id="newLines"></div></div><div class="iter-setting-row"><span>显示赠菜徽标</span><button id="newGiftBadge" class="iter-toggle"></button></div>');display.id='displaySettings';
-  const dishes=el('section','iteration-settings-section inline-picker-section','<h2 id="dishesHeading"></h2><div class="inline-picker-toolbar"><input id="dishSearch" type="search"><span id="dishCount"></span><button id="dishClear" type="button"></button></div><div class="inline-picker-list" id="dishList"></div>');dishes.id='dishesSettings';
-  const flowSettings=el('section','iteration-settings-section flow-settings','<h2>菜品流程工序</h2><p>按菜品类别批量设置，再按单个菜品调整。设置立即作用于未完成菜品。</p><div class="inline-picker-toolbar"><input id="flowSearch" type="search" placeholder="搜索菜品"><span id="flowCount"></span></div><div class="flow-workspace"><nav id="flowCategories" class="timeout-categories" aria-label="菜品类别"></nav><div class="flow-table-wrap"><div id="flowCategoryEditor" class="flow-category-editor"></div><div id="flowList"></div></div></div>');flowSettings.id='flowSettings';
-  const timeout=el('section','iteration-settings-section timeout-settings','<h2>菜品超时设置</h2><p>按类别设置从下单起算的预警与超时时间；菜品可单独调整，留空则沿用所属类别。</p><div class="inline-picker-toolbar"><input id="timeoutSearch" type="search" placeholder="搜索菜品"><span id="timeoutCount"></span></div><div class="timeout-workspace"><nav id="timeoutCategories" class="timeout-categories" aria-label="菜品类别"></nav><div class="timeout-table-wrap"><div id="timeoutCategoryEditor" class="timeout-category-editor"></div><div class="timeout-table-head"><span>菜品</span><span>预警时间</span><span>超时时间</span></div><div id="timeoutList"></div></div></div>');timeout.id='timeoutSettings';
-  const tables=el('section','iteration-settings-section inline-picker-section','<h2 id="tablesHeading"></h2><div class="inline-picker-toolbar"><input id="tableSearch" type="search"><span id="tableCount"></span><button id="tableClear" type="button"></button></div><div class="inline-picker-list" id="tableList"></div>');tables.id='tablesSettings';
-  const nav=el('nav','iteration-settings-nav'),basic=el('section','iteration-settings-section'),stageSection=el('section','iteration-settings-section'),visual=el('section','iteration-settings-section');
-  basic.id='settingsBasic';stageSection.id='settingsStage';visual.id='settingsVisual';
-  basic.append(process);stageSection.append(combine);visual.append($('#optTheme').closest('.grp'),$('#optContrast').closest('.grp'),display);
+  const nav=el('nav','iteration-settings-nav'),visual=el('section','iteration-settings-section');
+  visual.id='settingsVisual';
+  /* PRD v7.7 / 04 §3.10：屏上只留显示偏好，主题已挪到首页顶栏常驻；业务配置分节一律不渲染 */
+  visual.append($('#optContrast').closest('.grp'),display);
   panel.querySelectorAll(':scope > .iteration-settings-nav, :scope > .iteration-settings-section').forEach(n=>n.remove());
-  panel.prepend(nav,basic,stageSection,visual,dishes,tables,timeout,flowSettings);
-  $('#timeoutSearch').oninput=drawDishTimeouts;
-  $('#flowSearch').oninput=drawDishFlows;
-  [$('#optTheme'),$('#optContrast')].forEach(x=>x.closest('.grp').classList.remove('legacy-group'));
-  $('#dishSearch').oninput=()=>drawInlinePicker('dish');$('#tableSearch').oninput=()=>drawInlinePicker('table');
-  $('#dishClear').onclick=()=>{S.visibleDishes.clear();drawInlinePicker('dish')};
-  $('#tableClear').onclick=()=>{S.visibleTables.clear();drawInlinePicker('table')};
+  panel.prepend(nav,visual);
+  $('#optContrast').closest('.grp').classList.remove('legacy-group');
   $('#newAuto').onclick=()=>{S.auto=!S.auto;S.autoModes[S.view]=S.auto;$('#swAuto').classList.toggle('on',S.auto);if(S.auto)autoDensity();saveDemo();render();syncIterationSettings()};
   $('#newGiftBadge').onclick=()=>{S.showGiftBadge=!S.showGiftBadge;saveDemo();render();syncIterationSettings()};
   $('#newScale').oninput=e=>{S.scale=+e.target.value;S.fonts[S.view]=S.scale;$('#fsRange').value=S.scale;$('#newScaleText').textContent=Math.round(S.scale*100)+'%';applyScale();document.documentElement.style.setProperty('--merge-scale',String(S.scale));saveDemo()};
@@ -3937,190 +3920,45 @@ function setupIteration(){
   syncIterationSettings();
 }
 function syncIterationSettings(){
-  if(!$('#newProcesses'))return;
+  /* PRD v7.7 / v7.9 + 04 §3.10：屏上只改「看得舒服」的显示偏好（8 项，只存本机）；
+     工序 / 档口 / 可见工序 / 能否划单 / 合并条件 / 超时 / 流程工序 只在 Master 管理端配，
+     屏上**不渲染**（不是置灰）——灰按钮只会让人反复点并以为坏了。 */
+  if(!$('#settingsVisual'))return;
   const nav=$('.iteration-settings-nav');nav.innerHTML='';
-  const stages=FLOW.filter(x=>S.processes.includes(x));
-  if(settingsSection.startsWith('stage:')&&!stages.includes(settingsSection.slice(6)))settingsSection='basic';
-  
-  const addNav=(key,label,child=false)=>{const button=el('button','iteration-settings-nav-button'+(child?' child':'')+(settingsSection===key?' on':''),label);button.onclick=()=>{settingsSection=key;if(key.startsWith('stage:'))singleConfigStage=key.slice(6);syncIterationSettings()};nav.appendChild(button)};
-  addNav('basic',settingsText('basic'));
-  stages.forEach(stage=>addNav('stage:'+stage,ui(stage==='待切配'?'prep':stage==='待制作'?'cook':'expo')));
-  [['visual',settingsText('visual')],['dishes',ui('dishes')],['tables',ui('tables')],['timeout','菜品超时设置'],['flow','菜品流程工序']].forEach(([key,label])=>addNav(key,label));
-  [['basic','#settingsBasic'],['visual','#settingsVisual'],['dishes','#dishesSettings'],['tables','#tablesSettings'],['timeout','#timeoutSettings'],['flow','#flowSettings']].forEach(([key,selector])=>{$(selector).hidden=settingsSection!==key});
-  $('#settingsStage').hidden=!settingsSection.startsWith('stage:');
-  const pro=$('#newProcesses');pro.innerHTML='';
-  $('#processSettings>label').textContent=ui('process');
-  $('#singleCombineHeading').textContent=settingsText('singleCombine');
+  const addNav=(key,label)=>{const button=el('button','iteration-settings-nav-button'+(settingsSection===key?' on':''),label);button.type='button';button.onclick=()=>{settingsSection=key;syncIterationSettings()};nav.appendChild(button)};
+  addNav('visual',settingsText('visual'));
+  settingsSection='visual';
+  $('#settingsVisual').hidden=false;
   $('#displaySettings>label').textContent=settingsText('displayMode');
-  $('#dishesHeading').textContent=ui('dishes');$('#tablesHeading').textContent=ui('tables');
-  $('#dishSearch').placeholder=tx('search');$('#tableSearch').placeholder=tx('search');
-  $('#dishClear').textContent=tx('clear');$('#tableClear').textContent=tx('clear');
   const labels=$('#displaySettings').querySelectorAll('.iter-setting-row>span');
   ['auto','cols','rows','scale','dishLines'].forEach((k,i)=>{if(i!==3)labels[i].textContent=ui(k)});
   labels[3].firstChild.textContent=ui('scale')+' ';
   labels[5].textContent=giftBadgeSettingLabel();
-  FLOW.forEach(x=>{const b=el('button',S.processes.includes(x)?'on':'',ui(x==='待切配'?'prep':x==='待制作'?'cook':'expo'));b.onclick=()=>{
-    const set=new Set(S.processes);set.has(x)?set.delete(x):set.add(x);
-    if(!set.size)return;
-    S.processes=FLOW.filter(v=>set.has(v));if(!S.processes.includes(S.stage))S.stage=S.processes[0];
-    if(settingsSection.startsWith('stage:')&&!S.processes.includes(settingsSection.slice(6)))settingsSection='basic';
-    saveDemo();render();syncIterationSettings();
-  };pro.appendChild(b)});
-  const sideSettings=$('#sideStageSettings');sideSettings.innerHTML='';
-  if(!stages.includes(singleConfigStage))singleConfigStage=stages[0];
-  const stage=singleConfigStage,names={待切配:'prep',待制作:'cook',待传菜:'expo'};
-  $('#singleStageHeading').textContent=ui(names[stage]);
-  const row=el('div','iter-setting-row side-stage-row');row.appendChild(el('span','side-stage-description',sideMergeSettingLabel()));
-  const sideToggle=el('button','iter-toggle'+(S.sideMergeByStage[stage]?' on':''));sideToggle.setAttribute('aria-label',ui(names[stage])+'：'+sideMergeSettingLabel());sideToggle.onclick=()=>{S.sideMergeByStage[stage]=!S.sideMergeByStage[stage];saveDemo();render();syncIterationSettings()};row.appendChild(sideToggle);sideSettings.appendChild(row);
   const modes=$('#newModes');modes.innerHTML='';
   [['table',settingsText('orderMode')],['single',settingsText('dishMode')]].forEach(([v,name])=>{
-    const b=el('button',S.view===v?'on':'',name);b.onclick=()=>{setView(v);syncIterationSettings()};modes.appendChild(b)
+    const b=el('button',S.view===v?'on':'',name);b.type='button';b.onclick=()=>{setView(v);syncIterationSettings()};modes.appendChild(b)
   });
   $('#newAuto').classList.toggle('on',S.auto);
   $('#newGiftBadge').classList.toggle('on',S.showGiftBadge);
   [['newCols','cols'],['newRows','rows']].forEach(([id,k])=>{
     const box=$('#'+id);box.innerHTML='';
     const spec=densSpec(S.view)||DENS.table;
-    spec[k].forEach(v=>{const b=el('button',S[k]===v?'on':'',String(v));b.onclick=()=>{
+    spec[k].forEach(v=>{const b=el('button',S[k]===v?'on':'',String(v));b.type='button';b.onclick=()=>{
       S[k]=v;S.auto=false;S.autoModes[S.view]=false;densBank()[S.view]={cols:S.cols,rows:S.rows};
       saveDemo();render();syncIterationSettings();
     };box.appendChild(b)})
   });
   $('#newScale').value=S.scale;$('#newScaleText').textContent=Math.round(S.scale*100)+'%';
   const lines=$('#newLines');lines.innerHTML='';
-  [1,2].forEach(v=>{const b=el('button',S.lines===v?'on':'',v===1?tx('one'):tx('two'));b.onclick=()=>{S.lines=v;S.lineModes[S.view]=v;saveDemo();render();syncIterationSettings()};lines.appendChild(b)});
-  if(settingsSection==='dishes')drawInlinePicker('dish');
-  if(settingsSection==='tables')drawInlinePicker('table');
-  if(settingsSection==='timeout')drawDishTimeouts();
-  if(settingsSection==='flow')drawDishFlows();
-  const mo=$('#mergeOptions');mo.innerHTML='';
-  const rule=S.singleCombineByStage[singleConfigStage];
-  ['split','merge'].forEach(key=>{
-    const row=el('div','iter-setting-row single-combine-row'),label=el('span','',singleCombineText(key)),toggle=el('button','iter-toggle'+(rule[key]?' on':''));
-    const disabled=key==='split'?rule.merge:rule.split;
-    toggle.disabled=disabled;toggle.setAttribute('aria-label',singleCombineText(key));
-    toggle.onclick=()=>{rule[key]=!rule[key];if(key==='split'&&rule.split)rule.merge=false;if(key==='merge'&&rule.merge)rule.split=false;saveDemo();render();syncIterationSettings()};
-    row.append(label,toggle);if(disabled)row.classList.add('is-disabled');mo.appendChild(row);
-  });
-  if(rule.merge){
-    mo.appendChild(el('h4','iter-subheading',settingsText('mergeConditions')));
-    ['mixType','mixMethods','mixSetMeal','mixGift'].forEach(key=>{const row=el('div','iter-setting-row single-combine-row'),label=el('span','',singleCombineText(key)),toggle=el('button','iter-toggle'+(rule[key]?' on':''));toggle.setAttribute('aria-label',singleCombineText(key));toggle.onclick=()=>{rule[key]=!rule[key];saveDemo();render();syncIterationSettings()};row.append(label,toggle);mo.appendChild(row)});
-    mo.appendChild(el('h4','iter-subheading',settingsText('clickCard')));
-    const choices=el('div','iter-click-choices');[['immediate',settingsText('immediate')],['details',settingsText('detailsAction')]].forEach(([key,label])=>{const button=el('button','iter-click-choice'+((rule.clickAction||'details')===key?' on':''),label);button.setAttribute('aria-pressed',String((rule.clickAction||'details')===key));button.onclick=()=>{rule.clickAction=key;saveDemo();syncIterationSettings()};choices.appendChild(button)});mo.appendChild(choices);
-  }
+  [1,2].forEach(v=>{const b=el('button',S.lines===v?'on':'',v===1?tx('one'):tx('two'));b.type='button';b.onclick=()=>{S.lines=v;S.lineModes[S.view]=v;saveDemo();render();syncIterationSettings()};lines.appendChild(b)});
 }
-let flowCategory='cold';
-function drawDishFlows(){
-  const list=$('#flowList');if(!list)return;
-  const names=CATEGORY_NAMES[S.lang]||CATEGORY_NAMES.zh;
-  const dishes=new Map();TABLES.forEach(tb=>tb.dishes.forEach(d=>{if(!dishes.has(d.d))dishes.set(d.d,dishCategory(d))}));
-  const keys=Object.keys(CATEGORY_NAMES.zh),nav=$('#flowCategories');nav.replaceChildren();
-  keys.forEach(category=>{const count=[...dishes].filter(([,c])=>c===category).length;
-    const button=el('button','timeout-category-button'+(flowCategory===category?' on':''));button.type='button';
-    button.append(document.createTextNode(names[category]),el('span','',String(count)));
-    button.onclick=()=>{flowCategory=category;drawDishFlows()};nav.appendChild(button)
-  });
-  const category=flowCategory,selected=S.categoryFlows[category]||FLOW;
-  const options=(value,onChange)=>{const group=el('div','flow-options');FLOW.forEach(stage=>{
-    const label=el('label','flow-option'),input=document.createElement('input');input.type='checkbox';input.checked=value.includes(stage);
-    input.onchange=()=>{const next=FLOW.filter(x=>x===stage?input.checked:value.includes(x));
-      if(!next.length){input.checked=true;showToast('至少保留一道工序');return}
-      onChange(next);normalizeDishFlowStages();drawDishFlows();render()
-    };label.append(input,document.createTextNode(stage));group.appendChild(label)
-  });return group};
-  const editor=$('#flowCategoryEditor');editor.replaceChildren(el('strong','',names[category]+' · 类别工序'),options(selected,next=>{S.categoryFlows[category]=next;for(const [id,cat] of dishes)if(cat===category)delete S.dishFlows[id]}));
-  const q=$('#flowSearch').value.trim().toLowerCase();
-  const visible=[...dishes].filter(([id,c])=>c===category&&t(id).toLowerCase().includes(q));
-  $('#flowCount').textContent='共 '+visible.length+' 道菜';list.replaceChildren();
-  visible.forEach(([id])=>{const row=el('div','flow-dish-row');row.appendChild(el('span','',t(id)));
-    const stages=S.dishFlows[id]||selected;
-    row.appendChild(options(stages,next=>{S.dishFlows[id]=next}));list.appendChild(row)
-  });
-  if(!visible.length)list.appendChild(el('div','timeout-empty','该类别没有匹配的菜品'));
+function syncThemeToggle(){
+  const button=$('#topThemeToggle');if(!button)return;
+  const next=S.theme==='a'?'b':'a';
+  button.textContent=next==='a'?'☾':'☀';
+  button.setAttribute('aria-label',tx('theme')+' → '+(next==='a'?tx('night'):tx('day')));
+  button.title=button.getAttribute('aria-label');
 }
-let timeoutCategory='cold';
-function drawDishTimeouts(){
-  const list=$('#timeoutList');if(!list)return;
-  const q=$('#timeoutSearch').value.trim().toLowerCase();
-  const dishes=new Map();
-  TABLES.forEach(tb=>tb.dishes.forEach(d=>{if(!dishes.has(d.d))dishes.set(d.d,dishCategory(d))}));
-  const categories=$('#timeoutCategories');categories.replaceChildren();
-  const names=CATEGORY_NAMES[S.lang]||CATEGORY_NAMES.zh;
-  const keys=Object.keys(CATEGORY_NAMES.zh);
-  if(!keys.includes(timeoutCategory))timeoutCategory=keys[0];
-  keys.forEach(key=>{
-    const count=[...dishes].filter(([,category])=>category===key).length;
-    const button=el('button','timeout-category-button'+(timeoutCategory===key?' on':''));
-    button.type='button';button.setAttribute('aria-pressed',String(timeoutCategory===key));
-    button.append(document.createTextNode(names[key]),el('span','',String(count)));
-    button.onclick=()=>{timeoutCategory=key;drawDishTimeouts()};categories.appendChild(button);
-  });
-  const category=timeoutCategory,categoryConfig=S.categoryTimeouts[category]||{};
-  const editor=$('#timeoutCategoryEditor');editor.replaceChildren();
-  editor.appendChild(el('strong','',names[category]+' · 类别时间'));
-  function timeField(target,id,key,label,placeholder,onChange,displayValue){
-    const wrap=el('label','timeout-field'),field=document.createElement('input');
-    field.type='number';field.min='1';field.max='999';field.step='1';field.placeholder=placeholder;
-    field.value=displayValue??target[key]??'';field.setAttribute('aria-label',id+label);
-    field.onchange=()=>{
-      const previous=displayValue??target[key]??'',value=field.value===''?null:Number(field.value);
-      if(value!==null&&(!Number.isInteger(value)||value<1||value>999)){
-        field.setCustomValidity('请输入 1–999 分钟的整数');field.reportValidity();field.value=previous;field.setCustomValidity('');return;
-      }
-      if(!onChange(key,value)){
-        field.setCustomValidity('预警时间须小于超时时间');field.reportValidity();field.value=previous;field.setCustomValidity('');return;
-      }
-      drawDishTimeouts();
-    };
-    wrap.append(field,document.createTextNode('分钟'));return wrap;
-  }
-  const categoryChange=(key,value)=>{
-    const next={...S.categoryTimeouts[category],[key]:value};
-    if(next.warn&&next.late&&next.warn>=next.late)return false;
-    // Dish overrides remain independent; inherited values must still form a valid pair.
-    for(const [id,cat] of dishes){if(cat!==category)continue;const dish=S.dishTimeouts[id]||{};
-      const warn=dish.warn??next.warn,late=dish.late??next.late;
-      if(warn&&late&&warn>=late)return false;
-    }
-    if(!next.warn&&!next.late)delete S.categoryTimeouts[category];else S.categoryTimeouts[category]=next;
-    return true;
-  };
-  editor.append(timeField(categoryConfig,names[category],'warn','类别预警时间','未设置',categoryChange),timeField(categoryConfig,names[category],'late','类别超时时间','未设置',categoryChange));
-  const visible=[...dishes].filter(([id,cat])=>cat===category&&t(id).toLowerCase().includes(q));
-  $('#timeoutCount').textContent='共 '+visible.length+' 道菜';list.replaceChildren();
-  visible.forEach(([id])=>{
-    const row=el('div','timeout-dish-row');row.appendChild(el('div','timeout-dish-name',t(id)));
-    const dish=S.dishTimeouts[id]||{};
-    const dishChange=(key,value)=>{
-      const next={...S.dishTimeouts[id],[key]:value===null?null:value};
-      const warn=next.warn??S.categoryTimeouts[category]?.warn;
-      const late=next.late??S.categoryTimeouts[category]?.late;
-      if(warn&&late&&warn>=late)return false;
-      if(!next.warn&&!next.late)delete S.dishTimeouts[id];else S.dishTimeouts[id]=next;
-      return true;
-    };
-    row.append(timeField(dish,t(id),'warn','预警时间',categoryConfig.warn?'继承类别':'未设置',dishChange,dish.warn??categoryConfig.warn),timeField(dish,t(id),'late','超时时间',categoryConfig.late?'继承类别':'未设置',dishChange,dish.late??categoryConfig.late));
-    list.appendChild(row);
-  });
-  if(!visible.length)list.appendChild(el('div','timeout-empty','该类别没有匹配的菜品'));
-}
-function drawInlinePicker(kind){
-  const dish=kind==='dish',selected=dish?S.visibleDishes:S.visibleTables;
-  const all=dish
-    ?[...new Set(TABLES.flatMap(tb=>tb.dishes.map(d=>d.d))),...Array.from({length:320},(_,i)=>'示例菜品 '+String(i+1).padStart(3,'0'))]
-    :[...new Set(TABLES.map(x=>x.no)),...Array.from({length:120},(_,i)=>'T'+String(i+1).padStart(3,'0'))];
-  const prefix=dish?'dish':'table',q=$('#'+prefix+'Search').value.trim().toLowerCase();
-  const found=all.filter(x=>(dish?t(x):x).toLowerCase().includes(q));
-  const count=()=>all.length+' · '+tx('match')+' '+found.length+' · '+tx('selected')+' '+(selected.size||ui('all'));
-  $('#'+prefix+'Count').textContent=count();
-  const list=$('#'+prefix+'List');list.innerHTML='';
-  found.forEach(x=>{
-    const label=el('label','picker-item'),cb=document.createElement('input');cb.type='checkbox';cb.checked=selected.has(x);
-    cb.onchange=()=>{cb.checked?selected.add(x):selected.delete(x);$('#'+prefix+'Count').textContent=count()};
-    label.append(cb,document.createTextNode(dish?t(x):x));list.appendChild(label);
-  });
-}
-
 /* ============================================================================
    12. KDS 适配层
    ----------------------------------------------------------------------------
@@ -4324,7 +4162,6 @@ setupIteration();
 
   buildKB();
   // 面板控件初始态同步
-  $('#optTheme').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===S.theme));
   $('#optLang').querySelectorAll('button').forEach(b=>b.classList.toggle('on', b.dataset.v===S.lang));
   if(q.get('fill')==='1') S.fill = true;
   if(!S.auto) document.getElementById('swAuto').classList.remove('on');

@@ -2378,5 +2378,8 @@ html:lang(zh-TW) body, html:lang(zh-Hant) body, html:lang(zh-HK) body{font-famil
 #app.is-login #iterationActions,
 #app.is-login #iterationInfo .iter-user-action,
 #app.is-login #iterationInfo .who{display:none!important}
+/* 主题切换常驻作业屏顶栏（04 §3.10：无 PIN）。登录 / 向导自带角落主题开关，
+   顶栏这枚在认证前收起，避免同一屏出现两个主题入口。 */
+#app.is-login #topThemeToggle{display:none!important}
 /* 角落主题开关挂在内容区，不挂顶栏：顶栏在登录态只剩品牌与时钟，装不下也抢焦点 */
 .login{position:relative}
