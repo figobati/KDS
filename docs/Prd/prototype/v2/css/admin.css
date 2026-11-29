@@ -512,6 +512,103 @@ html[lang="ru"] body.adm-body,html[lang="de"] body.adm-body{
 .adm-order .ord-note{font-size:12.5px;color:var(--text-2);line-height:1.6;margin:0}
 .adm-order .ord-note b{color:var(--text);font-weight:600}
 
+/* ============================ v7.9：桌台 / 菜品 / 每工序合菜 ============================ */
+
+/* 页头提示条（TABLE_NO_SCREEN 等）：常驻黄条，不是一次性 toast */
+.adm-bar{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px;padding:11px 16px;
+  border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--bg-surface);
+  font-size:13px;line-height:1.6;
+}
+.adm-bar.warn{border-color:var(--b-warn-bd);color:var(--b-warn-fg);background:color-mix(in srgb,var(--b-warn-bg) 55%,transparent)}
+.adm-bar.ok{border-color:var(--b-done-bd);color:var(--b-done-fg)}
+.adm-bar .adm-link{margin-inline-start:auto;color:inherit}
+
+/* 行内提示：不加框，靠左侧色条区分轻重（与 .adm-tip 同一手法） */
+.nod{font-size:12.5px;line-height:1.6;color:var(--text-2);border-inline-start:3px solid var(--border-strong);padding-inline-start:10px}
+.nod.warn{color:var(--b-warn-fg);border-inline-start-color:var(--b-warn-fg)}
+.nod.bad{color:var(--b-timeout-fg);border-inline-start-color:var(--b-timeout-fg)}
+
+/* 工序页签：终端卡的「每工序合菜/配菜」，只出现 VisibleStages 内的工序 */
+.adm-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.adm-tab{
+  height:30px;padding:0 12px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);
+  background:transparent;color:var(--text-2);font-size:12.5px;font-weight:600;cursor:pointer;
+}
+.adm-tab:hover{background:var(--ctl-bg);color:var(--text)}
+.adm-tab.on{background:var(--brand-tint);border-color:var(--brand);color:var(--brand-ink)}
+
+/* 每工序设置面板：一行一开关；「本工序单独设置」关 = 继承值只读 */
+.adm-set-panel{display:flex;flex-direction:column;border-top:1px solid var(--row-line)}
+.adm-set-row{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 2px;border-bottom:1px solid var(--row-line);font-size:13px;line-height:1.5;
+}
+.adm-set-row:last-child{border-bottom:0}
+.adm-set-row.is-inherit{color:var(--text-2)}
+.adm-set-hint{font-style:normal;font-size:11.5px;color:var(--text-2);margin-inline-start:8px;font-family:var(--mono);letter-spacing:.02em}
+.adm-set-sub{display:flex;flex-direction:column;padding-inline-start:12px;border-inline-start:1px solid var(--row-line);margin-inline-start:2px}
+.adm-switch:disabled{opacity:.45;cursor:not-allowed}
+
+/* 桌台范围 picker：复用作业屏「显示的桌台」结构（工具栏 / 计数 / 分组 / 勾选行） */
+.adm-scope{display:flex;flex-direction:column;gap:12px}
+.adm-picker-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.adm-picker-toolbar .sp{flex:1}
+.adm-picker-count{font-size:12px;font-weight:600;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.adm-picker-list{display:flex;flex-direction:column;max-height:320px;overflow:auto;border-block:1px solid var(--row-line)}
+.adm-picker-grp-hd{font-size:11.5px;font-weight:700;color:var(--text-2);letter-spacing:.08em;padding:10px 4px 4px}
+.adm-picker-item{
+  display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:var(--radius-sm);
+  font-size:13px;cursor:pointer;min-width:0;
+}
+.adm-picker-item:hover{background:var(--ctl-bg)}
+.adm-picker-item input{width:15px;height:15px;accent-color:var(--brand);flex:none}
+.adm-picker-item .code{font-family:var(--mono);font-size:12.5px;font-weight:600;min-width:3.2em;letter-spacing:.03em}
+.adm-picker-item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-picker-item .meta{font-size:12px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%;flex:none}
+.adm-picker-item.is-unlimited{opacity:.85}
+.adm-picker-item .adm-badge{margin-inline-start:4px}
+.adm-picker-item.is-off{opacity:.62}
+.adm-tbl-off td{opacity:.62}
+
+/* 菜品管理：左类别导航 + 右侧「类别编辑条 + 菜品行」（与作业屏同名区块同版式） */
+.adm-dish-ws{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
+.adm-cat-nav{display:flex;flex-direction:column;gap:2px}
+.adm-cat-btn{
+  display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;border:0;border-radius:var(--radius-sm);
+  background:transparent;color:var(--text-2);font-size:13.5px;font-weight:600;cursor:pointer;text-align:start;
+}
+.adm-cat-btn:hover{background:var(--ctl-bg);color:var(--text)}
+.adm-cat-btn.on{background:var(--brand-tint);color:var(--brand-ink)}
+.adm-cat-btn .cnt{margin-inline-start:auto;font-size:12px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums}
+.adm-cat-btn.on .cnt{color:var(--brand-ink)}
+.adm-dish-main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.adm-cat-editor{
+  display:flex;flex-direction:column;gap:10px;padding:14px 16px;
+  border-radius:var(--radius-sm);background:var(--bg-surface-2);
+}
+.adm-cat-editor-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.adm-dish-list{display:flex;flex-direction:column;border-top:1px solid var(--row-line)}
+.adm-dish-row{
+  display:grid;grid-template-columns:minmax(180px,1.3fr) minmax(120px,1fr) auto auto;
+  gap:14px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--row-line);font-size:13.5px;
+}
+.adm-dish-name{display:flex;align-items:center;gap:8px;min-width:0}
+.adm-dish-name b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-dish-path{font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-dish-num{display:flex;align-items:center;gap:6px}
+.adm-dish-num .adm-inp{width:128px;text-align:end;font-variant-numeric:tabular-nums}
+.adm-dish-num .unit{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.adm-derive{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.adm-confirm-text{margin:0;font-size:14px;line-height:1.7}
+.adm-modal-card.sm{width:min(440px,96vw)}
+
+@media (max-width:900px){
+  .adm-dish-ws{grid-template-columns:minmax(0,1fr)}
+  .adm-cat-nav{flex-direction:row;overflow:auto;padding-bottom:4px}
+  .adm-dish-row{grid-template-columns:minmax(0,1fr);gap:8px}
+}
+
 /* ============================ 大屏（2K/4K）版式放大 ============================ */
 /* 1920 下按桌面常规密度；2560 及以上整屏尺度一起放大一档，
    否则字在 27 寸 4K 上看着「小一号」，与「清晰大方」的验收口径不符。 */
@@ -549,6 +646,14 @@ html[lang="ru"] body.adm-body,html[lang="de"] body.adm-body{
   .adm-login-card .lg-brand b{font-size:27px}
   .adm-login-card .lg-submit{height:48px;font-size:16px}
   .adm-check-row .detail{font-size:14px}
+  .adm-tab{height:34px;font-size:13.5px}
+  .adm-set-row{font-size:14.5px;padding:11px 2px}
+  .adm-picker-item{font-size:14.5px}
+  .adm-picker-grp-hd{font-size:12.5px}
+  .adm-cat-btn{height:42px;font-size:15px}
+  .adm-dish-row{font-size:15px;padding:12px 2px}
+  .adm-bar{font-size:14px}
+  .adm-dish-num .adm-inp{width:150px}
   .adm-toast{font-size:15px;padding:12px 20px}
 }
 

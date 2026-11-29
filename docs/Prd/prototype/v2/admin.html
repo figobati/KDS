@@ -5,9 +5,11 @@
      页面（一套外壳 + 五个业务页 + 两个登录前页）：
        login      管理员登录（区别于作业屏的屏账号）      PRD 10 §13.11.6 / UI B-01
        wizard     首次初始化五步                          PRD 10 §13.12 / UI B-02
-       terminals  终端管理（DeviceKey 分配 + 档口/工序/角色）PRD 06 §5.1/§5.1.1/§5.1.2、07 §9.2
+       terminals  终端管理（DeviceKey 分配 + 档口/工序/角色/合菜开关）PRD 06 §5.1/§5.1.1/§5.1.2、04 §3.11.2
        stations   档口管理（反选三字段）                  PRD 07 §9.9/§9.10、02 §2.2
-       routing    路由矩阵四态 + 8 项自检                 PRD 03 §2.11.2/§2.11.4
+       tables     桌台管理（补录 + 屏绑桌台范围 + 倒排）    PRD 04 §3.11.3、06 §5.1.3、07 §9.7
+       dishes     菜品管理（流程工序 + 超时三级）          PRD 04 §3.11.4、05 §4.4.2
+       routing    路由矩阵四态 + 7 项自检                 PRD 03 §2.11.2/§2.11.4
        accounts   账号管理（角色分组 + 屏账号）            PRD 10 §13.11.10/§13.11.11
        completed  已完成查询（营业日/关键词/只看本机）     PRD 08 §10.5.5
      主题：<html data-theme="a|b">，令牌全站共用 theme-a/b，本页不定义任何颜色。
@@ -194,7 +196,76 @@ const L = {
     thNo:'#', thTable:'桌号', thDish:'菜品', thDone:'完成 / 总数', thMark:'终态', thTime:'完成时刻', thOp:'操作人', thTerm:'终端',
     cpEmpty:'该营业日没有匹配的条目', pgInfo:'第 {a} / {b} 页 · 每页 {n} 条（按窗口高度）',
     prevPage:'上一页', nextPage:'下一页', mkDone:'正常完成', mkCancel:'退菜', mkClosed:'跨日清理',
-    toastCsvAll:'已导出 CSV（全量，不受分页限制）'
+    toastCsvAll:'已导出 CSV（全量，不受分页限制）',
+    /* 桌台管理 v7.9（B-10） */
+    navTables:'桌台管理', navDishes:'菜品管理',
+    tblTitle:'桌台管理',
+    tblSub:'桌台资料补录 + 屏显示范围的「桌台」一维。桌台范围写在每块屏的 <b>TerminalConfig.TableIds</b>：<b>空 = 不限桌台（全店）</b>，与「不绑档口」的语义相反（07 §9.2）。',
+    tblAllAreas:'全部区域', tblSearchPh:'搜索桌号 / 名称 / 区域', tblNew:'+ 补录桌台',
+    thTableCode:'桌号', thTableName:'名称', thArea:'区域', thSeats:'座位', thTblSort:'排序', thCover:'覆盖屏', thDoc:'资料',
+    tblNoScreenBar:'{n} 张桌台没有任何屏覆盖（TABLE_NO_SCREEN）→ 该桌订单不会出现在任何屏：{codes}',
+    tblAllCovered:'全部启用桌台都有屏覆盖（TABLE_NO_SCREEN 通过）', tblGoBind:'去绑屏',
+    tblScopeTitle:'屏绑桌台范围（按屏设定）',
+    tblScopeHint:'与作业屏「显示的桌台」同一份 picker；保存即写 TerminalConfig.TableIds',
+    tblScopeScreen:'选择屏', tblScopeUnlimited:'不限（全店）', tblScopeLimited:'指定桌台',
+    tblScopeCount:'总 {n} · 匹配 {m} · 已选 {k}',
+    tblSelectFiltered:'全选筛选结果', tblUnlimited:'不限桌台', tblClearSel:'清空选择',
+    tblScopeUnlimitedNow:'当前 = 不限（全店），全部 {n} 张桌台都包含在本屏；切到「指定桌台」才能逐个勾选。',
+    tblScopeWarn:'绑定桌台后，未挂桌台的订单（外卖 / 自提）将不在本屏显示。',
+    tblSelectAllWarn:'已勾选全部桌台，等价于【不限桌台】；建议改用【不限桌台】以免新增桌台漏配。',
+    tblScopeNoneWarn:'指定桌台至少要选 1 个，否则本屏永远无数据（保存会被拦）。',
+    tblListTitle:'桌台列表', tblListHint:'共 {n} 张（按筛选）', tblEmpty:'没有匹配的桌台',
+    tblDrawerNew:'补录桌台', tblDrawerEdit:'编辑桌台 · {n}',
+    tblCodeLbl:'桌号 TableCode', tblCodeNewNote:'新建必填、店内唯一；保存后不可改（POS 对齐键）。',
+    tblCodeLocked:'POS 对齐键，保存后不可改（08 §10.8.5）。',
+    tblNameLbl:'名称', tblAreaLbl:'区域',
+    tblStopped:'停用桌台的新单不再产生，已有单照常显示', tblStoppedOn:'参与营业（可接单）',
+    tblReverseTitle:'显示本桌的屏（倒排）',
+    tblRevUnlimited:'不限（全店）', tblRevBound:'已绑定', tblRevNone:'未绑定',
+    tblRevTip:'某屏选「不限（全店）」时，本桌自动包含，无需勾选；勾选会把这些屏改为「指定桌台」并把本桌并入其范围（会先二次确认）。',
+    tblRevConfirm:'{n} 当前为『不限（全店）』。将改为『指定 {c} 张桌台』并把本桌并入，是否继续？',
+    tblRevSaved:'已保存：{n} 的「桌台 → 屏」范围', tblClearConfirm:'{n} 将从『指定 {c} 张』清空为『不限（全店）』，是否继续？',
+    tblCodeReq:'桌号必填', tblNameReq:'名称必填', tblCodeDup:'桌号已存在（DUPLICATE_TABLE_CODE）：{c}',
+    tblAtLeastOne:'指定桌台至少要选 1 个',
+    toastTblNew:'已补录桌台 {n}，请补齐名称 / 区域 / 座位', toastTblSaved:'已保存桌台资料（桌号不可改）',
+    tblDocOk:'已补录', tblDocAuto:'待补录',
+    tblScopeSaved:'已保存：{n} 的桌台范围（ConfigVersion → {v}，桌台范围变化会触发整屏数据重载）',
+    seatsN:'{n} 座', seatsUnknown:'座位数待补',
+    /* 终端 · 桌台范围 + 合菜/配菜 */
+    tableScopeLbl:'桌台范围 TableIds',
+    tableScopeN:'已选 {n} 张', tableScopeUnlimited:'不限（全店）', tableScopeGo:'去桌台管理设置',
+    tableScopeNote:'空 = 不限桌台；指定桌台的屏不显示未挂桌台的订单（外卖 / 自提）。',
+    mergeTitle:'每工序合菜 / 配菜设置',
+    mergeTopping:'配菜与主菜合并显示及划菜',
+    mergeCustom:'本工序单独设置', mergeInherit:'继承统一设置',
+    mergeStagesHint:'页签只出现本屏可见工序（VisibleStages）；「本工序单独设置」关 = 只读显示表内 7 项统一值。',
+    toastMergeSaved:'已保存：{n} 的「{s}」配菜开关（保存整块终端配置后下发）',
+    mgDiffOrder:'不同订单合并', mgDiffFlavor:'不同做法合并', mgDineTake:'堂食与外卖合并',
+    mgCombo:'套餐与普通菜合并', mgTimeout:'超时菜合并', mgRush:'催菜合并', mgHold:'等叫菜合并',
+    /* 菜品管理 v7.9（B-09） */
+    dishTitle:'菜品管理',
+    dishSub:'菜品流程工序（<b>StagePath</b>）+ 超时三级（菜品 → 类别 → 门店）。只影响之后新下的单：已在屏的菜走下单快照（07 §9.4）。',
+    dishTabFlow:'流程工序', dishTabTimeout:'超时设置', dishCatNavAria:'菜品类别',
+    dishCount:'共 {n} 道', dishSearchPh:'搜索菜品',
+    dishCatFlow:'类别工序', dishCatTimeout:'类别时间',
+    dishFlowNote:'类别默认只影响之后新下的单；已下单按下单快照（StagePathSnapshot）。',
+    dishInheritBadge:'继承类别', dishCustomBadge:'自定义', dishRecover:'恢复继承',
+    dishFlowTip:'至少保留一道工序；类别写 Workflow(Scope=Type)，单行写 Workflow(Scope=Item)。',
+    dishCatCustomHint:'该类别有 {n} 个菜品设了自定义工序，仍按自定义生效（改类别不会清除）。',
+    dishNoMatch:'该类别没有匹配的菜品',
+    dishTimeoutCustom:'自定义', dishTimeoutFromCat:'继承类别（{n}）', dishTimeoutFromStore:'门店默认（{n}）',
+    dishTimeoutPh:'继承类别（{n}）', dishTimeoutCat:'超时（分钟）',
+    dishTimeoutCatPh:'留空 = 回退门店默认（{n}）',
+    dishTimeoutWarn:'预警 {n} 分钟（= 超时 × 门店比例 {r}%，在「系统设置 › 超时与预警」改）',
+    dishTimeoutWarnNone:'未设置时回退门店默认（预警比例 {r}%，只读派生）',
+    dishTimeoutCatNote:'留空 = 未设置（回退门店默认）；预警时间只读派生，模型无 per-scope 比例列。',
+    dishWarnShort:'预警 {n} 分钟', unitMin:'分钟',
+    dishTimeoutFoot:'门店默认 {n} 分钟 · 预警比例 {r}%（三级追溯：菜品 → 类别 → 门店）',
+    dishKeepStage:'至少保留一道工序', dishCatSaved:'已保存：{n} 类别工序',
+    dishCatSavedKeep:'已保存：{n} 类别工序；另有 {c} 个菜品按自定义生效',
+    dishItemSaved:'已保存：{n} 的工序（自定义覆盖）', dishRecovered:'{n} 已恢复继承类别工序',
+    dishTimeoutInvalid:'超时须为 1–1440 的整数分钟', dishTimeoutSaved:'已保存（只影响之后新下的单，不递增 ConfigVersion）',
+    cfTitle:'请确认', cfCancel:'取消', cfOk:'继续'
   },
   en:{
     brand:'KDS Admin', env:'Prototype · data not persisted', themeLbl:'Theme', themeA:'A Night', themeB:'B Daylight',
@@ -325,7 +396,76 @@ const L = {
     thNo:'#', thTable:'Table', thDish:'Dish', thDone:'Done / total', thMark:'Final state', thTime:'Completed at', thOp:'Operator', thTerm:'Terminal',
     cpEmpty:'No matching entries for this business day', pgInfo:'Page {a} / {b} · {n} rows per page (by window height)',
     prevPage:'Previous', nextPage:'Next', mkDone:'Completed', mkCancel:'Returned', mkClosed:'Cross-day cleanup',
-    toastCsvAll:'CSV exported (all rows, ignoring pagination)'
+    toastCsvAll:'CSV exported (all rows, ignoring pagination)',
+    /* Tables (B-10) */
+    navTables:'Tables', navDishes:'Menu rules',
+    tblTitle:'Tables',
+    tblSub:'Completes table records and the table dimension of the screen scope. The scope lives in <b>TerminalConfig.TableIds</b>: <b>empty = all tables (whole store)</b>, the opposite of an empty station binding (07 §9.2).',
+    tblAllAreas:'All areas', tblSearchPh:'Search code / name / area', tblNew:'+ Add table',
+    thTableCode:'Code', thTableName:'Name', thArea:'Area', thSeats:'Seats', thTblSort:'Sort', thCover:'Screens', thDoc:'Record',
+    tblNoScreenBar:'{n} table(s) are covered by no screen (TABLE_NO_SCREEN) — their orders never appear anywhere: {codes}',
+    tblAllCovered:'Every enabled table is covered by a screen (TABLE_NO_SCREEN passes)', tblGoBind:'Bind a screen',
+    tblScopeTitle:'Table scope per screen',
+    tblScopeHint:'Same picker as the work screen table picker; saving writes TerminalConfig.TableIds',
+    tblScopeScreen:'Screen', tblScopeUnlimited:'All tables', tblScopeLimited:'Selected tables',
+    tblScopeCount:'total {n} · match {m} · selected {k}',
+    tblSelectFiltered:'Select filtered', tblUnlimited:'All tables', tblClearSel:'Clear selection',
+    tblScopeUnlimitedNow:'Currently all tables: every one of the {n} tables is included. Switch to "Selected tables" to pick individually.',
+    tblScopeWarn:'Once tables are bound, orders without a table (takeaway / self pickup) will no longer show on this screen.',
+    tblSelectAllWarn:'All tables are selected, which equals "All tables"; prefer "All tables" so newly added tables are not missed.',
+    tblScopeNoneWarn:'At least one table must be selected, otherwise this screen never gets data (saving is blocked).',
+    tblListTitle:'Table list', tblListHint:'{n} rows (filtered)', tblEmpty:'No matching tables',
+    tblDrawerNew:'Add table', tblDrawerEdit:'Edit table · {n}',
+    tblCodeLbl:'Code (TableCode)', tblCodeNewNote:'Required and unique in the store; cannot change after saving (POS alignment key).',
+    tblCodeLocked:'POS alignment key, cannot change after saving (08 §10.8.5).',
+    tblNameLbl:'Name', tblAreaLbl:'Area',
+    tblStopped:'New orders stop for a disabled table; open orders keep showing', tblStoppedOn:'Serving (accepts orders)',
+    tblReverseTitle:'Screens showing this table (reverse view)',
+    tblRevUnlimited:'All tables', tblRevBound:'Bound', tblRevNone:'Not bound',
+    tblRevTip:'When a screen is set to "All tables" it already includes this table; ticking it converts those screens to "Selected tables" and adds this table (confirmation first).',
+    tblRevConfirm:'{n} is currently "All tables". Convert to "Selected {c} tables" and include this table?',
+    tblRevSaved:'Saved: table-to-screen scope for {n}', tblClearConfirm:'Clear {n} from "Selected {c}" back to "All tables"?',
+    tblCodeReq:'Table code is required', tblNameReq:'Name is required', tblCodeDup:'Table code already exists (DUPLICATE_TABLE_CODE): {c}',
+    tblAtLeastOne:'Select at least one table',
+    toastTblNew:'Table {n} added — complete name / area / seats', toastTblSaved:'Table record saved (code cannot change)',
+    tblDocOk:'Complete', tblDocAuto:'Needs data',
+    tblScopeSaved:'Saved: table scope for {n} (ConfigVersion → {v}; a scope change reloads the whole screen)',
+    seatsN:'{n} seats', seatsUnknown:'Seats pending',
+    /* Terminal: table scope + merge */
+    tableScopeLbl:'Table scope (TableIds)',
+    tableScopeN:'{n} selected', tableScopeUnlimited:'All tables', tableScopeGo:'Set in Tables',
+    tableScopeNote:'Empty = all tables; a scoped screen does not show orders without a table (takeaway / pickup).',
+    mergeTitle:'Merge / side-dish per stage',
+    mergeTopping:'Show side dishes with the main dish and bump together',
+    mergeCustom:'Override for this stage', mergeInherit:'Inherit shared setting',
+    mergeStagesHint:'Tabs only show stages visible on this screen (VisibleStages); with the override off, the 7 shared values are shown read-only.',
+    toastMergeSaved:'Saved: side-dish switch for {n} · {s} (published with the terminal config)',
+    mgDiffOrder:'Merge different orders', mgDiffFlavor:'Merge different methods', mgDineTake:'Merge dine-in and takeaway',
+    mgCombo:'Merge combo items and regular dishes', mgTimeout:'Merge overdue dishes', mgRush:'Merge rush dishes', mgHold:'Merge held dishes',
+    /* Menu rules (B-09) */
+    dishTitle:'Menu rules',
+    dishSub:'Dish stage path (<b>StagePath</b>) + three-level timeout (dish → category → store). Only affects orders placed afterwards; dishes already on screen keep their snapshot (07 §9.4).',
+    dishTabFlow:'Stage path', dishTabTimeout:'Timeouts', dishCatNavAria:'Dish categories',
+    dishCount:'{n} dishes', dishSearchPh:'Search dishes',
+    dishCatFlow:'category stages', dishCatTimeout:'category time',
+    dishFlowNote:'Category defaults only affect orders placed afterwards; running orders use their StagePathSnapshot.',
+    dishInheritBadge:'Inherits category', dishCustomBadge:'Custom', dishRecover:'Restore inheritance',
+    dishFlowTip:'Keep at least one stage; categories write Workflow(Scope=Type), single rows write Workflow(Scope=Item).',
+    dishCatCustomHint:'{n} dish(es) in this category have custom stages and keep applying them (changing the category does not clear them).',
+    dishNoMatch:'No matching dishes in this category',
+    dishTimeoutCustom:'Custom', dishTimeoutFromCat:'Inherits category ({n})', dishTimeoutFromStore:'Store default ({n})',
+    dishTimeoutPh:'Inherits category ({n})', dishTimeoutCat:'Timeout (minutes)',
+    dishTimeoutCatPh:'Empty = fall back to store default ({n})',
+    dishTimeoutWarn:'Warn {n} min (= timeout × store ratio {r}%, change it in System settings › Timeouts)',
+    dishTimeoutWarnNone:'Falls back to the store default when empty (warn ratio {r}%, derived read-only)',
+    dishTimeoutCatNote:'Empty = not set (falls back to store default); the warn time is derived read-only, the model has no per-scope ratio.',
+    dishWarnShort:'Warn {n} min', unitMin:'min',
+    dishTimeoutFoot:'Store default {n} min · warn ratio {r}% (trace: dish → category → store)',
+    dishKeepStage:'Keep at least one stage', dishCatSaved:'Saved: category stages for {n}',
+    dishCatSavedKeep:'Saved: category stages for {n}; {c} dish(es) still use custom stages',
+    dishItemSaved:'Saved: stages for {n} (custom override)', dishRecovered:'{n} restored to the category stages',
+    dishTimeoutInvalid:'Timeout must be an integer between 1 and 1440 minutes', dishTimeoutSaved:'Saved (affects new orders only, ConfigVersion unchanged)',
+    cfTitle:'Please confirm', cfCancel:'Cancel', cfOk:'Continue'
   },
   yue:{
     brand:'KDS 管理端', env:'原型 · 資料不落庫', themeLbl:'主題', themeA:'A 夜航', themeB:'B 晨光',
@@ -446,7 +586,76 @@ const L = {
     thNo:'#', thTable:'檯號', thDish:'菜品', thDone:'完成 / 總數', thMark:'終態', thTime:'完成時刻', thOp:'操作人', thTerm:'終端',
     cpEmpty:'該營業日冇匹配嘅條目', pgInfo:'第 {a} / {b} 頁 · 每頁 {n} 條（按窗高）',
     prevPage:'上一頁', nextPage:'下一頁', mkDone:'正常完成', mkCancel:'退菜', mkClosed:'跨日清理',
-    toastCsvAll:'已匯出 CSV（全量，唔受分頁限制）'
+    toastCsvAll:'已匯出 CSV（全量，唔受分頁限制）',
+    /* 檯號管理 v7.9（B-10） */
+    navTables:'檯號管理', navDishes:'菜品管理',
+    tblTitle:'檯號管理',
+    tblSub:'補錄檯號資料 + 屏顯示範圍嘅「檯」一維。檯範圍寫喺每塊屏嘅 <b>TerminalConfig.TableIds</b>：<b>空 = 不限檯（全店）</b>，同「唔綁檔口」嘅語義相反（07 §9.2）。',
+    tblAllAreas:'全部區域', tblSearchPh:'搵檯號 / 名稱 / 區域', tblNew:'+ 補錄檯號',
+    thTableCode:'檯號', thTableName:'名稱', thArea:'區域', thSeats:'座位', thTblSort:'排序', thCover:'覆蓋屏', thDoc:'資料',
+    tblNoScreenBar:'{n} 張檯冇任何屏覆蓋（TABLE_NO_SCREEN）→ 呢張檯嘅單唔會出現喺任何屏：{codes}',
+    tblAllCovered:'全部啟用檯都有屏覆蓋（TABLE_NO_SCREEN 通過）', tblGoBind:'去綁屏',
+    tblScopeTitle:'屏綁檯號範圍（逐塊屏設）',
+    tblScopeHint:'同作業屏「顯示嘅檯」同一份 picker；儲存即寫 TerminalConfig.TableIds',
+    tblScopeScreen:'揀屏', tblScopeUnlimited:'不限（全店）', tblScopeLimited:'指定檯',
+    tblScopeCount:'總 {n} · 符合 {m} · 已揀 {k}',
+    tblSelectFiltered:'全選篩選結果', tblUnlimited:'不限檯', tblClearSel:'清空選擇',
+    tblScopeUnlimitedNow:'而家 = 不限（全店），全部 {n} 張檯都包喺本屏；切去「指定檯」先可以逐張揀。',
+    tblScopeWarn:'綁咗檯之後，冇掛檯嘅單（外賣 / 自取）唔會喺本屏顯示。',
+    tblSelectAllWarn:'已揀晒全部檯，等同【不限檯】；建議改用【不限檯】免得新增檯漏配。',
+    tblScopeNoneWarn:'指定檯最少要揀 1 張，否則本屏永遠冇數據（儲存會被攔）。',
+    tblListTitle:'檯號列表', tblListHint:'共 {n} 張（按篩選）', tblEmpty:'冇符合嘅檯',
+    tblDrawerNew:'補錄檯號', tblDrawerEdit:'編輯檯號 · {n}',
+    tblCodeLbl:'檯號 TableCode', tblCodeNewNote:'新建必填、店內唯一；儲存後唔改得（POS 對齊鍵）。',
+    tblCodeLocked:'POS 對齊鍵，儲存後唔改得（08 §10.8.5）。',
+    tblNameLbl:'名稱', tblAreaLbl:'區域',
+    tblStopped:'停用檯唔會再有新單，已有單照常顯示', tblStoppedOn:'參與營業（可接單）',
+    tblReverseTitle:'顯示本檯嘅屏（倒排）',
+    tblRevUnlimited:'不限（全店）', tblRevBound:'已綁定', tblRevNone:'未綁定',
+    tblRevTip:'某屏揀「不限（全店）」時，本檯自動包含，唔使勾；勾咗會將呢啲屏改為「指定檯」並將本檯併入（會先二次確認）。',
+    tblRevConfirm:'{n} 而家係『不限（全店）』。會改為『指定 {c} 張檯』並將本檯併入，繼續？',
+    tblRevSaved:'已儲存：{n} 嘅「檯 → 屏」範圍', tblClearConfirm:'{n} 會由『指定 {c} 張』清空為『不限（全店）』，繼續？',
+    tblCodeReq:'檯號必填', tblNameReq:'名稱必填', tblCodeDup:'檯號已存在（DUPLICATE_TABLE_CODE）：{c}',
+    tblAtLeastOne:'指定檯最少要揀 1 張',
+    toastTblNew:'已補錄檯號 {n}，請補齊名稱 / 區域 / 座位', toastTblSaved:'已儲存檯號資料（檯號唔改得）',
+    tblDocOk:'已補錄', tblDocAuto:'待補錄',
+    tblScopeSaved:'已儲存：{n} 嘅檯號範圍（ConfigVersion → {v}，檯範圍變更會觸發整屏資料重載）',
+    seatsN:'{n} 座', seatsUnknown:'座位數待補',
+    /* 終端 · 檯範圍 + 合菜/配菜 */
+    tableScopeLbl:'檯範圍 TableIds',
+    tableScopeN:'已揀 {n} 張', tableScopeUnlimited:'不限（全店）', tableScopeGo:'去檯號管理設定',
+    tableScopeNote:'空 = 不限檯；指定檯嘅屏唔顯示冇掛檯嘅單（外賣 / 自取）。',
+    mergeTitle:'每工序合菜 / 配菜設定',
+    mergeTopping:'配菜同主菜合併顯示及劃菜',
+    mergeCustom:'本工序單獨設定', mergeInherit:'繼承統一設定',
+    mergeStagesHint:'頁籤只出現本屏可見工序（VisibleStages）；「本工序單獨設定」關 = 唯讀顯示表內 7 項統一值。',
+    toastMergeSaved:'已儲存：{n} 嘅「{s}」配菜開關（儲存整塊終端設定後下發）',
+    mgDiffOrder:'不同訂單合併', mgDiffFlavor:'不同做法合併', mgDineTake:'堂食與外賣合併',
+    mgCombo:'套餐與普通菜合併', mgTimeout:'超時菜合併', mgRush:'催菜合併', mgHold:'等叫菜合併',
+    /* 菜品管理 v7.9（B-09） */
+    dishTitle:'菜品管理',
+    dishSub:'菜品流程工序（<b>StagePath</b>）+ 超時三級（菜品 → 類別 → 門店）。只影響之後新落嘅單：已喺屏嘅菜走下單快照（07 §9.4）。',
+    dishTabFlow:'流程工序', dishTabTimeout:'超時設定', dishCatNavAria:'菜品類別',
+    dishCount:'共 {n} 道', dishSearchPh:'搵菜品',
+    dishCatFlow:'類別工序', dishCatTimeout:'類別時間',
+    dishFlowNote:'類別預設只影響之後新落嘅單；已落單按下單快照（StagePathSnapshot）。',
+    dishInheritBadge:'繼承類別', dishCustomBadge:'自訂', dishRecover:'恢復繼承',
+    dishFlowTip:'最少留一道工序；類別寫 Workflow(Scope=Type)，單行寫 Workflow(Scope=Item)。',
+    dishCatCustomHint:'呢個類別有 {n} 個菜品設咗自訂工序，仍然按自訂生效（改類別唔會清除）。',
+    dishNoMatch:'呢個類別冇符合嘅菜品',
+    dishTimeoutCustom:'自訂', dishTimeoutFromCat:'繼承類別（{n}）', dishTimeoutFromStore:'門店預設（{n}）',
+    dishTimeoutPh:'繼承類別（{n}）', dishTimeoutCat:'超時（分鐘）',
+    dishTimeoutCatPh:'留空 = 回落門店預設（{n}）',
+    dishTimeoutWarn:'預警 {n} 分鐘（= 超時 × 門店比例 {r}%，喺「系統設定 › 超時與預警」改）',
+    dishTimeoutWarnNone:'未設定時回落門店預設（預警比例 {r}%，唯讀派生）',
+    dishTimeoutCatNote:'留空 = 未設定（回落門店預設）；預警時間唯讀派生，模型冇 per-scope 比例列。',
+    dishWarnShort:'預警 {n} 分鐘', unitMin:'分鐘',
+    dishTimeoutFoot:'門店預設 {n} 分鐘 · 預警比例 {r}%（三級追溯：菜品 → 類別 → 門店）',
+    dishKeepStage:'最少留一道工序', dishCatSaved:'已儲存：{n} 類別工序',
+    dishCatSavedKeep:'已儲存：{n} 類別工序；另有 {c} 個菜品按自訂生效',
+    dishItemSaved:'已儲存：{n} 嘅工序（自訂覆蓋）', dishRecovered:'{n} 已恢復繼承類別工序',
+    dishTimeoutInvalid:'超時要係 1–1440 嘅整數分鐘', dishTimeoutSaved:'已儲存（只影響之後新落嘅單，唔遞增 ConfigVersion）',
+    cfTitle:'請確認', cfCancel:'取消', cfOk:'繼續'
   },
   de:{
     brand:'KDS Verwaltung', env:'Prototyp · Daten nicht gespeichert', themeLbl:'Design', themeA:'A Nacht', themeB:'B Tageslicht',
@@ -577,7 +786,77 @@ const L = {
     thNo:'#', thTable:'Tisch', thDish:'Gericht', thDone:'Fertig / gesamt', thMark:'Endzustand', thTime:'Fertig um', thOp:'Bediener', thTerm:'Terminal',
     cpEmpty:'Keine passenden Einträge an diesem Geschäftstag', pgInfo:'Seite {a} / {b} · {n} Zeilen pro Seite (nach Fensterhöhe)',
     prevPage:'Zurück', nextPage:'Weiter', mkDone:'Abgeschlossen', mkCancel:'Retourniert', mkClosed:'Tagesübergreifend bereinigt',
-    toastCsvAll:'CSV exportiert (alle Zeilen, ohne Seitenbegrenzung)'
+    toastCsvAll:'CSV exportiert (alle Zeilen, ohne Seitenbegrenzung)',
+    /* Tische (B-10) */
+    navTables:'Tische', navDishes:'Gerichtsregeln',
+    tblTitle:'Tische',
+    tblSub:'Tischstammdaten ergänzen und die Tisch-Dimension des Bildschirmumfangs pflegen. Der Umfang liegt in <b>TerminalConfig.TableIds</b>: <b>leer = alle Tische (ganzes Haus)</b>, das Gegenteil einer leeren Stationsbindung (07 §9.2).',
+    tblAllAreas:'Alle Bereiche', tblSearchPh:'Nummer / Name / Bereich suchen', tblNew:'+ Tisch anlegen',
+    thTableCode:'Nummer', thTableName:'Name', thArea:'Bereich', thSeats:'Plätze', thTblSort:'Sortierung', thCover:'Bildschirme', thDoc:'Stammdaten',
+    tblNoScreenBar:'{n} Tisch(e) werden von keinem Bildschirm abgedeckt (TABLE_NO_SCREEN) — ihre Bestellungen erscheinen nirgends: {codes}',
+    tblAllCovered:'Jeder aktive Tisch wird von einem Bildschirm abgedeckt (TABLE_NO_SCREEN bestanden)', tblGoBind:'Bildschirm binden',
+    tblScopeTitle:'Tischumfang je Bildschirm',
+    tblScopeHint:'Derselbe Picker wie am Arbeitsschirm; Speichern schreibt TerminalConfig.TableIds',
+    tblScopeScreen:'Bildschirm', tblScopeUnlimited:'Alle Tische', tblScopeLimited:'Ausgewählte Tische',
+    tblScopeCount:'gesamt {n} · Treffer {m} · gewählt {k}',
+    tblSelectFiltered:'Gefilterte wählen', tblUnlimited:'Alle Tische', tblClearSel:'Auswahl leeren',
+    tblScopeUnlimitedNow:'Aktuell alle Tische: alle {n} Tische sind enthalten. Für Einzelauswahl auf "Ausgewählte Tische" umschalten.',
+    tblScopeWarn:'Nach dem Binden erscheinen Bestellungen ohne Tisch (Außer-Haus / Abholung) nicht mehr auf diesem Bildschirm.',
+    tblSelectAllWarn:'Alle Tische gewählt, das entspricht "Alle Tische"; besser "Alle Tische" nutzen, damit neue Tische nicht fehlen.',
+    tblScopeNoneWarn:'Mindestens ein Tisch muss gewählt sein, sonst erhält dieser Bildschirm nie Daten (Speichern wird blockiert).',
+    tblListTitle:'Tischliste', tblListHint:'{n} Zeilen (gefiltert)', tblEmpty:'Keine passenden Tische',
+    tblDrawerNew:'Tisch anlegen', tblDrawerEdit:'Tisch bearbeiten · {n}',
+    tblCodeLbl:'Nummer (TableCode)', tblCodeNewNote:'Pflichtfeld, im Haus eindeutig; nach dem Speichern unveränderlich (POS-Abgleichschlüssel).',
+    tblCodeLocked:'POS-Abgleichschlüssel, nach dem Speichern unveränderlich (08 §10.8.5).',
+    tblNameLbl:'Name', tblAreaLbl:'Bereich',
+    tblStopped:'Bei deaktiviertem Tisch entstehen keine neuen Bestellungen; offene Bestellungen bleiben sichtbar', tblStoppedOn:'Im Betrieb (nimmt Bestellungen an)',
+    tblReverseTitle:'Bildschirme mit diesem Tisch (Rückansicht)',
+    tblRevUnlimited:'Alle Tische', tblRevBound:'Gebunden', tblRevNone:'Nicht gebunden',
+    tblRevTip:'Steht ein Bildschirm auf "Alle Tische", ist dieser Tisch bereits enthalten; Anhaken stellt diese Bildschirme auf "Ausgewählte Tische" und nimmt den Tisch auf (mit Rückfrage).',
+    tblRevConfirm:'{n} steht auf "Alle Tische". Auf "Ausgewählte {c} Tische" umstellen und diesen Tisch aufnehmen?',
+    tblRevSaved:'Gespeichert: Tisch-zu-Bildschirm-Umfang für {n}', tblClearConfirm:'{n} von "Ausgewählte {c}" auf "Alle Tische" zurücksetzen?',
+    tblCodeReq:'Tischnummer ist Pflicht', tblNameReq:'Name ist Pflicht', tblCodeDup:'Tischnummer existiert bereits (DUPLICATE_TABLE_CODE): {c}',
+    tblAtLeastOne:'Mindestens einen Tisch wählen',
+    toastTblNew:'Tisch {n} angelegt — Name / Bereich / Plätze ergänzen', toastTblSaved:'Tischstammdaten gespeichert (Nummer unveränderlich)',
+    tblDocOk:'Erfasst', tblDocAuto:'Zu ergänzen',
+    tblScopeSaved:'Gespeichert: Tischumfang für {n} (ConfigVersion → {v}; eine Umfangsänderung lädt den Bildschirm komplett neu)',
+    seatsN:'{n} Plätze', seatsUnknown:'Plätze offen',
+    /* Terminal: Tischumfang + Zusammenfassung */
+    tableScopeLbl:'Tischumfang (TableIds)',
+    tableScopeN:'{n} gewählt', tableScopeUnlimited:'Alle Tische', tableScopeGo:'Unter Tische einstellen',
+    tableScopeNote:'Leer = alle Tische; ein eingegrenzter Bildschirm zeigt keine Bestellungen ohne Tisch (Außer-Haus / Abholung).',
+    mergeTitle:'Zusammenfassung / Beilagen je Stufe',
+    mergeTopping:'Beilagen mit Hauptgericht anzeigen und zusammen abhaken',
+    mergeCustom:'Eigene Einstellung für diese Stufe', mergeInherit:'Gemeinsame Einstellung erben',
+    mergeStagesHint:'Reiter zeigen nur die auf diesem Bildschirm sichtbaren Stufen (VisibleStages); ohne eigene Einstellung werden die 7 gemeinsamen Werte schreibgeschützt angezeigt.',
+    toastMergeSaved:'Gespeichert: Beilagen-Schalter für {n} · {s} (mit der Terminalkonfiguration verteilt)',
+    mgDiffOrder:'Verschiedene Bestellungen zusammenfassen', mgDiffFlavor:'Verschiedene Zubereitungen zusammenfassen',
+    mgDineTake:'Vor Ort und Außer-Haus zusammenfassen', mgCombo:'Menüartikel und normale Gerichte zusammenfassen',
+    mgTimeout:'Überfällige Gerichte zusammenfassen', mgRush:'Eilgerichte zusammenfassen', mgHold:'Zurückgestellte Gerichte zusammenfassen',
+    /* Gerichtsregeln (B-09) */
+    dishTitle:'Gerichtsregeln',
+    dishSub:'Stufenpfad (<b>StagePath</b>) + dreistufige Zeit (Gericht → Kategorie → Haus). Wirkt nur auf neue Bestellungen; bereits angezeigte Gerichte behalten ihren Snapshot (07 §9.4).',
+    dishTabFlow:'Stufenpfad', dishTabTimeout:'Zeiten', dishCatNavAria:'Gerichtskategorien',
+    dishCount:'{n} Gerichte', dishSearchPh:'Gerichte suchen',
+    dishCatFlow:'Kategorie-Stufen', dishCatTimeout:'Kategorie-Zeit',
+    dishFlowNote:'Kategorie-Vorgaben wirken nur auf neue Bestellungen; laufende nutzen ihren StagePathSnapshot.',
+    dishInheritBadge:'Erbt Kategorie', dishCustomBadge:'Eigene', dishRecover:'Vererbung wiederherstellen',
+    dishFlowTip:'Mindestens eine Stufe behalten; Kategorien schreiben Workflow(Scope=Type), Einzelzeilen Workflow(Scope=Item).',
+    dishCatCustomHint:'{n} Gericht(e) dieser Kategorie haben eigene Stufen und behalten sie (Kategorieänderung löscht sie nicht).',
+    dishNoMatch:'Keine passenden Gerichte in dieser Kategorie',
+    dishTimeoutCustom:'Eigene', dishTimeoutFromCat:'Erbt Kategorie ({n})', dishTimeoutFromStore:'Haus-Standard ({n})',
+    dishTimeoutPh:'Erbt Kategorie ({n})', dishTimeoutCat:'Zeit (Minuten)',
+    dishTimeoutCatPh:'Leer = Haus-Standard ({n})',
+    dishTimeoutWarn:'Warnung {n} Min. (= Zeit × Haus-Anteil {r}%, änderbar unter Systemeinstellungen › Zeiten)',
+    dishTimeoutWarnNone:'Fällt bei Leer auf den Haus-Standard zurück (Warnanteil {r}%, abgeleitet schreibgeschützt)',
+    dishTimeoutCatNote:'Leer = nicht gesetzt (Haus-Standard); die Warnzeit wird abgeleitet und ist schreibgeschützt, das Modell hat keinen Anteil je Ebene.',
+    dishWarnShort:'Warnung {n} Min.', unitMin:'Min.',
+    dishTimeoutFoot:'Haus-Standard {n} Min. · Warnanteil {r}% (Rückverfolgung: Gericht → Kategorie → Haus)',
+    dishKeepStage:'Mindestens eine Stufe behalten', dishCatSaved:'Gespeichert: Kategorie-Stufen für {n}',
+    dishCatSavedKeep:'Gespeichert: Kategorie-Stufen für {n}; {c} Gericht(e) nutzen weiter eigene Stufen',
+    dishItemSaved:'Gespeichert: Stufen für {n} (eigene Einstellung)', dishRecovered:'{n} erbt wieder die Kategorie-Stufen',
+    dishTimeoutInvalid:'Die Zeit muss eine ganze Zahl zwischen 1 und 1440 Minuten sein', dishTimeoutSaved:'Gespeichert (nur neue Bestellungen, ConfigVersion unverändert)',
+    cfTitle:'Bitte bestätigen', cfCancel:'Abbrechen', cfOk:'Weiter'
   },
   ru:{
     brand:'KDS Администрирование', env:'Прототип · данные не сохраняются', themeLbl:'Тема', themeA:'A Ночь', themeB:'B День',
@@ -709,7 +988,76 @@ const L = {
     thNo:'#', thTable:'Стол', thDish:'Блюдо', thDone:'Готово / всего', thMark:'Итог', thTime:'Завершено в', thOp:'Оператор', thTerm:'Терминал',
     cpEmpty:'За этот рабочий день записей нет', pgInfo:'Стр. {a} / {b} · {n} записей (по высоте окна)',
     prevPage:'Назад', nextPage:'Вперёд', mkDone:'Завершено', mkCancel:'Возврат', mkClosed:'Очистка на след. день',
-    toastCsvAll:'CSV экспортирован (все записи, без учёта страниц)'
+    toastCsvAll:'CSV экспортирован (все записи, без учёта страниц)',
+    /* Столы (B-10) */
+    navTables:'Столы', navDishes:'Правила блюд',
+    tblTitle:'Столы',
+    tblSub:'Дозаполнение карточек столов и измерение «стол» в области показа экрана. Область хранится в <b>TerminalConfig.TableIds</b>: <b>пусто = все столы (весь зал)</b>, это противоположно пустой привязке станций (07 §9.2).',
+    tblAllAreas:'Все зоны', tblSearchPh:'Поиск кода / названия / зоны', tblNew:'+ Добавить стол',
+    thTableCode:'Код', thTableName:'Название', thArea:'Зона', thSeats:'Мест', thTblSort:'Порядок', thCover:'Экраны', thDoc:'Карточка',
+    tblNoScreenBar:'{n} стол(ов) не покрыты ни одним экраном (TABLE_NO_SCREEN) — их заказы не появятся нигде: {codes}',
+    tblAllCovered:'Все включённые столы покрыты экраном (TABLE_NO_SCREEN пройдена)', tblGoBind:'Привязать экран',
+    tblScopeTitle:'Область столов для экрана',
+    tblScopeHint:'Тот же выбор, что на рабочем экране; сохранение пишет TerminalConfig.TableIds',
+    tblScopeScreen:'Экран', tblScopeUnlimited:'Все столы', tblScopeLimited:'Выбранные столы',
+    tblScopeCount:'всего {n} · совпало {m} · выбрано {k}',
+    tblSelectFiltered:'Выбрать отфильтрованные', tblUnlimited:'Все столы', tblClearSel:'Очистить выбор',
+    tblScopeUnlimitedNow:'Сейчас все столы: включены все {n}. Чтобы отмечать по одному, переключитесь на «Выбранные столы».',
+    tblScopeWarn:'После привязки заказы без стола (на вынос / самовывоз) не будут показываться на этом экране.',
+    tblSelectAllWarn:'Выбраны все столы — это равно «Все столы»; лучше «Все столы», иначе новые столы останутся без экрана.',
+    tblScopeNoneWarn:'Нужно выбрать хотя бы один стол, иначе экран никогда не получит данные (сохранение блокируется).',
+    tblListTitle:'Список столов', tblListHint:'{n} строк (по фильтру)', tblEmpty:'Нет подходящих столов',
+    tblDrawerNew:'Добавить стол', tblDrawerEdit:'Правка стола · {n}',
+    tblCodeLbl:'Код (TableCode)', tblCodeNewNote:'Обязателен и уникален в зале; после сохранения не меняется (ключ сверки с POS).',
+    tblCodeLocked:'Ключ сверки с POS, после сохранения не меняется (08 §10.8.5).',
+    tblNameLbl:'Название', tblAreaLbl:'Зона',
+    tblStopped:'Для отключённого стола новые заказы не создаются; открытые заказы видны как обычно', tblStoppedOn:'В работе (принимает заказы)',
+    tblReverseTitle:'Экраны, показывающие этот стол (обратный вид)',
+    tblRevUnlimited:'Все столы', tblRevBound:'Привязан', tblRevNone:'Не привязан',
+    tblRevTip:'Если экран на «Все столы», этот стол уже включён; отметка переведёт такие экраны на «Выбранные столы» и добавит стол (сначала подтверждение).',
+    tblRevConfirm:'{n} сейчас «Все столы». Перевести на «Выбранные {c} столов» и добавить этот стол?',
+    tblRevSaved:'Сохранено: область «стол → экран» для {n}', tblClearConfirm:'Очистить {n} с «Выбранные {c}» обратно на «Все столы»?',
+    tblCodeReq:'Код стола обязателен', tblNameReq:'Название обязательно', tblCodeDup:'Код стола уже существует (DUPLICATE_TABLE_CODE): {c}',
+    tblAtLeastOne:'Выберите хотя бы один стол',
+    toastTblNew:'Стол {n} добавлен — заполните название / зону / места', toastTblSaved:'Карточка стола сохранена (код не меняется)',
+    tblDocOk:'Заполнено', tblDocAuto:'Нужно заполнить',
+    tblScopeSaved:'Сохранено: область столов для {n} (ConfigVersion → {v}; смена области перезагружает экран целиком)',
+    seatsN:'{n} мест', seatsUnknown:'Места не указаны',
+    /* Терминал: область столов + объединение */
+    tableScopeLbl:'Область столов (TableIds)',
+    tableScopeN:'выбрано {n}', tableScopeUnlimited:'Все столы', tableScopeGo:'Настроить в «Столы»',
+    tableScopeNote:'Пусто = все столы; экран с областью не показывает заказы без стола (на вынос / самовывоз).',
+    mergeTitle:'Объединение / гарниры по этапу',
+    mergeTopping:'Показывать гарниры с основным блюдом и закрывать вместе',
+    mergeCustom:'Своя настройка этапа', mergeInherit:'Наследовать общую настройку',
+    mergeStagesHint:'Вкладки только для этапов, видимых на экране (VisibleStages); при отключённой своей настройке 7 общих значений показаны только для чтения.',
+    toastMergeSaved:'Сохранено: переключатель гарниров для {n} · {s} (уйдёт с конфигурацией терминала)',
+    mgDiffOrder:'Объединять разные заказы', mgDiffFlavor:'Объединять разные способы', mgDineTake:'Объединять в зале и на вынос',
+    mgCombo:'Объединять позиции сетов и обычные блюда', mgTimeout:'Объединять просроченные блюда', mgRush:'Объединять срочные блюда', mgHold:'Объединять отложенные блюда',
+    /* Правила блюд (B-09) */
+    dishTitle:'Правила блюд',
+    dishSub:'Маршрут этапов (<b>StagePath</b>) + три уровня таймаута (блюдо → категория → зал). Влияет только на новые заказы; блюда на экране идут по снимку заказа (07 §9.4).',
+    dishTabFlow:'Маршрут этапов', dishTabTimeout:'Таймауты', dishCatNavAria:'Категории блюд',
+    dishCount:'{n} блюд', dishSearchPh:'Поиск блюд',
+    dishCatFlow:'этапы категории', dishCatTimeout:'время категории',
+    dishFlowNote:'Значения категории влияют только на новые заказы; текущие идут по StagePathSnapshot.',
+    dishInheritBadge:'Как в категории', dishCustomBadge:'Своя', dishRecover:'Вернуть наследование',
+    dishFlowTip:'Нужен хотя бы один этап; категория пишет Workflow(Scope=Type), отдельная строка — Workflow(Scope=Item).',
+    dishCatCustomHint:'{n} блюд(а) в категории имеют свои этапы и продолжают работать по ним (смена категории их не очищает).',
+    dishNoMatch:'В этой категории нет подходящих блюд',
+    dishTimeoutCustom:'Своё', dishTimeoutFromCat:'Как в категории ({n})', dishTimeoutFromStore:'По залу ({n})',
+    dishTimeoutPh:'Как в категории ({n})', dishTimeoutCat:'Таймаут (минуты)',
+    dishTimeoutCatPh:'Пусто = значение зала ({n})',
+    dishTimeoutWarn:'Предупреждение {n} мин (= таймаут × доля зала {r}%, меняется в «Настройки системы › Таймауты»)',
+    dishTimeoutWarnNone:'При пустом значении берётся значение зала (доля {r}%, вычисляется только для чтения)',
+    dishTimeoutCatNote:'Пусто = не задано (значение зала); время предупреждения вычисляется, доли на уровень в модели нет.',
+    dishWarnShort:'Предупр. {n} мин', unitMin:'мин',
+    dishTimeoutFoot:'По залу {n} мин · доля предупреждения {r}% (трассировка: блюдо → категория → зал)',
+    dishKeepStage:'Нужен хотя бы один этап', dishCatSaved:'Сохранено: этапы категории {n}',
+    dishCatSavedKeep:'Сохранено: этапы категории {n}; {c} блюд(а) остаются со своими этапами',
+    dishItemSaved:'Сохранено: этапы {n} (своя настройка)', dishRecovered:'{n} снова наследует этапы категории',
+    dishTimeoutInvalid:'Таймаут должен быть целым числом от 1 до 1440 минут', dishTimeoutSaved:'Сохранено (только новые заказы, ConfigVersion не меняется)',
+    cfTitle:'Подтвердите', cfCancel:'Отмена', cfOk:'Продолжить'
   },
   ar:{
     brand:'إدارة KDS', env:'نموذج أولي · البيانات غير محفوظة', themeLbl:'السمة', themeA:'A ليلي', themeB:'B نهاري',
@@ -840,7 +1188,76 @@ const L = {
     thNo:'#', thTable:'الطاولة', thDish:'الطبق', thDone:'مكتمل / الإجمالي', thMark:'الحالة النهائية', thTime:'وقت الإكمال', thOp:'المشغّل', thTerm:'الطرفية',
     cpEmpty:'لا سجلات مطابقة في يوم العمل هذا', pgInfo:'صفحة {a} / {b} · {n} سجلًا لكل صفحة (حسب ارتفاع النافذة)',
     prevPage:'السابق', nextPage:'التالي', mkDone:'مكتمل', mkCancel:'مرتجع', mkClosed:'تنظيف عابر للأيام',
-    toastCsvAll:'تم تصدير CSV (كل السجلات دون حد الصفحات)'
+    toastCsvAll:'تم تصدير CSV (كل السجلات دون حد الصفحات)',
+    /* إدارة الطاولات (B-10) */
+    navTables:'الطاولات', navDishes:'قواعد الأطباق',
+    tblTitle:'الطاولات',
+    tblSub:'استكمال بيانات الطاولات وبُعد «الطاولة» في نطاق عرض الشاشة. النطاق محفوظ في <b>TerminalConfig.TableIds</b>: <b>فارغ = كل الطاولات (المتجر كله)</b>، وهو عكس معنى ربط المحطات الفارغ (07 §9.2).',
+    tblAllAreas:'كل المناطق', tblSearchPh:'بحث بالرمز / الاسم / المنطقة', tblNew:'+ إضافة طاولة',
+    thTableCode:'الرمز', thTableName:'الاسم', thArea:'المنطقة', thSeats:'المقاعد', thTblSort:'الترتيب', thCover:'الشاشات', thDoc:'البيانات',
+    tblNoScreenBar:'{n} طاولة لا يغطيها أي شاشة (TABLE_NO_SCREEN) — طلباتها لن تظهر في أي مكان: {codes}',
+    tblAllCovered:'كل الطاولات المفعّلة مغطاة بشاشة (TABLE_NO_SCREEN ناجح)', tblGoBind:'ربط شاشة',
+    tblScopeTitle:'نطاق الطاولات لكل شاشة',
+    tblScopeHint:'نفس أداة الاختيار في شاشة العمل؛ الحفظ يكتب TerminalConfig.TableIds',
+    tblScopeScreen:'الشاشة', tblScopeUnlimited:'كل الطاولات', tblScopeLimited:'طاولات محددة',
+    tblScopeCount:'الإجمالي {n} · المطابق {m} · المحدد {k}',
+    tblSelectFiltered:'تحديد المطابق', tblUnlimited:'كل الطاولات', tblClearSel:'إفراغ التحديد',
+    tblScopeUnlimitedNow:'حاليًا كل الطاولات: الطاولات الـ{n} كلها مشمولة. انتقل إلى «طاولات محددة» للتحديد فرديًا.',
+    tblScopeWarn:'بعد ربط الطاولات لن تظهر الطلبات بلا طاولة (توصيل / استلام) على هذه الشاشة.',
+    tblSelectAllWarn:'تم تحديد كل الطاولات، وهذا يعادل «كل الطاولات»؛ الأفضل «كل الطاولات» حتى لا تفوتك الطاولات الجديدة.',
+    tblScopeNoneWarn:'يجب تحديد طاولة واحدة على الأقل وإلا لن تحصل الشاشة على بيانات (الحفظ محجوب).',
+    tblListTitle:'قائمة الطاولات', tblListHint:'{n} صفًا (بعد التصفية)', tblEmpty:'لا توجد طاولات مطابقة',
+    tblDrawerNew:'إضافة طاولة', tblDrawerEdit:'تعديل طاولة · {n}',
+    tblCodeLbl:'الرمز (TableCode)', tblCodeNewNote:'مطلوب وفريد داخل المتجر؛ لا يتغير بعد الحفظ (مفتاح المطابقة مع POS).',
+    tblCodeLocked:'مفتاح المطابقة مع POS، لا يتغير بعد الحفظ (08 §10.8.5).',
+    tblNameLbl:'الاسم', tblAreaLbl:'المنطقة',
+    tblStopped:'الطاولة الموقوفة لا تُنشئ طلبات جديدة، والطلبات المفتوحة تبقى ظاهرة', tblStoppedOn:'في الخدمة (تقبل الطلبات)',
+    tblReverseTitle:'الشاشات التي تعرض هذه الطاولة (عرض معاكس)',
+    tblRevUnlimited:'كل الطاولات', tblRevBound:'مربوطة', tblRevNone:'غير مربوطة',
+    tblRevTip:'إذا كانت الشاشة على «كل الطاولات» فهذه الطاولة مشمولة؛ التحديد يحوّل تلك الشاشات إلى «طاولات محددة» ويضيف الطاولة (بعد تأكيد).',
+    tblRevConfirm:'{n} حاليًا «كل الطاولات». التحويل إلى «{c} طاولات محددة» وإضافة هذه الطاولة؟',
+    tblRevSaved:'تم الحفظ: نطاق «الطاولة ← الشاشة» لـ{n}', tblClearConfirm:'إفراغ {n} من «{c} محددة» إلى «كل الطاولات»؟',
+    tblCodeReq:'رمز الطاولة مطلوب', tblNameReq:'الاسم مطلوب', tblCodeDup:'رمز الطاولة موجود (DUPLICATE_TABLE_CODE): {c}',
+    tblAtLeastOne:'حدد طاولة واحدة على الأقل',
+    toastTblNew:'أُضيفت الطاولة {n} — أكمل الاسم / المنطقة / المقاعد', toastTblSaved:'تم حفظ بيانات الطاولة (الرمز لا يتغير)',
+    tblDocOk:'مكتملة', tblDocAuto:'تحتاج استكمال',
+    tblScopeSaved:'تم الحفظ: نطاق الطاولات لـ{n} (ConfigVersion → {v}؛ تغيير النطاق يعيد تحميل الشاشة كاملة)',
+    seatsN:'{n} مقاعد', seatsUnknown:'المقاعد غير محددة',
+    /* الطرفية: نطاق الطاولات + الدمج */
+    tableScopeLbl:'نطاق الطاولات (TableIds)',
+    tableScopeN:'محددة {n}', tableScopeUnlimited:'كل الطاولات', tableScopeGo:'اضبطها في «الطاولات»',
+    tableScopeNote:'فارغ = كل الطاولات؛ الشاشة المحددة لا تعرض الطلبات بلا طاولة (توصيل / استلام).',
+    mergeTitle:'الدمج / الأطباق الجانبية لكل مرحلة',
+    mergeTopping:'عرض الأطباق الجانبية مع الطبق الرئيسي والإنهاء معًا',
+    mergeCustom:'إعداد خاص لهذه المرحلة', mergeInherit:'وراثة الإعداد الموحد',
+    mergeStagesHint:'التبويبات تعرض فقط المراحل الظاهرة على هذه الشاشة (VisibleStages)؛ عند إيقاف الإعداد الخاص تُعرض القيم السبع الموحدة للقراءة فقط.',
+    toastMergeSaved:'تم الحفظ: مفتاح الأطباق الجانبية لـ{n} · {s} (يُبثّ مع إعداد الطرفية)',
+    mgDiffOrder:'دمج الطلبات المختلفة', mgDiffFlavor:'دمج طرق التحضير المختلفة', mgDineTake:'دمج الصالة والتوصيل',
+    mgCombo:'دمج أصناف الوجبات والأطباق العادية', mgTimeout:'دمج الأطباق المتأخرة', mgRush:'دمج أطباق الاستعجال', mgHold:'دمج الأطباق المعلّقة',
+    /* قواعد الأطباق (B-09) */
+    dishTitle:'قواعد الأطباق',
+    dishSub:'مسار المراحل (<b>StagePath</b>) + المهلة بثلاثة مستويات (طبق ← صنف ← متجر). يؤثر على الطلبات الجديدة فقط؛ الأطباق المعروضة تبقى على لقطة الطلب (07 §9.4).',
+    dishTabFlow:'مسار المراحل', dishTabTimeout:'المهلات', dishCatNavAria:'أصناف الأطباق',
+    dishCount:'{n} طبقًا', dishSearchPh:'بحث عن طبق',
+    dishCatFlow:'مراحل الصنف', dishCatTimeout:'زمن الصنف',
+    dishFlowNote:'قيم الصنف تؤثر على الطلبات الجديدة فقط؛ الجارية تتبع StagePathSnapshot.',
+    dishInheritBadge:'يورث الصنف', dishCustomBadge:'خاص', dishRecover:'استعادة الوراثة',
+    dishFlowTip:'يجب إبقاء مرحلة واحدة على الأقل؛ الصنف يكتب Workflow(Scope=Type) والصف المفرد Workflow(Scope=Item).',
+    dishCatCustomHint:'{n} طبقًا في هذا الصنف له مراحل خاصة ويستمر بها (تغيير الصنف لا يمسحها).',
+    dishNoMatch:'لا أطباق مطابقة في هذا الصنف',
+    dishTimeoutCustom:'خاص', dishTimeoutFromCat:'يورث الصنف ({n})', dishTimeoutFromStore:'افتراضي المتجر ({n})',
+    dishTimeoutPh:'يورث الصنف ({n})', dishTimeoutCat:'المهلة (دقائق)',
+    dishTimeoutCatPh:'فارغ = افتراضي المتجر ({n})',
+    dishTimeoutWarn:'تنبيه {n} دقيقة (= المهلة × نسبة المتجر {r}%، تُعدّل في «إعدادات النظام › المهلات»)',
+    dishTimeoutWarnNone:'يرجع إلى افتراضي المتجر عند الفراغ (نسبة التنبيه {r}%، محسوبة للقراءة فقط)',
+    dishTimeoutCatNote:'فارغ = غير محدد (افتراضي المتجر)؛ وقت التنبيه محسوب للقراءة فقط، ولا توجد نسبة لكل مستوى في النموذج.',
+    dishWarnShort:'تنبيه {n} دقيقة', unitMin:'دقيقة',
+    dishTimeoutFoot:'افتراضي المتجر {n} دقيقة · نسبة التنبيه {r}% (تتبّع: طبق ← صنف ← متجر)',
+    dishKeepStage:'أبقِ مرحلة واحدة على الأقل', dishCatSaved:'تم الحفظ: مراحل الصنف {n}',
+    dishCatSavedKeep:'تم الحفظ: مراحل الصنف {n}؛ و{c} طبقًا لا يزال بمراحله الخاصة',
+    dishItemSaved:'تم الحفظ: مراحل {n} (تجاوز خاص)', dishRecovered:'{n} عاد ليورث مراحل الصنف',
+    dishTimeoutInvalid:'يجب أن تكون المهلة عددًا صحيحًا بين 1 و1440 دقيقة', dishTimeoutSaved:'تم الحفظ (للطلبات الجديدة فقط، دون تغيير ConfigVersion)',
+    cfTitle:'يرجى التأكيد', cfCancel:'إلغاء', cfOk:'متابعة'
   },
   /* <<LANG-END>> */
 };
@@ -857,7 +1274,13 @@ const D = {
     '店长':'店长','李经理':'李经理','老板':'老板','张师傅':'张师傅','王师傅':'王师傅','刘师傅':'刘师傅','李师傅':'李师傅',
     '思乐餐厅朝阳店':'思乐餐厅朝阳店','本地':'本地',
     '今天 09:12':'今天 09:12','昨天 18:20':'昨天 18:20','今天 06:01':'今天 06:01','今天 06:02':'今天 06:02',
-    '客人不要了':'客人不要了','沽清':'沽清','跨日清理':'跨日清理','客人退菜':'客人退菜'
+    '客人不要了':'客人不要了','沽清':'沽清','跨日清理':'跨日清理','客人退菜':'客人退菜',
+    /* 桌台 / 区域（v7.9 演示数据） */
+    '一楼大厅':'一楼大厅','二楼包间':'二楼包间','露台':'露台',
+    'A 区 1 号桌':'A 区 1 号桌','A 区 2 号桌':'A 区 2 号桌','A 区 3 号桌':'A 区 3 号桌',
+    'A 区 4 号桌':'A 区 4 号桌','A 区 5 号桌':'A 区 5 号桌','A 区 6 号桌':'A 区 6 号桌',
+    '包间 1':'包间 1','包间 2':'包间 2','包间 3':'包间 3','包间 4':'包间 4',
+    '露台 1':'露台 1','露台 2':'露台 2'
   },
   en:{
     '热菜':'Hot dishes','凉菜':'Cold dishes','汤品':'Soups','饮品':'Drinks','小食':'Snacks',
@@ -873,7 +1296,12 @@ const D = {
     '刘师傅':'Chef Liu','李师傅':'Chef Li',
     '思乐餐厅朝阳店':'Sile Restaurant · Chaoyang','本地':'Local',
     '今天 09:12':'Today 09:12','昨天 18:20':'Yesterday 18:20','今天 06:01':'Today 06:01','今天 06:02':'Today 06:02',
-    '客人不要了':'Guest cancelled','沽清':'Sold out','跨日清理':'Cross-day cleanup','客人退菜':'Guest return'
+    '客人不要了':'Guest cancelled','沽清':'Sold out','跨日清理':'Cross-day cleanup','客人退菜':'Guest return',
+    '一楼大厅':'Ground floor hall','二楼包间':'Private rooms (2F)','露台':'Terrace',
+    'A 区 1 号桌':'Table A1','A 区 2 号桌':'Table A2','A 区 3 号桌':'Table A3',
+    'A 区 4 号桌':'Table A4','A 区 5 号桌':'Table A5','A 区 6 号桌':'Table A6',
+    '包间 1':'Private room 1','包间 2':'Private room 2','包间 3':'Private room 3','包间 4':'Private room 4',
+    '露台 1':'Terrace 1','露台 2':'Terrace 2'
   },
   yue:{
     '热菜':'熱菜','凉菜':'涼菜','汤品':'湯品','饮品':'飲品','小食':'小食',
@@ -887,7 +1315,12 @@ const D = {
     '店长':'店長','李经理':'李經理','老板':'老闆','张师傅':'張師傅','王师傅':'王師傅','刘师傅':'劉師傅','李师傅':'李師傅',
     '思乐餐厅朝阳店':'思樂餐廳朝陽店','本地':'本地',
     '今天 09:12':'今日 09:12','昨天 18:20':'昨日 18:20','今天 06:01':'今日 06:01','今天 06:02':'今日 06:02',
-    '客人不要了':'客人唔要','沽清':'沽清','跨日清理':'跨日清理','客人退菜':'客人退菜'
+    '客人不要了':'客人唔要','沽清':'沽清','跨日清理':'跨日清理','客人退菜':'客人退菜',
+    '一楼大厅':'一樓大堂','二楼包间':'二樓包廂','露台':'露台',
+    'A 区 1 号桌':'A 區 1 號檯','A 区 2 号桌':'A 區 2 號檯','A 区 3 号桌':'A 區 3 號檯',
+    'A 区 4 号桌':'A 區 4 號檯','A 区 5 号桌':'A 區 5 號檯','A 区 6 号桌':'A 區 6 號檯',
+    '包间 1':'包廂 1','包间 2':'包廂 2','包间 3':'包廂 3','包间 4':'包廂 4',
+    '露台 1':'露台 1','露台 2':'露台 2'
   },
   de:{
     '热菜':'Warme Gerichte','凉菜':'Kalte Gerichte','汤品':'Suppen','饮品':'Getränke','小食':'Snacks',
@@ -903,7 +1336,12 @@ const D = {
     '刘师傅':'Koch Liu','李师傅':'Koch Li',
     '思乐餐厅朝阳店':'Sile Restaurant · Chaoyang','本地':'Lokal',
     '今天 09:12':'Heute 09:12','昨天 18:20':'Gestern 18:20','今天 06:01':'Heute 06:01','今天 06:02':'Heute 06:02',
-    '客人不要了':'Gast storniert','沽清':'Ausverkauft','跨日清理':'Tagesübergreifend bereinigt','客人退菜':'Gast retourniert'
+    '客人不要了':'Gast storniert','沽清':'Ausverkauft','跨日清理':'Tagesübergreifend bereinigt','客人退菜':'Gast retourniert',
+    '一楼大厅':'Saal Erdgeschoss','二楼包间':'Separees 1. OG','露台':'Terrasse',
+    'A 区 1 号桌':'Tisch A1','A 区 2 号桌':'Tisch A2','A 区 3 号桌':'Tisch A3',
+    'A 区 4 号桌':'Tisch A4','A 区 5 号桌':'Tisch A5','A 区 6 号桌':'Tisch A6',
+    '包间 1':'Separee 1','包间 2':'Separee 2','包间 3':'Separee 3','包间 4':'Separee 4',
+    '露台 1':'Terrasse 1','露台 2':'Terrasse 2'
   },
   ru:{
     '热菜':'Горячие блюда','凉菜':'Холодные блюда','汤品':'Супы','饮品':'Напитки','小食':'Закуски',
@@ -919,7 +1357,12 @@ const D = {
     '刘师傅':'Шеф Лю','李师傅':'Шеф Ли',
     '思乐餐厅朝阳店':'Ресторан Sile · Чаоян','本地':'Локально',
     '今天 09:12':'Сегодня 09:12','昨天 18:20':'Вчера 18:20','今天 06:01':'Сегодня 06:01','今天 06:02':'Сегодня 06:02',
-    '客人不要了':'Гость отменил','沽清':'Нет в наличии','跨日清理':'Очистка на след. день','客人退菜':'Возврат гостя'
+    '客人不要了':'Гость отменил','沽清':'Нет в наличии','跨日清理':'Очистка на след. день','客人退菜':'Возврат гостя',
+    '一楼大厅':'Зал 1-го этажа','二楼包间':'Кабинеты 2-го этажа','露台':'Терраса',
+    'A 区 1 号桌':'Стол A1','A 区 2 号桌':'Стол A2','A 区 3 号桌':'Стол A3',
+    'A 区 4 号桌':'Стол A4','A 区 5 号桌':'Стол A5','A 区 6 号桌':'Стол A6',
+    '包间 1':'Кабинет 1','包间 2':'Кабинет 2','包间 3':'Кабинет 3','包间 4':'Кабинет 4',
+    '露台 1':'Терраса 1','露台 2':'Терраса 2'
   },
   ar:{
     '热菜':'أطباق ساخنة','凉菜':'أطباق باردة','汤品':'شوربات','饮品':'مشروبات','小食':'وجبات خفيفة',
@@ -935,7 +1378,12 @@ const D = {
     '刘师傅':'الشيف ليو','李师傅':'الشيف لي',
     '思乐餐厅朝阳店':'مطعم سايل · تشاويانغ','本地':'محلي',
     '今天 09:12':'اليوم 09:12','昨天 18:20':'أمس 18:20','今天 06:01':'اليوم 06:01','今天 06:02':'اليوم 06:02',
-    '客人不要了':'ألغى الضيف','沽清':'نفد','跨日清理':'تنظيف عابر للأيام','客人退菜':'إرجاع الضيف'
+    '客人不要了':'ألغى الضيف','沽清':'نفد','跨日清理':'تنظيف عابر للأيام','客人退菜':'إرجاع الضيف',
+    '一楼大厅':'صالة الطابق الأرضي','二楼包间':'غرف الطابق الثاني','露台':'الشرفة',
+    'A 区 1 号桌':'طاولة A1','A 区 2 号桌':'طاولة A2','A 区 3 号桌':'طاولة A3',
+    'A 区 4 号桌':'طاولة A4','A 区 5 号桌':'طاولة A5','A 区 6 号桌':'طاولة A6',
+    '包间 1':'غرفة 1','包间 2':'غرفة 2','包间 3':'غرفة 3','包间 4':'غرفة 4',
+    '露台 1':'شرفة 1','露台 2':'شرفة 2'
   },
   /* <<DEMO-END>> */
 };
@@ -979,20 +1427,29 @@ function saveLang(){
 }
 
 const DATA = {
-  store:{ code:'S001', name:'思乐餐厅朝阳店', biz:'full', dayStart:6, timeout:1200 },
-  types:[ {id:'t1',name:'热菜'}, {id:'t2',name:'凉菜'}, {id:'t3',name:'汤品'},
-          {id:'t4',name:'饮品'}, {id:'t5',name:'小食'} ],
+  /* 门店默认超时 1200 秒 = 20 分钟（超时三级里的第③级）；
+     WarnRatio 是**单一比例**、无 per-scope 列，预警时间只读派生（04 §3.11.7 未决 2） */
+  store:{ code:'S001', name:'思乐餐厅朝阳店', biz:'full', dayStart:6, timeout:1200, warnRatio:.4 },
+  /* 品类：stages = DishType.DefaultStagePath（类别默认工序，写入 Workflow(Scope=Type)）；
+     timeout = DefaultTotalTimeoutSeconds 的分钟值（超时第②级，null = 未设置回退门店默认） */
+  types:[ {id:'t1',name:'热菜', stages:['Prep','Cook','Expo'], timeout:20},
+          {id:'t2',name:'凉菜', stages:['Prep','Cook','Expo'], timeout:10},
+          {id:'t3',name:'汤品', stages:['Prep','Cook','Expo'], timeout:15},
+          {id:'t4',name:'饮品', stages:['Cook','Expo'],         timeout:5},
+          {id:'t5',name:'小食', stages:['Expo'],                timeout:3} ],
+  /* 品项：stages = **有效**工序路径（路由矩阵/自检都用它，保持既有口径）；
+     stagesCustom = 是否有单品覆盖（Workflow(Scope=Item)）；timeout = 单品超时分钟，null = 继承类别 */
   items:[
-    {id:'i1', name:'宫保鸡丁',  type:'t1', stages:['Prep','Cook','Expo']},
-    {id:'i2', name:'水煮鱼',    type:'t1', stages:['Prep','Cook','Expo']},
-    {id:'i3', name:'干锅花菜',  type:'t1', stages:['Prep','Cook','Expo']},
-    {id:'i4', name:'拍黄瓜',    type:'t2', stages:['Prep','Cook','Expo']},
-    {id:'i5', name:'凉拌木耳',  type:'t2', stages:['Prep','Cook','Expo']},
-    {id:'i6', name:'蒜泥白肉',  type:'t2', stages:['Prep','Expo']},
-    {id:'i7', name:'例汤',      type:'t3', stages:['Prep','Cook','Expo']},
-    {id:'i8', name:'可乐',      type:'t4', stages:['Cook','Expo']},
-    {id:'i9', name:'鲜榨橙汁',  type:'t4', stages:['Cook','Expo']},
-    {id:'i10',name:'预包装小食',type:'t5', stages:['Expo']}
+    {id:'i1', name:'宫保鸡丁',  type:'t1', stages:['Prep','Cook','Expo'], stagesCustom:false, timeout:null},
+    {id:'i2', name:'水煮鱼',    type:'t1', stages:['Prep','Cook','Expo'], stagesCustom:false, timeout:25},
+    {id:'i3', name:'干锅花菜',  type:'t1', stages:['Prep','Cook','Expo'], stagesCustom:false, timeout:null},
+    {id:'i4', name:'拍黄瓜',    type:'t2', stages:['Prep','Cook','Expo'], stagesCustom:false, timeout:null},
+    {id:'i5', name:'凉拌木耳',  type:'t2', stages:['Prep','Cook','Expo'], stagesCustom:false, timeout:null},
+    {id:'i6', name:'蒜泥白肉',  type:'t2', stages:['Prep','Expo'],        stagesCustom:true,  timeout:null},
+    {id:'i7', name:'例汤',      type:'t3', stages:['Prep','Cook','Expo'], stagesCustom:false, timeout:null},
+    {id:'i8', name:'可乐',      type:'t4', stages:['Cook','Expo'],        stagesCustom:false, timeout:null},
+    {id:'i9', name:'鲜榨橙汁',  type:'t4', stages:['Cook','Expo'],        stagesCustom:false, timeout:null},
+    {id:'i10',name:'预包装小食',type:'t5', stages:['Expo'],               stagesCustom:false, timeout:null}
   ],
   /* 档口：只有「显示哪些品项」——反选三字段（D1 口径：类型命中且不在黑名单，或类型未命中但在白名单）。
      v7.7：档口已无角色/Role，角色是屏的属性（决定屏看哪个工序），档口与阶段解耦 */
@@ -1014,36 +1471,69 @@ const DATA = {
      includeTypes:[], excludeItems:[], includeItems:['i5']}
   ],
   /* 终端：一块屏一条记录。DeviceKey 由 Master 分配（PRD 06 §5.1.2）。
-     v7.7：显示偏好（行列 / 字号 / 主题）不再存在 Master，改由终端本地配置 */
+     v7.7：显示偏好（行列 / 字号 / 主题）不再存在 Master，改由终端本地配置
+     v7.9：tableIds = 屏显示范围第③维「桌台范围」（空 = 不限桌台/全店，与 StationIds 空语义相反）；
+           merge = 每工序合菜/配菜设置（Merge_Topping_* + MergeRuleByStageJson） */
   terminals:[
     {id:'T1', code:'TERM-001', name:'切配屏1', type:'Station', role:'Prep',
      stations:['s1'], stages:['Prep'], operate:true, enabled:true, deviceKey:'DK-7F3A2C-9B14',
-     account:'term-001', pin:'✓ 已设', cfgVer:7, online:true},
+     account:'term-001', pin:'✓ 已设', cfgVer:7, online:true,
+     tableIds:[]},
     {id:'T2', code:'TERM-002', name:'制作屏1', type:'Station', role:'Cook',
      stations:['s2','s3'], stages:['Cook'], operate:true, enabled:true, deviceKey:'DK-2B81E4-77C0',
-     account:'term-002', pin:'', cfgVer:12, online:true},
+     account:'term-002', pin:'', cfgVer:12, online:true,
+     tableIds:['tbA01','tbA02','tbA03','tbA04','tbB01','tbB02']},
     {id:'T3', code:'TERM-003', name:'传菜屏1', type:'Station', role:'Expo',
      stations:['s5'], stages:['Expo'], operate:true, enabled:true, deviceKey:'DK-9C44A1-3E26',
-     account:'term-003', pin:'✓ 已设', cfgVer:5, online:true},
+     account:'term-003', pin:'✓ 已设', cfgVer:5, online:true,
+     tableIds:['tbA01','tbA02','tbA03','tbA04','tbA05','tbA06','tbB01','tbB02','tbB03','tbB04']},
     {id:'T4', code:'TERM-004', name:'吧台屏',  type:'Station', role:'Cook',
      stations:['s6'], stages:['Cook','Expo'], operate:true, enabled:true, deviceKey:'DK-51D3B8-0F62',
-     account:'term-004', pin:'✓ 已设', cfgVer:3, online:false},
+     account:'term-004', pin:'✓ 已设', cfgVer:3, online:false,
+     tableIds:['tbC01','tbC02']},
     {id:'T5', code:'TERM-009', name:'大厅综合屏', type:'Composite', role:'',
      stations:['s1','s2','s3','s4','s5','s6','s7'], stages:['Prep','Cook','Expo'], operate:false, enabled:true,
-     deviceKey:'DK-EE70C5-11A9', account:'', pin:'', cfgVer:9, online:true},
+     deviceKey:'DK-EE70C5-11A9', account:'', pin:'', cfgVer:9, online:true,
+     tableIds:['tbA01','tbA02','tbA03','tbA04','tbA05','tbA06'],
+     /* 演示「本工序单独设置」：传菜工序覆盖为「超时菜不合并」（MergeRuleByStageJson.Expo） */
+     merge:{ Prep:{topping:false, custom:false, rules:{diffOrder:true, diffFlavor:true, dineTake:true, combo:true, timeout:true, rush:true, hold:true}},
+             Cook:{topping:false, custom:false, rules:{diffOrder:true, diffFlavor:true, dineTake:true, combo:true, timeout:true, rush:true, hold:true}},
+             Expo:{topping:true,  custom:true,  rules:{diffOrder:true, diffFlavor:true, dineTake:true, combo:true, timeout:false, rush:true, hold:true}} }},
     /* 停用屏仍绑着档口，且该档口没有别的屏 → SCREEN_DISABLED_BUT_BOUND + STATION_NO_SCREEN */
     {id:'T6', code:'TERM-005', name:'凉菜备用屏', type:'Station', role:'Cook',
      stations:['s4'], stages:['Cook'], operate:true, enabled:false, deviceKey:'DK-3A9F27-6D18',
-     account:'', pin:'', cfgVer:2, online:false},
+     account:'', pin:'', cfgVer:2, online:false,
+     tableIds:['tbB03']},
     /* 非综合屏却没绑档口 → SCREEN_NO_STATION */
     {id:'T7', code:'TERM-006', name:'备用屏', type:'Station', role:'Prep',
      stations:[], stages:['Prep'], operate:true, enabled:true, deviceKey:'',
-     account:'', pin:'', cfgVer:1, online:false},
+     account:'', pin:'', cfgVer:1, online:false,
+     tableIds:[]},
     /* 切配屏绑了制作档口：v7.7 起合法（角色只决定看哪个工序，档口无角色可对不上），
        此处演示「同一档口被不同工序的屏绑定」 */
     {id:'T8', code:'TERM-007', name:'误配屏', type:'Station', role:'Prep',
      stations:['s2'], stages:['Prep'], operate:false, enabled:true, deviceKey:'DK-0D62FB-58E3',
-     account:'term-007', pin:'', cfgVer:1, online:false}
+     account:'term-007', pin:'', cfgVer:1, online:false,
+     tableIds:[]}
+  ],
+  /* 桌台：DiningTable（POS 同步 + 管理端补录）。TableCode 是 POS 对齐键、保存后不可改；
+     isAuto = IsAutoCreated=1（适配层自动建、资料待补录，PRD 04 §3.11.3）。
+     演示三个区域，picker 按 AreaName 分组（04 §3.11.1 差异②）。 */
+  tables:[
+    {id:'tbA01', code:'A01', name:'A 区 1 号桌', area:'一楼大厅', seats:4, sort:10, enabled:true,  isAuto:false},
+    {id:'tbA02', code:'A02', name:'A 区 2 号桌', area:'一楼大厅', seats:4, sort:20, enabled:true,  isAuto:false},
+    {id:'tbA03', code:'A03', name:'A 区 3 号桌', area:'一楼大厅', seats:4, sort:30, enabled:true,  isAuto:false},
+    {id:'tbA04', code:'A04', name:'A 区 4 号桌', area:'一楼大厅', seats:6, sort:40, enabled:true,  isAuto:false},
+    {id:'tbA05', code:'A05', name:'A 区 5 号桌', area:'一楼大厅', seats:4, sort:50, enabled:true,  isAuto:false},
+    {id:'tbA06', code:'A06', name:'A 区 6 号桌', area:'一楼大厅', seats:4, sort:60, enabled:true,  isAuto:false},
+    {id:'tbB01', code:'B01', name:'包间 1',      area:'二楼包间', seats:10, sort:70, enabled:true, isAuto:false},
+    {id:'tbB02', code:'B02', name:'包间 2',      area:'二楼包间', seats:12, sort:80, enabled:true, isAuto:false},
+    {id:'tbB03', code:'B03', name:'包间 3',      area:'二楼包间', seats:8,  sort:90, enabled:true, isAuto:false},
+    /* 自动创建、资料待补录（AUTO_CREATED_TABLE） */
+    {id:'tbB04', code:'B04', name:'包间 4',      area:'二楼包间', seats:0,  sort:100, enabled:true, isAuto:true},
+    {id:'tbC01', code:'C01', name:'露台 1',      area:'露台',     seats:2,  sort:110, enabled:true, isAuto:false},
+    /* 停用桌台：仍在部分屏范围内不影响（已有单照常显示，边界用例 4） */
+    {id:'tbC02', code:'C02', name:'露台 2',      area:'露台',     seats:2,  sort:120, enabled:false, isAuto:true}
   ],
   accounts:[
     {id:'a1', user:'admin',    disp:'店长',   type:'Admin',    role:'Owner',   source:'本地', enabled:true, last:'今天 09:12', override:false},
@@ -1053,7 +1543,6 @@ const DATA = {
     {id:'a5', user:'zhang01',  disp:'张师傅', type:'Operator', role:'Operator',source:'POS',  enabled:true, last:'今天 06:02', override:true},
     {id:'a6', user:'wang02',   disp:'王师傅', type:'Operator', role:'Operator',source:'POS',  enabled:false,last:'10-12 11:30', override:false}
   ],
-  autoCreatedTables: 3,
   completed:[
     {no:'A05', dish:'宫保鸡丁', qty:2, done:2, mark:'Done',      time:'18:02:11', op:'张师傅', term:'TERM-001'},
     {no:'A05', dish:'米饭',     qty:2, done:2, mark:'Done',      time:'18:02:40', op:'张师傅', term:'TERM-001'},
@@ -1088,6 +1577,40 @@ const DATA = {
   ]
 };
 
+/* ---------- v7.9 默认值：每工序合菜/配菜 + 桌台范围（06 §5.1.3 / 04 §3.11.1） ----------
+   7 项合并条件 = TerminalConfig.Merge_*（表级统一值）；「本工序单独设置」关 = 继承这 7 项
+   （MergeRuleByStageJson 空）。配菜开关默认：待切配/待制作 = 分开、待传菜 = 合并（04 §3.8）。
+   注意：原型里的「赠菜与普通菜合并」没有对应字段，不进 UI（04 §3.11.7 未决 1）。 */
+const MERGE_OPTIONS = [
+  { field:'diffOrder', key:'mgDiffOrder' },   /* Merge_DiffOrder          不同订单合并 */
+  { field:'diffFlavor',key:'mgDiffFlavor' },  /* Merge_DiffFlavor         不同做法合并 */
+  { field:'dineTake',  key:'mgDineTake' },    /* Merge_DineInTakeaway     堂食与外卖合并 */
+  { field:'combo',     key:'mgCombo' },       /* Merge_ComboAndNormal     套餐与普通菜合并 */
+  { field:'timeout',   key:'mgTimeout' },     /* Merge_Timeout            超时菜合并 */
+  { field:'rush',      key:'mgRush' },        /* Merge_Rush               催菜合并 */
+  { field:'hold',      key:'mgHold' }         /* Merge_Hold               等叫菜合并 */
+];
+const mergeRules = () => ({ diffOrder:true, diffFlavor:true, dineTake:true, combo:true, timeout:true, rush:true, hold:true });
+const defaultMerge = () => ({
+  Prep:{ topping:false, custom:false, rules:mergeRules() },
+  Cook:{ topping:false, custom:false, rules:mergeRules() },
+  Expo:{ topping:true,  custom:false, rules:mergeRules() }
+});
+/* 表级 7 项（TerminalConfig.Merge_*）—— 工序未单独设置时显示「继承统一设置」的值 */
+DATA.mergeGlobal = mergeRules();
+DATA.terminals.forEach(tr => {
+  if(!Array.isArray(tr.tableIds)) tr.tableIds = [];   /* 空 = 不限桌台（全店） */
+  tr.merge = tr.merge || {};
+  const dflt = defaultMerge();
+  ALL_STAGES.forEach(st => {
+    const cur = tr.merge[st] || {};
+    /* 未显式存过就该拿 PRD 默认值：待切配/待制作 = 分开、待传菜 = 合并（04 §3.8） */
+    tr.merge[st] = { topping: cur.topping === undefined ? dflt[st].topping : !!cur.topping,
+                     custom: !!cur.custom,
+                     rules: Object.assign(mergeRules(), cur.rules || {}) };
+  });
+});
+
 const S = {
   theme: 'a',
   initialized: false,          /* 首次初始化是否完成（未完成时登录页出现【初始化配置】） */
@@ -1101,6 +1624,13 @@ const S = {
   modal: null,                 /* 新建终端的草稿 */
   routing: { abnormalOnly:false, kw:'' },
   comp: { date:'2026-11-26', kw:'', mine:true, page:1 },
+  /* v7.9 新增三块配置页的状态 */
+  termStage: {},               /* 终端卡的「工序设置」当前页签：{ [terminalId]: stage } */
+  tbl: { area:'', kw:'', screen:'T2', mode:null },   /* 桌台管理：区域筛选 / 搜索 / 当前设范围的屏 */
+  tblDrawer: null,             /* 桌台抽屉：既有桌台 id 或 'new' */
+  tblDraft: null,              /* 补录桌台草稿（保存后入 DATA.tables） */
+  dish: { tab:'flow', cat:'t1', kw:'' },             /* 菜品管理：页签 / 当前类别 / 搜索 */
+  confirm: null,               /* 二次确认弹窗 { text, run } —— 不静默展开/清空 */
   pageSize: 10
 };
 
@@ -1112,6 +1642,25 @@ const stationName = id => dn((byId(DATA.stations, id) || {}).name || id);
 const itemName = id => dn((byId(DATA.items, id) || {}).name || id);
 const typeName = id => dn((byId(DATA.types, id) || {}).name || id);
 const stageText = arr => arr.length ? arr.map(stageName).join(' / ') : '—';
+
+/* ---------- v7.9：桌台 / 超时三级的小工具 ----------
+   桌台名与区域属演示数据（走 dn），工序与超时属业务值（走 stageName / 数字）。 */
+const tableById = id => byId(DATA.tables, id);
+const terminalById = id => byId(DATA.terminals, id);
+const typeById  = id => byId(DATA.types, id);
+const storeTimeoutMin = () => Math.round(DATA.store.timeout / 60);
+const areaList  = () => [...new Set(DATA.tables.map(tb => tb.area))];
+const warnMinutes = m => (m == null ? null : Math.round(m * DATA.store.warnRatio * 10) / 10);
+/* 超时三级追溯：菜品 → 类别 → 门店默认（05 §4.4.2），null 与 0 必须区分（0 非法） */
+function itemTimeout(it){
+  if(it.timeout != null) return { m:it.timeout, src:'custom' };
+  const ty = typeById(it.type) || {};
+  if(ty.timeout != null) return { m:ty.timeout, src:'cat' };
+  return { m:storeTimeoutMin(), src:'store' };
+}
+/* 覆盖屏 = 启用屏里 TableIds 为空（不限，算覆盖）或含该桌；停用屏不算覆盖（06 §5.1.3） */
+const coveredScreens = tb => DATA.terminals.filter(tr =>
+  tr.enabled && (!tr.tableIds.length || tr.tableIds.includes(tb.id)));
 
 function toast(msg, kind){
   const t = $('#toast');
@@ -1209,9 +1758,11 @@ function selfCheck(){
     detail: disabledBound.length ? t('cDisabled', {names: disabledBound.map(x => dn(x.name)).join(LSEP())}) : t('cDisabledOk'),
     ok: !disabledBound.length, fix:t('fixEnableUnbind') });
 
+  /* 桌台资料缺口：IsAutoCreated=1 的桌台由适配层自动建，需在桌台管理补录（v7.9 有落点页面） */
+  const autoTables = DATA.tables.filter(tb => tb.isAuto);
   out.push({ code:'AUTO_CREATED_TABLE', level:'low',
-    detail: DATA.autoCreatedTables ? t('cAuto', {n:DATA.autoCreatedTables}) : t('cAutoOk'),
-    ok: !DATA.autoCreatedTables, fix:t('fixTables') });
+    detail: autoTables.length ? t('cAuto', {n:autoTables.length}) : t('cAutoOk'),
+    ok: !autoTables.length, fix:t('fixTables') });
 
   return out;
 }
@@ -1223,6 +1774,8 @@ const NAV = [
   { grp:'cfgOnlyOwner' },
   { id:'terminals', label:'navTerminals', icon:'screen' },
   { id:'stations',  label:'navStations',  icon:'station' },
+  { id:'tables',    label:'navTables',    icon:'table' },
+  { id:'dishes',    label:'navDishes',    icon:'dish' },
   { id:'routing',   label:'navRouting',   icon:'matrix' },
   { grp:'opsGrp' },
   { id:'accounts',  label:'navAccounts',  icon:'users' },
@@ -1248,6 +1801,16 @@ const NAV_ICONS = {
   done:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="9"/><path d="M7.8 12.3l2.9 2.9 5.6-6"/>
     <circle class="ic-hi" cx="12" cy="12" r="9" stroke="none" opacity=".16"/></svg>`,
+  /* 桌台：一张桌 + 两把椅（一眼是「桌台」而不是「菜单」） */
+  table:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3.5" y="8.5" width="17" height="4.2" rx="1.4"/>
+    <path d="M6.2 12.7V19M17.8 12.7V19"/><path d="M4 5.4v2.2M20 5.4v2.2"/>
+    <rect class="ic-hi" x="8.5" y="9.6" width="7" height="2" rx=".8" stroke="none"/></svg>`,
+  /* 菜品：一碟菜 + 两道工序箭头（对应「流程工序」） */
+  dish:`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.2 15.4h17.6"/><path d="M5.4 15.4a6.6 6.6 0 0 1 13.2 0"/>
+    <path d="M2.4 18.6h19.2"/><path d="M9.4 4.6l2.4 2.2 2.4-2.2"/>
+    <circle class="ic-hi" cx="12" cy="12.4" r="1.5" stroke="none"/></svg>`,
 };
 function navIcon(name){ return NAV_ICONS[name] || ''; }
 
@@ -1429,6 +1992,42 @@ function viewWizard(){
 /* ============================================================================
    4. 终端管理（本轮核心）
    ============================================================================ */
+
+/* ---- v7.9 落点 1：每工序合菜 / 配菜开关（B-08）--------------------------------
+   直接复用作业屏设置面板「各工序合菜开关」的交互：三工序页签 + 每页一个配菜开关 +
+   一组 7 项合并条件；差异见 04 §3.11.1（页签只出现 VisibleStages；每页多一个
+   「本工序单独设置」总开关；按 PRD 名逐项列出，不出现无字段的「赠菜合并」）。 */
+function mergeStageOf(tr){
+  const list = screenStages(tr);
+  const cur = S.termStage[tr.id];
+  return list.includes(cur) ? cur : list[0];
+}
+function mergePanel(tr, st){
+  const m = tr.merge[st];
+  const rules = m.custom ? m.rules : DATA.mergeGlobal;
+  const rows = MERGE_OPTIONS.map(o => `
+    <div class="adm-set-row ${m.custom ? '' : 'is-inherit'}">
+      <span>${t(o.key)}</span>
+      <button class="adm-switch ${rules[o.field] ? 'on' : ''}" ${m.custom ? '' : 'disabled'}
+        data-act="term:mergeRule" data-id="${tr.id}" data-v="${st}" data-k="${o.field}"
+        aria-pressed="${!!rules[o.field]}" aria-label="${t(o.key)}"></button>
+    </div>`).join('');
+  return `
+  <div class="adm-set-panel">
+    <div class="adm-set-row">
+      <span>${t('mergeTopping')}<i class="adm-set-hint">Merge_Topping_${st}</i></span>
+      <button class="adm-switch ${m.topping ? 'on' : ''}" data-act="term:mergeTopping"
+        data-id="${tr.id}" data-v="${st}" aria-pressed="${!!m.topping}" aria-label="${t('mergeTopping')}"></button>
+    </div>
+    <div class="adm-set-row">
+      <span>${t('mergeCustom')}<i class="adm-set-hint">${m.custom ? 'MergeRuleByStageJson' : t('mergeInherit')}</i></span>
+      <button class="adm-switch ${m.custom ? 'on' : ''}" data-act="term:mergeCustom"
+        data-id="${tr.id}" data-v="${st}" aria-pressed="${!!m.custom}" aria-label="${t('mergeCustom')}"></button>
+    </div>
+    <div class="adm-set-sub">${rows}</div>
+  </div>`;
+}
+
 function termCard(tr){
   return `
   <article class="adm-term ${tr.enabled?'':'off'}">
@@ -1471,6 +2070,23 @@ function termCard(tr){
               <span class="dot"></span>${esc(dn(s.name))}</button>`).join('')}
         </div>
         ${tr.type!=='Composite' && !tr.stations.length ? `<div class="note warn">${t('noStationWarn')}</div>` : ''}
+      </div>
+
+      <div class="adm-field"><label>${t('tableScopeLbl')}</label>
+        <div class="adm-row">
+          <span class="adm-badge ${tr.tableIds.length ? 'brand' : 'mute'}">${tr.tableIds.length ? t('tableScopeN', {n:tr.tableIds.length}) : t('tableScopeUnlimited')}</span>
+          <button class="adm-link" data-act="nav" data-v="tables">${t('tableScopeGo')}</button>
+        </div>
+        <div class="note">${t('tableScopeNote')}</div>
+      </div>
+
+      <div class="adm-field"><label>${t('mergeTitle')}</label>
+        <div class="adm-tabs" role="tablist">
+          ${screenStages(tr).map(st => `<button class="adm-tab ${mergeStageOf(tr)===st?'on':''}" role="tab"
+            aria-selected="${mergeStageOf(tr)===st}" data-act="term:mergeStage" data-id="${tr.id}" data-v="${st}">${stageName(st)}</button>`).join('')}
+        </div>
+        ${mergePanel(tr, mergeStageOf(tr))}
+        <div class="note">${t('mergeStagesHint')}</div>
       </div>
 
       <div class="adm-field"><div class="note">${t('dispPrefNote')}</div></div>
@@ -1662,6 +2278,344 @@ function drawerStation(){
 }
 
 /* ============================================================================
+   5b. 桌台管理（v7.9 · B-10：资料补录 + 屏绑桌台范围 + 桌台→屏倒排）
+   ----------------------------------------------------------------------------
+   本页读写同一列真值：DiningTable（桌号/名称/区域/座位/排序/启停）
+   + TerminalConfig.TableIds（屏的桌台范围）。TableIds 空 = **不限桌台（全店）**，
+   与 StationIds 空 = 不绑任何档口语义相反（07 §9.2 v7.9 约束①），因此「全选」不能直译：
+   拆成 [不限桌台] 与 [全选筛选结果]（04 §3.11.1）。
+   ============================================================================ */
+const scopeScreen = () => terminalById(S.tbl.screen) || DATA.terminals[0];
+/* 指定模式 = 数据上非空，或用户刚切到「指定」但还没勾（此时保存要拦） */
+const scopeLimited = tr => S.tbl.mode === 'limited' || (S.tbl.mode !== 'unlimited' && tr.tableIds.length > 0);
+
+function filteredTables(){
+  const kw = S.tbl.kw.trim().toLowerCase();
+  return DATA.tables
+    .filter(tb => (!S.tbl.area || tb.area === S.tbl.area) &&
+      (!kw || (tb.code + ' ' + tb.name + ' ' + tb.area + ' ' + dn(tb.name) + ' ' + dn(tb.area)).toLowerCase().includes(kw)))
+    .sort((a, b) => a.sort - b.sort || a.code.localeCompare(b.code));
+}
+function pickerCount(all, matched, selected){
+  return t('tblScopeCount', { n:all, m:matched, k:selected });
+}
+
+function viewTables(){
+  const rows = filteredTables();
+  const tr = scopeScreen();
+  const limited = scopeLimited(tr);
+  const all = DATA.tables.length;
+  const sel = tr.tableIds.length;
+  const selectedAll = limited && sel >= all;           /* 「勾满全部」= 等价于不限（陷阱） */
+  const uncovered = DATA.tables.filter(tb => tb.enabled && !coveredScreens(tb).length);
+
+  const head = `<tr><th>${t('thTableCode')}</th><th>${t('thTableName')}</th><th>${t('thArea')}</th>
+    <th class="num">${t('thSeats')}</th><th class="num">${t('thTblSort')}</th><th>${t('thStatus')}</th>
+    <th class="num">${t('thCover')}</th><th>${t('thDoc')}</th><th></th></tr>`;
+  const body = rows.map(tb => {
+    const cover = coveredScreens(tb);
+    return `<tr class="${tb.enabled ? '' : 'adm-tbl-off'}">
+      <td class="mono"><b>${esc(tb.code)}</b></td>
+      <td>${esc(dn(tb.name))}</td>
+      <td class="muted">${esc(dn(tb.area))}</td>
+      <td class="num">${tb.seats || '—'}</td>
+      <td class="num">${tb.sort}</td>
+      <td>${tb.enabled ? `<span class="adm-badge ok">${t('stOn')}</span>` : `<span class="adm-badge mute">${t('stOff')}</span>`}</td>
+      <td class="num"><span class="adm-badge ${cover.length ? 'ok' : 'bad'}">${screensText(cover.length)}</span></td>
+      <td>${tb.isAuto ? `<span class="adm-badge warn">⚠ ${t('tblDocAuto')}</span>` : `<span class="adm-badge mute">✓ ${t('tblDocOk')}</span>`}</td>
+      <td><button class="adm-btn sm" data-act="tbl:edit" data-id="${tb.id}">${t('edit')}</button></td>
+    </tr>`;
+  }).join('');
+
+  /* picker：按 AreaName 分组（与作业屏「显示的桌台」同一份交互，加两个按钮） */
+  const grouped = {};
+  rows.forEach(tb => { (grouped[tb.area] = grouped[tb.area] || []).push(tb); });
+  const pickList = Object.keys(grouped).map(area => `
+    <div class="adm-picker-grp">
+      <div class="adm-picker-grp-hd">${esc(dn(area))}</div>
+      ${grouped[area].map(tb => {
+        const on = !limited ? true : tr.tableIds.includes(tb.id);
+        return `<label class="adm-picker-item ${on ? 'on' : ''} ${tb.enabled ? '' : 'is-off'}">
+          <input type="checkbox" data-pick="tbl" value="${tb.id}" ${on ? 'checked' : ''} ${limited ? '' : 'disabled'}>
+          <span class="code">${esc(tb.code)}</span>
+          <span class="nm">${esc(dn(tb.name))}</span>
+          <span class="meta">${tb.seats ? t('seatsN', { n:tb.seats }) : t('seatsUnknown')}</span>
+          ${tb.isAuto ? `<span class="adm-badge warn">${t('tblDocAuto')}</span>` : ''}
+          ${tb.enabled ? '' : `<span class="adm-badge mute">${t('stOff')}</span>`}
+        </label>`;
+      }).join('')}
+    </div>`).join('');
+
+  return `
+  <div class="adm-hd"><div class="tl"><h1>${t('tblTitle')}</h1>
+    <div class="sub">${t('tblSub')}</div></div>
+    <div class="adm-hd-actions">
+      <select class="adm-sel" data-sel="tblArea" aria-label="${t('thArea')}">
+        <option value="" ${S.tbl.area ? '' : 'selected'}>${t('tblAllAreas')}</option>
+        ${areaList().map(a => `<option value="${esc(a)}" ${S.tbl.area === a ? 'selected' : ''}>${esc(dn(a))}</option>`).join('')}
+      </select>
+      <input class="adm-inp" id="tblKw2" value="${esc(S.tbl.kw)}" placeholder="${t('tblSearchPh')}">
+      <button class="adm-btn primary" data-act="tbl:new">${t('tblNew')}</button>
+    </div>
+  </div>
+
+  ${uncovered.length
+    ? `<div class="adm-bar warn"><span>⚠ ${t('tblNoScreenBar', { n:uncovered.length, codes:uncovered.map(tb => tb.code).join(', ') })}</span>
+        <button class="adm-link" data-act="nav" data-v="tables">${t('tblGoBind')}</button></div>`
+    : `<div class="adm-bar ok"><span>✓ ${t('tblAllCovered')}</span></div>`}
+
+  <section class="adm-card">
+    <div class="adm-card-hd"><h2>${t('tblScopeTitle')}</h2><span class="hint">${t('tblScopeHint')}</span></div>
+    <div class="adm-card-bd adm-scope">
+      <div class="adm-row">
+        <span class="adm-clabel">${t('tblScopeScreen')}</span>
+        <select class="adm-sel" data-sel="tblScreen" aria-label="${t('tblScopeScreen')}">
+          ${DATA.terminals.map(scr => `<option value="${scr.id}" ${tr.id === scr.id ? 'selected' : ''}>${esc(scr.code)} ${esc(dn(scr.name))}${scr.enabled ? '' : ' · ' + t('termDisabled')}</option>`).join('')}
+        </select>
+        <span class="adm-seg" role="group" aria-label="${t('tblScopeLimited')}">
+          <button data-act="tbl:mode" data-v="unlimited" class="${limited ? '' : 'on'}" aria-pressed="${!limited}">${t('tblScopeUnlimited')}</button>
+          <button data-act="tbl:mode" data-v="limited" class="${limited ? 'on' : ''}" aria-pressed="${limited}">${t('tblScopeLimited')}</button>
+        </span>
+      </div>
+
+      <div class="adm-picker-toolbar">
+        <input class="adm-inp" id="tblPickKw" value="${esc(S.tbl.kw)}" placeholder="${t('tblSearchPh')}" style="width:190px">
+        <span class="adm-picker-count">${pickerCount(all, rows.length, limited ? sel : all)}</span>
+        <span class="sp"></span>
+        <button class="adm-btn sm" data-act="tbl:allFiltered" ${limited ? '' : 'disabled'}>${t('tblSelectFiltered')}</button>
+        <button class="adm-btn sm" data-act="tbl:unlimited">${t('tblUnlimited')}</button>
+        <button class="adm-btn sm ghost" data-act="tbl:clearSel">${t('tblClearSel')}</button>
+      </div>
+
+      <div class="adm-picker-list">${pickList || `<div class="adm-empty">${t('tblEmpty')}</div>`}</div>
+
+      ${limited ? '' : `<div class="nod">${t('tblScopeUnlimitedNow', { n:all })}</div>`}
+      ${limited ? `<div class="nod warn">${t('tblScopeWarn')}</div>` : ''}
+      ${selectedAll ? `<div class="nod warn">⚠ ${t('tblSelectAllWarn')}</div>` : ''}
+      ${limited && !sel ? `<div class="nod bad">${t('tblScopeNoneWarn')}</div>` : ''}
+
+      <div class="adm-row" style="justify-content:flex-end">
+        <button class="adm-btn primary" data-act="tbl:scopeSave">${t('save')}</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="adm-card" style="margin-top:18px">
+    <div class="adm-card-hd"><h2>${t('tblListTitle')}</h2><span class="hint">${t('tblListHint', { n:rows.length })}</span></div>
+    <div class="adm-card-bd tight"><div class="adm-table-wrap">
+      <table class="adm-table"><thead>${head}</thead>
+        <tbody>${body || `<tr><td colspan="9" class="adm-empty">${t('tblEmpty')}</td></tr>`}</tbody></table>
+    </div></div>
+  </section>
+  ${S.tblDrawer ? drawerTable() : ''}
+  `;
+}
+
+/* 桌台抽屉：补录 / 编辑 + 「桌台 → 屏」倒排（勾选即并入该屏 TableIds） */
+function drawerTable(){
+  const isNew = S.tblDrawer === 'new';
+  const tb = isNew ? S.tblDraft : tableById(S.tblDrawer);
+  if(!tb) return '';
+  const rev = isNew ? '' : `
+    <div class="adm-field"><label>${t('tblReverseTitle')}</label>
+      <div class="adm-picker-list">${DATA.terminals.map(scr => {
+        const unlimited = !scr.tableIds.length;
+        const bound = scr.tableIds.includes(tb.id);
+        const state = unlimited ? t('tblRevUnlimited') : (bound ? t('tblRevBound') : t('tblRevNone'));
+        /* 「不限」行**不预勾选**：本桌已自动包含，勾选动作 = 把它改成「指定桌台」并把本桌并入（二次确认）。
+           预勾成 checked 会让用户「取消勾选」时被理解成并入，语义正好反了（04 §3.11.3）。 */
+        return `<label class="adm-picker-item ${bound ? 'on' : ''} ${scr.enabled ? '' : 'is-off'} ${unlimited ? 'is-unlimited' : ''}">
+          <input type="checkbox" data-pick="rev" value="${scr.id}" ${bound ? 'checked' : ''}>
+          <span class="code">${esc(scr.code)}</span>
+          <span class="nm">${esc(dn(scr.name))}</span>
+          <span class="meta">${esc(roleName(scr.role))} · ${esc(scr.stations.map(stationName).join(LSEP()) || t('emptyLbl'))}</span>
+          <span class="adm-badge ${unlimited ? 'brand' : (bound ? 'ok' : 'mute')}">${state}</span>
+          ${scr.enabled ? '' : `<span class="adm-badge mute">${t('termDisabled')}</span>`}
+        </label>`;
+      }).join('')}</div>
+      <div class="note">${t('tblRevTip')}</div>
+    </div>`;
+
+  return `
+  <div class="adm-drawer-scrim on" data-act="tbl:close"></div>
+  <aside class="adm-drawer on">
+    <div class="adm-drawer-hd"><h2>${isNew ? t('tblDrawerNew') : t('tblDrawerEdit', { n:esc(tb.code) })}</h2><span class="sp"></span>
+      <button class="adm-x" data-act="tbl:close" aria-label="${t('close')}">×</button></div>
+    <div class="adm-drawer-bd">
+      <div class="adm-grid2">
+        <div class="adm-field"><label>${t('tblCodeLbl')}</label>
+          ${isNew
+            ? `<input class="adm-inp mono" id="tblCode" value="${esc(tb.code)}" placeholder="A07">
+               <div class="note">${t('tblCodeNewNote')}</div>`
+            : `<div class="adm-inp ro mono">${esc(tb.code)}</div>
+               <div class="note">${t('tblCodeLocked')}</div>`}
+        </div>
+        <div class="adm-field"><label>${t('tblNameLbl')}</label><input class="adm-inp" id="tblName" value="${esc(tb.name)}"></div>
+        <div class="adm-field"><label>${t('tblAreaLbl')}</label>
+          <input class="adm-inp" id="tblAreaName" list="tblAreas" value="${esc(tb.area)}">
+          <datalist id="tblAreas">${areaList().map(a => `<option value="${esc(a)}"></option>`).join('')}</datalist>
+        </div>
+        <div class="adm-field"><label>${t('thSeats')}</label><input class="adm-inp" id="tblSeats" type="number" min="0" value="${tb.seats || 0}"></div>
+        <div class="adm-field"><label>${t('thTblSort')}</label><input class="adm-inp" id="tblSort" type="number" value="${tb.sort}"></div>
+        <div class="adm-field"><label>${t('enabledLbl')}</label>
+          <div class="adm-row"><button class="adm-switch ${tb.enabled ? 'on' : ''}" data-act="tbl:enabled" aria-pressed="${tb.enabled}" aria-label="${t('enabledLbl')}"></button>
+            <span class="note">${tb.enabled ? t('tblStoppedOn') : t('tblStopped')}</span></div>
+        </div>
+      </div>
+      ${rev}
+    </div>
+    <div class="adm-drawer-ft">
+      <button class="adm-btn ghost" data-act="tbl:close">${t('cancel')}</button><span class="sp"></span>
+      <button class="adm-btn primary" data-act="tbl:save">${t('save')}</button>
+    </div>
+  </aside>`;
+}
+
+/* 抽屉当前编辑对象：新建走草稿，既有走 DATA.tables 里的实时对象（输入即写状态） */
+function tableDraft(){
+  if(S.tblDrawer === 'new') return S.tblDraft || {};
+  return tableById(S.tblDrawer) || S.tblDraft || {};
+}
+/* 工序勾选：返回新数组并按工序固定顺序排列（Prep → Cook → Expo，顺序不可拖，04 §3.11.4） */
+function toggled(arr, v){
+  const next = arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
+  return ALL_STAGES.filter(st => next.includes(st));
+}
+/* 超时输入：空 = 继承（落库 null），1~1440 整数；0 非法（null 与 0 必须区分，04 §3.11.4） */
+function parseTimeout(raw){
+  const s = String(raw == null ? '' : raw).trim();
+  if(s === '') return { ok:true, v:null };
+  const n = Number(s);
+  if(!Number.isInteger(n) || n < 1 || n > 1440) return { ok:false };
+  return { ok:true, v:n };
+}
+
+/* ============================================================================
+   5c. 菜品管理（v7.9 · B-09：流程工序 + 超时三级）
+   ----------------------------------------------------------------------------
+   复用作业屏「菜品流程工序」「菜品超时设置」的布局：左类别导航（带计数）+
+   类别编辑条 + 菜品行（单品覆盖）。按 04 §3.11.1 的差异改三处：
+     ① 改类别**不清除**单品覆盖，只提示仍有 N 个自定义（自动清除 = 静默丢配置）；
+     ② 行内显示来源徽标「继承类别 / 自定义」，并提供 [恢复继承]；
+     ③ 预警时间**只读派生**（= 超时 × 门店 WarnRatio；模型没有 per-scope 比例列）。
+   保存：单条即时保存，不递增 ConfigVersion（不是屏配置，06 §5.1.3）。
+   ============================================================================ */
+const dishesOfType = tid => DATA.items.filter(it => it.type === tid);
+function dishFiltered(){
+  const kw = S.dish.kw.trim().toLowerCase();
+  return dishesOfType(S.dish.cat).filter(it => !kw || dn(it.name).toLowerCase().includes(kw));
+}
+function dishCatNav(){
+  return `<nav class="adm-cat-nav" aria-label="${t('dishCatNavAria')}">
+    ${DATA.types.map(ty => `<button class="adm-cat-btn ${S.dish.cat === ty.id ? 'on' : ''}"
+      data-act="dish:cat" data-v="${ty.id}">
+      <span class="nm">${esc(dn(ty.name))}</span><span class="cnt">${dishesOfType(ty.id).length}</span></button>`).join('')}
+  </nav>`;
+}
+function viewDishes(){
+  const cat = typeById(S.dish.cat) || DATA.types[0];
+  S.dish.cat = cat.id;
+  const list = dishFiltered();
+  return `
+  <div class="adm-hd"><div class="tl"><h1>${t('dishTitle')}</h1>
+    <div class="sub">${t('dishSub')}</div></div>
+    <div class="adm-hd-actions">
+      <div class="adm-seg" role="tablist">
+        <button role="tab" aria-selected="${S.dish.tab === 'flow'}" data-act="dish:tab" data-v="flow" class="${S.dish.tab === 'flow' ? 'on' : ''}">${t('dishTabFlow')}</button>
+        <button role="tab" aria-selected="${S.dish.tab === 'timeout'}" data-act="dish:tab" data-v="timeout" class="${S.dish.tab === 'timeout' ? 'on' : ''}">${t('dishTabTimeout')}</button>
+      </div>
+    </div>
+  </div>
+
+  <section class="adm-card">
+    <div class="adm-card-hd">
+      <h2>${S.dish.tab === 'flow' ? t('dishTabFlow') : t('dishTabTimeout')}</h2>
+      <span class="hint">${t('dishCount', { n:DATA.items.length })}</span>
+      <span class="sp"></span>
+      <input class="adm-inp" id="dishKw" value="${esc(S.dish.kw)}" placeholder="${t('dishSearchPh')}" style="width:190px">
+    </div>
+    <div class="adm-card-bd">
+      <div class="adm-dish-ws">
+        ${dishCatNav()}
+        <div class="adm-dish-main">
+          ${S.dish.tab === 'flow' ? dishFlowPane(cat, list) : dishTimeoutPane(cat, list)}
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function dishSourceBadge(it){
+  return it.stagesCustom
+    ? `<span class="adm-badge warn">${t('dishCustomBadge')}</span>`
+    : `<span class="adm-badge mute">${t('dishInheritBadge')}</span>`;
+}
+
+function dishFlowPane(cat, list){
+  const customAll = dishesOfType(cat.id).filter(it => it.stagesCustom);
+  const stageChips = ALL_STAGES.map(st =>
+    `<button class="adm-chip ${cat.stages.includes(st) ? 'on' : ''}" data-act="dish:catStage" data-v="${st}">${stageName(st)}</button>`).join('');
+  const rows = list.map(it => `
+    <div class="adm-dish-row">
+      <div class="adm-dish-name"><b>${esc(dn(it.name))}</b>${dishSourceBadge(it)}</div>
+      <div class="adm-dish-path">${stageText(it.stages)}</div>
+      <div class="adm-chips">${ALL_STAGES.map(st =>
+        `<button class="adm-chip ${it.stages.includes(st) ? 'on' : ''}" data-act="dish:itemStage" data-id="${it.id}" data-v="${st}">${stageName(st)}</button>`).join('')}</div>
+      ${it.stagesCustom ? `<button class="adm-link" data-act="dish:recover" data-id="${it.id}">${t('dishRecover')}</button>` : '<span></span>'}
+    </div>`).join('');
+  return `
+    <div class="adm-cat-editor">
+      <div class="adm-cat-editor-hd"><strong>${esc(dn(cat.name))} · ${t('dishCatFlow')}</strong>
+        <span class="adm-badge brand">Workflow(Scope=Type)</span></div>
+      <div class="adm-chips">${stageChips}</div>
+      <div class="note">${t('dishFlowNote')}</div>
+      ${customAll.length ? `<div class="nod warn">${t('dishCatCustomHint', { n:customAll.length })}</div>` : ''}
+    </div>
+    <div class="adm-dish-list">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
+    <div class="note">${t('dishFlowTip')}</div>`;
+}
+
+function dishTimeoutPane(cat, list){
+  const catWarn = cat.timeout != null ? warnMinutes(cat.timeout) : null;
+  const ratio = Math.round(DATA.store.warnRatio * 100);
+  const rows = list.map(it => {
+    const eff = itemTimeout(it);
+    const badge = eff.src === 'custom' ? `<span class="adm-badge warn">${t('dishTimeoutCustom')}</span>`
+      : eff.src === 'cat' ? `<span class="adm-badge mute">${t('dishTimeoutFromCat', { n:eff.m })}</span>`
+      : `<span class="adm-badge mute">${t('dishTimeoutFromStore', { n:eff.m })}</span>`;
+    return `<div class="adm-dish-row">
+      <div class="adm-dish-name"><b>${esc(dn(it.name))}</b>${badge}</div>
+      <div class="adm-dish-num">
+        <input class="adm-inp num" type="number" min="1" max="1440" value="${it.timeout == null ? '' : it.timeout}"
+          placeholder="${t('dishTimeoutPh', { n:eff.m })}" data-num="itemTimeout" data-id="${it.id}"
+          aria-label="${esc(dn(it.name))} ${t('dishTabTimeout')}">
+        <span class="unit">${t('unitMin')}</span>
+      </div>
+      <div class="adm-derive">${t('dishWarnShort', { n:warnMinutes(eff.m) })}</div>
+    </div>`;
+  }).join('');
+  return `
+    <div class="adm-cat-editor">
+      <div class="adm-cat-editor-hd"><strong>${esc(dn(cat.name))} · ${t('dishCatTimeout')}</strong>
+        <span class="adm-badge brand">DishType.DefaultTotalTimeoutSeconds</span></div>
+      <div class="adm-row">
+        <div class="adm-dish-num">
+          <input class="adm-inp num" type="number" min="1" max="1440" value="${cat.timeout == null ? '' : cat.timeout}"
+            placeholder="${t('dishTimeoutCatPh', { n:storeTimeoutMin() })}" data-num="catTimeout"
+            aria-label="${esc(dn(cat.name))} ${t('dishTimeoutCat')}">
+          <span class="unit">${t('unitMin')}</span>
+        </div>
+        <span class="adm-derive">${catWarn != null
+          ? t('dishTimeoutWarn', { n:catWarn, r:ratio })
+          : t('dishTimeoutWarnNone', { r:ratio })}</span>
+      </div>
+      <div class="note">${t('dishTimeoutCatNote')}</div>
+    </div>
+    <div class="adm-dish-list">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
+    <div class="note">${t('dishTimeoutFoot', { n:storeTimeoutMin(), r:ratio })}</div>`;
+}
+
+/* ============================================================================
    6. 路由矩阵 + 自检
    ============================================================================ */
 function viewRouting(){
@@ -1709,7 +2663,8 @@ function viewRouting(){
     ROLE_NO_SCREEN:'terminals',
     MULTI_STATION_SAME_STAGE:'stations',
     SCREEN_NO_STATION:'terminals',
-    SCREEN_DISABLED_BUT_BOUND:'terminals'
+    SCREEN_DISABLED_BUT_BOUND:'terminals',
+    AUTO_CREATED_TABLE:'tables'
   }[code] || 'stations');
   const checkRows = checks.map(c => `
     <div class="adm-check-row ${c.ok?'ok':(c.level==='fatal'?'fatal':c.level==='high'?'high':'mid')}">
@@ -1859,6 +2814,24 @@ function viewCompleted(){
 /* ============================================================================
    9. 渲染 + 事件
    ============================================================================ */
+/* 二次确认弹窗：把「不限 → 指定 N 张」这类不可静默的动作显式摆出来（04 §3.11.3 红线）。
+   原型不阻塞浏览器原生 confirm（两主题下样式不一致、RTL 下更明显）。 */
+function modalConfirm(){
+  const c = S.confirm;
+  return `
+  <div class="adm-modal on" data-act="cf:bg">
+    <div class="adm-modal-card sm" data-stop="1">
+      <div class="adm-modal-hd"><h2>${t('cfTitle')}</h2><span class="sp"></span>
+        <button class="adm-x" data-act="cf:cancel" aria-label="${t('close')}">×</button></div>
+      <div class="adm-modal-bd"><p class="adm-confirm-text">${esc(c.text)}</p></div>
+      <div class="adm-modal-ft">
+        <button class="adm-btn ghost" data-act="cf:cancel">${t('cfCancel')}</button><span class="sp"></span>
+        <button class="adm-btn primary" data-act="cf:ok">${t('cfOk')}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function render(){
   document.documentElement.dataset.theme = S.theme;
   /* 语言与书写方向挂在 <html> 上：抽屉 / 弹窗 / toast 等 #root 之外的元素同样跟随 */
@@ -1871,11 +2844,13 @@ function render(){
   else if(!S.authed) html = viewLogin();
   else if(S.view === 'wizard') html = viewWizard();
   else if(S.view === 'stations') html = shell(viewStations());
+  else if(S.view === 'tables') html = shell(viewTables());
+  else if(S.view === 'dishes') html = shell(viewDishes());
   else if(S.view === 'routing') html = shell(viewRouting());
   else if(S.view === 'accounts') html = shell(viewAccounts());
   else if(S.view === 'completed') html = shell(viewCompleted());
   else html = shell(viewTerminals());
-  $('#root').innerHTML = html;
+  $('#root').innerHTML = html + (S.confirm ? modalConfirm() : '');
   bindInputs();
 }
 
@@ -1909,6 +2884,33 @@ function bindInputs(){
   document.querySelectorAll('[data-act="term:role"]').forEach(el => {
     el.onchange = () => act(el.dataset.act, el.dataset, el);
   });
+
+  /* ---- v7.9 桌台管理 ---- */
+  on('tblKw2', v => { S.tbl.kw = v; render(); setTimeout(()=>{ const e=$('#tblKw2'); if(e){ e.focus(); e.selectionStart = e.value.length; } },0); });
+  on('tblPickKw', v => { S.tbl.kw = v; render(); setTimeout(()=>{ const e=$('#tblPickKw'); if(e){ e.focus(); e.selectionStart = e.value.length; } },0); });
+  on('tblCode', v => { if(S.tblDraft) S.tblDraft.code = v; });
+  on('tblName', v => { tableDraft().name = v; });
+  on('tblAreaName', v => { tableDraft().area = v; });
+  on('tblSeats', v => { tableDraft().seats = Number(v) || 0; });
+  on('tblSort', v => { tableDraft().sort = Number(v) || 0; });
+  document.querySelectorAll('[data-sel]').forEach(el => {
+    el.onchange = () => {
+      if(el.dataset.sel === 'tblArea'){ S.tbl.area = el.value; }
+      if(el.dataset.sel === 'tblScreen'){ S.tbl.screen = el.value; S.tbl.mode = null; }
+      render();
+    };
+  });
+  /* 桌台勾选（picker / 倒排）与菜品超时输入：checkbox 与 number 走 change，避免与全局 click 双触发 */
+  document.querySelectorAll('[data-pick]').forEach(el => {
+    el.onchange = () => act(el.dataset.pick === 'tbl' ? 'tbl:pick' : 'tbl:rev', { v: el.value }, el);
+  });
+  document.querySelectorAll('[data-num]').forEach(el => {
+    el.onchange = () => act(el.dataset.num === 'catTimeout' ? 'dish:catTimeout' : 'dish:itemTimeout',
+      { id: el.dataset.id, v: el.value }, el);
+  });
+
+  /* ---- v7.9 菜品管理 ---- */
+  on('dishKw', v => { S.dish.kw = v; render(); setTimeout(()=>{ const e=$('#dishKw'); if(e){ e.focus(); e.selectionStart = e.value.length; } },0); });
 }
 
 const ROLE_DEFAULT_STAGES = { Prep:['Prep'], Cook:['Cook'], Expo:['Expo'], '':['Prep','Cook','Expo'] };
@@ -2035,7 +3037,8 @@ function act(a, ds, el){
       DATA.terminals.push({
         id:'T' + (DATA.terminals.length + 1) + 'x', code:d.code, name:d.name, type:d.type, role:d.role,
         stations:[...d.stations], stages:[...d.stages], operate:d.type !== 'Composite', enabled:true,
-        deviceKey:d.deviceKey, account:'', pin:'', cfgVer:1, online:false
+        deviceKey:d.deviceKey, account:'', pin:'', cfgVer:1, online:false,
+        tableIds:[], merge:defaultMerge()
       });
       S.modal = null;
       toast(t('toastScreenCreated'), 'ok'); render(); break;
@@ -2059,6 +3062,169 @@ function act(a, ds, el){
       const s = byId(DATA.stations, S.drawer);
       const noScreen = s.enabled && !stationHasScreen(s);
       toast(noScreen ? t('toastStSavedWarn', {n:dn(s.name)}) : t('toastStSaved'), noScreen?'warn':'ok');
+      render(); break;
+    }
+
+    /* ---- v7.9 落点 1：每工序合菜 / 配菜开关（B-08） ---- */
+    case 'term:mergeStage': S.termStage[term.id] = ds.v; render(); break;
+    case 'term:mergeTopping': {
+      const st = ds.v;
+      term.merge[st].topping = !term.merge[st].topping;
+      toast(t('toastMergeSaved', { n:dn(term.name), s:stageName(st) }), 'ok');
+      render(); break;
+    }
+    case 'term:mergeCustom': {
+      const st = ds.v, m = term.merge[st];
+      m.custom = !m.custom;
+      /* 刚打开覆盖：以当前统一值为起点（关 = 只读显示继承值，04 §3.11.2） */
+      if(m.custom) m.rules = Object.assign({}, DATA.mergeGlobal);
+      render(); break;
+    }
+    case 'term:mergeRule': {
+      const rules = term.merge[ds.v].rules;
+      rules[ds.k] = !rules[ds.k];
+      render(); break;
+    }
+
+    /* ---- v7.9 落点 2：桌台管理（B-10） ---- */
+    case 'tbl:new':
+      S.tblDrawer = 'new';
+      S.tblDraft = { id:'', code:'', name:'', area:(S.tbl.area || areaList()[0]), seats:4,
+        sort:(DATA.tables.length ? Math.max(...DATA.tables.map(x => x.sort)) + 10 : 10),
+        enabled:true, isAuto:false };
+      render(); break;
+    case 'tbl:edit': S.tblDrawer = ds.id; S.tblDraft = null; render(); break;
+    case 'tbl:close': S.tblDrawer = null; S.tblDraft = null; render(); break;
+    case 'tbl:enabled': { const tb = tableDraft(); tb.enabled = !tb.enabled; render(); break; }
+    case 'tbl:save': {
+      const tb = tableDraft();
+      const code = String(tb.code || '').trim().toUpperCase();
+      const bad = [];
+      if(!code) bad.push(t('tblCodeReq'));
+      if(!String(tb.name || '').trim()) bad.push(t('tblNameReq'));
+      if(code && DATA.tables.some(x => x.code.toUpperCase() === code && x !== tb)) bad.push(t('tblCodeDup', { c:code }));
+      if(bad.length){ toast(t('saveRejected', { msg:bad.join(DSEP()) }), 'bad'); render(); return; }
+      tb.code = code;
+      if(S.tblDrawer === 'new'){
+        tb.id = 'tb' + code;
+        DATA.tables.push(tb);
+        S.tblDrawer = tb.id; S.tblDraft = null;
+        toast(t('toastTblNew', { n:code }), 'ok');
+      } else {
+        toast(t('toastTblSaved', { n:code }), 'ok');
+      }
+      render(); break;
+    }
+    case 'tbl:mode': {
+      const scr = scopeScreen();
+      if(ds.v === 'unlimited'){
+        /* 清空 = 转回「不限」，含二次确认（04 §3.11.2 picker 行为） */
+        if(!scr.tableIds.length){ S.tbl.mode = 'unlimited'; render(); break; }
+        S.confirm = { text:t('tblClearConfirm', { n:dn(scr.name), c:scr.tableIds.length }),
+          run(){ scr.tableIds = []; S.tbl.mode = 'unlimited'; } };
+        render(); return;
+      }
+      S.tbl.mode = 'limited'; render(); break;
+    }
+    case 'tbl:pick': {
+      const scr = scopeScreen();
+      toggle(scr.tableIds, ds.v);
+      S.tbl.mode = 'limited';
+      render(); break;
+    }
+    case 'tbl:allFiltered': {
+      const scr = scopeScreen();
+      S.tbl.mode = 'limited';
+      filteredTables().forEach(tb => { if(!scr.tableIds.includes(tb.id)) scr.tableIds.push(tb.id); });
+      render(); break;
+    }
+    case 'tbl:unlimited':
+    case 'tbl:clearSel': {
+      const scr = scopeScreen();
+      if(!scr.tableIds.length){ S.tbl.mode = 'unlimited'; render(); break; }
+      S.confirm = { text:t('tblClearConfirm', { n:dn(scr.name), c:scr.tableIds.length }),
+        run(){ scr.tableIds = []; S.tbl.mode = 'unlimited'; } };
+      render(); return;
+    }
+    case 'tbl:scopeSave': {
+      const scr = scopeScreen();
+      /* 指定桌台 0 选 = 阻塞（否则该屏永远无数据，边界用例 3） */
+      if(S.tbl.mode === 'limited' && !scr.tableIds.length){
+        toast(t('saveRejected', { msg:t('tblAtLeastOne') }), 'bad'); render(); return;
+      }
+      scr.cfgVer += 1;
+      S.tbl.mode = null;
+      toast(t('tblScopeSaved', { n:dn(scr.name), v:scr.cfgVer }), 'ok');
+      render(); break;
+    }
+    case 'tbl:rev': {
+      const tb = tableById(S.tblDrawer), scr = terminalById(ds.v);
+      if(!tb || !scr) break;
+      if(!scr.tableIds.length){
+        /* 目标屏原为「不限」：禁止静默展开成 N 个 GUID（04 §3.11.3 红线）。
+           「不限」行不预勾选，所以这里只可能是「勾上」；若拿到取消动作就什么都不做。 */
+        if(!el || !el.checked){ render(); break; }
+        S.confirm = { text:t('tblRevConfirm', { n:dn(scr.name), c:DATA.tables.length }),
+          run(){ scr.tableIds = DATA.tables.map(x => x.id); scr.cfgVer += 1;
+            toast(t('tblRevSaved', { n:tb.code }), 'ok'); } };
+        render(); return;
+      }
+      toggle(scr.tableIds, tb.id);
+      scr.cfgVer += 1;   /* 增或减都改了范围 → 屏要全量重载数据（06 §5.1.3） */
+      toast(t('tblRevSaved', { n:tb.code }), 'ok');
+      render(); break;
+    }
+    case 'cf:ok': { const run = S.confirm && S.confirm.run; S.confirm = null; if(run) run(); render(); break; }
+    case 'cf:cancel': S.confirm = null; render(); break;
+    case 'cf:bg': {
+      if(el === document.querySelector('.adm-modal')){ S.confirm = null; render(); }
+      break;
+    }
+
+    /* ---- v7.9 落点 3：菜品管理（B-09） ---- */
+    case 'dish:tab': S.dish.tab = ds.v; render(); break;
+    case 'dish:cat': S.dish.cat = ds.v; render(); break;
+    case 'dish:catStage': {
+      const cat = typeById(S.dish.cat);
+      const next = toggled(cat.stages, ds.v);
+      if(!next.length){ toast(t('dishKeepStage'), 'bad'); render(); return; }
+      cat.stages = next;
+      /* 继承类别的品项跟随类别默认（路由矩阵口径同步）；单品覆盖**不清除**，只提示 */
+      DATA.items.filter(it => it.type === cat.id && !it.stagesCustom).forEach(it => { it.stages = [...next]; });
+      const stillCustom = DATA.items.filter(it => it.type === cat.id && it.stagesCustom).length;
+      toast(stillCustom ? t('dishCatSavedKeep', { n:dn(cat.name), c:stillCustom }) : t('dishCatSaved', { n:dn(cat.name) }),
+        stillCustom ? 'warn' : 'ok');
+      render(); break;
+    }
+    case 'dish:itemStage': {
+      const it = byId(DATA.items, ds.id), cat = typeById(it.type);
+      const next = toggled(it.stages, ds.v);
+      if(!next.length){ toast(t('dishKeepStage'), 'bad'); render(); return; }
+      it.stages = next;
+      /* 与类别默认一致时自动回到「继承类别」（清理无意义的 Item 覆盖） */
+      it.stagesCustom = !(next.length === cat.stages.length && next.every(st => cat.stages.includes(st)));
+      toast(t('dishItemSaved', { n:dn(it.name) }), 'ok');
+      render(); break;
+    }
+    case 'dish:recover': {
+      const it = byId(DATA.items, ds.id), cat = typeById(it.type);
+      it.stages = [...cat.stages]; it.stagesCustom = false;
+      toast(t('dishRecovered', { n:dn(it.name) }), 'ok');
+      render(); break;
+    }
+    case 'dish:catTimeout': {
+      const parsed = parseTimeout(ds.v);
+      if(!parsed.ok){ toast(t('dishTimeoutInvalid'), 'bad'); render(); return; }
+      typeById(S.dish.cat).timeout = parsed.v;
+      toast(t('dishTimeoutSaved'), 'ok');
+      render(); break;
+    }
+    case 'dish:itemTimeout': {
+      const it = byId(DATA.items, ds.id);
+      const parsed = parseTimeout(ds.v);
+      if(!parsed.ok){ toast(t('dishTimeoutInvalid'), 'bad'); render(); return; }
+      it.timeout = parsed.v;
+      toast(t('dishTimeoutSaved'), 'ok');
       render(); break;
     }
 
