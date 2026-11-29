@@ -203,7 +203,7 @@ WHERE   s.command LIKE '%BACKUP LOG%Kds%';
 
 > 三项共用同一个"健康检查"页，结果模型统一（`Code` / `Level` / `Category`），可导出报告签收。
 
-### 5.A　路由自检（9 项，§2.11.2）
+### 5.A　路由自检（10 项，§2.11.2）
 
 | 检查项 | 级别 | 通过标准 | ✔ |
 |--------|:----:|----------|:-:|
@@ -214,6 +214,7 @@ WHERE   s.command LIKE '%BACKUP LOG%Kds%';
 | ⚪ `SCREEN_NO_STATION` 屏未绑档口 | 中 | 0 | ☐ |
 | ⚪ `SCREEN_DISABLED_BUT_BOUND` 停用屏仍绑定 | 中 | 0 | ☐ |
 | ⚪ `AUTO_CREATED_TABLE` 自动创建桌台 | 低 | 0（需补录） | ☐ |
+| ⚪ `TABLE_NO_SCREEN` **桌台无任何屏覆盖**（v7.9） | 中 | 0（否则该桌订单全店不显示） | ☐ |
 | ⚪ `PANE_STATION_OVERLAP`（V1.1 分屏） | 高 | 0 | ☐ |
 | ⚪ `PANE_COVERAGE_GAP`（V1.1 分屏） | **致命** | 0 | ☐ |
 
