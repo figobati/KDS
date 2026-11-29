@@ -238,7 +238,7 @@ const LANG_META = {
 const langMeta = () => LANG_META[S.lang] || LANG_META.zh;
 
 const T = {
-  zh:{brand:'切配屏 1',sub:'热菜切配 · 档口视图',tabTable:'桌台',tabMerge:'合菜',tabSingle:'单菜',
+  zh:{emptyTable:'本工序暂无待处理的桌台',emptyDish:'本工序暂无待出的菜品',emptyDone:'本工序暂无已完成的菜品',emptyHint:'可切换其它工序查看，或等待新订单进屏。',brand:'切配屏 1',sub:'热菜切配 · 档口视图',tabTable:'桌台',tabMerge:'合菜',tabSingle:'单菜',
     fAll:'全部',fUrge:'催菜',fTimeout:'超时',fHold:'等叫',search:'搜索菜名 / 桌号 / 订单号',
     kbNum:'数字',kbAbc:'字母',kbClear:'清空',kbSpace:'空格',kbGo:'确认搜索',
     kbHint:'输入后这里显示命中',kbNone:'没有命中',kbHit:'命中 {n} 项',
@@ -280,7 +280,7 @@ const T = {
      Clamp 策略沿用中文档即可。
      ⚠ 待确认：词条目前是**港式**用词（檯 / 走單 / 少冰）。若门店定位为台湾，
      需另过一遍台湾用词（桌 / 出菜 / 去冰），见 KDS-09 §11.6「禁止简繁自动转换」。 */
-  yue:{brand:'備餐站 1',sub:'熱菜備餐 · 檔口視圖',tabTable:'檯',tabMerge:'併菜',tabSingle:'單菜',
+  yue:{emptyTable:'本工序暫無待處理嘅檯',emptyDish:'本工序暫無待出嘅菜',emptyDone:'本工序暫無已完成嘅菜',emptyHint:'可切換其它工序查看，或等新單入屏。',brand:'備餐站 1',sub:'熱菜備餐 · 檔口視圖',tabTable:'檯',tabMerge:'併菜',tabSingle:'單菜',
     fAll:'全部',fUrge:'催菜',fTimeout:'超時',fHold:'等叫',search:'搜尋菜名 / 檯號 / 單號',
     kbNum:'數字',kbAbc:'字母',kbClear:'清空',kbSpace:'空格',kbGo:'確認搜尋',
     kbHint:'輸入後會顯示結果',kbNone:'搵唔到',kbHit:'搵到 {n} 項',
@@ -314,7 +314,7 @@ const T = {
     roNote:'唯讀：卡尾成條收起、卡變矮（唔係變灰）',
     comboTotal:'共 {n} 道', comboSum:'匯總條', tabSet:'設定',setTitle:'屏幕設定',setNote:'本頁允許捲動（作業畫面唯一例外）', fConfirm:'劃單要再確認',fHoldTop:'等叫菜自動置頂',fTagShow:'顯示做法同標記',fFloorSel:'本屏負責樓層',fStation:'所屬檔口',setSave:'確定',setCancel:'取消',gBasic:'基本',gDish:'菜式',gFloor:'廳面樓層',gGeneral:'一般',gTimeout:'超時',fLang:'介面語言',fCols:'每行卡片數',fRows:'每列行數',fFont:'顯示字級',fTheme:'視覺方案',fSuggest:'建議 {n}',fNoAuto:'只作提示，唔會自動改你填嘅值',fDb:'資料庫連線（只限 Master 本機）',fDbNote:'普通屏幕唔會出現呢一區',fBump:'搜尋 Enter 直接劃成檯',fBumpWarn:'高風險：一按 Enter 就劃單，撻錯冇得還原',fSound:'提示音',fPrint:'劃單列印',fWarnAt:'預警門檻',fLateAt:'超時門檻',fontS:'細 S',fontM:'中 M',fontL:'大 L',sumNote:'掛高處遠睇，純卡片欠總數感',layNote:'按檔口分欄＝第四種視圖機制，要改 ActiveView'},
 
-  en:{brand:'Prep Station 1',sub:'HOT LINE · STATION VIEW',tabTable:'Tables',tabMerge:'Merge',tabSingle:'Single',
+  en:{emptyTable:'No tables waiting at this stage',emptyDish:'No dishes to serve at this stage',emptyDone:'Nothing completed at this stage',emptyHint:'Switch to another stage, or wait for new orders to arrive.',brand:'Prep Station 1',sub:'HOT LINE · STATION VIEW',tabTable:'Tables',tabMerge:'Merge',tabSingle:'Single',
     fAll:'All',fUrge:'Urge',fTimeout:'Overdue',fHold:'On Hold',search:'Dish / Table / Order',
     kbNum:'Num',kbAbc:'ABC',kbClear:'Clear',kbSpace:'Space',kbGo:'Search',
     kbHint:'Matches appear here',kbNone:'No match',kbHit:'{n} found',
@@ -349,7 +349,7 @@ const T = {
     roNote:'Read-only: the card footer is removed entirely, not greyed out',
     comboTotal:'{n} items', comboSum:'Totals bar', tabSet:'Settings',setTitle:'Station settings',setNote:'This page may scroll (the only exception)', fConfirm:'Confirm before clearing',fHoldTop:'On-hold dishes float to top',fTagShow:'Show prep notes and flags',fFloorSel:'Floors served by this screen',fStation:'Station',setSave:'Save',setCancel:'Cancel',gBasic:'Basic',gDish:'Dishes',gFloor:'Floor and tables',gGeneral:'General',gTimeout:'Timeouts',fLang:'Language',fCols:'Cards per row',fRows:'Rows per column',fFont:'Text size',fTheme:'Visual theme',fSuggest:'Suggested {n}',fNoAuto:'Advisory only - never overwrites your value',fDb:'Database connection (Master machine only)',fDbNote:'Hidden on ordinary stations',fBump:'Enter in search clears the whole table',fBumpWarn:'High risk: one Enter clears the table, no undo',fSound:'Alert sound',fPrint:'Print on clear',fWarnAt:'Warn after',fLateAt:'Late after',fontS:'Small S',fontM:'Medium M',fontL:'Large L',sumNote:'Mounted high — pure cards lose the sense of total',layNote:'Per-station columns = a fourth view type, touches ActiveView'},
 
-  de:{brand:'Vorbereitung 1',sub:'WARMLINIE · STATION',tabTable:'Tische',tabMerge:'Zusammen',tabSingle:'Einzeln',
+  de:{emptyTable:'Keine offenen Tische in dieser Stufe',emptyDish:'Keine auszugebenden Gerichte in dieser Stufe',emptyDone:'In dieser Stufe ist nichts abgeschlossen',emptyHint:'Andere Stufe wählen oder auf neue Bestellungen warten.',brand:'Vorbereitung 1',sub:'WARMLINIE · STATION',tabTable:'Tische',tabMerge:'Zusammen',tabSingle:'Einzeln',
     fAll:'Alle',fUrge:'Anmahnen',fTimeout:'Überfällig',fHold:'Zurückgestellt',search:'Gericht / Tisch / Bestellung',
     kbNum:'Zahlen',kbAbc:'ABC',kbClear:'Löschen',kbSpace:'Leer',kbGo:'Suchen',
     kbHint:'Treffer erscheinen hier',kbNone:'Kein Treffer',kbHit:'{n} Treffer',
@@ -384,7 +384,7 @@ const T = {
     roNote:'Nur Lesen: Fußzeile der Karte wird entfernt, nicht ausgegraut',
     comboTotal:'{n} Posten', comboSum:'Summenleiste', tabSet:'Einstellungen',setTitle:'Stationseinstellungen',setNote:'Diese Seite darf scrollen (einzige Ausnahme)', fConfirm:'Vor dem Schliessen bestaetigen',fHoldTop:'Zurueckgestellte nach oben',fTagShow:'Zubereitung und Markierungen zeigen',fFloorSel:'Von diesem Bildschirm bediente Etagen',fStation:'Station',setSave:'Speichern',setCancel:'Abbrechen',gBasic:'Allgemein',gDish:'Gerichte',gFloor:'Saal und Tische',gGeneral:'Sonstiges',gTimeout:'Fristen',fLang:'Sprache',fCols:'Karten je Zeile',fRows:'Zeilen je Spalte',fFont:'Schriftgroesse',fTheme:'Farbschema',fSuggest:'Empfohlen {n}',fNoAuto:'Nur Hinweis - ueberschreibt Ihren Wert nicht',fDb:'Datenbankverbindung (nur Master-Rechner)',fDbNote:'Auf normalen Stationen nicht sichtbar',fBump:'Enter in der Suche schliesst den ganzen Tisch',fBumpWarn:'Hohes Risiko: ein Enter schliesst den Tisch, kein Rueckgaengig',fSound:'Signalton',fPrint:'Druck beim Schliessen',fWarnAt:'Warnung nach',fLateAt:'Ueberfaellig nach',fontS:'Klein S',fontM:'Mittel M',fontL:'Gross L',sumNote:'Hoch montiert — reine Karten verlieren das Totalgefühl',layNote:'Spalten je Station = vierter Ansichtstyp, berührt ActiveView'},
 
-  ru:{brand:'Станция 1',sub:'ГОРЯЧИЙ ЦЕХ · ПОСТ',tabTable:'Столы',tabMerge:'Объединение',tabSingle:'Отдельно',
+  ru:{emptyTable:'На этом этапе нет столов в работе',emptyDish:'На этом этапе нет блюд к выдаче',emptyDone:'На этом этапе ничего не завершено',emptyHint:'Переключитесь на другой этап или дождитесь новых заказов.',brand:'Станция 1',sub:'ГОРЯЧИЙ ЦЕХ · ПОСТ',tabTable:'Столы',tabMerge:'Объединение',tabSingle:'Отдельно',
     fAll:'Все',fUrge:'Торопить',fTimeout:'Просрочено',fHold:'Отложено',search:'Блюдо / Стол / Заказ',
     kbNum:'Цифры',kbAbc:'Буквы',kbClear:'Очистить',kbSpace:'Пробел',kbGo:'Найти',
     kbHint:'Совпадения появятся здесь',kbNone:'Совпадений нет',kbHit:'Найдено: {n}',
@@ -419,7 +419,7 @@ const T = {
     roNote:'Только чтение: подвал карточки убирается полностью, а не гаснет',
     comboTotal:'{n} поз.', comboSum:'Итоговая панель', tabSet:'Настройки',setTitle:'Настройки станции',setNote:'Эта страница может прокручиваться (единственное исключение)', fConfirm:'Подтверждение перед закрытием',fHoldTop:'Отложенные блюда сверху',fTagShow:'Показывать приготовление и метки',fFloorSel:'Этажи, которые обслуживает экран',fStation:'Станция',setSave:'Сохранить',setCancel:'Отмена',gBasic:'Основные',gDish:'Блюда',gFloor:'Зал и столы',gGeneral:'Общие',gTimeout:'Сроки',fLang:'Язык',fCols:'Карточек в строке',fRows:'Строк в столбце',fFont:'Размер шрифта',fTheme:'Тема',fSuggest:'Рекомендуемо {n}',fNoAuto:'Только подсказка - ваше значение не перезаписывается',fDb:'Подключение к БД (только на машине Master)',fDbNote:'На обычных станциях не показывается',fBump:'Enter в поиске закрывает весь стол',fBumpWarn:'Высокий риск: один Enter закрывает стол, отмены нет',fSound:'Звуковой сигнал',fPrint:'Печать при закрытии',fWarnAt:'Предупреждение через',fLateAt:'Просрочка через',fontS:'Мелкий S',fontM:'Средний M',fontL:'Крупный L',sumNote:'Экран высоко — одни карточки теряют ощущение итога',layNote:'Колонки по станциям = четвёртый тип вида, затрагивает ActiveView'},
 
-  ar:{brand:'محطة التحضير 1',sub:'الخط الساخن · عرض المحطة',tabTable:'الطاولات',tabMerge:'الدمج',tabSingle:'منفرد',
+  ar:{emptyTable:'لا توجد طاولات قيد العمل في هذه المرحلة',emptyDish:'لا توجد أطباق للتقديم في هذه المرحلة',emptyDone:'لا شيء مكتمل في هذه المرحلة',emptyHint:'بدّل إلى مرحلة أخرى أو انتظر وصول طلبات جديدة.',brand:'محطة التحضير 1',sub:'الخط الساخن · عرض المحطة',tabTable:'الطاولات',tabMerge:'الدمج',tabSingle:'منفرد',
     fAll:'الكل',fUrge:'مستعجل',fTimeout:'متأخر',fHold:'معلّق',search:'طبق / طاولة / طلب',
     kbNum:'أرقام',kbAbc:'حروف',kbClear:'مسح',kbSpace:'مسافة',kbGo:'بحث',
     kbHint:'ستظهر النتائج هنا',kbNone:'لا نتائج',kbHit:'النتائج: {n}',
@@ -904,6 +904,21 @@ function applyGridRows(g, n){
 /* ============================================================================
    4. 渲染 —— 桌台视图
    ============================================================================ */
+/* 空态：作业屏最怕「一片空白」—— 读不出是没单、还是屏坏了。
+   给一句具体下一步 + 一枚有细节的图标，不做装饰性插画（验收第 4、5 条）。 */
+function emptyBoard(kind){
+  const box = el('div','board-empty');
+  const key = isCompletedView() ? 'emptyDone' : (kind==='table' ? 'emptyTable' : 'emptyDish');
+  box.innerHTML = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
+    + `<rect x="7" y="10" width="34" height="26" rx="4"/>`
+    + `<path d="M7 17h34M12 13.6h.01M16.4 13.6h.01M20.8 13.6h.01"/>`
+    + `<path d="M17 24.5h13M17 29h7.5"/>`
+    + `<circle cx="36.6" cy="36.6" r="6.4" fill="var(--bg-surface)"/>`
+    + `<path d="m33.9 36.7 2 2 3.5-3.9"/></svg>`
+    + `<b>${t(key)}</b><span>${t('emptyHint')}</span>`;
+  return box;
+}
+
 function renderTable(){
   const body = $('#body');
   body.innerHTML = '';
@@ -914,7 +929,8 @@ function renderTable(){
   grid.id='grid';
   const list = pageTables();
   list.forEach(tb => grid.appendChild(card(tb)));
-  applyGridRows(grid, list.length);
+  if(!list.length) grid.appendChild(emptyBoard('table'));
+  applyGridRows(grid, list.length || 1);
   host.appendChild(grid);
   /* 卡身必须在 grid 挂进文档之后**同步**填充。
      原来这里用 requestAnimationFrame 等一帧 —— rAF 在离屏 iframe / 后台标签页里
@@ -1330,8 +1346,9 @@ function renderSingle(){
   if(S.scope==='all' && S.comboLay==='cols'){ host.appendChild(comboCols()); fitCols(); return; }
 
   const wrap = el('div','single');
-  applyGridRows(wrap, list.length);
+  applyGridRows(wrap, list.length || 1);
   list.forEach(x=> wrap.appendChild(singleCard(x)));
+  if(!list.length) wrap.appendChild(emptyBoard('dish'));
   host.appendChild(wrap);
 }
 
