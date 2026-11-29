@@ -200,13 +200,13 @@ const L = {
     /* 桌台管理 v7.9（B-10） */
     navTables:'桌台管理', navDishes:'菜品管理',
     tblTitle:'桌台管理',
-    tblSub:'桌台资料补录 + 屏显示范围的「桌台」一维。桌台范围在每块屏上设置：<b>空 = 不限桌台（全店）</b>，与「不绑定档口」的意思正好相反 —— 不绑档口是什么都收不到，不限桌台是全部包含。',
+    tblSub:'补录桌号、座位与区域，并把每张桌台分配到对应的出餐屏。',
     tblAllAreas:'全部区域', tblSearchPh:'搜索桌号 / 名称 / 区域', tblNew:'+ 补录桌台',
     thTableCode:'桌号', thTableName:'名称', thArea:'区域', thSeats:'座位', thTblSort:'排序', thCover:'覆盖屏', thDoc:'资料',
     tblNoScreenBar:'{n} 张桌台没有任何屏覆盖 → 该桌订单不会出现在任何屏：{codes}',
     tblAllCovered:'全部启用桌台都有屏覆盖', tblGoBind:'去绑屏',
     tblScopeTitle:'屏绑桌台范围（按屏设定）',
-    tblScopeHint:'与作业屏「显示的桌台」同一个选择器；保存后立即生效',
+    tblScopeHint:'选择本屏负责的桌台；保存后立即生效',
     tblScopeScreen:'选择屏', tblScopeUnlimited:'不限（全店）', tblScopeLimited:'指定桌台',
     tblScopeCount:'总 {n} · 匹配 {m} · 已选 {k}',
     tblSelectFiltered:'全选筛选结果', tblUnlimited:'不限桌台', tblClearSel:'清空选择',
@@ -400,13 +400,13 @@ const L = {
     /* Tables (B-10) */
     navTables:'Tables', navDishes:'Menu rules',
     tblTitle:'Tables',
-    tblSub:'Completes table records and the table dimension of the screen scope. The scope is set per screen: <b>empty = all tables (whole store)</b>, the opposite of an empty station binding — no station means nothing arrives, all tables means everything is included.',
+    tblSub:'Complete table records and assign each table to the screen that serves it.',
     tblAllAreas:'All areas', tblSearchPh:'Search code / name / area', tblNew:'+ Add table',
     thTableCode:'Code', thTableName:'Name', thArea:'Area', thSeats:'Seats', thTblSort:'Sort', thCover:'Screens', thDoc:'Record',
     tblNoScreenBar:'{n} table(s) are covered by no screen — their orders never appear anywhere: {codes}',
     tblAllCovered:'Every enabled table is covered by a screen', tblGoBind:'Bind a screen',
     tblScopeTitle:'Table scope per screen',
-    tblScopeHint:'Identical to the table selector on the work screen; changes take effect as soon as you save',
+    tblScopeHint:'Choose the tables this screen handles; changes apply as soon as you save',
     tblScopeScreen:'Screen', tblScopeUnlimited:'All tables', tblScopeLimited:'Selected tables',
     tblScopeCount:'total {n} · match {m} · selected {k}',
     tblSelectFiltered:'Select filtered', tblUnlimited:'All tables', tblClearSel:'Clear selection',
@@ -590,13 +590,13 @@ const L = {
     /* 檯號管理 v7.9（B-10） */
     navTables:'檯號管理', navDishes:'菜品管理',
     tblTitle:'檯號管理',
-    tblSub:'補錄檯號資料 + 屏顯示範圍嘅「檯」一維。檯範圍喺每塊屏度設：<b>空 = 不限檯（全店）</b>，同「唔綁檔口」嘅意思相反 —— 唔綁檔口係乜都攞唔到，不限檯係全部包晒。',
+    tblSub:'補錄檯號、座位同區域，並將每張檯分配俾對應嘅出餐屏。',
     tblAllAreas:'全部區域', tblSearchPh:'搵檯號 / 名稱 / 區域', tblNew:'+ 補錄檯號',
     thTableCode:'檯號', thTableName:'名稱', thArea:'區域', thSeats:'座位', thTblSort:'排序', thCover:'覆蓋屏', thDoc:'資料',
     tblNoScreenBar:'{n} 張檯冇任何屏覆蓋 → 呢張檯嘅單唔會出現喺任何屏：{codes}',
     tblAllCovered:'全部啟用檯都有屏覆蓋', tblGoBind:'去綁屏',
     tblScopeTitle:'屏綁檯號範圍（逐塊屏設）',
-    tblScopeHint:'同作業屏「顯示嘅檯」同一個選擇器；儲存之後即刻生效',
+    tblScopeHint:'揀本屏負責嘅檯；儲存之後即刻生效',
     tblScopeScreen:'揀屏', tblScopeUnlimited:'不限（全店）', tblScopeLimited:'指定檯',
     tblScopeCount:'總 {n} · 符合 {m} · 已揀 {k}',
     tblSelectFiltered:'全選篩選結果', tblUnlimited:'不限檯', tblClearSel:'清空選擇',
@@ -790,13 +790,13 @@ const L = {
     /* Tische (B-10) */
     navTables:'Tische', navDishes:'Gerichtsregeln',
     tblTitle:'Tische',
-    tblSub:'Tischstammdaten ergänzen und die Tisch-Dimension des Bildschirmumfangs pflegen. Der Umfang wird je Bildschirm gesetzt: <b>leer = alle Tische (ganzes Haus)</b>, das Gegenteil einer leeren Stationsbindung — keine Station heißt: nichts kommt an, alle Tische heißt: alles ist enthalten.',
+    tblSub:'Tische mit Nummer, Plätzen und Bereich pflegen und dem passenden Ausgabebildschirm zuordnen.',
     tblAllAreas:'Alle Bereiche', tblSearchPh:'Nummer / Name / Bereich suchen', tblNew:'+ Tisch anlegen',
     thTableCode:'Nummer', thTableName:'Name', thArea:'Bereich', thSeats:'Plätze', thTblSort:'Sortierung', thCover:'Bildschirme', thDoc:'Stammdaten',
     tblNoScreenBar:'{n} Tisch(e) werden von keinem Bildschirm abgedeckt — ihre Bestellungen erscheinen nirgends: {codes}',
     tblAllCovered:'Jeder aktive Tisch wird von einem Bildschirm abgedeckt', tblGoBind:'Bildschirm binden',
     tblScopeTitle:'Tischumfang je Bildschirm',
-    tblScopeHint:'Derselbe Selektor wie am Arbeitsschirm; Änderungen gelten sofort nach dem Speichern',
+    tblScopeHint:'Wählen Sie die Tische für diesen Bildschirm; Änderungen gelten sofort nach dem Speichern',
     tblScopeScreen:'Bildschirm', tblScopeUnlimited:'Alle Tische', tblScopeLimited:'Ausgewählte Tische',
     tblScopeCount:'gesamt {n} · Treffer {m} · gewählt {k}',
     tblSelectFiltered:'Gefilterte wählen', tblUnlimited:'Alle Tische', tblClearSel:'Auswahl leeren',
@@ -992,13 +992,13 @@ const L = {
     /* Столы (B-10) */
     navTables:'Столы', navDishes:'Правила блюд',
     tblTitle:'Столы',
-    tblSub:'Дозаполнение карточек столов и измерение «стол» в области показа экрана. Область задаётся для каждого экрана: <b>пусто = все столы (весь зал)</b>, это противоположно пустой привязке станций — без станции ничего не приходит, все столы включают всё.',
+    tblSub:'Дополните данные столов и назначьте каждый стол экрану, который его обслуживает.',
     tblAllAreas:'Все зоны', tblSearchPh:'Поиск кода / названия / зоны', tblNew:'+ Добавить стол',
     thTableCode:'Код', thTableName:'Название', thArea:'Зона', thSeats:'Мест', thTblSort:'Порядок', thCover:'Экраны', thDoc:'Карточка',
     tblNoScreenBar:'{n} стол(ов) не покрыты ни одним экраном — их заказы не появятся нигде: {codes}',
     tblAllCovered:'Все включённые столы покрыты экраном', tblGoBind:'Привязать экран',
     tblScopeTitle:'Область столов для экрана',
-    tblScopeHint:'Тот же выбор, что на рабочем экране; изменения действуют сразу после сохранения',
+    tblScopeHint:'Выберите столы для этого экрана; изменения действуют сразу после сохранения',
     tblScopeScreen:'Экран', tblScopeUnlimited:'Все столы', tblScopeLimited:'Выбранные столы',
     tblScopeCount:'всего {n} · совпало {m} · выбрано {k}',
     tblSelectFiltered:'Выбрать отфильтрованные', tblUnlimited:'Все столы', tblClearSel:'Очистить выбор',
@@ -1192,13 +1192,13 @@ const L = {
     /* إدارة الطاولات (B-10) */
     navTables:'الطاولات', navDishes:'قواعد الأطباق',
     tblTitle:'الطاولات',
-    tblSub:'استكمال بيانات الطاولات وبُعد «الطاولة» في نطاق عرض الشاشة. النطاق يُضبط لكل شاشة: <b>فارغ = كل الطاولات (المتجر كله)</b>، وهو عكس معنى ربط المحطات الفارغ — بلا محطة لا يصل شيء، وكل الطاولات تعني شمول الكل.',
+    tblSub:'استكمل بيانات الطاولات وخصّص كل طاولة للشاشة التي تخدمها.',
     tblAllAreas:'كل المناطق', tblSearchPh:'بحث بالرمز / الاسم / المنطقة', tblNew:'+ إضافة طاولة',
     thTableCode:'الرمز', thTableName:'الاسم', thArea:'المنطقة', thSeats:'المقاعد', thTblSort:'الترتيب', thCover:'الشاشات', thDoc:'البيانات',
     tblNoScreenBar:'{n} طاولة لا يغطيها أي شاشة — طلباتها لن تظهر في أي مكان: {codes}',
     tblAllCovered:'كل الطاولات المفعّلة مغطاة بشاشة', tblGoBind:'ربط شاشة',
     tblScopeTitle:'نطاق الطاولات لكل شاشة',
-    tblScopeHint:'نفس أداة الاختيار في شاشة العمل؛ والتغيير يسري فور الحفظ',
+    tblScopeHint:'اختر الطاولات التي تخدمها هذه الشاشة؛ يسري التغيير فور الحفظ',
     tblScopeScreen:'الشاشة', tblScopeUnlimited:'كل الطاولات', tblScopeLimited:'طاولات محددة',
     tblScopeCount:'الإجمالي {n} · المطابق {m} · المحدد {k}',
     tblSelectFiltered:'تحديد المطابق', tblUnlimited:'كل الطاولات', tblClearSel:'إفراغ التحديد',
@@ -1857,7 +1857,7 @@ function shell(inner){
     <nav class="adm-nav">${nav}
       <div class="adm-nav-foot">${t('navFoot')}</div>
     </nav>
-    <main class="adm-main">${inner}</main>
+    <main class="adm-main adm-main--${S.view}">${inner}</main>
   </div>`;
 }
 
@@ -2322,7 +2322,7 @@ function viewTables(){
       <td class="num">${tb.sort}</td>
       <td>${tb.enabled ? `<span class="adm-badge ok">${t('stOn')}</span>` : `<span class="adm-badge mute">${t('stOff')}</span>`}</td>
       <td class="num"><span class="adm-badge ${cover.length ? 'ok' : 'bad'}">${screensText(cover.length)}</span></td>
-      <td>${tb.isAuto ? `<span class="adm-badge warn">⚠ ${t('tblDocAuto')}</span>` : `<span class="adm-badge mute">✓ ${t('tblDocOk')}</span>`}</td>
+      <td>${tb.isAuto ? `<span class="adm-badge warn">${t('tblDocAuto')}</span>` : `<span class="adm-badge mute">${t('tblDocOk')}</span>`}</td>
       <td><button class="adm-btn sm" data-act="tbl:edit" data-id="${tb.id}">${t('edit')}</button></td>
     </tr>`;
   }).join('');
@@ -2360,9 +2360,9 @@ function viewTables(){
   </div>
 
   ${uncovered.length
-    ? `<div class="adm-bar warn"><span>⚠ ${t('tblNoScreenBar', { n:uncovered.length, codes:uncovered.map(tb => tb.code).join(', ') })}</span>
+    ? `<div class="adm-bar warn"><span>${t('tblNoScreenBar', { n:uncovered.length, codes:uncovered.map(tb => tb.code).join(', ') })}</span>
         <button class="adm-link" data-act="nav" data-v="tables">${t('tblGoBind')}</button></div>`
-    : `<div class="adm-bar ok"><span>✓ ${t('tblAllCovered')}</span></div>`}
+    : `<div class="adm-bar ok"><span>${t('tblAllCovered')}</span></div>`}
 
   <section class="adm-card">
     <div class="adm-card-hd"><h2>${t('tblScopeTitle')}</h2><span class="hint">${t('tblScopeHint')}</span></div>
@@ -2570,7 +2570,7 @@ function dishFlowPane(cat, list){
       <div class="note">${t('dishFlowNote')}</div>
       ${customAll.length ? `<div class="nod warn">${t('dishCatCustomHint', { n:customAll.length })}</div>` : ''}
     </div>
-    <div class="adm-dish-list">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
+    <div class="adm-dish-list is-${S.dish.tab}">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
     <div class="note">${t('dishFlowTip')}</div>`;
 }
 
@@ -2609,7 +2609,7 @@ function dishTimeoutPane(cat, list){
       </div>
       <div class="note">${t('dishTimeoutCatNote')}</div>
     </div>
-    <div class="adm-dish-list">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
+    <div class="adm-dish-list is-${S.dish.tab}">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
     <div class="note">${t('dishTimeoutFoot', { n:storeTimeoutMin(), r:ratio })}</div>`;
 }
 

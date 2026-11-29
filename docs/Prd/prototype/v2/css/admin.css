@@ -546,6 +546,9 @@ html[lang="ru"] body.adm-body,html[lang="de"] body.adm-body{
 }
 .adm-set-row:last-child{border-bottom:0}
 .adm-set-row.is-inherit{color:var(--text-2)}
+/* 继承态：开关变淡，一眼看出「这 7 项此刻只读」 */
+.adm-set-row.is-inherit .adm-switch{opacity:.34}
+.adm-set-panel .adm-set-sub{border-inline-start:0;padding-inline-start:18px}
 .adm-set-hint{font-style:normal;font-size:11.5px;color:var(--text-2);margin-inline-start:8px;font-family:var(--mono);letter-spacing:.02em}
 .adm-set-sub{display:flex;flex-direction:column;padding-inline-start:12px;border-inline-start:1px solid var(--row-line);margin-inline-start:2px}
 .adm-switch:disabled{opacity:.45;cursor:not-allowed}
@@ -676,4 +679,137 @@ html[lang="ru"] body.adm-body,html[lang="de"] body.adm-body{
 }
 @media (prefers-reduced-motion:reduce){
   .adm-toast,.adm-drawer,.adm-switch,.adm-switch::after,.adm-chip,.adm-btn{transition:none}
+}
+
+
+/* ==========================================================================
+   桌台管理 / 菜品管理 终轮去 AI 化（2026-11-29）
+   --------------------------------------------------------------------------
+   只作用于 .adm-main--tables / .adm-main--dishes，既有已打磨页面不动。
+   目标：去掉「卡片里再套灰块」「整条彩色提示带」「一排同权按钮」，
+   让层级回到「页面标题 → 分组标题 → 数据行」，正文 14px / 行高 1.6。
+   ========================================================================== */
+
+/* ---------- 共用：副标题不再是一段说明书 ---------- */
+.adm-main--tables .adm-hd .sub,
+.adm-main--dishes .adm-hd .sub{max-width:92ch;font-size:14px;line-height:1.6}
+.adm-main--tables .adm-hd-actions,
+.adm-main--dishes .adm-hd-actions{padding-top:2px}
+
+/* ---------- 桌台：覆盖状态条 → 一行状态 ---------- */
+.adm-main--tables .adm-bar{
+  border:0;border-radius:0;background:transparent;
+  padding:0 2px 14px;margin-bottom:4px;
+  font-size:13.5px;font-weight:500;color:var(--text-2);
+}
+.adm-main--tables .adm-bar.ok::before,
+.adm-main--tables .adm-bar.warn::before{
+  content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--st-done);
+}
+.adm-main--tables .adm-bar.warn{
+  color:var(--b-warn-fg);font-weight:600;background:transparent;
+  border-inline-start:3px solid var(--b-warn-fg);
+  padding:2px 0 2px 12px;margin-bottom:12px;
+}
+.adm-main--tables .adm-bar.warn::before{background:var(--b-warn-fg)}
+.adm-main--tables .adm-bar .adm-link{font-weight:600}
+
+/* 范围卡：名单两栏铺开，去掉自身滚动框；只保留一条分组发丝线 */
+.adm-main--tables .adm-scope{gap:14px}
+.adm-main--tables .adm-picker-toolbar{gap:8px}
+.adm-main--tables .adm-scope .adm-picker-list{
+  display:block;columns:2;column-gap:34px;
+  max-height:none;overflow:visible;
+  border-block:1px solid var(--row-line);padding-block:2px;
+}
+.adm-main--tables .adm-picker-grp{break-inside:avoid;margin-bottom:4px}
+.adm-main--tables .adm-picker-grp-hd{
+  padding:12px 2px 6px;font-size:12px;letter-spacing:.06em;color:var(--text-2);
+}
+.adm-main--tables .adm-picker-item{padding:7px 8px;border-radius:7px;font-size:13.5px;gap:9px}
+.adm-main--tables .adm-picker-item .nm{font-weight:500}
+.adm-main--tables .adm-picker-item .meta{max-width:none;font-size:12.5px;font-variant-numeric:tabular-nums}
+
+/* 三个辅助动作降为文字按钮，只留「保存」一个实心主行动点 */
+.adm-main--tables .adm-picker-toolbar .adm-btn.sm{
+  border-color:transparent;background:transparent;color:var(--text-2);
+  font-weight:500;padding-inline:10px;
+}
+.adm-main--tables .adm-picker-toolbar .adm-btn.sm:hover{
+  background:var(--ctl-bg-hover);border-color:transparent;color:var(--text);
+}
+/* 「不限 / 指定」是模式切换，不是提交：选中态用淡品牌底，不与主按钮抢 */
+.adm-main--tables .adm-seg button.on{
+  background:var(--brand-tint);color:var(--brand-ink);font-weight:700;
+}
+
+/* 桌台列表：数字/单号等宽，状态改色点 + 文字，操作降为文字按钮 */
+.adm-main--tables .adm-table{font-size:14px}
+.adm-main--tables .adm-table th{font-size:12.5px;font-weight:700;letter-spacing:.04em;padding:11px 14px}
+.adm-main--tables .adm-table td{padding:12px 14px}
+.adm-main--tables .adm-table td.mono{font-size:13px}
+.adm-main--tables .adm-table .adm-badge{
+  height:auto;padding:0;border:0;border-radius:0;background:none;
+  gap:6px;font-size:12.5px;font-weight:600;
+}
+.adm-main--tables .adm-table .adm-badge::before{
+  content:"";flex:none;width:6px;height:6px;border-radius:50%;background:currentColor;
+}
+.adm-main--tables .adm-table .adm-badge.warn{color:var(--b-warn-fg)}
+.adm-main--tables .adm-table .adm-badge.ok{color:var(--b-done-fg)}
+.adm-main--tables .adm-table .adm-badge.bad{color:var(--b-timeout-fg)}
+.adm-main--tables .adm-table .adm-badge.mute{color:var(--b-hold-fg)}
+.adm-main--tables .adm-table .adm-btn.sm{
+  border-color:transparent;background:transparent;color:var(--brand-ink);
+  font-weight:600;padding-inline:8px;
+}
+.adm-main--tables .adm-table .adm-btn.sm:hover{background:var(--ctl-bg-hover);color:var(--brand-ink)}
+
+/* ---------- 菜品：类别导航成左侧索引，类别设置条去掉灰底盒 ---------- */
+.adm-main--dishes .adm-card-bd{padding:18px 20px 22px}
+.adm-main--dishes .adm-dish-ws{grid-template-columns:196px minmax(0,1fr);gap:0;align-items:stretch}
+.adm-main--dishes .adm-cat-nav{
+  gap:2px;padding-inline-end:18px;margin-inline-end:26px;
+  border-inline-end:1px solid var(--row-line);
+}
+.adm-main--dishes .adm-cat-btn{height:36px;padding:0 10px;font-size:14px;font-weight:500}
+.adm-main--dishes .adm-cat-btn.on{font-weight:600}
+.adm-main--dishes .adm-cat-editor{
+  gap:9px;padding:0 0 13px;border-radius:0;background:transparent;
+  border-bottom:1px solid var(--row-line);
+}
+.adm-main--dishes .adm-cat-editor-hd strong{font-size:14px;font-weight:700}
+.adm-main--dishes .adm-cat-editor .note{font-size:13px}
+.adm-main--dishes .adm-dish-main{gap:10px}
+.adm-main--dishes .adm-chip{
+  height:28px;padding:0 10px;font-size:12.5px;font-weight:500;border-color:var(--border);
+}
+.adm-main--dishes .adm-chip.on{
+  border-color:transparent;background:var(--brand-tint);color:var(--brand-ink);font-weight:600;
+}
+.adm-main--dishes .adm-dish-list{border-top:0}
+.adm-main--dishes .adm-dish-row{
+  grid-template-columns:minmax(200px,1.6fr) auto 76px;
+  gap:22px;padding:12px 2px;font-size:14px;
+}
+.adm-main--dishes .adm-dish-row:hover{background:var(--ctl-bg)}
+.adm-main--dishes .adm-dish-name b{font-size:14.5px;font-weight:600}
+/* 工序路径与右侧三个开关是同一份信息：去掉重复的文字路径，只留开关本身 */
+.adm-main--dishes .adm-dish-path{display:none}
+/* 超时页只有「菜名 / 时间 / 预警」三列 */
+.adm-main--dishes .adm-dish-list.is-timeout .adm-dish-row{
+  grid-template-columns:minmax(200px,1.2fr) auto auto;
+}
+.adm-main--dishes .adm-dish-num .adm-inp{width:160px}
+.adm-main--dishes .adm-derive{font-variant-numeric:tabular-nums;color:var(--text-2)}
+
+@media (max-width:1100px){
+  .adm-main--tables .adm-scope .adm-picker-list{columns:1}
+}
+@media (max-width:900px){
+  .adm-main--dishes .adm-dish-ws{grid-template-columns:minmax(0,1fr)}
+  .adm-main--dishes .adm-cat-nav{
+    border-inline-end:0;margin-inline-end:0;padding-inline-end:0;
+    border-bottom:1px solid var(--row-line);padding-bottom:6px;
+  }
 }

@@ -2383,3 +2383,214 @@ html:lang(zh-TW) body, html:lang(zh-Hant) body, html:lang(zh-HK) body{font-famil
 #app.is-login #topThemeToggle{display:none!important}
 /* 角落主题开关挂在内容区，不挂顶栏：顶栏在登录态只剩品牌与时钟，装不下也抢焦点 */
 .login{position:relative}
+
+/* ==========================================================================
+   终轮「去 AI 化」打磨（2026-11-29）· 作业屏
+   --------------------------------------------------------------------------
+   只动视觉层：不加事件、不改数据与路由。对齐全站六条判据：
+     ① 字重分层 —— 桌号/菜名/份数/状态回到 Medium-SemiBold，次要信息留 Regular；
+     ② 拆盒套盒 —— 菜品行不再是一块块圆角胶囊，改「极淡底 + 发丝分割线」；
+     ③ 主次分明 —— 彩色徽标收成「色点 + 文字」，饱和度让回状态本身；
+     ④ 控件统一 —— 左侧数字/字母键盘收成一块连续面板，不再是十个独立方框；
+     ⑤ 空态文案在 JS 侧补（.board-empty）；
+     ⑥ Toast 顶部居中、去掉 2px 白边。
+   本段是最后加载的一层，覆盖上面各版式层；样式全部带 #app / 组件前缀，
+   不改结构，也不需要任何 HTML 配合。
+   ========================================================================== */
+
+/* ---------- ① 字重分层：一眼能分出主次 ---------- */
+#app .tcard .chd .ctno{font-weight:600;letter-spacing:-.01em}
+#app .tcard .chd .ccnt,
+#app .tcard .table-stat,#app .tcard .table-stat span{font-weight:500}
+#app .tcard .table-head-time,#app .tcard .table-head-time span{font-weight:500}
+#app .tcard .drow .rname{font-weight:600}
+#app .tcard .drow .rqty{font-weight:500;font-variant-numeric:tabular-nums}
+#app .tcard .drow .rwait{font-weight:500!important;font-variant-numeric:tabular-nums}
+#app .tcard .drow .rline2{color:var(--text-2);line-height:1.4}
+#app .tcard .cwait{font-weight:500;font-variant-numeric:tabular-nums}
+#app .scard .sdname{font-weight:600}
+#app .scard .sno{font-weight:500;font-variant-numeric:tabular-nums}
+#app .scard .swait,#app .scard .sqty{font-weight:500;font-variant-numeric:tabular-nums}
+#app .scard .single-detail-button{font-weight:500}
+#iterationFilters #scope button,#iterationFilters #tabs button{font-weight:500}
+#iterationFilters #scope button.on,#iterationFilters #tabs button.on{font-weight:600}
+#iterationFilters .side-btn:not(.on){font-weight:500;color:var(--text-2)}
+#iterationInfo .iter-user-action{font-weight:500;color:var(--text-2)}
+#iterationSide .kb-tab button{font-weight:500}
+#iterationSide .kb-tab button.on{font-weight:600}
+
+/* ---------- ② 桌台卡：行级色块 → 淡底 + 发丝线 ----------
+   原先是「白卡里套一排圆角粉色块」，两层圆角互相打架、每块还要自己的边距。
+   现在行业满宽、行间一条发丝线，状态只留极淡底色（6%~8%），卡片本身干净。 */
+#app .tcard .cbd{gap:0;padding-block:0}
+#app .tcard .drow{border-radius:0;border:0;border-bottom:1px solid var(--row-line);background:transparent}
+#app .tcard .drow:last-child{border-bottom:0}
+#app .tcard .drow.dish-timeout,#app .tcard .drow.dish-urge{background:color-mix(in srgb,var(--st-timeout) 6%,var(--bg-surface))}
+#app .tcard .drow.dish-prewarn{background:color-mix(in srgb,var(--st-warn) 8%,var(--bg-surface))}
+#app .tcard .drow.dish-added{background:color-mix(in srgb,var(--st-added) 9%,var(--bg-surface))}
+#app .tcard .drow.dish-hold{background:transparent}
+#app .tcard .drow:active{background:var(--bg-surface-2);outline:2px solid var(--brand);outline-offset:-2px}
+/* 整单备注：原来是灰底条，和卡头再套一层；改成一行发丝线下的说明文字 */
+#app .tcard .order-note{background:transparent;border-bottom:1px solid var(--row-line);padding:4px clamp(10px,1vw,18px);color:var(--text-2)}
+
+/* ---------- ③ 徽标统一：色点 + 文字 ----------
+   原来「催/超时/赠/套/外/加」各是一种彩色小胶囊，一屏几十颗彩色药丸，
+   红色反而不突出。现在统一成「色点 + 语义文字」，颜色只表达状态，不再堆色块。 */
+#app .badge{
+  display:inline-flex;align-items:center;gap:4px;
+  height:auto;min-height:0;padding:0;border:0!important;border-radius:0;
+  background:none!important;box-shadow:none!important;
+  font-size:clamp(11px,calc(var(--k-badge-w)*1cqw),16px);font-weight:600;
+  line-height:1.25;letter-spacing:.02em;white-space:nowrap;
+}
+#app .badge::before{content:"";flex:none;width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+#app .badge.dot{padding:0;width:auto}
+#app .badge.dot::before{width:8px;height:8px}
+#app .badge.b-timeout,#app .badge.b-urge{color:var(--b-timeout-fg)}
+#app .badge.b-warn{color:var(--b-warn-fg)}
+#app .badge.b-added{color:var(--b-added-fg)}
+#app .badge.b-hold{color:var(--b-hold-fg)}
+#app .badge.b-gift{color:var(--b-gift-fg)}
+#app .badge.b-set,#app .badge.b-order{color:var(--text-2)}
+#app .badge.b-brand,#app .badge.b-fire{color:var(--brand-ink)}
+#app .badge.b-done{color:var(--b-done-fg)}
+#app .badge.b-return{color:var(--st-timeout);border-bottom:1px dashed currentColor!important}
+#app .badge.b-solid{color:var(--st-timeout);background:none!important}
+
+/* ---------- ④ 菜品卡：卡头色带压淡，卡尾只留一条发丝线 ---------- */
+#app .scard .srow1{border-bottom:1px solid var(--row-line)}
+#app .scard.t-timeout .srow1,#app .scard.t-rush .srow1{background:color-mix(in srgb,var(--b-timeout-bg) 62%,var(--bg-surface))}
+#app .scard.t-warn .srow1{background:color-mix(in srgb,var(--b-warn-bg) 62%,var(--bg-surface))}
+#app .scard.t-added .srow1{background:color-mix(in srgb,var(--b-added-bg) 62%,var(--bg-surface))}
+#app .scard .sft{border-top:1px solid var(--row-line);background:var(--bg-surface)}
+/* 「明细」是次要入口：不加边框，靠位置和字色区分 */
+#app .scard .single-detail-button{color:var(--text-2);border:0;background:transparent}
+#app .scard .single-detail-button:hover{background:var(--bg-surface-2);color:var(--text)}
+
+/* ---------- ⑤ 左侧搜索/键盘：十块方框 → 一块连续面板 ---------- */
+#iterationSide #pageNum,#iterationSide #pageAbc{
+  gap:1px;padding:1px;background:var(--border);
+  border:1px solid var(--border);border-radius:10px;overflow:hidden;
+}
+#iterationSide #pageNum .kb-k,#iterationSide #pageAbc .kb-k{
+  border:0;border-radius:0;background:var(--bg-surface);
+  font-size:16px;font-weight:500;color:var(--text);
+}
+#iterationSide #pageNum .kb-k:hover,#iterationSide #pageAbc .kb-k:hover{background:var(--bg-surface-2)}
+#iterationSide #pageNum .kb-k:active,#iterationSide #pageAbc .kb-k:active{background:var(--bg-elev)}
+#iterationSide .kb-common{gap:1px;padding:1px;background:var(--border);border:1px solid var(--border);border-radius:10px;overflow:hidden;height:40px}
+#iterationSide .kb-common .kb-k{border:0;border-radius:0;background:var(--bg-surface);font-size:13px}
+#iterationSide .kb-common .kb-k:active{background:var(--bg-elev)}
+#iterationSide .kb-tab{gap:2px;padding:2px;background:var(--bg-surface-2);border-radius:9px}
+#iterationSide .kb-tab button{border-radius:7px;color:var(--text-2)}
+#iterationSide .kb-tab button.on{background:var(--bg-surface);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.10)}
+
+/* ---------- ⑥ 顶栏：次要按钮弱化成文字按钮 ---------- */
+#iterationInfo .iter-user-action{border-color:transparent;background:transparent}
+#iterationInfo .iter-user-action:hover{background:var(--bg-surface-2);color:var(--text);border-color:transparent}
+#iterationFilters .side-btn:not(.on){border-color:transparent;background:transparent}
+#iterationFilters .side-btn:not(.on):hover{background:var(--bg-surface-2);color:var(--text)}
+
+/* ---------- ⑦ Toast：顶部居中、轻量、不压主操作区 ---------- */
+.iteration-toast{
+  top:calc(clamp(58px,7.2vh,86px) + 12px);bottom:auto;
+  min-width:0;max-width:min(620px,76vw);padding:10px 14px;
+  border:0;border-radius:10px;background:var(--bg-surface);color:var(--text);
+  box-shadow:0 12px 32px rgba(8,12,18,.22);
+  font-size:15px;font-weight:600;gap:14px;
+}
+.iteration-toast.on{display:inline-flex}
+.iteration-toast button{background:transparent;border:1px solid var(--border);border-radius:7px;color:var(--brand-ink);padding:5px 10px;font-weight:600}
+
+/* ---------- ⑧ 弹层：圆角与阴影收敛到同一档 ---------- */
+.single-detail-popover{border:1px solid var(--border);border-radius:12px;box-shadow:0 16px 40px rgba(8,12,18,.24)}
+.flow-stage-menu{box-shadow:0 12px 30px rgba(8,12,18,.20);border:1px solid var(--border)}
+
+/* ---------- ⑨ 设置面板：单分节不再占一条空侧栏，控件不再整行拉满 ---------- */
+#panel .pn-bd{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+#panel .iteration-settings-nav{
+  grid-column:1;grid-row:1;flex-direction:row;gap:8px;align-items:center;
+  padding:20px clamp(24px,4vw,64px) 0;background:transparent;border:0;overflow:visible;
+}
+#panel .iteration-settings-nav-button{width:auto;min-height:0;padding:0;border:0;background:transparent;
+  font-size:20px;line-height:1.3;font-weight:800;color:var(--text);cursor:default}
+#panel .iteration-settings-nav-button.on{background:transparent;border:0;color:var(--text)}
+#panel .iteration-settings-section{grid-column:1;grid-row:2;padding:14px clamp(24px,4vw,64px) 36px}
+#panel .iteration-settings-section>*{max-width:780px}
+#panel #settingsVisual .grp{padding:14px 0 18px}
+#panel #settingsVisual .grp>label{font-size:15px;font-weight:600;color:var(--text-2);margin-bottom:8px}
+#panel #settingsVisual .opts{gap:6px}
+#panel #settingsVisual .opts button{
+  min-width:64px;height:38px;padding:0 16px;border-radius:8px;
+  border:1px solid var(--border);background:var(--bg-surface);color:var(--text-2);
+  font-size:14px;font-weight:500;
+}
+#panel #settingsVisual .opts button:hover{border-color:var(--border-strong);color:var(--text)}
+#panel #settingsVisual .opts button.on{
+  background:var(--brand-tint);border-color:color-mix(in srgb,var(--brand) 42%,transparent);
+  color:var(--brand-ink);font-weight:700;
+}
+#panel #optContrast,#panel #newModes{max-width:420px}
+#panel #newModes button,#panel #optContrast button{flex:1 1 0}
+#panel #displaySettings .iter-setting-row{
+  display:grid;grid-template-columns:190px minmax(0,1fr);align-items:center;
+  column-gap:18px;margin-top:10px;justify-content:initial;
+}
+#panel #displaySettings .iter-setting-row>span{font-size:13.5px;font-weight:500;color:var(--text-2)}
+#panel #displaySettings .iter-setting-row .opts{margin-top:0;justify-self:start}
+#panel #displaySettings input[type=range]{width:min(280px,100%)}
+
+/* ---------- ⑩ 空态：一句具体下一步 + 有细节的图标 ---------- */
+#app .board-empty{
+  grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;min-height:0;height:100%;padding:clamp(18px,4vh,48px);text-align:center;color:var(--text-3);
+}
+#app .board-empty svg{width:clamp(44px,4.4vw,72px);height:clamp(44px,4.4vw,72px);flex:none;opacity:.55;color:var(--text-3)}
+#app .board-empty b{font-size:clamp(15px,1.15vw,20px);font-weight:600;color:var(--text-2)}
+#app .board-empty span{font-size:clamp(12px,.9vw,15px);line-height:1.6;max-width:32em;color:var(--text-3)}
+
+
+/* ==========================================================================
+   终轮补丁（2026-11-29 二）：修掉上一层的两处覆盖，并补齐设置面板版式
+   --------------------------------------------------------------------------
+   1) theme-b.css 对「超时 / 加菜」的行底色与菜品卡头写了高饱和硬编码，
+      特异性高于本层（[data-theme="b"][data-contrast="normal"] #app ...）。
+      按判据「颜色只表达状态、底色不抢焦点」，这里显式覆盖，故用 !important。
+   2) 设置面板只剩「界面视觉」一页后，控件全挤在左侧 780px，右侧大片空场。
+      改为居中 960px 阅读列，标题与控件同一条轴线。
+   3) 徽标字号下限提到 12px（后厨 1.5m 外可读），时间类数字统一 600。
+   ========================================================================== */
+
+/* ---------- ① 底色降饱和：状态靠色点/文字，不靠整行粉块 ---------- */
+#app .tcard .drow.dish-timeout,
+#app .tcard .drow.dish-urge{background:color-mix(in srgb,var(--st-timeout) 6%,var(--bg-surface))!important}
+#app .tcard .drow.dish-prewarn{background:color-mix(in srgb,var(--st-warn) 7%,var(--bg-surface))!important}
+#app .tcard .drow.dish-added{background:color-mix(in srgb,var(--st-added) 8%,var(--bg-surface))!important}
+#app .tcard .drow.dish-hold{background:transparent!important;opacity:.74}
+#app .scard.t-timeout .srow1,
+#app .scard.t-rush .srow1{background:color-mix(in srgb,var(--st-timeout) 7%,var(--bg-surface))!important}
+#app .scard.t-warn .srow1{background:color-mix(in srgb,var(--st-warn) 8%,var(--bg-surface))!important}
+#app .scard.t-added .srow1{background:color-mix(in srgb,var(--st-added) 8%,var(--bg-surface))!important}
+
+/* ---------- ② 可读性：徽标与时间数字 ---------- */
+#app .badge{font-size:clamp(12px,calc(var(--k-badge-w)*1cqw),16px)}
+#app .tcard .drow .rwait,
+#app .tcard .cwait,
+#app .tcard .table-head-time span,
+#app .scard .swait,
+#app .scard .sno{font-weight:600}
+
+/* ---------- ③ 设置面板：一条居中阅读列 ---------- */
+#panel .iteration-settings-nav{
+  width:100%;max-width:960px;margin-inline:auto;
+  padding-inline:clamp(24px,4vw,48px);
+}
+#panel .iteration-settings-section{padding-inline:clamp(24px,4vw,48px)}
+#panel .iteration-settings-section>*{max-width:960px;margin-inline:auto;width:100%}
+#panel #settingsVisual .grp{padding:12px 0 20px}
+#panel #settingsVisual .grp + .grp{border-top:1px solid var(--row-line)}
+
+
+/* 非超时行的等待时间不该发灰：12′/58′ 是划单判断依据，统一提到 text-2 */
+#app .tcard .drow:not(.t-timeout):not(.t-warn) .rwait{color:var(--text-2)}
+#app .tcard .cwait:not(.timeout){color:var(--text-2)}
