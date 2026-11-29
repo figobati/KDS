@@ -57,7 +57,7 @@
 | `Order.Release` | 起菜 / 取消等叫（**订单级便捷事件**） | 置 `IsHold=0`、`IsFire=1`；**扇出**到全部非终态明细 → `NotifyState=20`、`LastFireAt=OccurredAt`、**从 0 重新计时** |
 | `Order.Split` | 拆单 / 并台 / **换桌**（桌台归属变更） | **重建或删除受影响 `OrderTableRel`**，并把受影响明细改挂到新关联（同时刷新 `TableNo` / `TableSortOrder` 快照）；换桌后卡片按新关联迁移，旧卡消失 |
 | `Menu.Sync` | 品项基础资料同步（含 `StagePath`、`StageStandardSeconds`） | 按 `ItemCode` upsert；**不修改进行中订单的快照字段** |
-| `DiningTable.Sync` | 桌台基础资料同步（**必须携带桌台 `Uid`**） | 按 `Uid` upsert；同步 `TableCode` / `SortOrder` / `AreaName` / 启停状态；同时刷新关联 `OrderTableRel` 的快照字段；**改桌号不触发明细重投影**（关联 UID 未变） |
+| `DiningTable.Sync` | 桌台基础资料同步（**必须携带桌台 `Uid`**） | 按 `Uid` upsert；同步 `TableCode` / `SortOrder` / `AreaName` / 启停状态；同时刷新关联 `OrderTableRel` 的快照字段；**改桌号不触发明细重投影**（关联 UID 未变）。**v7.9 补匹配顺序**：`ExternalTableId` →（未命中则按 `TableCode` **认领**本地补录 / 自动创建的行，回填 `ExternalTableId`，`Uid` 保持不变）→ 都不命中才新建；**禁止先删后插**（否则 `TerminalConfig.TableIds` 全成死 GUID、屏静默变空，07 §9.7 关键约定 4） |
 | `Station.Sync` | 档口基础资料同步 | 按 `StationCode` upsert |
 | **`Item.Notify`** | **通知单状态**（单菜级，`NotifyState` 序号）——⚠️ **方向是 POS → KDS**：POS 用它告诉 KDS"这道菜已下单 / 已起菜 / 等叫 / 已出品"，**不是 KDS 告诉 POS** | 幂等键 `EventId`；按 `OccurredAt` 后到者生效；**未知序号忽略 + 告警，不拒收**（§2.16.6）。POS 不支持（`SupportsNotify=false`）时 KDS 按"`Order.Create` 即起菜"处理（`NotifyState` 恒 `20`），见 §10.9 |
 | **`Item.Void`** | **报损**（POS 发起，如客人退已出品菜） | `VoidQty ≤ CompletedQty − 已报损`，超出返回 `VOID_EXCEEDS_COMPLETED`；原因序号未知归 `99` |
@@ -274,7 +274,7 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/api/Terminal/Bind` | **终端首次绑定 / 重装重绑**：入参 `TerminalCode` + 管理员口令 → 返回 `TerminalId` + `DeviceKey`（终端本地保存，§5.1） |
-| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、视图、联动、**每工序配菜/合菜开关**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`） |
+| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、**显示桌台范围 `TableIds`（v7.9，缺省/空 = 不限桌台）**、视图、联动、**每工序配菜/合菜开关**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`） |
 | GET | `/api/Terminal/{terminalId}/ActiveItems` | 拉当前本屏全量菜品（初始化 / 重连 / 轮询要求全量）：`?stages=Prep,Cook&include=cardSummary`（缺省 = 本屏 `VisibleStages` 全部）。返回**明细行 + `CardSummaries[]` + `Revision` + `ServerNow`** |
 | GET | `/api/Terminal/{terminalId}/Poll?sinceRevision={n}` | **本机轻量轮询**（§2.10.2）：无变化只返回 `RevChanged=false`；窗口内返回增量；窗口外返回 `RequiredFullSync=true` |
 | POST | `/api/Terminal/{terminalId}/Heartbeat` | 心跳：上报 `LastAppliedRevision` + `AppliedConfigVersion`；Master **只更新内存中的在线状态与已应用版本**（`LastHeartbeatAt` / `LastAppliedRevision` **不落库**，§5.1 / §9.2） |
@@ -337,6 +337,8 @@
   "TerminalType": "Station",
   "Role": "Cook",
   "StationIds": ["guid-station-1", "guid-station-2"],
+  "TableIds": ["guid-table-1", "guid-table-2"],   // v7.9：屏绑桌台范围；**缺省或空数组 = 不限桌台**（全店），
+                                                  // 与 StationIds 语义相反（空 = 不绑任何档口）；判定口径见 03 §2.11.5
   "BaseGroupMode": "TableMode",
   "DefaultView": "BaseGroupView",
   "ItemView_SortMode": "TableFirst",
@@ -537,6 +539,7 @@
 | `VERSION_CONFLICT` | 409 | 乐观锁冲突 | 刷新该条明细后重试 |
 | `DETAIL_CANCELLED` | 409 | 已退菜，禁止划单 | 刷新并提示 |
 | `TABLE_OCCUPIED` | 409 | **叠台**：该桌台已有进行中订单，且事件未声明拼桌 | POS 确认是否为拼桌（`IsSharedTable=true`）后重推 |
+| **`DUPLICATE_TABLE_CODE`** | 409 | **〔v7.9〕桌台补录时店内已有同 `TableCode` 的桌台**（`UX_DiningTable_Code` 唯一） | 改为编辑既有桌台（按 `Uid` 走 `PUT`），不要新建——新建会产生两条同号桌，`TableIds` 与卡片分组都会错乱 |
 | `TERMINAL_NOT_ALLOWED` | 403 | 终端无划单权限（`EnableOperate=false`） | 隐藏按钮，勿提交 |
 | `TERMINAL_NOT_BOUND` | 403 | 终端未绑定该档口 | 检查终端配置 |
 | `UNAUTHORIZED` | 401 | `deviceKey` 无效 | 重新绑定终端 |
@@ -623,17 +626,32 @@
 | POST | `/api/Admin/SoldOuts/{uid}/Approve` | 审批通过（`Requested` → `Active`） |
 | POST | `/api/Admin/SoldOuts/{uid}/Release` | 恢复售卖（`Active` → `Released`，记 `EndAt`） |
 
-#### 10.8.5 主数据只读与启停（B-09 / B-10）
+#### 10.8.5 主数据：只读 + 有限补录（B-09 / B-10，v7.9 扩）
 
-> 主数据权威在 POS（`Menu.Sync` / `DiningTable.Sync` / `Station.Sync` 入站推送，§10.3）；管理端只做**查看与启停**，不新增/改价格——避免两套主数据打架。
+> **主数据权威在 POS**（`Menu.Sync` / `DiningTable.Sync` / `Station.Sync` 入站推送，§10.3）。管理端的能力边界**按"写入后会不会和 POS 打架"分三档**，v7.9 明确：
+>
+> | 对象 | 管理端能力 | 边界（写死） |
+> |---|---|---|
+> | 品项 / 品类（`DishItem` / `DishType`） | **只读 + 启停 + 作业配置写入** | 不改编码、名称、价格、售卖模式（POS 权威）；**可以写**工序路径与超时阈值——它们是**KDS 侧作业口径**，`Menu.Sync` 只提供初始值 |
+> | 桌台（`DiningTable`） | **只读 + 有限补录 + 展示属性 + 启停** | **不改 `TableCode`**（POS 对齐键）；**不做物理删除**（软删走运维）；本地新建的行必须 `ExternalTableId = null` + `IsAutoCreated = 1` |
+> | 档口（`Station`） | 完整可写（KDS 自建实体，POS 只在声明了档口能力时同步） | 见 §10.8.1～§10.8.4 之外的档口页；反选三字段校验见 07 §9.10 |
 
 | 方法 | 路径 | 说明 |
 |:---|:---|:---|
-| GET | `/api/Admin/DishItems?typeId=&keyword=&enabled=&page=` | 品项列表（含类型、售卖模式、超时阈值、沽清状态） |
-| GET | `/api/Admin/DishTypes` | 品类树（含 `ParentTypeId` 层级） |
-| GET | `/api/Admin/DiningTables?area=&keyword=` | 桌台列表（含区域、排序号、启用状态） |
+| GET | `/api/Admin/DishItems?typeId=&keyword=&enabled=&page=` | 品项列表（含类型、售卖模式、**生效超时阈值 + 来源**：`Item` / `Type` / `Store`、沽清状态） |
+| GET | `/api/Admin/DishTypes` | 品类树（含 `ParentTypeId` 层级、`DefaultStagePath`、**生效率工序路径 + 来源**、`DefaultTotalTimeoutSeconds`） |
+| GET | `/api/Admin/DiningTables?area=&keyword=&enabled=` | 桌台列表（含区域、排序号、启用状态、`IsAutoCreated`、**覆盖本桌的屏清单**——`ScreenScope` 倒排结果） |
 | PUT | `/api/Admin/DishItems/{uid}/Enabled` | 启停品项（`IsEnabled`；正在制作的订单不受影响） |
-| PUT | `/api/Admin/DiningTables/{uid}` | 修改桌台展示属性（排序号 / 区域 / 别名；**不改 `TableCode`**，它是 POS 对齐键） |
+| **POST** | **`/api/Admin/DiningTables`** | **〔v7.9〕桌台本地补录**（POS 未同步 / 适配层自动建了行需补全）：必带 `TableCode` + `TableName`/`AreaName`/`SortOrder` 之一；`ExternalTableId` **强制为空**、`IsAutoCreated = 1`；店内 `TableCode` 重复 → `DUPLICATE_TABLE_CODE`（409）。POS 后续 `DiningTable.Sync` 按 `TableCode` **认领**本行（`Uid` 不变，07 §9.7 关键约定 4） |
+| PUT | `/api/Admin/DiningTables/{uid}` | 修改桌台展示属性（排序号 / 区域 / 名称 / 座位数 / 启停；**不改 `TableCode`**，它是 POS 对齐键）；保存成功即置 `IsAutoCreated = 0`（视为已补录），该行不再进 `AUTO_CREATED_TABLE` 清单 |
+| **POST** | **`/api/Admin/DiningTables/ScreenScope`** | **〔v7.9〕倒排批量设置「桌台 → 屏」范围**（桌台管理页用，04 §3.11.3）：body `{ TerminalIds: [guid…], TableIds: [guid…], Mode: "Replace" \| "Add" \| "Remove" }`。**单事务**批量改写各屏 `TerminalConfig.TableIds`，任一行失败**整体回滚**（不允许"改了一半的屏"）；成功后逐屏 `ConfigVersion + 1` 并推 `ConfigChanged`；响应返回每屏新范围 + 本次自检摘要（含 `TABLE_NO_SCREEN`）。`Mode = Replace` 且 `TableIds` 为空 = **解除该屏的桌台限制**（回到全店） |
+| **PUT** | **`/api/Admin/DishTypes/{typeUid}/StagePath`** | **〔v7.9〕品类级流程工序**（04 §3.11.4「按类别批量」的落点）：写 **一条** `Workflow(Scope=Type)`，优先级 `Workflow(Item) > Workflow(Type) > DishType.DefaultStagePath > 系统默认`（07 §9.11）；body `{ StagePath: [...] }`，**非空且为 `Prep/Cook/Expo` 的有序子集**；**已下单明细按 `StagePathSnapshot` 不受影响** |
+| **PUT** | **`/api/Admin/DishTypes/{typeUid}/Timeout`** | **〔v7.9〕品类级总超时**（超时三级第②级）：写 `DishType.DefaultTotalTimeoutSeconds`；body `{ TotalTimeoutSeconds: int \| null }`，`3600 ~ 7200` 之外仅告警不拒绝，`null` = 未设置（回退门店默认）；**预警时间不可按类别设**（= 超时 × 门店 `WarnRatio`，只读派生，见 04 §3.11.4） |
+| **PUT** | **`/api/Admin/Items/{itemUid}/Timeout`** | **〔v7.9〕菜品级总超时**（超时三级第①级）：写 `DishItem.TotalTimeoutSeconds`；body `{ TotalTimeoutSeconds: int \| null }`，**`null` = 继承品类**（清空覆盖，不是"设为 0"）；写入后 `OrderDetail` 快照口径不变（只对之后新下的单生效） |
+
+> **品项级工序端点不重复登记**：`GET / PUT /api/Admin/Items/{itemUid}/StagePath` 与 `POST /api/Admin/Items/BatchStagePath` 已在 §10.5 端点表内，本节只补**品类级**与**超时**两类。⚠️ 实现时注意：**「按类别批量设工序」必须走品类级端点**（一条 `Workflow(Scope=Type)`）；用 `BatchStagePath` 给该类别下 N 个品项各写一条 `Workflow(Scope=Item)` 会把继承关系锁死——之后改类别默认，这些品项**不再跟随**（04 §3.11.4 校验项）。
+>
+> **v7.9 计数**：§10.8 由 **36 行 → 41 行**（新增 5 行：桌台补录 / 桌台倒排范围 / 品类工序 / 品类超时 / 菜品超时）；本节（§10.8.5）由 5 行 → **10 行**。总口径见 §10.8 末尾计数说明。
 
 #### 10.8.6 运维：备份 / 监盘 / 诊断（B-20 / B-21 / B-22）
 
@@ -651,7 +669,7 @@
 | PUT | `/api/Terminal/{terminalId}/Config` | ⚠️ **v7.7 停用**：9 项显示偏好改为终端本地保存，白名单**清空**，任何字段提交一律 `FORBIDDEN_FIELD`（端点号段保留，V2 若重引入"屏上可写回字段"再启用）。以下为 v7.5 原文（历史）：**屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
 | GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声" |
 
-> **计数（v7.5 实测，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **36 行**（无合并 → 36 条方法）= **REST 89 个端点 / 92 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub"）。
+> **计数（v7.9 更新，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **41 行**（无合并 → 41 条方法，v7.5 为 36）= **REST 94 个端点 / 97 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法"）。
 
 ---
 

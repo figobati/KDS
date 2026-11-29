@@ -31,7 +31,7 @@
 
 | 类别 | 例子 | 权威存放 | 终端是否可改 |
 |------|------|----------|--------------|
-| **① 屏幕配置（业务）** | 角色（`Role`）、绑定档口（`StationIds`）、**可见工序（`VisibleStages`）**、`BaseGroupMode`、`DefaultView`、`EnableOperate`、`Merge_*` 合并条件、**每工序配菜开关（`Merge_Topping_Prep/Cook/Expo`）**、**每工序合菜覆盖（`MergeRuleByStageJson`）**、`CurrentLang`、`PageSize`、`EnableVoice`、`DeviceKey` | **Master `TerminalConfig`**（仅管理端维护） | ❌ 只读 |
+| **① 屏幕配置（业务）** | 角色（`Role`）、绑定档口（`StationIds`）、**显示桌台范围（`TableIds`，v7.9）**、**可见工序（`VisibleStages`）**、`BaseGroupMode`、`DefaultView`、`EnableOperate`、`Merge_*` 合并条件、**每工序配菜开关（`Merge_Topping_Prep/Cook/Expo`）**、**每工序合菜覆盖（`MergeRuleByStageJson`）**、`CurrentLang`、`PageSize`、`EnableVoice`、`DeviceKey` | **Master `TerminalConfig`**（仅管理端维护） | ❌ 只读 |
 | **② 显示偏好（v7.7）** | `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows`（行列数）、`FontScale`（字号）、`Theme`（主题）、`DisplayStyle`、`TableCardDishNameLines`（桌台卡菜名行数）、`ShowGiftBadge`（赠菜徽标） | **终端本地**（浏览器 `localStorage` / Win 客户端本机文件），**不进 Master、不进 `ConfigVersion`** | ✅ 可改（本地即时生效） |
 | **③ 运行时状态** | 当前模式（`ActiveView`）、展开/收起、滚动位置、卡内分页 | **终端本地**（持久化） | ✅ 可改 |
 | **④ 身份凭据** | `TerminalId`、`DeviceKey` | Master 生成并签发；终端**本地保存副本**用于自动登录 | ❌ 不可改（只能重绑） |
@@ -81,6 +81,9 @@
 | 屏幕至少绑一档口 | 非综合屏必须绑定 ≥1 个档口 | 屏幕永远无数据 |
 | 合并条件与模式 | `BaseGroupMode` / 合并条件在 `ActiveView` 下的组合必须合法（如 `SingleView_SortMode` 仅在菜品模式 · 拆成单份形态生效、`ItemView_SortMode` 仅在合并形态生效） | 配了不生效，现场以为坏了 |
 | **路由完整** | 保存后自动跑 §2.11.2 自检；`STATION_NO_SCREEN` / `MULTI_STATION_SAME_STAGE` 为**致命**，必须阻断或有明确风险确认 | 静默漏单 / 重复出品 |
+| **桌台范围覆盖（v7.9）** | 启用桌台必须至少被一块**启用屏**覆盖（该屏 `TableIds` 为空 = 覆盖全部）；违反见 §2.11.2 `TABLE_NO_SCREEN` | 该桌台订单在全店任何屏都不出现（**静默漏单**） |
+| **桌台范围与联台组卡（v7.9）** | `Merge_LinkedTable = 1` 且 `TableIds` 非空 → **强提示 + 二次确认**（不阻断）：告知"联台订单只显示本屏范围内桌台的菜，卡上计数为本屏口径" | 师傅按卡上菜漏了另一桌（认知错误，非数据丢失） |
+| **桌台范围与外卖（v7.9）** | `TableIds` 非空 → 提示"未挂桌台的订单（外卖 / 自提）将不在本屏显示" | 外卖单"莫名消失"，现场误判为系统故障 |
 | **分屏完整性（V1.1）** | `PaneLayout != Single` 时：栏档口 ⊆ 终端档口、**栏间不重叠**、**并集覆盖全部终端档口**、栏数匹配 | 重复显示 / 静默漏档口 |
 
 **首次接入与重装（终端如何拿到自己的配置）**
@@ -114,12 +117,12 @@
 
 | 级别 | 内容 | 入口 | 存储 | 权限 |
 |------|------|------|------|------|
-| **业务配置**（屏上只读） | `Role`、`StationIds`、`VisibleStages`、`EnableOperate`、`PageSize`、`Merge_*`、`Merge_Topping_*`、`MergeRuleByStageJson`、`CurrentLang` | **仅 Master 管理端** | `TerminalConfig` | 屏上**不提供修改入口**（不是置灰，是不渲染） |
+| **业务配置**（屏上只读） | `Role`、`StationIds`、**`TableIds`（v7.9）**、`VisibleStages`、`EnableOperate`、`PageSize`、`Merge_*`、`Merge_Topping_*`、`MergeRuleByStageJson`、`CurrentLang` | **仅 Master 管理端** | `TerminalConfig` | 屏上**不提供修改入口**（不是置灰，是不渲染） |
 | **显示偏好**（屏上可改，**v7.7 起本地**） | 行列数（`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows`）、字号档（`FontScale`）、主题（`Theme`）、显示样式（`DisplayStyle`）、桌台卡菜名行数（`TableCardDishNameLines`）、赠菜徽标（`ShowGiftBadge`） | 屏上设置页 / **首页顶栏主题切换** | **终端本地（`localStorage` / 本机文件）** | 设置页**需管理员 PIN**；主题切换**常驻顶栏、无 PIN** |
 
 - **存储路径唯一（v7.7）**：屏上改动 → **直接写本地**（`localStorage` / 本机文件）→ **即时生效**。**不调 Master、不写 `TerminalConfig`、不递增 `ConfigVersion`、不推 `ConfigChanged`**。
 - **`PUT /api/Terminal/{terminalId}/Config` 已停用**：v7.5 的白名单写入路径**整体下线**（白名单清空），任何字段提交返回 `FORBIDDEN_FIELD`；端点号段保留，V2 若重新引入"屏上可写回字段"再启用（08 §10.5）。
-- **`localStorage` 只准存 9 项显示偏好 + 运行时状态 + 身份副本**：`Role` / `StationIds` / `VisibleStages` / `EnableOperate` / `Merge_*` / `CurrentLang` / `DeviceKey` **禁止**落本地（越界 = 实现缺陷，评审直接打回）。
+- **`localStorage` 只准存 9 项显示偏好 + 运行时状态 + 身份副本**：`Role` / `StationIds` / **`TableIds`（v7.9）** / `VisibleStages` / `EnableOperate` / `Merge_*` / `CurrentLang` / `DeviceKey` **禁止**落本地（越界 = 实现缺陷，评审直接打回）。
 - **白名单外的字段一律拒绝**（`FORBIDDEN_FIELD`）：若仍按旧逻辑向 Master 提交业务字段（`Role` / `StationIds` / `VisibleStages` / `EnableOperate`），**必须报错而不是静默忽略**——静默忽略会让现场以为"改了没保存"。
 - **为什么主题不进设置页**：换主题是"看不动了就换一眼"，加一层 PIN 等于把人挡在门外；而主题不改变任何业务行为，无权限风险。主题切换**即时写本地**，客户端 300ms 防抖合并（避免连点刷存储）。
 - **为什么显示偏好不再写回 Master（v7.7 推翻 v7.5）**：v7.5 的理由是"换屏/清缓存后偏好不丢 + 远程能看到屏长什么样"。实测代价大于收益：① 屏上改字号要绕一圈 Master 才生效，现场最容易投诉"改了没反应"；② 9 个字段在 `TerminalConfig` 里占列、参与配置快照与版本递增，为纯观感服务；③ 换屏后重调一次是可接受的人工成本。**取舍已记录在 07 附录 9A.5（含代价）**。
@@ -134,6 +137,37 @@
 | **无自助注册** | ❌ 不做"屏自己注册并声明自己是切配屏"的入口——角色由 Master 指定，终端不得自封（见上文禁止做法） |
 | **换人（v7.5 定案）** | `POST /api/Auth/Handover`：只换 `OperatorName` + PIN 校验，**不重新登录、不重绑 `DeviceKey`**；屏幕不中断、不闪回登录页，进行中的卡与选中态保持 |
 | **配置变更生效** | 业务配置改后 `ConfigVersion + 1` + 推 `ConfigChanged`；**但进行中订单仍按 `OrderDetail.StagePathSnapshot` 走**（快照原则，07 §9.4）——改工序配置**不影响**已在屏上的菜 |
+
+#### 5.1.3 管理端配置页面 ↔ 配置项映射（v7.9，补 4 个缺口）
+
+> **背景**：v7.9 之前有 4 类配置**在数据模型里存在、在管理端却没有入口**——而作业屏原型（`prototype/v2/app.html` 设置面板）反而已经把这些交互做出来了。本节把"谁能配"补成一张**可核对**的表，并写死一条原则：**管理端页面复用作业屏设置面板的交互设计，不重新发明控件**（UI 规格与线框见 04 §3.11、UI 清单 §4）。
+
+**四个缺口与落点（写死）**
+
+| # | 缺口 | 数据落点 | 管理端页面 | 复用作业屏哪块设计 |
+|:-:|---|---|---|---|
+| 1 | **每工序合菜开关 / 配菜开关** | `Merge_*`（7 项）+ `Merge_Topping_Prep/Cook/Expo` + `MergeRuleByStageJson`（全部在 `TerminalConfig`） | **B-08 终端与屏幕管理 › 编辑终端 ›「显示范围与工序设置」**（不新开页面） | 作业屏设置页的「待切配 / 待制作 / 待传菜」三页签：每页**一个配菜开关** + **一组合菜条件开关**（04 §3.11.1） |
+| 2 | **桌台管理**（资料补录 + 屏绑桌台范围） | `DiningTable`（补录 / 展示属性 / 启停）+ `TerminalConfig.TableIds`（范围） | **B-10 桌台管理**（页 ID 已存在，v7.9 补规格） | 「显示的桌台」inline-picker：搜索 + 勾选 + 清空，v7.9 **加全选**；另加"桌台 → 屏"倒排视图（04 §3.11.3） |
+| 3 | **菜品流程工序**（`StagePath`） | `Workflow(Scope=Type)` / `Workflow(Scope=Item)` / `DishType.DefaultStagePath` | **B-09 菜品管理 ›「流程工序」页签** | 「菜品流程工序」：左侧类别导航（带计数）+ 类别批量勾选 + 单品行覆盖（04 §3.11.4） |
+| 4 | **超时三级（类别 / 菜品两级补入口）** | `DishType.DefaultTotalTimeoutSeconds`（第②级）+ `DishItem.TotalTimeoutSeconds`（第①级）；第③级门店默认 `StoreConfig.DefaultTotalTimeoutSeconds` **已有入口**（B-23 系统设置） | **B-09 菜品管理 ›「超时设置」页签** | 「菜品超时设置」：类别时间 + 单品行"**留空 = 继承类别**"、"未设置 = 继承门店默认"（04 §3.11.4） |
+
+**为什么 3 + 4 合成一个「菜品管理」页**：两者都是**菜品主数据属性**——同一个菜品要回答"走几道工序、每道留多少时间"，分成两页会让同一个菜品在两个地方各配一半；合页后同屏可对照（工序越多，总超时越要留够），也避免"改了工序忘了改超时"。
+
+**三条实现边界（写死）**
+
+| 边界 | 规则 | 原因 |
+|---|---|---|
+| 「显示的桌台」**移出**屏上设置页 | v7.9 起 `TableIds` 是业务配置，**屏上不渲染该分区**（不是置灰） | §5.1.1 判据：改错会漏单 → 只能 Master 配；且屏上 `PUT /Terminal/{id}/Config` 已停用，留着也只是"按了没反应" |
+| 同一字段两处可编辑 → **以最后一次保存为准** | 终端页「显示范围」与桌台页「倒排视图」都写 `TableIds`（**同一列、唯一真值**）；保存成功后刷新对方视图 + 跑 §2.11.2 自检 | 两个视角都要能改（一个从"屏"出发、一个从"桌台"出发），但不能做成两套数据/双向同步 |
+| 菜品管理页写的是 **KDS 作业口径**，只影响之后新下的单 | 工序 / 超时写入后不影响进行中明细（`OrderDetail.StagePathSnapshot` / `TotalTimeoutSeconds` 快照，07 §9.4） | 改配置不得把已在屏上的菜改道 / 改时（05 §4.4.1） |
+
+**保存语义（三页一致）**
+
+| 页面 | 保存后动作 |
+|---|---|
+| B-08 终端（含桌台范围、合菜 / 配菜开关） | `ConfigVersion + 1` → 推 `ConfigChanged` → 该屏重载配置；**桌台范围变化触发数据全量重载**（行集合变了，不是纯配置） |
+| B-10 桌台管理 | 写 `DiningTable` 或批量写各屏 `TableIds`（单事务，08 §10.8.5 `ScreenScope`）→ 受影响屏逐块 `ConfigVersion + 1`；保存后跑自检，`TABLE_NO_SCREEN` 列出未覆盖桌台 |
+| B-09 菜品管理 | 写 `Workflow` / `DishType` / `DishItem` → 重算路由缓存（§2.11.4）→ 跑自检；**不递增任何 `ConfigVersion`**（不是屏配置） |
 
 ### 5.2 屏幕数据的三个来源（v7.5）
 
