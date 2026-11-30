@@ -484,7 +484,15 @@ html[lang="ru"] body.adm-body,html[lang="de"] body.adm-body{
 .adm-tip b{color:var(--text);font-weight:700}
 .adm-tip.warn{border-inline-start-color:var(--b-warn-fg);color:var(--b-warn-fg);background:transparent}
 .adm-tip.ok{border-inline-start-color:var(--b-done-fg);color:var(--b-done-fg);background:transparent}
-.adm-empty{padding:36px;text-align:center;font-size:13.5px;color:var(--text-2)}
+/* 空态：一句「为什么空」+ 一句「下一步怎么走」；图标只做定位，不做装饰。
+   .adm-empty 现在是内层 div（表格里也包一层），所以不要再把 flex 放到 td 上。 */
+.adm-empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:7px;padding:34px 24px;text-align:center;
+}
+.adm-empty svg{width:26px;height:26px;flex:none;color:var(--text-3);opacity:.9}
+.adm-empty b{font-size:13.5px;font-weight:600;color:var(--text);letter-spacing:.01em}
+.adm-empty span{font-size:12.5px;line-height:1.6;color:var(--text-2);max-width:36em}
 
 /* ============================ 序号步骤条（终端管理顶部） ============================ */
 /* 「新建一块屏的顺序」原本是一整段长文，读起来像需求文档。拆成 4 步 + 一句边界说明。 */
