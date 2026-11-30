@@ -1387,6 +1387,50 @@ const D = {
   },
   /* <<DEMO-END>> */
 };
+/* 空态补充词条：为什么空 + 下一步怎么走。6 语言并排写，方便核对是否齐全；
+   只覆盖空态用到的键，不动上面各语言长行的排布。 */
+Object.assign(L.zh , {
+  emptyLbl:'（未设置）',
+  tblEmptyHint:'清空搜索关键词，或把「区域」切回全部，就能看到所有桌台。',
+  dishNoMatchHint:'换个关键词，或点左侧类别换一个品类看看。',
+  noItemsHint:'清空搜索关键词，或关掉「只看异常」，矩阵会列出全部品项。',
+  cpEmptyHint:'换个营业日，或清空桌号 / 菜名关键词；「只看本机完成」会再缩小范围。'
+});
+Object.assign(L.yue, {
+  emptyLbl:'（未設定）',
+  tblEmptyHint:'清空搜尋字，或將「區域」揀返全部，就會見到所有檯。',
+  dishNoMatchHint:'換個關鍵字，或撳左邊類別轉去第二個品類睇吓。',
+  noItemsHint:'清空搜尋字，或熄咗「只睇異常」，總表就會列出全部品項。',
+  cpEmptyHint:'換個營業日，或清空檯號 / 菜名關鍵字；「只睇本機完成」會再收窄範圍。'
+});
+Object.assign(L.en , {
+  emptyLbl:'(not set)',
+  tblEmptyHint:'Clear the search box, or set Area back to All, to see every table.',
+  dishNoMatchHint:'Try another keyword, or pick a different category on the left.',
+  noItemsHint:'Clear the search box or turn off “Abnormal only” to list every item.',
+  cpEmptyHint:'Try another business day, clear the table / dish keyword, or uncheck “This machine only”.'
+});
+Object.assign(L.de , {
+  emptyLbl:'(nicht festgelegt)',
+  tblEmptyHint:'Suchfeld leeren oder den Bereich auf „Alle“ stellen – dann erscheinen alle Tische.',
+  dishNoMatchHint:'Anderes Stichwort eingeben oder links eine andere Kategorie wählen.',
+  noItemsHint:'Suchfeld leeren oder „Nur Auffälligkeiten“ abschalten – dann werden alle Gerichte gelistet.',
+  cpEmptyHint:'Anderen Geschäftstag wählen, Tisch-/Gerichtssuche leeren oder „Nur dieser Rechner“ abwählen.'
+});
+Object.assign(L.ru , {
+  emptyLbl:'(не задано)',
+  tblEmptyHint:'Очистите поиск или верните в поле зоны значение «Все» — появятся все столы.',
+  dishNoMatchHint:'Измените запрос или выберите другую категорию слева.',
+  noItemsHint:'Очистите поиск или отключите «Только проблемы» — в таблице появятся все блюда.',
+  cpEmptyHint:'Выберите другой рабочий день, очистите поиск по столу / блюду или снимите «Только этот терминал».'
+});
+Object.assign(L.ar , {
+  emptyLbl:'(غير محدد)',
+  tblEmptyHint:'امسح نص البحث أو أعد «المنطقة» إلى الكل لتظهر كل الطاولات.',
+  dishNoMatchHint:'جرّب كلمة أخرى، أو اختر صنفًا مختلفًا من القائمة الجانبية.',
+  noItemsHint:'امسح نص البحث أو أوقف «المشاكل فقط» لتُدرج كل الأطباق.',
+  cpEmptyHint:'جرّب يوم عمل آخر، أو امسح كلمة البحث عن الطاولة / الطبق، أو أزل «هذه الطرفية فقط».'
+});
 function t(k, vars){
   let s = (L[S.lang] || L.zh)[k];
   if(s === undefined || s === '') s = L.zh[k];
@@ -2300,6 +2344,18 @@ function pickerCount(all, matched, selected){
   return t('tblScopeCount', { n:all, m:matched, k:selected });
 }
 
+/* 空态：一句「为什么空」+ 一句「下一步怎么走」。
+   与作业屏 .board-empty 同一语气 —— 数据为空不等于出错，所以只给动作，
+   不写「这里什么都没有」这种读了等于没读的占位。表格里包一层 div，不要把 flex 放到 td 上。 */
+function emptyState(titleKey, hintKey){
+  return `<div class="adm-empty">
+    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="14" cy="14" r="7.4"/><path d="m19.6 19.6 5.4 5.4"/><path d="M10.8 14h6.4"/>
+    </svg>
+    <b>${t(titleKey)}</b><span>${t(hintKey)}</span>
+  </div>`;
+}
+
 function viewTables(){
   const rows = filteredTables();
   const tr = scopeScreen();
@@ -2387,7 +2443,7 @@ function viewTables(){
         <button class="adm-btn sm ghost" data-act="tbl:clearSel">${t('tblClearSel')}</button>
       </div>
 
-      <div class="adm-picker-list">${pickList || `<div class="adm-empty">${t('tblEmpty')}</div>`}</div>
+      <div class="adm-picker-list">${pickList || emptyState('tblEmpty','tblEmptyHint')}</div>
 
       ${limited ? '' : `<div class="nod">${t('tblScopeUnlimitedNow', { n:all })}</div>`}
       ${limited ? `<div class="nod warn">${t('tblScopeWarn')}</div>` : ''}
@@ -2404,7 +2460,7 @@ function viewTables(){
     <div class="adm-card-hd"><h2>${t('tblListTitle')}</h2><span class="hint">${t('tblListHint', { n:rows.length })}</span></div>
     <div class="adm-card-bd tight"><div class="adm-table-wrap">
       <table class="adm-table"><thead>${head}</thead>
-        <tbody>${body || `<tr><td colspan="9" class="adm-empty">${t('tblEmpty')}</td></tr>`}</tbody></table>
+        <tbody>${body || `<tr><td colspan="9">${emptyState('tblEmpty','tblEmptyHint')}</td></tr>`}</tbody></table>
     </div></div>
   </section>
   ${S.tblDrawer ? drawerTable() : ''}
@@ -2570,7 +2626,7 @@ function dishFlowPane(cat, list){
       <div class="note">${t('dishFlowNote')}</div>
       ${customAll.length ? `<div class="nod warn">${t('dishCatCustomHint', { n:customAll.length })}</div>` : ''}
     </div>
-    <div class="adm-dish-list is-${S.dish.tab}">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
+    <div class="adm-dish-list is-${S.dish.tab}">${rows || emptyState('dishNoMatch','dishNoMatchHint')}</div>
     <div class="note">${t('dishFlowTip')}</div>`;
 }
 
@@ -2609,7 +2665,7 @@ function dishTimeoutPane(cat, list){
       </div>
       <div class="note">${t('dishTimeoutCatNote')}</div>
     </div>
-    <div class="adm-dish-list is-${S.dish.tab}">${rows || `<div class="adm-empty">${t('dishNoMatch')}</div>`}</div>
+    <div class="adm-dish-list is-${S.dish.tab}">${rows || emptyState('dishNoMatch','dishNoMatchHint')}</div>
     <div class="note">${t('dishTimeoutFoot', { n:storeTimeoutMin(), r:ratio })}</div>`;
 }
 
@@ -2688,7 +2744,7 @@ function viewRouting(){
         <label class="adm-check"><input type="checkbox" data-act="rt:abnormal" ${S.routing.abnormalOnly?'checked':''}>${t('onlyAbnormal')}</label>
       </div>
       <div class="adm-card-bd tight"><div class="adm-table-wrap" style="max-height:520px">
-        <table class="adm-table adm-matrix"><thead>${head}</thead><tbody>${body || `<tr><td colspan="99" class="adm-empty">${t('noItems')}</td></tr>`}</tbody></table>
+        <table class="adm-table adm-matrix"><thead>${head}</thead><tbody>${body || `<tr><td colspan="99">${emptyState('noItems','noItemsHint')}</td></tr>`}</tbody></table>
       </div></div>
       <div class="adm-card-bd" style="border-top:1px solid var(--row-line)">
         <div class="adm-legend">
@@ -2796,7 +2852,7 @@ function viewCompleted(){
     <div class="adm-card-bd tight"><div class="adm-table-wrap">
       <table class="adm-table"><thead><tr>
         <th class="num">${t('thNo')}</th><th>${t('thTable')}</th><th>${t('thDish')}</th><th class="num">${t('thDone')}</th><th>${t('thMark')}</th><th class="num">${t('thTime')}</th><th>${t('thOp')}</th><th>${t('thTerm')}</th>
-      </tr></thead><tbody>${rows || `<tr><td colspan="8" class="adm-empty">${t('cpEmpty')}</td></tr>`}</tbody></table>
+      </tr></thead><tbody>${rows || `<tr><td colspan="8">${emptyState('cpEmpty','cpEmptyHint')}</td></tr>`}</tbody></table>
     </div></div>
     <div class="adm-pager">
       <span class="pg-info">${t('pgInfo', {a:S.comp.page, b:pages, n:S.pageSize})}</span>

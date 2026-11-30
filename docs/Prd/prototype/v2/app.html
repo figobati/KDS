@@ -454,6 +454,14 @@ const T = {
     roNote:'للقراءة فقط: يُحذف تذييل البطاقة بالكامل، لا يصبح رمادياً',
     comboTotal:'{n} صنفاً', comboSum:'شريط المجموع', tabSet:'الإعدادات',setTitle:'إعدادات المحطة',setNote:'هذه الصفحة تسمح بالتمرير (الاستثناء الوحيد)', fConfirm:'تأكيد قبل الإنهاء',fHoldTop:'الأطباق المعلّقة في الأعلى',fTagShow:'إظهار التحضير والعلامات',fFloorSel:'الطوابق التي تخدمها هذه الشاشة',fStation:'المحطة',setSave:'حفظ',setCancel:'إلغاء',gBasic:'أساسية',gDish:'الأطباق',gFloor:'الصالة والطاولات',gGeneral:'عامة',gTimeout:'المهل',fLang:'اللغة',fCols:'بطاقات في الصف',fRows:'صفوف في العمود',fFont:'حجم الخط',fTheme:'المظهر',fSuggest:'المقترح {n}',fNoAuto:'تلميح فقط - لا تُستبدل القيمة التي أدخلتها',fDb:'اتصال قاعدة البيانات (على جهاز Master فقط)',fDbNote:'لا يظهر على المحطات العادية',fBump:'Enter في البحث يُنهي الطاولة كاملة',fBumpWarn:'خطر عالٍ: ضغطة Enter واحدة تُنهي الطاولة بلا تراجع',fSound:'صوت التنبيه',fPrint:'طباعة عند الإنهاء',fWarnAt:'تحذير بعد',fLateAt:'تأخير بعد',fontS:'صغير S',fontM:'متوسط M',fontL:'كبير L',sumNote:'معلّقة في الأعلى — البطاقات وحدها تفقد الإحساس بالمجموع',layNote:'أعمدة لكل محطة = نوع عرض رابع، يؤثر على ActiveView'}
 };
+/* 空态补充词条：单列一块，6 语言并排 —— 搜索无命中、已完成为空各给一句下一步。
+   只覆盖这两个键，不动上面各语言长行的排布。 */
+Object.assign(T.zh , {kbNone:'没有命中的桌台或菜品，换个关键词或点「清空」重输。', emptyDoneHint:'先从本工序划单，完成的菜品会记在这里。'});
+Object.assign(T.yue, {kbNone:'冇命中嘅檯或菜，換個關鍵字再試；或者撳「清空」再打。', emptyDoneHint:'先喺本工序劃單，完成嘅菜會記喺呢度。'});
+Object.assign(T.en , {kbNone:'No table or dish matches — try another keyword or clear the box.', emptyDoneHint:'Bump dishes at this stage first; completed ones are recorded here.'});
+Object.assign(T.de , {kbNone:'Kein Tisch und kein Gericht gefunden – anderes Stichwort oder Feld leeren.', emptyDoneHint:'Vorgänge in dieser Stufe erst abhaken – abgeschlossene Gerichte erscheinen hier.'});
+Object.assign(T.ru , {kbNone:'Ни столов, ни блюд по запросу — введите другое слово или очистите поле.', emptyDoneHint:'Сначала отметьте блюда на этом этапе — завершённые появятся здесь.'});
+Object.assign(T.ar , {kbNone:'لا طاولة ولا طبق مطابق — جرّب كلمة أخرى أو امسح الحقل.', emptyDoneHint:'أنهِ أطباق هذه المرحلة أولًا لتظهر هنا.'});
 const t = k => (T[S.lang] && T[S.lang][k]) || T.zh[k] || k;
 const fmt = (s,o) => s.replace(/\{(\w+)\}/g,(_,k)=>o[k]??'');
 
@@ -915,7 +923,7 @@ function emptyBoard(kind){
     + `<path d="M17 24.5h13M17 29h7.5"/>`
     + `<circle cx="36.6" cy="36.6" r="6.4" fill="var(--bg-surface)"/>`
     + `<path d="m33.9 36.7 2 2 3.5-3.9"/></svg>`
-    + `<b>${t(key)}</b><span>${t('emptyHint')}</span>`;
+    + `<b>${t(key)}</b><span>${t(isCompletedView() ? 'emptyDoneHint' : 'emptyHint')}</span>`;
   return box;
 }
 
