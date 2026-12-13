@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<!-- KDS 原型 v3 · 作业屏「抽屉 / 反馈态」3 页线框图（灰阶设计稿，不是产品页） -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KDS 作业屏 · 抽屉与反馈态 3 页 · 线框图</title>
+<style>
+/* 灰阶线框：只用 #000 / #666 / #999 / #ccc / #f0f0f0，禁止彩色 */
+:root{--ink:#000;--mid:#666;--soft:#999;--line:#ccc;--fill:#f0f0f0;--paper:#fff;--mono:Consolas,"Courier New",monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fill);color:var(--ink)}
+body{font:13px/1.65 "Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--ink)}
+code,.ph,.mono{font-family:var(--mono)}
+
+/* ---------- 顶栏 + 3 页导航 ---------- */
+.topbar{position:sticky;top:0;z-index:9;background:var(--paper);border-bottom:2px solid var(--ink)}
+.tb-in{max-width:1180px;margin:0 auto;padding:10px 24px 0}
+.tb-row{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.tb-t{font-size:15px;font-weight:800;letter-spacing:.02em}
+.tb-note{font-size:11px;color:var(--mid)}
+.tabs{display:flex;gap:0;flex-wrap:wrap;margin-top:8px;border-top:1px solid var(--line)}
+.tabs a{padding:7px 12px;font-size:12px;color:var(--mid);text-decoration:none;border-right:1px solid var(--line);white-space:nowrap}
+.tabs a:first-child{border-left:1px solid var(--line)}
+.tabs a.on{color:var(--ink);font-weight:800;background:var(--fill);box-shadow:inset 0 -2px 0 var(--ink)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;padding:8px 0 10px;font-size:11px;color:var(--mid);border-top:1px dashed var(--line);margin-top:0}
+.legend b{font-weight:800;color:var(--ink)}
+
+/* ---------- 页容器 ---------- */
+.page{display:none}
+.page.on{display:block}
+.wrap{max-width:1180px;margin:0 auto;padding:22px 24px 90px}
+.pg-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:10px;border-bottom:2px solid var(--ink)}
+.pg-code{font-family:var(--mono);font-size:12px;font-weight:800;letter-spacing:.12em;border:1px solid var(--ink);padding:2px 8px}
+.pg-head h2{font-size:20px;font-weight:800;margin:0}
+.pg-meta{font-size:11px;color:var(--mid);margin-inline-start:auto}
+.aim{font-size:12.5px;color:var(--mid);margin:10px 0 0;max-width:92ch}
+.aim b{color:var(--ink)}
+
+h3.sec{font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--mid);text-transform:uppercase;
+  margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+
+/* ---------- 线框画布 ---------- */
+.wf{border:2px solid var(--ink);background:var(--paper);padding:12px;display:flex;flex-direction:column;gap:9px}
+.wf .cap{font-size:10px;letter-spacing:.1em;color:var(--soft);text-transform:uppercase}
+.r{border:1px dashed var(--soft);padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.r.solid{border-style:solid;border-color:var(--line)}
+.r.dark{border:1px solid var(--ink)}
+.lb{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--soft);letter-spacing:.06em}
+.lb .n{display:inline-grid;place-items:center;width:15px;height:15px;border:1px solid var(--soft);color:var(--mid);font-size:9px;flex:none}
+.lb em{font-style:normal;color:var(--mid)}
+.ph{font-size:11.5px;color:var(--soft)}
+.btn-ph{display:inline-block;border:1px solid var(--ink);background:var(--fill);padding:1px 8px;font-size:11px;white-space:nowrap}
+.btn-ph.ghost{border-color:var(--soft);color:var(--mid);background:var(--paper)}
+.btn-ph.pri{background:var(--ink);color:var(--paper)}
+.btn-ph.off{border-color:var(--line);color:var(--soft);background:var(--paper);text-decoration:line-through}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.chart{height:88px;border:1px dashed var(--soft);display:grid;place-items:center;font-size:11px;color:var(--soft)}
+ul.dots{margin:0;padding-left:15px;font-size:11px;color:var(--mid)}
+ul.dots li{margin:2px 0}
+.tag{display:inline-block;border:1px solid var(--soft);color:var(--mid);font-size:10px;padding:0 5px;white-space:nowrap}
+.tag.off{color:var(--soft);border-color:var(--line)}
+
+/* 线框内表格 */
+table.wt{width:100%;border-collapse:collapse;font-size:11px}
+table.wt th{border:1px solid var(--line);background:var(--fill);color:var(--mid);font-weight:700;text-align:left;padding:4px 6px;white-space:nowrap}
+table.wt td{border:1px solid var(--line);padding:4px 6px;color:var(--soft);font-family:var(--mono);font-size:10.5px;white-space:nowrap}
+table.wt td.l{font-family:"Segoe UI",system-ui,sans-serif}
+table.wt tr.sum td{border-top:2px solid var(--soft);color:var(--mid);font-weight:700}
+table.wt tr.pick td{background:var(--fill);color:var(--mid)}
+.pager{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--mid);gap:10px;flex-wrap:wrap}
+
+/* ---------- 作业屏外框 / 卡片（抽屉、反馈态用） ---------- */
+.frame{border:2px solid var(--ink);background:var(--paper);padding:10px;display:flex;flex-direction:column;gap:9px}
+.split{display:grid;grid-template-columns:1fr 560px;gap:10px;align-items:stretch}
+.split.wide{grid-template-columns:1fr 340px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;grid-auto-rows:1fr}
+.card{border:1px solid var(--line);background:var(--paper);padding:5px 7px;display:flex;flex-direction:column;gap:4px;min-width:0;position:relative}
+.card .ch{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;color:var(--mid);border-bottom:1px dotted var(--line);padding-bottom:3px}
+.card .ch .st{margin-inline-start:auto;font-family:"Segoe UI",system-ui,sans-serif;font-size:9.5px;color:var(--soft);border:1px solid var(--line);padding:0 3px}
+.card .cl{height:5px;background:var(--fill);border:1px solid var(--line)}
+.card .cf{display:flex;gap:4px;margin-top:auto}
+.card .cf .btn-ph{flex:1;text-align:center;padding:0}
+.card.hl{border:3px solid var(--ink);padding:9px 5px 3px}
+.card.hl .ch{border-bottom-color:var(--soft)}
+.card .flag{position:absolute;top:-9px;right:-1px;background:var(--ink);color:var(--paper);font-size:9px;line-height:13px;letter-spacing:.06em;padding:0 4px}
+.card.dim,.dim{opacity:.45}
+.rail{border:1px solid var(--line);padding:5px 6px;display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--mid);height:100%}
+.rail .it{display:flex;justify-content:space-between;border-bottom:1px dotted var(--line);padding:1px 0}
+.rail .it.on{background:var(--fill);color:var(--ink);font-weight:700}
+.rail .it .c{font-family:var(--mono);color:var(--soft)}
+.masknote{border:1px dashed var(--soft);padding:5px 7px;font-size:10.5px;color:var(--soft);
+  background:repeating-linear-gradient(45deg,transparent 0 6px,#f7f7f7 6px 12px)}
+.masknote b{color:var(--mid)}
+
+/* 抽屉头 / 筛选 / 底栏 */
+.drw-hd{border-bottom:1px solid var(--ink);padding-bottom:6px;display:flex;flex-direction:column;gap:4px}
+.drw-hd .t1{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800}
+.drw-hd .t1 .sp{flex:1}
+.drw-hd .t2{display:flex;gap:10px;flex-wrap:wrap;font-size:10.5px;color:var(--mid)}
+.filter{border:1px dashed var(--soft);padding:5px 7px;display:flex;flex-direction:column;gap:5px}
+.drw-ft{border-top:1px solid var(--ink);padding-top:6px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--mid)}
+.callout{border:1px solid var(--ink);border-left-width:5px;background:var(--paper);padding:5px 8px;font-size:10.5px;color:var(--mid)}
+.callout b{color:var(--ink)}
+
+/* 反馈态元素 */
+.vbar{border:1px solid var(--ink);background:var(--fill);padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--mid)}
+.wave{display:flex;align-items:flex-end;gap:2px;height:12px;flex:none}
+.wave i{display:block;width:2px;background:var(--mid)}
+.wave i:nth-child(1){height:4px}.wave i:nth-child(2){height:10px}.wave i:nth-child(3){height:6px}
+.wave i:nth-child(4){height:12px}.wave i:nth-child(5){height:5px}
+.bigcall{border:2px solid var(--ink);background:var(--paper);padding:12px;text-align:center;display:flex;flex-direction:column;gap:3px;align-items:center}
+.bigcall .big{font-size:26px;font-weight:800;letter-spacing:.04em;line-height:1.2}
+.bigcall .big em{font-style:normal;font-family:var(--mono)}
+.bigcall .sub{font-size:10.5px;color:var(--soft)}
+.pickbar{border:2px solid var(--ink);background:var(--fill);padding:6px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--mid)}
+.pickbar .pk{border:1px solid var(--ink);background:var(--paper);padding:1px 6px;display:inline-flex;gap:6px;align-items:center;color:var(--soft);font-family:var(--mono);font-size:10.5px}
+.toast{border:1px solid var(--ink);border-left-width:5px;background:var(--paper);padding:4px 8px;font-size:10.5px;color:var(--mid);display:inline-flex;gap:6px;align-items:center;align-self:flex-start}
+
+/* 下拉 / 弹窗 */
+.dd{border:1px solid var(--ink);background:var(--paper);display:flex;flex-direction:column;width:100%;max-width:340px}
+.dd .hd{padding:5px 8px;border-bottom:1px solid var(--line);background:var(--fill);font-size:10px;color:var(--mid);line-height:1.5}
+.dd .hd b{color:var(--ink)}
+.dd .op{display:flex;align-items:center;gap:7px;padding:4px 8px;border-bottom:1px dotted var(--line);font-size:11px;color:var(--mid)}
+.dd .op .rd{width:10px;height:10px;border:1px solid var(--mid);border-radius:50%;flex:none;background:var(--paper)}
+.dd .op.on{color:var(--ink);font-weight:700;background:var(--fill)}
+.dd .op.on .rd{border:3px solid var(--ink)}
+.dd .op .mt{margin-inline-start:auto;font-family:var(--mono);font-size:9.5px;color:var(--soft);font-weight:400}
+.dd .ops{display:flex;gap:5px;padding:5px 8px;background:var(--fill);flex-wrap:wrap}
+.dlg{border:2px solid var(--ink);background:var(--paper);display:flex;flex-direction:column}
+.dlg .hd{padding:5px 8px;border-bottom:1px solid var(--ink);font-size:11.5px;font-weight:800;display:flex;justify-content:space-between;gap:6px}
+.dlg .bd{padding:8px;display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--mid)}
+.dlg .ft{padding:6px 8px;border-top:1px solid var(--line);background:var(--fill);display:flex;justify-content:flex-end;gap:5px}
+.inp{border:1px solid var(--ink);background:var(--paper);padding:3px 7px;font-family:var(--mono);font-size:11px;color:var(--soft);display:flex;align-items:center;gap:6px}
+.inp .cur{width:1px;height:12px;background:var(--ink);display:inline-block}
+
+/* ---------- 字段清单 / 交互 / 备注 ---------- */
+table.flist{width:100%;border-collapse:collapse;font-size:12px;background:var(--paper)}
+table.flist th{border:1px solid var(--line);background:var(--fill);text-align:left;padding:6px 9px;font-size:11px;color:var(--mid);letter-spacing:.04em}
+table.flist td{border:1px solid var(--line);padding:6px 9px;vertical-align:top}
+table.flist td:nth-child(1){white-space:nowrap;color:var(--mid);width:96px}
+table.flist td:nth-child(2){width:300px}
+table.flist code{font-size:11.5px}
+ul.ix,ul.note{list-style:none;margin:0;padding:0;font-size:12px}
+ul.ix li,ul.note li{padding:5px 0 5px 16px;border-bottom:1px dotted var(--line);position:relative;color:var(--mid)}
+ul.ix li:before{content:"▸";position:absolute;left:2px;color:var(--soft)}
+ul.note li:before{content:"·";position:absolute;left:0;color:var(--soft);font-size:16px;line-height:1.1}
+ul.ix li b,ul.note li b{color:var(--ink)}
+ul.ix code,ul.note code{color:var(--ink);background:var(--fill);padding:0 3px}
+.warnbox{border:1px solid var(--ink);border-left-width:6px;padding:8px 11px;font-size:12px;color:var(--mid);background:var(--paper);margin:12px 0 0}
+.warnbox b{color:var(--ink)}
+.foot{margin-top:34px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;color:var(--soft)}
+@media (max-width:900px){
+  .g4{grid-template-columns:repeat(2,1fr)}
+  .g3,.g2{grid-template-columns:1fr}
+  .split,.split.wide{grid-template-columns:1fr}
+  .cards{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="tb-in">
+    <div class="tb-row">
+      <span class="tb-t">KDS 作业屏 · 抽屉 + 反馈态 · 3 页线框图</span>
+      <span class="tb-note">灰阶设计稿，非产品页 · 只画布局 / 字段 / 交互，不画视觉</span>
+    </div>
+    <nav class="tabs" id="tabs">
+      <a href="#a07">A-07 我的划单记录</a>
+      <a href="#a11">A-11 叫号反馈态</a>
+      <a href="#a13">A-13 配置方案切换</a>
+    </nav>
+    <div class="legend">
+      <span><b>灰阶</b> #000 文字 / #666 次级 / #999 占位 / #ccc 分割 / #f0f0f0 填充</span>
+      <span><b>[字段名]</b> = 数据占位符</span>
+      <span><b>[按钮:xxx]</b> = 交互标注</span>
+      <span><b>▭ 虚线框</b> = 分区边界</span>
+      <span>画布 1440×900（最小 1280）</span>
+    </div>
+  </div>
+</header>
+
+<noscript><style>.page{display:block!important}</style></noscript>
+
+<!-- ===================================================================== -->
+<!-- A-07 我的划单记录（右侧抽屉） -->
+<!-- ===================================================================== -->
+<article class="page" id="a07">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">A-07</span>
+    <h2>我的划单记录（右侧抽屉）</h2>
+    <span class="pg-meta">作业屏 · 抽屉 · 依据 PRD §3.6 / §2.19</span>
+  </header>
+  <p class="aim">一句话：<b>让师傅确认「我刚划的那几道」并撤回划错的</b>——本营业日全量流水，撤销是这里唯一的写操作。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="frame">
+    <div class="cap">1440 × 900 · A-07 · 作业屏 + 右侧抽屉（抽屉 560px，其余被遮罩）</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头 · 入口按钮（抽屉打开时呈按下态）</em></div>
+      <div class="row between">
+        <div class="row">
+          <span class="lg" style="font-family:var(--mono);font-weight:800;border:1px solid var(--ink);padding:1px 6px">KDS</span>
+          <span class="ph">[门店名 · 门店编码]</span>
+          <span class="ph">[时钟 hh:mm]</span>
+          <span class="btn-ph ghost">[页签:桌台]</span><span class="btn-ph">[页签:菜品]</span>
+        </div>
+        <div class="row">
+          <span class="btn-ph pri">[按钮:我的划单记录]</span>
+          <span class="btn-ph ghost">[按钮:设置]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="split">
+      <div style="display:grid;grid-template-columns:100px 1fr;gap:8px;min-width:0">
+        <div class="r" style="padding:0">
+          <div class="rail">
+            <div class="it on"><span>全部</span><span class="c">[28]</span></div>
+            <div class="it"><span>待制作</span><span class="c">[12]</span></div>
+            <div class="it"><span>制作中</span><span class="c">[6]</span></div>
+            <div class="it"><span>超时</span><span class="c">[2]</span></div>
+            <div class="it"><span>已完成</span><span class="c">[8]</span></div>
+            <div class="it"><span>设置/换人</span><span class="c">⚙</span></div>
+          </div>
+        </div>
+        <div class="r">
+          <div class="lb"><span class="n">2</span><em>作业屏背景（被遮罩，不可点）</em></div>
+          <div class="masknote">▨ 黑 34% 遮罩 · 抽屉外点击<b>不</b>关闭（防误触，只能点 ✕）· 屏上卡尾按钮全部不可点</div>
+          <div class="cards" style="flex:1">
+            <div class="card dim"><div class="ch"><span>[桌号]</span><span class="st">待制作</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+            <div class="card dim"><div class="ch"><span>[桌号]</span><span class="st">超时</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+            <div class="card dim"><div class="ch"><span>[桌号]</span><span class="st">制作中</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+            <div class="card dim"><div class="ch"><span>[桌号]</span><span class="st">待制作</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+            <div class="card dim"><div class="ch"><span>[桌号]</span><span class="st">待传菜</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+            <div class="card dim"><div class="ch"><span>[桌号]</span><span class="st">等叫</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+          </div>
+          <span class="ph">[屏上还有 N 张卡，全部被遮罩 · 抽屉不改屏的布局，只压一层]</span>
+        </div>
+      </div>
+
+      <div class="r dark" style="gap:7px">
+        <div class="lb"><span class="n">3</span><em>抽屉（从右侧滑出）</em></div>
+
+        <div class="drw-hd">
+          <div class="t1"><span>我的划单记录</span><span class="sp"></span>
+            <span class="btn-ph ghost">[下拉:本营业日 ▼]</span>
+            <span class="btn-ph ghost">[按钮:✕ 关闭]</span></div>
+          <div class="t2">
+            <span>[字段:操作人 张师傅 · 炒锅]</span>
+            <span>[字段:营业日 2026-10-21（06:00 ~ 次日 05:59）]</span>
+            <span>[字段:共 47 条]</span>
+          </div>
+        </div>
+
+        <div class="filter">
+          <div class="lb"><span class="n">4</span><em>筛选行</em></div>
+          <div class="row">
+            <span class="ph">时间范围</span>
+            <span class="btn-ph ghost">[下拉:本营业日 | 本餐段 | 最近1小时 | 全部营业日]</span>
+            <span class="btn-ph ghost">[复选:□ 仅看可撤销]</span>
+            <span class="btn-ph ghost">[搜索框:菜名 / 桌号]</span>
+          </div>
+          <span class="ph">[提示行: 只列本屏 + 当前操作人的划单流水（含已过窗 / 被推进 / 已退菜）]</span>
+        </div>
+
+        <div class="lb"><span class="n">5</span><em>流水表（每页 20 行 + 分页条，不做无限滚动）</em></div>
+        <table class="wt">
+          <thead><tr><th>时间</th><th>桌号</th><th>菜品</th><th>份数</th><th>当前状态</th><th>撤销</th></tr></thead>
+          <tbody>
+            <tr class="pick"><td>12:03:15</td><td>A05</td><td class="l">宫保鸡丁 <span class="tag">微辣</span></td><td>2</td><td class="l">待制作</td><td class="l"><span class="btn-ph">[按钮:⤺ 撤销]</span></td></tr>
+            <tr class="pick"><td>12:02:40</td><td>A08</td><td class="l">拍黄瓜</td><td>1</td><td class="l">待制作</td><td class="l"><span class="btn-ph">[按钮:⤺ 撤销]</span></td></tr>
+            <tr><td>12:01:05</td><td>C1</td><td class="l">佛跳墙</td><td>1</td><td class="l">待制作 <span class="tag">已被推进</span></td><td class="l"><span class="btn-ph off">[—]</span></td></tr>
+            <tr><td>11:58:33</td><td>A05</td><td class="l">米饭</td><td>3</td><td class="l">待传菜 <span class="tag">超出撤销窗</span></td><td class="l"><span class="btn-ph off">[—]</span></td></tr>
+            <tr><td>11:40:12</td><td>B07</td><td class="l">干炒牛河</td><td>1</td><td class="l">已完成</td><td class="l"><span class="btn-ph off">[—]</span></td></tr>
+            <tr><td>11:20:08</td><td>A03</td><td class="l" style="text-decoration:line-through">清蒸鲈鱼</td><td>1</td><td class="l">已退菜</td><td class="l"><span class="btn-ph off">[永不可撤]</span></td></tr>
+            <tr class="dim"><td>11:12:04</td><td>A07</td><td class="l" style="text-decoration:line-through">酸辣粉</td><td>1</td><td class="l">已撤销</td><td class="l"><span class="btn-ph ghost">[按钮:5s 内重划]</span></td></tr>
+          </tbody>
+        </table>
+
+        <div class="callout">
+          <div class="lb"><span class="n">6</span><em>不可撤销：按钮禁用为「—」，悬浮出原因（浮层，不占布局）</em></div>
+          <div class="row" style="margin-top:4px">
+            <span class="tag">已被推进</span><span class="tag">超出撤销窗</span><span class="tag">已撤销</span><span class="tag">已终态</span>
+            <span class="tag off">已退菜 = 永不可撤</span>
+            <span class="ph">[原因文本来自服务端 <code>UndoBlockedReason</code>]</span>
+          </div>
+        </div>
+
+        <div class="drw-ft">
+          <div class="lb"><span class="n">7</span><em>底栏合计</em></div>
+          <span class="ph">[字段:划单 <b>47</b> · 可撤销 <b>2</b> · 已撤销 <b>1</b>]</span>
+          <span class="row" style="margin-inline-start:auto">
+            <span class="ph">[分页:第 1 / 4 页]</span>
+            <span class="btn-ph off">[◀ 上一页]</span>
+            <span class="btn-ph ghost">[下一页 ▶]</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">8</span><em>尺寸与遮挡规则</em></div>
+      <ul class="dots">
+        <li>[抽屉宽度 = min(560px, 40vw)：1440 屏取 560，1280 屏取 512]</li>
+        <li>[遮罩 34% 黑，抽屉外点击不关闭 —— 抽屉里是「可撤销」这种危险操作，不能一点就没了]</li>
+        <li>[抽屉打开时屏上所有卡尾按钮（叫号 / 划菜）不可点；Esc 关闭]</li>
+        <li>[行高 41px；分页按钮 ≥160×64（触摸屏手指导流，§17.2）]</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>1 页头</td><td><code>[按钮:我的划单记录]</code></td><td>顶栏右侧 + 导轨「我的划单」两处同源；<b>只读屏或本屏无可看操作时不渲染入口</b>（不是显示空抽屉）</td></tr>
+      <tr><td>3 头部</td><td><code>[操作人]</code></td><td>当前登录人（换人后随之变）；跨屏撤销另配 <code>EnableManageUndo</code>，本图不表达</td></tr>
+      <tr><td>3 头部</td><td><code>[营业日]</code></td><td>当前营业日（06:00 ~ 次日 05:59），<b>不是自然日</b></td></tr>
+      <tr><td>3 头部</td><td><code>[共 N 条]</code></td><td>当前筛选下的总条数；翻页不变</td></tr>
+      <tr><td>4 筛选</td><td><code>[时间范围]</code></td><td>本营业日（默认）/ 本餐段 / 最近 1 小时 / 全部营业日</td></tr>
+      <tr><td>4 筛选</td><td><code>[仅看可撤销]</code></td><td>只留「窗内 + 未被越过 + 未撤过 + <code>Version</code> 未变」四条件全满足的行；<b>不持久化</b>，重开抽屉回默认不勾</td></tr>
+      <tr><td>4 筛选</td><td><code>[搜索 菜名 / 桌号]</code></td><td>本页内过滤，不重查</td></tr>
+      <tr><td>5 行</td><td><code>[时间]</code></td><td>划单发生时刻 <code>hh:mm:ss</code>（秒级，便于对账）</td></tr>
+      <tr><td>5 行</td><td><code>[桌号]</code></td><td>桌台号；外卖行显示外卖单号，同视觉权重、靠前缀区分</td></tr>
+      <tr><td>5 行</td><td><code>[菜品]</code></td><td>品名 + 规格 / 口味标签；合并卡划单也按实际行展开，<b>一行一条流水</b></td></tr>
+      <tr><td>5 行</td><td><code>[份数]</code></td><td>本行划掉的份数，不是订单总份数</td></tr>
+      <tr><td>5 行</td><td><code>[当前状态]</code></td><td>服务端实时状态 + 不可撤原因短标签（已被推进 / 超出撤销窗 / 已撤销 / 已终态 / 已退菜）</td></tr>
+      <tr><td>5 行</td><td><code>[撤销]</code></td><td>可撤 = <code>[按钮:⤺ 撤销]</code>；不可撤 = <code>[—]</code> 禁用 + 悬浮原因；退菜行固定「永不可撤」</td></tr>
+      <tr><td>7 底栏</td><td><code>[划单 N / 可撤销 N / 已撤销 N]</code></td><td>三个合计 + 分页条；撤销后计数即时变，不重查全表</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[按钮:我的划单记录]</code> / 导轨「我的划单」→ 抽屉从右侧滑出（220ms）；再点或 ✕ 关闭</li>
+    <li><code>[下拉:时间范围]</code> 切换只重查本抽屉列表，保留每页 20 行与搜索词</li>
+    <li><code>[复选:仅看可撤销]</code> 勾上后列表只剩可撤行，底部「可撤销 N」与列表条数一致</li>
+    <li><code>[按钮:⤺ 撤销]</code> → 行置灰 + 状态改「已撤销」+ 行尾换 <code>[按钮:5s 内重划]</code>；<b>已成功打印过的单据弹二次确认，未打印直接撤</b></li>
+    <li><code>[按钮:5s 内重划]</code> 倒计时结束恢复为不可撤历史行；窗口内重复点只生效一次</li>
+    <li>不可撤行悬浮 → 原因浮层；原因是<b>服务端实时算</b>的 <code>Undoable</code> / <code>UndoBlockedReason</code>，不读写入时快照（状态可能已被他人推进）</li>
+    <li>撤销后行<b>不消失</b>：留痕在流水里、刷新仍在（撤销是审计事件，不是删记录）</li>
+    <li><code>[分页]</code> 翻页保留筛选；不用无限滚动（触摸屏要能点的大按钮，§17.2）</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>数据源是 <code>OperationLog</code>（撤销要判「当前状态 + 版本 + 是否已被越过」）；<b>不是</b>卡内「本工序已完成」子视图的 <code>OrderDetail.LastBump*</code> 4 列。两者共存：<b>抽屉管撤销，子视图管回看</b></li>
+    <li>划单瞬间<b>不给</b>悬浮撤销按钮（防误点，§2.19.9）：撤销只能进本抽屉</li>
+    <li>只列本机 + 当前操作人；前厅只读态连入口都不渲染（避免看到后厨人员操作明细）</li>
+  </ul>
+  <div class="warnbox">
+    <b>红线</b>：退菜行只做历史呈现，<b>任何情况下不可撤</b>（退菜由 POS 发起，KDS 撤销会造成「屏上恢复、账务已作废」两本账）。要恢复只能让 POS 重新下单（新 <code>LineNo</code>）。
+  </div>
+  <div class="foot">A-07 · 线框图 v1 · 依据 docs/Prd/KDS-UI清单与原型说明.md §3.6 与 §2.19</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- A-11 叫号反馈态 -->
+<!-- ===================================================================== -->
+<article class="page" id="a11">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">A-11</span>
+    <h2>叫号反馈态</h2>
+    <span class="pg-meta">作业屏 · 点卡尾【叫号】后 0~2s · 依据 PRD §3.5.3 / §3.9</span>
+  </header>
+  <p class="aim">一句话：<b>按一下就有人应</b>——三重反馈（桌号卡高亮 + 语音播报 + 屏底取餐提示条）；视觉反馈必有，语音只是第二条通道。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="frame">
+    <div class="cap">1440 × 900 · A-11 · 叫号后第 0.3 秒（大反馈停留中）</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头（与常态一致，不因叫号变化）</em></div>
+      <div class="row between">
+        <div class="row">
+          <span class="ph" style="font-family:var(--mono);font-weight:800;border:1px solid var(--ink);padding:1px 6px;color:var(--ink)">KDS</span>
+          <span class="ph">[门店名 · 门店编码]</span><span class="ph">[时钟 hh:mm]</span>
+          <span class="btn-ph ghost">[页签:桌台]</span><span class="btn-ph">[页签:菜品]</span>
+        </div>
+        <div class="row"><span class="btn-ph ghost">[按钮:我的划单记录]</span><span class="btn-ph ghost">[按钮:设置]</span></div>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">2</span><em>语音播报条（紧贴页头下方，仅播报期间出现）</em></div>
+      <div class="vbar">
+        <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="ph">[字段:正在播报「{TableNo}桌，{DishNames}已好，请取餐」]</span>
+        <span class="tag">第 1 / 1 次</span>
+        <span class="row" style="margin-inline-start:auto">
+          <span class="tag off">[静音时段: 只视觉，仍写 CallLog]</span>
+          <span class="tag off">[TTS 失败: 只记日志，视觉照常]</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="split wide">
+      <div style="display:flex;flex-direction:column;gap:9px;min-width:0">
+      <div class="r">
+        <div class="lb"><span class="n">3</span><em>卡网格（被叫桌台卡高亮，其余不变）</em></div>
+        <div class="g4">
+          <div class="card"><div class="ch"><span>[桌号]</span><span class="st">待制作</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+          <div class="card hl"><span class="flag">已叫号</span><div class="ch"><span>[A05]</span><span class="st">待取餐</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[再叫一次]</span><span class="btn-ph">[划菜]</span></div></div>
+          <div class="card"><div class="ch"><span>[桌号]</span><span class="st">制作中</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+          <div class="card"><div class="ch"><span>[桌号]</span><span class="st">待制作</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+          <div class="card"><div class="ch"><span>[B02]</span><span class="st">待取餐</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[再叫一次]</span><span class="btn-ph">[划菜]</span></div></div>
+          <div class="card"><div class="ch"><span>[桌号]</span><span class="st">待传菜</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+          <div class="card"><div class="ch"><span>[桌号]</span><span class="st">等叫</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+          <div class="card"><div class="ch"><span>[桌号]</span><span class="st">待制作</span></div><span class="cl"></span><span class="cl" style="width:62%"></span><span class="cl"></span><span class="cl" style="width:44%"></span><span class="cl" style="width:70%"></span><div class="cf"><span class="btn-ph ghost">[叫号]</span><span class="btn-ph">[划菜]</span></div></div>
+        </div>
+        <span class="ph">[同一时刻只允许一张卡高亮；高亮随大反馈一起 2s 后回落为「待取餐」常态]</span>
+      </div>
+
+      <div class="r solid">
+        <div class="lb"><span class="n">7</span><em>层级与摆放（谁压谁）</em></div>
+        <ul class="dots">
+          <li>[大反馈浮在卡网格中央偏上、无遮罩 → 叫号途中仍可继续划菜、翻页]</li>
+          <li>[取餐条固定在屏底，不遮卡尾的【叫号】【划菜】按钮]</li>
+          <li>[播报条在页头下方，2s 后退场并让出高度，卡网格随之上移（不留空洞）]</li>
+        </ul>
+      </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="r dark">
+          <div class="lb"><span class="n">4</span><em>居中大反馈（必有，不铺遮罩）</em></div>
+          <div class="bigcall">
+            <span class="ph">[✓]</span>
+            <span class="big">已叫号 <em>[A05]</em></span>
+            <span class="sub">[字段:居中大字 40px · 停留 2s 淡出 · 不阻塞触摸]</span>
+          </div>
+        </div>
+
+        <div class="r">
+          <div class="lb"><span class="n">5</span><em>冷却提示（同桌 30s 内重复点时才出现）</em></div>
+          <div class="toast"><span>[!]</span><span>[字段:刚叫过，请稍候 <b>12s</b>]</span></div>
+          <span class="ph">[不播报、不新增 CallLog，只弹这一条]</span>
+        </div>
+
+        <div class="r solid">
+          <div class="lb"><span class="n">6</span><em>取餐提示条（屏底常驻，不只叫号时出现）</em></div>
+          <div class="pickbar">
+            <span class="ph">待取餐</span>
+            <span class="pk">[A05] [宫保鸡丁 · 米饭] [2s 前] <span class="btn-ph ghost">[重播]</span></span>
+            <span class="pk">[B02] [酸菜鱼] [1 分前] <span class="btn-ph ghost">[重播]</span></span>
+            <span class="pk">[C1] [佛跳墙] [3 分前] <span class="btn-ph ghost">[重播]</span></span>
+            <span class="ph" style="margin-inline-start:auto">[字段:今日已叫 14 次 · 待取 3 桌]</span>
+          </div>
+          <span class="ph">[超过 6 桌收成「+N 桌」；该桌取餐 / 划单完成后自动移出]</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>2 播报条</td><td><code>[TableNo] [DishNames]</code></td><td>话术由管理端「语音播报模板」渲染（多语言）；屏上<b>不可编辑</b></td></tr>
+      <tr><td>2 播报条</td><td><code>[第 N / M 次]</code></td><td>M = <code>CallRepeatCount</code>（1~5，屏端设置里的「响几次」）</td></tr>
+      <tr><td>2 播报条</td><td><code>[静音时段]</code></td><td>命中 <code>CallQuietHours</code> 时只出视觉反馈，仍写 <code>CallLog</code></td></tr>
+      <tr><td>3 卡</td><td><code>[桌号] [等待时长] [状态]</code></td><td>被叫卡加 3px 边框 + 角标「已叫号」；状态文字改「待取餐」</td></tr>
+      <tr><td>3 卡尾</td><td><code>[再叫一次]</code></td><td>已叫过的桌，卡尾按钮文案变「再叫一次」，受 30s 冷却约束</td></tr>
+      <tr><td>4 大反馈</td><td><code>[✓ 已叫号 A05]</code></td><td>40px 居中、2s 淡出；<b>TTS 失败 / 静音 / 无喇叭都必须出现</b></td></tr>
+      <tr><td>5 冷却</td><td><code>[刚叫过，请稍候 Ns]</code></td><td>按桌号计 30s 冷却，不同桌互不影响；倒计时实时走</td></tr>
+      <tr><td>6 取餐条</td><td><code>[桌号] [已好菜名] [叫号距今] [重播]</code></td><td>只列本屏「待取餐」；同一桌只占一条（菜名合并）</td></tr>
+      <tr><td>6 取餐条</td><td><code>[今日已叫 N 次 · 待取 N 桌]</code></td><td>按营业日累计，只读</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[按钮:叫号]</code>（每卡自己的卡尾，<b>不需要先选中卡</b>）→ 四件事同时起：卡高亮 + 播报条 + 大反馈 + 取餐条追加一条</li>
+    <li>大反馈 2s 后自动淡出，<b>不拦截任何触摸</b>——叫号是「顺手按一下就接着干活」的动作，不能打断划单</li>
+    <li><code>[按钮:再叫一次]</code> 30s 内点 → 不播报，只弹 <code>[刚叫过，请稍候 12s]</code>，剩余秒数实时走</li>
+    <li><code>[按钮:重播]</code>（取餐条）→ 重播该桌话术，<b>不受</b> 30s 冷却约束（人工重复催是合理行为），但仍记 <code>CallLog</code></li>
+    <li>静音时段 / 提示音全关：视觉反馈 ③④⑥ 全部照常，只是没声音（<b>不能把「静音」做成「叫号失效」</b>）</li>
+    <li>TTS 失败：只写错误日志，界面不回滚、不弹错误框</li>
+    <li>该桌被划单 / 已取餐 → 取餐条对应条目渐隐移出，卡高亮立即回落</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>叫号<b>不写</b> <code>OrderDetail</code>、不改任何制作状态、不发 POS 事件——只写 <code>CallLog</code>；因此它结构上不可能造成漏单或重复出品</li>
+    <li>叫号开关与重复次数（<code>EnableCall</code> / <code>CallRepeatCount</code>）属「观感」，留屏端设置；<b>播什么话术</b>属业务文案，只在管理端</li>
+    <li>V1 无「只开叫号、不开划单」的中间态：综合屏 <code>EnableOperate</code> 是单一开关，打开即同时拿到划单与撤销</li>
+  </ul>
+  <div class="warnbox">
+    <b>无 TTS 也必须成立</b>：大反馈 + 桌号卡高亮 + 取餐提示条是本态的<b>底线表达</b>，语音只是第二条通道。评审本图按「喇叭坏了」这一情形验收。
+  </div>
+  <div class="foot">A-11 · 线框图 v1 · 依据 docs/Prd/KDS-UI清单与原型说明.md §3.9 与 §3.5.3</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- A-13 配置方案切换 -->
+<!-- ===================================================================== -->
+<article class="page" id="a13">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">A-13</span>
+    <h2>配置方案切换</h2>
+    <span class="pg-meta">作业屏本机 · 设置页右上 · 依据 PRD §17.6</span>
+  </header>
+  <p class="aim">一句话：<b>几套「怎么显示」存本机、一键换</b>——一套方案 = 本机显示偏好的命名快照，<b>换不动任何业务规则</b>。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="frame">
+    <div class="cap">1440 × 900 · A-13 · 设置页 + 配置方案下拉展开（态 A）</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>设置页页头 · 配置方案入口在右上</em></div>
+      <div class="row between">
+        <div class="row">
+          <span class="ph" style="color:var(--ink);font-weight:800;font-size:13px">设置</span>
+          <span class="btn-ph ghost">[按钮:返回作业屏]</span>
+        </div>
+        <div class="row">
+          <span class="ph">配置方案</span>
+          <span class="btn-ph pri">[下拉:本地配置 ▼]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="g2" style="align-items:start">
+      <div class="r dark">
+        <div class="lb"><span class="n">2</span><em>下拉展开态（覆盖在设置内容之上，不推动布局）</em></div>
+        <div class="dd">
+          <div class="hd">
+            一套方案 = 本机显示偏好的命名快照<br>
+            <b>不含</b>桌台范围 / 菜品工序 / 超时 / 打印机 / 话术模板
+          </div>
+          <div class="op on"><span class="rd"></span><span>[本地配置]</span><span class="tag">内置 · 当前</span><span class="mt">[不可删 / 不可改名]</span></div>
+          <div class="op"><span class="rd"></span><span>[午市方案]</span><span class="mt">[9 项 · 最近用 12:00]</span></div>
+          <div class="op"><span class="rd"></span><span>[晚市方案]</span><span class="mt">[9 项 · 最近用 11:40]</span></div>
+          <div class="ops">
+            <span class="btn-ph">[按钮:另存为…]</span>
+            <span class="btn-ph ghost">[按钮:重命名…]</span>
+            <span class="btn-ph off">[按钮:删除]</span>
+          </div>
+        </div>
+        <span class="ph">[单选圆点 + 名称加粗 + 右侧「当前」三处同表一个状态；内置恒第一，自定义按最近使用倒序]</span>
+      </div>
+
+      <div class="r">
+        <div class="lb"><span class="n">3</span><em>设置主体（本机页只有显示元素，方案存的就是这一屏的 9 项）</em></div>
+        <table class="wt">
+          <thead><tr><th>分区</th><th>字段</th><th>控件</th><th>默认</th></tr></thead>
+          <tbody>
+            <tr><td class="l">界面视觉</td><td>主题</td><td class="l">[单选:晨光 | 夜航]</td><td>晨光</td></tr>
+            <tr><td class="l">界面视觉</td><td>对比度</td><td class="l">[单选:标准 | 强反光]</td><td>标准</td></tr>
+            <tr><td class="l">界面视觉</td><td>界面语言</td><td class="l">[6 语言:简 / 繁 / EN / …]</td><td>简</td></tr>
+            <tr><td class="l">界面视觉</td><td>显示模式</td><td class="l">[单选:桌台 | 菜品]</td><td>桌台</td></tr>
+            <tr><td class="l">界面视觉</td><td>每行卡片数</td><td class="l">[2][3][4][5][6]</td><td>[N]</td></tr>
+            <tr><td class="l">界面视觉</td><td>每列行数</td><td class="l">[1][2][3][4]</td><td>[N]</td></tr>
+            <tr><td class="l">界面视觉</td><td>字号缩放</td><td class="l">[滑杆 0.75~1.35]</td><td>100%</td></tr>
+            <tr><td class="l">界面视觉</td><td>桌台卡菜名</td><td class="l">[单选:单行省略 | 两行截断]</td><td>单行</td></tr>
+            <tr><td class="l">界面视觉</td><td>显示赠菜徽标</td><td class="l">[开关:开 | 关]</td><td>开</td></tr>
+            <tr class="sum"><td class="l">只读附区</td><td>诊断 / Master 数据库区</td><td class="l">[不属方案，不随方案切换]</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="g2" style="align-items:start">
+      <div class="r">
+        <div class="lb"><span class="n">4</span><em>态 B · 另存为（命名弹窗）</em></div>
+        <div class="dlg">
+          <div class="hd"><span>另存为新方案</span><span class="ph">[✕]</span></div>
+          <div class="bd">
+            <span>方案名称</span>
+            <div class="inp"><span>[午市方案]</span><span class="cur"></span><span style="margin-inline-start:auto">[1~20 字]</span></div>
+            <span class="ph">[基于当前「本地配置」的 9 项显示偏好快照新建；不含任何业务配置]</span>
+            <span class="ph">[重名拦截：「已存在同名方案」]</span>
+          </div>
+          <div class="ft"><span class="btn-ph ghost">[按钮:取消]</span><span class="btn-ph pri">[按钮:保存]</span></div>
+        </div>
+        <span class="ph">[另存<b style="color:var(--ink)">不切换</b>：存完仍停在当前方案，需手动选]</span>
+      </div>
+
+      <div class="r">
+        <div class="lb"><span class="n">5</span><em>态 C · 切换后 / 重命名</em></div>
+        <div class="r solid" style="gap:4px">
+          <div class="row"><span class="ph">配置方案</span><span class="btn-ph pri">[下拉:午市方案 ▼]</span></div>
+          <span class="ph">[提示条:已切换到 午市方案 · 9 项 —— 免 PIN、无二次确认、下拉自动收起]</span>
+          <div class="row"><span class="ph">[列 4]</span><span class="ph">[行 3]</span><span class="ph">[字号 110%]</span><span class="ph">[晨光]</span></div>
+          <span class="ph">[屏面按该方案立即重排（列 / 行 / 字号 / 主题 / 语言一次性生效）]</span>
+        </div>
+        <div class="dlg" style="margin-top:6px">
+          <div class="hd"><span>重命名方案</span><span class="ph">[✕]</span></div>
+          <div class="bd">
+            <span class="ph">现名 <b style="color:var(--ink)">[午市方案]</b></span>
+            <div class="inp"><span>[午市方案-B]</span><span class="cur"></span></div>
+            <span class="ph">[改名只影响本机显示名，不动任何配置值；内置方案禁用此项]</span>
+          </div>
+          <div class="ft"><span class="btn-ph ghost">[按钮:取消]</span><span class="btn-ph pri">[按钮:确定]</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">6</span><em>存储与失效（不占布局，写在这里备查）</em></div>
+      <ul class="dots">
+        <li>[方案存本机 localStorage；不回写 Master、不递增 ConfigVersion、不上云]</li>
+        <li>[换屏 / 清缓存 / 隐私模式 → 回落内置「本地配置」，属已接受的取舍]</li>
+        <li>[删除当前选中的方案 → 自动回落「本地配置」并给提示条]</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>1 入口</td><td><code>[下拉:本地配置 ▼]</code></td><td>设置页右上，与【返回作业屏】同一行；<b>作业屏上不出现</b>（方案只服务本机，与设置页同层）</td></tr>
+      <tr><td>2 下拉</td><td><code>[方案名]</code></td><td>内置恒第一（「本地配置」，不可删不可改名）；自定义按最近使用倒序</td></tr>
+      <tr><td>2 下拉</td><td><code>[当前]</code></td><td>单选圆点 + 名称加粗 + 右侧「当前」，三处同表一个状态</td></tr>
+      <tr><td>2 下拉</td><td><code>[9 项 · 最近用 hh:mm]</code></td><td>每行右侧元信息：存了几项 + 最近使用时间（只读）</td></tr>
+      <tr><td>2 下拉</td><td><code>[另存为…] [重命名…] [删除]</code></td><td>后两项对内置方案禁用（删除按钮置灰带删除线）</td></tr>
+      <tr><td>3 主体</td><td><code>[9 项显示偏好]</code></td><td>主题 / 对比度 / 界面语言 / 显示模式 / 每行卡片数 / 每列行数 / 字号缩放 / 桌台卡菜名 / 赠菜徽标</td></tr>
+      <tr><td>3 主体</td><td><code>[只读附区]</code></td><td><b>诊断 / Master 数据库区不属方案</b>，切方案不跟着变</td></tr>
+      <tr><td>4 弹窗</td><td><code>[方案名称 1~20 字]</code></td><td>重名拦截；空白 / 纯空格禁止提交</td></tr>
+      <tr><td>5 态 C</td><td><code>[提示条:已切换到 X · N 项]</code></td><td>3s 自动消失；失败时改「切换失败，已恢复」</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li>点 <code>[下拉:配置方案]</code> 展开 / 收起；点外部或 Esc 收起，<b>不写任何值</b></li>
+    <li>点方案行 → 立即生效（免 PIN、无二次确认）→ 屏面按新方案重排 → 下拉收起 → 3s 提示条</li>
+    <li><code>[按钮:另存为…]</code> → 命名弹窗（1~20 字、重名拦截）→ 保存后列表尾部新增一项，<b>不自动切换</b></li>
+    <li><code>[按钮:重命名…]</code> → 仅改本机显示名；内置方案入口禁用</li>
+    <li><code>[按钮:删除]</code> → 二次确认 → 删后若删的是当前方案，回落「本地配置」并提示</li>
+    <li>切换失败兜底：本机写入异常 → 回到原方案 + 提示「切换失败，已恢复」，<b>不留半套配置</b></li>
+    <li>切方案不重登、不刷新页面、不触发 <code>ConfigChanged</code> 重拉（纯本机显示层）</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>方案的边界就是设置页的边界：<b>只存「怎么显示」</b>。桌台范围、菜品工序、超时、打印机、话术模板按屏由管理端下发，方案永远不碰——所以「切方案导致漏单」在结构上不可能发生</li>
+    <li>不做定时自动切换（午市 / 晚市到点自切）：V1 手动，名字只是命名快照，<b>无时间语义</b></li>
+    <li>不做方案同步：一块屏的方案不会下发到别的屏；要统一显示偏好只能逐屏设</li>
+    <li>语言项 PRD 归 <code>TerminalConfig</code>（06 §5.1.1 本机白名单只 9 项显示偏好），原型按本机落地方便演示；接线口径以 08 §10.8 未决 Q1 / Q2 定案为准</li>
+  </ul>
+  <div class="warnbox">
+    <b>红线</b>：方案里出现任何业务配置字段即为设计错误。判断只有一条——<b>这项改错了会不会漏单 / 重复出品 / 越权划单</b>：会 → 只能管理端，不能进方案。
+  </div>
+  <div class="foot">A-13 · 线框图 v1 · 依据 docs/Prd/KDS-UI清单与原型说明.md §17.6</div>
+</div>
+</article>
+
+<script>
+/* 3 页单页切换：hash 深链 + 点击锚点；无 JS 时 noscript 展平所有页 */
+(function(){
+  var pages = Array.prototype.slice.call(document.querySelectorAll('.page'));
+  var tabs  = Array.prototype.slice.call(document.querySelectorAll('#tabs a'));
+  function show(id){
+    var target = document.getElementById(id) || pages[0];
+    pages.forEach(function(p){ p.classList.toggle('on', p === target); });
+    tabs.forEach(function(a){ a.classList.toggle('on', a.getAttribute('href') === '#' + target.id); });
+    window.scrollTo(0,0);
+  }
+  function byHash(){ show((location.hash || '#a07').slice(1)); }
+  window.addEventListener('hashchange', byHash);
+  byHash();
+})();
+</script>
+</body>
+</html>
