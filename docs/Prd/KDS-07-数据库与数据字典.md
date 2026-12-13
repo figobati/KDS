@@ -680,7 +680,7 @@ Kds.Infrastructure/
 >
 > ② **区域标识是 `AreaName` 文本，不是 GUID**——V1 不建独立区域表（§9.7），区域没有 `Uid` 可存；区域名即标识，与 `Merge_LinkedTable_CrossArea`（按 `AreaName` 各自成组卡）**同一标识口径**。落库前统一 `Trim()`，与两侧（写入值、`DiningTable.AreaName`）比较均按**序数忽略大小写**；**区域名不得含英文逗号 `,`**（`TableAreaIds` 的分隔符）——管理端补录与 `DiningTable.Sync` 落库前校验，命中即拒绝并提示改填"一楼靠窗"。**代价如实写在这里**：区域改名 = 旧值指向一个不再存在的区域（等价于该区域被移出范围）→ 由自检 `TABLE_NO_SCREEN`（03 §2.11.2）与 04 §3.11.5 用例 14 的"失效区域"提示兜住；要彻底稳定需 V2 引入区域主数据表（04 §3.11.7 未决 4），**本卡不做**。
 >
-> ③ **升级零回填**：加列后旧行 `TableAreaIds = NULL`，与 `TableIds = NULL` 组合 = 不限桌台，**与升级前行为完全一致** → **无 `UPDATE`、无停机、无数据迁移、无回滚脚本**。两份 DDL 的增量（**由实现卡执行，本卡只给 SQL、不改 DDL 文件**）：
+> ③ **升级零回填**：加列后旧行 `TableAreaIds = NULL`，与 `TableIds = NULL` 组合 = 不限桌台，**与升级前行为完全一致** → **无 `UPDATE`、无停机、无数据迁移、无回滚脚本**。两份 DDL 的增量（**v7.13 已落库**：`TableAreaIds` 与 `TableIds` 两列均已进 `KDS-DDL-SQLite.sql` / `KDS-DDL-SqlServer.sql`）：
 > ```sql
 > -- SQLite（单列一条，SQLite 不支持一次加多列）
 > ALTER TABLE TerminalConfig ADD COLUMN TableAreaIds TEXT NULL;
@@ -700,7 +700,7 @@ Kds.Infrastructure/
 | `StoreId` | Guid | 否 | — | 门店 UID，关联 `StoreConfig` |
 | `TableUids` | nvarchar(MAX) | 是 | — | **冗余投影**：本订单涉及的桌台 UID 列表（GUID 逗号分隔），由 `OrderTableRel` 同步维护。**仅用于订单详情展示与整单操作，不参与卡片分组**（分组键是业务键 `(OrderId, TableId)`） |
 | ~~`TableNo`~~ | — | — | — | **不落库（v6.95）**：桌号显示值由 `OrderTableRel` + `DiningTable` **运行时拼装**（联台为逗号拼接 `A05,A06`），避免快照与主数据不一致；**不参与分组** |
-| `OrderType` | Enum | 否 | `DineIn` | `DineIn`（堂食）/ `Takeaway`（外卖）/ `Banquet`（宴会，V2） |
+| `OrderType` | Enum | 否 | `DineIn` | `DineIn`（堂食）/ `Takeaway`（外卖）/ `Pickup`（自提）——**值域以 `schema/common.schema.json` 为准（v7.13 对账）**；`Banquet`（宴会）**等 V2 再加**（枚举只增不改）。外卖/自提单无桌台时 `TableId` 填 `Guid.Empty` |
 | `GuestCount` | int | 是 | — | 用餐人数（外卖为空） |
 | `OrderCreateTime` | datetimeoffset | 否 | — | POS 下单时间，**仅用于排序**（计时以 Master 时钟为准，见 §4.4.1） |
 | `OrderStatus` | Enum | 否 | `Normal` | `Normal`（正常）/ `PartlyCancelled`（部分退）/ `AllCancelled`（全退）/ `Archived`（归档） |
@@ -978,7 +978,7 @@ Kds.Infrastructure/
 
 **索引建议**：`UX_Station_Code (StoreId, StationCode) UNIQUE`（~~`IX_Station_Role`~~ 已于 **v7.7 删除**——档口无 `Role`，该索引失去查询用途）。
 
-> **v7.7：档口不再有角色**。`Station` 只回答"显示哪些品项"（反选三字段），**角色只属于屏幕**（`TerminalConfig.Role`）——角色 × 档口是两个正交维度，组合决定一块屏显示「某工序、某档口」的菜（02 §2.1 / §2.5）。**两份 DDL 的删列 / 删索引由实现卡执行**，本期文档先行；本表业务列 **10 个**（见附录 9A.4）。
+> **v7.7：档口不再有角色**。`Station` 只回答"显示哪些品项"（反选三字段），**角色只属于屏幕**（`TerminalConfig.Role`）——角色 × 档口是两个正交维度，组合决定一块屏显示「某工序、某档口」的菜（02 §2.1 / §2.5）。**两份 DDL 的删列 / 删索引已于 v7.13 执行完毕**（`Station.Role` 列与 `IX_Station_Role` 均已不在 DDL）；本表业务列 **10 个**（见附录 9A.4）。
 
 ### 9.10 档口反选字段（`Station` 表内）
 
@@ -1082,7 +1082,7 @@ StationIndex（单例，配置变更时重建）：
 
 **索引建议**：`IX_OperationLog_Order (OrderId, CreatedAt)`；`UX_OperationLog_ClientEventId`；`IX_OperationLog_Terminal (TerminalId, CreatedAt)`；**`IX_OperationLog_Undo (TerminalId, CreatedAt, IsUndoable, RevertedAt)`** —— 支撑屏幕【我的操作】抽屉的可撤销清单查询（§2.19.4）；**`IX_OperationLog_Batch (BatchUid)`**（v7.5）—— 支撑整批撤销定位。
 
-> **索引基线（v7.5）**：主库索引 **72 → 73**（仅新增 `IX_OperationLog_Batch`；`RedoOfOperationUid` 数据量小、按需再评估，暂不建）。两份 DDL 与 README / 10 号 / 数据库性能设计中的"72 索引"口径需随实现卡一并改为 **73**。
+> **索引基线（v7.13 对账定稿：仍是 72）**：v7.5 新增 `IX_OperationLog_Batch`（+1），v7.7 删除 `IX_Station_Role`（−1），两者抵消 → **主库索引净额仍为 72**，`RedoOfOperationUid` 数据量小、按需再评估，暂不建。故 **README / 10 号 / 数据库性能设计的"72 索引"口径不需要改**（v7.5 当年"72 → 73"的说法漏算了 v7.7 的删索引，以本行为准）；两份 DDL 实测 `CREATE INDEX` 语句数 = **72**。
 
 ### 9.13 EventLog 原始事件日志表
 
@@ -2008,12 +2008,14 @@ StationIndex（单例，配置变更时重建）：
 | 表 | DDL 列数 | 本附录行数 | 覆盖口径 |
 |---|:-:|:-:|---|
 | `StoreConfig` | 84（79 业务 + 5 审计） | **80**（79 业务逐条 + 审计合并 1 行） | 全覆盖，零遗漏 |
-| `TerminalConfig` | **64 列**（07 口径 59 业务 + 5 审计） | **60**（59 业务逐条 + 审计合并 1 行） | 按 v7.11 口径全覆盖。**DDL 当前 63 列 ≠ 目标 64 列**：其中含 v7.7 应撤的 9 个显示偏好、缺 v7.5 的 8 列、缺 v7.9 的 `TableIds` 与 v7.11 的 `TableAreaIds`（净增净减抵消）；增删列由实现卡执行 |
-| `Station` | 16（07 口径 10 业务 + 5 审计；**DDL 当前 16 列，多 `Role` 一列，删列由实现卡执行**） | **11 + 1**（10 业务 + 审计 1 行 + 废弃字段 1 行） | 全覆盖，含 1 行"不进表"说明 |
+| `TerminalConfig` | **64 列**（07 口径 59 业务 + 5 审计） | **60**（59 业务逐条 + 审计合并 1 行） | 按 v7.11 口径全覆盖。**v7.13 起 DDL 实测 64 列 = 目标 64 列**（补 `VisibleStages` / `TableIds` / `TableAreaIds` / `Merge_Topping_Prep·Cook·Expo` / `MergeRuleByStageJson` 共 7 列；删 v7.7 已下放终端本地的 `DisplayStyle` / `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` 共 6 列） |
+| `Station` | 15（07 口径 10 业务 + 5 审计；**v7.13 起 DDL 实测 15 列 = 目标 15 列**，`Role` 列与 `IX_Station_Role` 已删） | **11 + 1**（10 业务 + 审计 1 行 + 废弃字段 1 行） | 全覆盖，含 1 行"不进表"说明 |
 | 显示偏好 9 项 | —（**v7.7 起不在任何表**，终端本地 `localStorage`） | 9（9A.5 单列一遍） | 与 9A.3 移出的 9 项一致；**不入库，故不进 DDL 对账** |
 | 不入库运行时状态 | —（不在 DDL） | 6（9A.6） | 全部纯本地 |
 
 > **对账方法**：`grep -c '^| `' 本附录` + 表头行数` 应等于上表"本附录行数"；任何新增配置字段（含 v7.x 后续卡）**必须同步本附录**，否则云端同步会出现"未分类字段"。这条约束写进 06 §5.3.5 方案 A 的单测（07 附录 ↔ `ConfigFieldScope` 常量表一一对应）。
+>
+> **v7.13 对账结论（DDL 对齐 07 §9 落地）**：两份 DDL 与 §9 逐表逐列对账完毕，**29 表名称与列名全等**（唯一表述差异：07 字段表把审计字段合并写成「`CreatedAt` / `UpdatedAt`」，DDL 另含 `CreatedBy` / `UpdatedBy`，属**表述差异不是缺列**）。本轮 **补 19 列**（`TerminalConfig` 7：`VisibleStages` / `TableIds` / `TableAreaIds` / `Merge_Topping_Prep·Cook·Expo` / `MergeRuleByStageJson`；`OrderDetail` 6：`IsAdded` / `LastBumpStage` / `LastBumpTerminalId` / `LastBumpOperator` / `LastBumpAt` / `TotalTimeoutSource`；`OperationLog` 3：`BatchUid` / `RedoOfOperationUid` / `RedoAt`；`DishItem` 1：`SearchIndex`；`DishType` 1：`DefaultTotalTimeoutSeconds`；`OrderTableRel` 1：`OpenedAt`），**删 7 列**（`Station.Role` + v7.7 已下放终端本地的 `DisplayStyle` / `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale`）；索引净额 **72 不变**（+`IX_OperationLog_Batch`、−`IX_Station_Role`）；配置面计数不变（**148 入库 + 9 本地 = 157 项**）。
 >
 > **v7.11 对账结论（在 v7.9 基础上）**：入库业务字段 = `StoreConfig` 79 + `TerminalConfig` **59** + `Station` 10 = **148 列**；配置面 = **148 入库 + 9 本地 = 157 项**。本轮唯一新增列是 `TerminalConfig.TableAreaIds`（纯本地），**共享 / 云端权威计数不变**（共享 39 / 云端权威 0）。该列是 `TableIds` 的区域级并列项，**删/改旧列一律不涉及**（v7.9 三正交口径原样保留）。
 >

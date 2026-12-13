@@ -443,6 +443,8 @@
 | `ItemVoid` / `ItemUnableToCook` | 报损 / 沽清申请 | 既有 |
 | **`CallTable`** | 叫号（离线补发通道；在线走 `POST /Call`） | **新增** |
 
+> **二态模式（`EnableWorkflowState = false`）的划单口径（v7.13 补齐）**：划单 = **`Action = StageComplete` + `Stage` 不传（`null` / 缺省）**，此为**合法请求**，服务端直接把该行置 `Done`（二态：待出 → 已划单，03 §2.15 / 01 D4），不产生任何工序推进、不写 `OrderDetailStageLog`。**若此时仍带 `Stage`（Prep/Cook/Expo）→ 返回 `WORKFLOW_DISABLED`（409）**，屏上按该码降级为不带 `Stage` 重提（不是错误提示，是模式不符）。`StageCompleteBatch` / `StageUndo` / `StageRedo` 同理：二态下 `Stage` 一律缺省。
+
 #### 10.5.4 整桌划 / 撤销 / 重划的请求-响应（v7.5）
 
 ```json
@@ -527,6 +529,8 @@
 | **`UNDO_STATE_ADVANCED`** | 409 | **该明细状态已被推进**（不再是本操作产生的状态），不能跳状态撤销（§2.19.1） | 越界保护：只能撤"未被越过的那一格" |
 | `UNDO_ALREADY_REVERTED` | 409 | 该操作已被撤销过一次 | 刷新后重试 |
 | `UNDO_CONFLICT` | 409 | 该明细在此期间被他人修改（`Version` 变化） | 刷新后确认最新状态 |
+| **`UNDO_DISABLED`** | 403 | **门店未启用撤销**（`StoreConfig.EnableUndo = false`，v7.13 新增，只增不改） | 屏上不渲染撤销入口；确需撤销由管理端开启 `EnableUndo` |
+| **`UNDO_NOT_OWN_ACTION`** | 403 | **该操作不是本终端 / 本操作人做的**（`UndoRequireSameOperator = true` 且 `OperationLog.TerminalId` / `OperatorName` 与请求不匹配，v7.13 新增，只增不改） | 只有原操作人在原终端可撤；管理端走 `EnableManageUndo` 通道 |
 | **`BATCH_UNDO_PARTIAL_BLOCKED`** | 409 | **整批撤销时批次内有行已不可撤**（已被推进 / 已撤 / 版本变了，v7.5） | **整体不撤**（不做部分回滚），刷新该卡后重试 |
 | **`REDO_TARGET_GONE`** | 409 | **重划时目标行已被他人推进或撤销**（v7.5） | 按普通划单错误提示，刷新该行 |
 | **`NOTHING_TO_BUMP`** | 409 | **整桌划时该卡该工序已无可划行**（他人刚划完，v7.5） | 静默刷新，不提示用户 |

@@ -58,13 +58,13 @@ POS 推 LocalizedText {"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken"}
 |----|------|
 | 存储 | 程序内嵌资源文件（`Resources/Lang/{lang}.json`），可选门店级覆盖（`ScreenLangPack` 表，§9.15） |
 | 语言代码 | 标准 BCP-47：`zh-CN`、`zh-TW`、`en-US`、`ja-JP`（**V1 交付 `zh-CN` + `en-US` + `zh-TW`**；`ja-JP` / `ko-KR` 为 V1.1 评估） |
-| Key 命名 | 点分小驼峰：`scr.card.newOrder`、`common.action.complete`、`error.versionConflict.title`；**命名空间 13 个**（`common`/`status`/`view`/`scr`/`adm`/`cfg.store`/`cfg.terminal`/`error`/`void.reason`/`print`/`health`/`tts`/`wizard`），V1 冻结清单见 `docs/Design/2026-10-24-语言包key清单.md`（**763 条**，zh-CN 基准 100%；CR-001 新增 `common.qty.withGift` / `scr.merge.summaryWithGift` 2 key）。**`print.*` 命名空间承载打印模板静态文本**（§16.5 方案 C：模板语言无关，静态文本走语言包 key，加语言只加语言包 json） |
+| Key 命名 | 点分小驼峰：`scr.card.newOrder`、`common.action.complete`、`error.versionConflict.title`；**命名空间 13 个**（`common`/`status`/`view`/`scr`/`adm`/`cfg.store`/`cfg.terminal`/`error`/`void.reason`/`print`/`health`/`tts`/`wizard`），V1 冻结清单见 `docs/Design/2026-10-24-语言包key清单.md`（基线 **763 条**，zh-CN 基准 100%；CR-001 新增 `common.qty.withGift` / `scr.merge.summaryWithGift` 2 key；**v7.13 增补 4 条撤销错误码文案 `error.undoDisabled.title/.hint` + `error.undoNotOwnAction.title/.hint` → 当前合计 767 条**）。**`print.*` 命名空间承载打印模板静态文本**（§16.5 方案 C：模板语言无关，静态文本走语言包 key，加语言只加语言包 json） |
 | 占位符 | **只用命名式** `{name}` / `{n}` / `{qty}` / `{duration}`；禁止位置式 `{0}`（§11.7 检查器仍兼容旧词条） |
 | 复数 | **不做 ICU 复数变形**，用不变短单位（`{qty} pcs` / `{n} min`）；确需单复数时用 `.one` / `.other` 成对 key |
 | 默认语言 | `StoreConfig.DefaultLang`（默认 `zh-CN`） |
 | 回退链 | `屏幕语言 → 门店默认语言 → zh-CN → key 原文`（key 原文兜底便于发现漏翻） |
 | 缺 key 处理 | 生产环境展示回退值并上报统计；开发环境界面标红提示 |
-| **V1 三语交付状态** | `zh-CN` **verified**（763 条基准，SSOT）/ `en-US` **verified**（763 条，占位符 100% 对齐；**CR-001 新增 2 key 英文文案待母语复核**）/ `zh-TW` **draft**（机转初稿 + 术语校正，待繁体母语复核，流程见 §11.6）。三份文件在 `docs/Design/`，可直接作 `Resources/Lang/{lang}.json` 初稿 |
+| **V1 三语交付状态** | `zh-CN` **verified**（**767** 条基准 = 763 基线 + v7.13 增补 4 条撤销错误码文案，SSOT）/ `en-US` **verified**（**767** 条，占位符 100% 对齐；**CR-001 新增 2 key 英文文案待母语复核**；v7.13 新增 4 条英文文案待复核）/ `zh-TW` **draft**（**767** 条，机转初稿 + 术语校正，待繁体母语复核，流程见 §11.6）。三份文件在 `docs/Design/lang/`，可直接作 `Resources/Lang/{lang}.json` 初稿。**`ja-JP` / `ko-KR` 不在 V1 范围（V1.1 评估），故不做 6 语并行维护**
 
 ### 11.2 业务数据多语言
 

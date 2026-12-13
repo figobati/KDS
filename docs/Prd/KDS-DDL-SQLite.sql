@@ -126,7 +126,10 @@ CREATE TABLE TerminalConfig (
     TerminalName                    TEXT    NOT NULL,
     TerminalType                    TEXT    NOT NULL DEFAULT 'Station', -- Station / Composite
     Role                            TEXT,                       -- Prep / Cook / Expo（综合屏可空）
+    VisibleStages                   TEXT,                       -- Prep,Cook,Expo 任意非空子集；空 = 按 Role 推导
     StationIds                      TEXT,                       -- ,guid,guid,
+    TableIds                        TEXT,                       -- 屏显示桌台范围：DiningTable.Uid 逗号列表；空 = 该维不限（v7.9）
+    TableAreaIds                    TEXT,                       -- 屏显示区域（厅面）范围：DiningTable.AreaName 逗号列表；与 TableIds 并集（v7.11）
     BaseGroupMode                   TEXT    NOT NULL DEFAULT 'TableMode',  -- TableMode / OrderMode(V2)
     DefaultView                     TEXT    NOT NULL DEFAULT 'BaseGroupView',
     LastActiveView                  TEXT,
@@ -139,13 +142,9 @@ CREATE TABLE TerminalConfig (
     SingleView_HideCancelled        INTEGER NOT NULL DEFAULT 0,
     TableView_SortMode              TEXT    NOT NULL DEFAULT 'TableOrder',
     -- 显示与网格（§1.7 / §1.12 屏端设置页）
-    DisplayStyle                    TEXT    NOT NULL DEFAULT 'DishSummary', -- DishSummary/SingleShow/SingleSplit/MergedKeepTaste
-    DishColumns                     INTEGER NOT NULL DEFAULT 8,
-    DishRows                        INTEGER NOT NULL DEFAULT 6,
+    -- v7.13：DisplayStyle / DishColumns / DishRows / OrderColumns / OrderRows / FontScale 等 9 项显示偏好
+    --        已按 v7.7 下放终端本地（localStorage / 本地文件），本表不建列（07 §9.2 开头）
     FixDishPosition                 INTEGER NOT NULL DEFAULT 0,
-    FontScale                       TEXT    NOT NULL DEFAULT 'M',   -- S/M/L（L 上限：菜名32px/桌号40px）
-    OrderColumns                    INTEGER NOT NULL DEFAULT 2,
-    OrderRows                       INTEGER NOT NULL DEFAULT 2,
     CardSize                        TEXT    NOT NULL DEFAULT 'S',   -- S/M/L
     DishSortMode                    TEXT    NOT NULL DEFAULT 'OrderSeq', -- OrderSeq/ItemTypeSeq
     ShowCompleted                   INTEGER NOT NULL DEFAULT 1,
@@ -167,6 +166,11 @@ CREATE TABLE TerminalConfig (
     Merge_Timeout                   INTEGER NOT NULL DEFAULT 1,
     Merge_Rush                      INTEGER NOT NULL DEFAULT 1,
     Merge_Hold                      INTEGER NOT NULL DEFAULT 1,
+    -- 每工序配菜合并（v7.5，07 §9.2 / 04 §3.8；只对 VisibleStages 内的工序生效）
+    Merge_Topping_Prep              INTEGER NOT NULL DEFAULT 0,     -- 待切配：0 分开 / 1 随主菜整划
+    Merge_Topping_Cook              INTEGER NOT NULL DEFAULT 0,     -- 待制作：0 分开 / 1 合并
+    Merge_Topping_Expo              INTEGER NOT NULL DEFAULT 1,     -- 待传菜：默认合并（核对"这一份是否齐"）
+    MergeRuleByStageJson            TEXT,                       -- 每工序 7 项 Merge_* 覆盖 JSON；空 = 三工序统一用本表
     -- 联台组卡（§3.1.4 / D11）
     Merge_LinkedTable               INTEGER NOT NULL DEFAULT 0,
     Merge_LinkedTable_CrossArea     INTEGER NOT NULL DEFAULT 0,
@@ -200,6 +204,7 @@ CREATE TABLE DishItem (
     StoreId                         TEXT    NOT NULL,
     ItemCode                        TEXT    NOT NULL,
     ItemName                        TEXT    NOT NULL,          -- LocalizedText JSON（§9.16）
+    SearchIndex                     TEXT,                       -- 拼音检索索引（全拼+首字母，多音字全存；Menu.Sync 时服务端计算，v7.5）
     DishTypeId                      TEXT,
     -- 售卖模式（§4.5）
     SaleMode                        TEXT    NOT NULL DEFAULT 'ByPiece',  -- ByPiece / ByWeight
@@ -233,6 +238,7 @@ CREATE TABLE DishType (
     SortOrder                       INTEGER NOT NULL DEFAULT 0,
     DefaultStagePath                TEXT,                       -- 品类默认 StagePath
     DefaultStageStandardSeconds     TEXT,                       -- 品类默认阶段标准工时 JSON
+    DefaultTotalTimeoutSeconds      INTEGER,                    -- 品类默认总超时阈值（秒，超时三级追溯第②级，v7.5）
     CreatedAt                       TEXT    NOT NULL,
     CreatedBy                       TEXT,
     UpdatedAt                       TEXT    NOT NULL,
@@ -269,7 +275,7 @@ CREATE TABLE Station (
     StoreId                         TEXT    NOT NULL,
     StationCode                     TEXT    NOT NULL,
     Name                            TEXT    NOT NULL,          -- LocalizedText JSON
-    Role                            TEXT    NOT NULL,          -- Prep / Cook / Expo
+    -- v7.13：Role 已删除（v7.7 起角色只属于屏幕 TerminalConfig.Role / VisibleStages，档口只回答"显示哪些品项"）
     SortOrder                       INTEGER NOT NULL DEFAULT 0,
     -- 反选三字段（§9.10；运行期走内存 HashSet，不走 SQL）
     IncludeTypeIds                  TEXT,
@@ -284,7 +290,6 @@ CREATE TABLE Station (
     IsDeleted                       INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX UX_Station_Code ON Station (StoreId, StationCode);
-CREATE INDEX IX_Station_Role ON Station (StoreId, Role, SortOrder);
 
 -- §9.11 品项自定义工序流程
 CREATE TABLE Workflow (
@@ -458,6 +463,7 @@ CREATE TABLE OrderDetail (
     IsCancel                        INTEGER NOT NULL DEFAULT 0,      -- 派生：CancelledQty = Qty
     IsRush                          INTEGER NOT NULL DEFAULT 0,
     IsRemind                        INTEGER NOT NULL DEFAULT 0,
+    IsAdded                         INTEGER NOT NULL DEFAULT 0,      -- 加菜标记（v7.5，Order.Update 新增行=1；展示位，不参与 MergeKey）
     IsHold                          INTEGER NOT NULL DEFAULT 0,      -- 派生：NotifyState = 30
     IsFire                          INTEGER NOT NULL DEFAULT 0,      -- 派生：NotifyState = 20
     SpecialFlags                    TEXT,
@@ -492,6 +498,11 @@ CREATE TABLE OrderDetail (
     StageCompleteTime               TEXT,
     StageElapsedSeconds             INTEGER,
     StatusUpdatedAt                 TEXT    NOT NULL,
+    -- 最后一手划单（v7.5，§2.19 / 「我的划单」）
+    LastBumpStage                   TEXT,                       -- Prep / Cook / Expo；未划过为空
+    LastBumpTerminalId              TEXT,                       -- 最后一手来源终端（屏幕 Uid）
+    LastBumpOperator                TEXT,                       -- 最后一手操作人
+    LastBumpAt                      TEXT,                       -- 最后一手划单时刻
     CurrentStationId                TEXT,
     SkippedStages                   TEXT,
     -- 通知单（§2.16）
@@ -504,6 +515,7 @@ CREATE TABLE OrderDetail (
     -- 计时与超时（§4.4.1 / §4.4.2）
     TotalWaitBeginTime              TEXT    NOT NULL,
     TotalTimeoutSeconds             INTEGER NOT NULL,
+    TotalTimeoutSource              TEXT    NOT NULL DEFAULT 'Store',  -- 阈值来源 Item/Type/Store（v7.5）
     ProducedAt                      TEXT,
     ProducedSeconds                 INTEGER,
     IsTimeout                       INTEGER NOT NULL DEFAULT 0,
@@ -548,6 +560,7 @@ CREATE TABLE OrderTableRel (
     SortOrderSnapshot               INTEGER,
     AreaNameSnapshot                TEXT,
     Status                          TEXT    NOT NULL DEFAULT 'Active', -- Active / Closed
+    OpenedAt                        TEXT,                       -- 开台时刻（v7.5，卡头「用餐时长」起点；无则写 OrderHeader.ReceivedAt）
     CreatedAt                       TEXT    NOT NULL,
     CreatedBy                       TEXT,
     UpdatedAt                       TEXT    NOT NULL,
@@ -603,6 +616,10 @@ CREATE TABLE OperationLog (
     IsUndoable                      INTEGER NOT NULL DEFAULT 0,
     RevertedAt                      TEXT,
     RevertedBy                      TEXT,
+    -- 批次与重划（v7.5；整批撤销靠 BatchUid 原子判定，Redo* 只溯源）
+    BatchUid                        TEXT,                       -- 一次整桌划的 N 条记录共享同一 BatchUid；单行操作为空
+    RedoOfOperationUid              TEXT,                       -- 指向被撤销的那条操作；只溯源、不豁免校验
+    RedoAt                          TEXT,                       -- 重划时刻（算"撤销→重划"耗时）
     ClientEventId                   TEXT,
     BeforeState                     TEXT,
     AfterState                      TEXT,
@@ -617,6 +634,7 @@ CREATE INDEX IX_OperationLog_Terminal ON OperationLog (TerminalId, CreatedAt);
 CREATE INDEX IX_OperationLog_Biz ON OperationLog (TerminalId, BusinessDate, CreatedAt);
 CREATE INDEX IX_OperationLog_Undo ON OperationLog (TerminalId, BusinessDate, IsUndoable, RevertedAt);
 CREATE UNIQUE INDEX UX_OperationLog_ClientEventId ON OperationLog (ClientEventId) WHERE ClientEventId IS NOT NULL;
+CREATE INDEX IX_OperationLog_Batch ON OperationLog (BatchUid);   -- v7.5：整批撤销定位（索引 72 → 73）
 
 -- §9.13 原始事件日志（POS 入站全量留存，可重放）
 CREATE TABLE EventLog (
