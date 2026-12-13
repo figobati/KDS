@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KDS 原型 v3 · 管理端「水平导航 + 内容画布」布局 · 内容对齐 v2 -->
+<!-- KDS 原型 v3 · 管理端「顶栏 + 分组侧栏 + 内容画布」布局 · 内容对齐 v2 -->
 <html lang="zh-CN" data-theme="b">
 <head>
 <meta charset="UTF-8">
@@ -189,7 +189,17 @@ const MERGE_OPTIONS = [
 
 const LANGS=[['zh','简体中文'],['yue','繁體中文'],['en','English'],['de','Deutsch'],['ru','Русский'],['ar','العربية']];
 const LANG_TAG={zh:'zh-CN',yue:'zh-TW',en:'en',de:'de',ru:'ru',ar:'ar'};
-const S={view:'terminals',me:'admin',lang:'zh',authed:true,
+/* 本页新增短标签的六语补充：i18n.js 是作业屏与管理端共用词典（只换显示文本），
+   这里仅注入词典尚未收录、且属于管理端导航 / 卡片折叠的新词，不改共用文件。 */
+const ADM_I18N_EXTRA={
+  '概览':    {yue:'概覽',   en:'Overview',      de:'Übersicht',     ru:'Обзор',        ar:'نظرة عامة'},
+  '门店概览':{yue:'門店概覽',en:'Store overview',de:'Filialübersicht',ru:'Обзор филиала',ar:'نظرة عامة على الفرع'},
+  '运维':    {yue:'維運',   en:'Maintenance',   de:'Wartung',       ru:'Обслуживание', ar:'الصيانة'},
+  '详情':    {yue:'詳情',   en:'Details',       de:'Details',       ru:'Подробности',  ar:'التفاصيل'},
+  '收起':    {yue:'收起',   en:'Collapse',      de:'Zuklappen',     ru:'Свернуть',     ar:'طيّ'}
+};
+if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
+const S={view:'overview',me:'admin',lang:'zh',authed:true,termOpen:{},
   login:{user:'admin',pass:'',err:'',remember:true},wizard:{done:false,step:0,err:''},
   wz:{code:'S001',name:'思乐餐厅朝阳店',biz:'full',db:'sqlite',dayStart:6,timeout:1200,
       meals:[true,true,true,false],acc:'admin',disp:'店长',pwd:'',pwd2:'',ack:false,tested:false,lang:'zh'},
@@ -221,13 +231,17 @@ const effTimeout=it=>{
 };
 const stageText=s=>s.map(x=>STAGE[x]||x).join(' → ');
 
+/* 导航四组：概览（默认首页，B-03 看板留位）/ 配置 / 运营 / 运维（本期只放自检快捷入口）。
+   新增页面时往对应组的 items 里加一条即可，不用改渲染逻辑。 */
 const NAV=[
-  {grp:'配置'},{id:'terminals',label:'终端管理'},{id:'stations',label:'档口管理'},
-  {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'},
-  {grp:'运营'},{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'}
+  {grp:'概览',items:[{id:'overview',label:'门店概览'}]},
+  {grp:'配置',items:[{id:'terminals',label:'终端管理'},{id:'stations',label:'档口管理'},
+    {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'}]},
+  {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'}]},
+  {grp:'运维',items:[{id:'routing',label:'路由自检',shortcut:true}]}
 ];
-const VIEWS={terminals:viewTerminals,stations:viewStations,tables:viewTables,dishes:viewDishes,
-  routing:viewRouting,accounts:viewAccounts,completed:viewCompleted};
+const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
+  dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted};
 
 
 /* ============================================================================
@@ -303,7 +317,7 @@ function setUrl(o){
 }
 function gotoView(v){
   S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;
-  setUrl({view:v==='terminals'?null:v,init:null});render();scrollTo(0,0);
+  setUrl({view:v==='overview'?null:v,init:null});render();scrollTo(0,0);
 }
 function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;render()}
 function sw(on,act,extra){return `<button class="adm-sw ${on?'on':''}" data-act="${act}" ${extra||''} aria-pressed="${!!on}"${extra&&extra.includes('disabled')?' disabled':''}><i></i></button>`}
@@ -499,56 +513,112 @@ function roleCard(t){
 function chips(list,on){return `<div class="adm-chips">${list.map(x=>`<span class="chip ${on&&on.includes(x)?'on':''}">${esc(x)}</span>`).join('')}</div>`}
 function stageChips(stages){return chips(stages.map(s=>STAGE[s]||s))}
 
-/* ---------- 1. 终端管理（v2：8 块终端，全字段；角色 / 可见工序只读，其余 chip 可点改） ---------- */
+/* ---------- 0. 门店概览（登录后默认首页；B-03 概览看板在本页补齐） ----------
+   只放三块：状态条 → 待处理事项 → 快捷入口，末尾留一个看板空位。
+   所有按钮都指向真实页面，不留空按钮。 */
+function viewOverview(){
+  const checks=selfCheck(),bad=checks.filter(c=>!c.ok);
+  const auto=DATA.tables.filter(t=>t.isAuto).length;
+  return hd('概览',`${esc(DATA.store.name)} · ${esc(DATA.store.code)} · 营业日 ${esc(S.comp.day)}。先看状态与待办，再进各配置页；<b>B-03 概览看板</b>在本页补齐。`,
+    `<button class="btn" data-act="matrix:export">导出路由矩阵</button>
+     <button class="btn primary" data-act="nav" data-v="routing">立即自检 <span class="tag late">${bad.length}</span></button>`)+
+  statBar()+
+  `<div class="adm-panel"><div class="adm-panel-hd"><h2>待处理事项</h2>
+    <span class="hint">${bad.length?`${bad.length} 项自检未通过 · 按严重度排序`:'全部通过，无需处理'}</span></div>
+  ${bad.length?`<div class="adm-checks">${bad.map(c=>`<div class="adm-check ${c.kind}">
+      <span class="code">${esc(c.code)}</span><span class="txt">${esc(c.txt)}</span><span class="lv">${esc(c.lv)}</span>
+      <button class="btn sm ghost" data-act="nav" data-v="${FIX_PAGE[c.code]||'stations'}">去修复</button></div>`).join('')}</div>`
+    :`<div class="adm-panel-bd"><div class="adm-bar ok"><span>终端、档口、桌台与路由检查全部通过</span></div></div>`}</div>
+  <div class="adm-panel"><div class="adm-panel-hd"><h2>快捷入口</h2><span class="hint">按日常维护顺序排列</span></div>
+    <div class="adm-panel-bd"><div class="adm-quick">${[
+      ['terminals','终端管理',`${DATA.terminals.length} 块屏`],
+      ['stations','档口管理',`${DATA.stations.length} 个档口`],
+      ['tables','桌台管理',`${DATA.tables.length} 张桌台${auto?` · ${auto} 张待补录`:''}`],
+      ['dishes','菜品管理',`${DATA.types.length} 个类别 · ${S.dishEdit.length} 个品项`],
+      ['routing','路由矩阵',bad.length?`${bad.length} 项待处理`:'无异常'],
+      ['completed','已完成查询',`${DATA.completed.length} 条终态记录`]].map(([v,n,d])=>
+      `<button class="quick-card" data-act="nav" data-v="${v}"><b>${esc(n)}</b><span>${esc(d)}</span></button>`).join('')}</div></div></div>
+  <div class="adm-panel"><div class="adm-panel-hd"><h2>概览看板 · 待建</h2>
+    <span class="hint">B-03 在此补齐，本期只留位置</span></div>
+    <div class="adm-panel-bd"><div class="adm-placeholder">
+      计划放：今日订单与菜品趋势、各工序超时分布、终端在线率、路由异常汇总。<br>
+      本期为空位，不放假数据 —— 需要判断当前状态请看上方统计条与「路由矩阵」。
+    </div></div></div>`;
+}
+
+/* ---------- 1. 终端管理（每块屏一张卡：头部看清是谁 + 状态，细节默认收起） ----------
+   卡片分层：头部（屏名 / 编码 / 在线 / 启用）→ 一行摘要（角色 · 档口 · 桌台范围）
+   → 可选详情（5 个分区）→ 底部（详情开关 / 配置版本 / 编辑）。
+   卡内的 chip 仍是真按钮，与「编辑」抽屉共用同一套事件。 */
+function termMeta(t){
+  const bound=(t.stations||[]).length;
+  return [ROLE_NAME[t.role]||'—',bound?`${bound} 个档口`:'未绑档口',
+    (t.tableIds||[]).length?`${t.tableIds.length} 张桌台`:'不限桌台'];
+}
+function termDetail(t){
+  const bound=t.stations||[];
+  const tblRange=!t.tableIds||!t.tableIds.length?'不限桌台':`${t.tableIds.length} 张桌台`;
+  const merge=`<div class="merge-list">${
+    ALL_STAGES.map(st=>{
+      const m=(t.merge&&t.merge[st])||{topping:false,custom:false,rules:MERGE_GLOBAL};
+      const rules=m.custom?m.rules:MERGE_GLOBAL;
+      const c=(label,on,act,extra)=>`<button class="merge-act ${on?'on':''}" data-act="${act}" data-id="${t.id}" data-v="${st}" ${extra||''} aria-pressed="${!!on}">${label}</button>`;
+      return `<div class="merge-row"><b>${STAGE[st]||st}</b>
+        ${c('配菜'+(m.topping?'合并':'分开'),m.topping,'term:mergeTopping')}
+        ${c('自定义'+(m.custom?'开':'关'),m.custom,'term:mergeCustom')}
+        ${c('超时菜'+(rules.timeout?'合并':'不合并'),rules.timeout,'term:mergeRule','data-k="timeout"')}</div>`;
+    }).join('')}</div>`;
+  return `<div class="adm-term-bd">
+    <section class="term-sec"><div class="sec-hd"><span class="sec-no">1</span><span class="sec-lbl">角色与可见工序</span></div>
+      ${roleCard(t)}</section>
+    <section class="term-sec"><div class="sec-hd"><span class="sec-no">2</span><span class="sec-lbl">类型 / 可操作 / 屏账号</span></div>
+      <div class="adm-chips">
+        ${chipBtn(t.type==='Composite'?'综合屏':'工序屏',true,'term:typeinfo',`data-id="${t.id}"`)}
+        ${chipBtn(t.operate?'可操作':'只读',t.operate,'term:operate',`data-id="${t.id}"`)}
+        ${t.account?chipBtn(t.account,true,'term:pin',`data-id="${t.id}"`)
+                   :chipBtn('无 · 创建屏账号',false,'acc:create',`data-id="${t.id}"`)}
+        ${chipBtn(t.pin?'PIN 已设':'PIN 未设',!!t.pin,'term:pin',`data-id="${t.id}"`)}
+      </div>
+      <div class="adm-key"><span class="lbl">DeviceKey</span><span class="val">${esc(t.deviceKey||'未分配')}</span>
+        <span class="sp"></span><button class="btn sm ghost" data-act="term:gen" data-id="${t.id}">${t.deviceKey?'重置':'生成'}</button></div></section>
+    <section class="term-sec"><div class="sec-hd"><span class="sec-no">3</span><span class="sec-lbl">绑定档口</span></div>
+      <div class="adm-chips">${DATA.stations.filter(x=>x.enabled).map(x=>
+        chipBtn(x.name,bound.includes(x.id),'term:station',`data-id="${t.id}" data-v="${x.id}"`)).join('')}</div></section>
+    <section class="term-sec"><div class="sec-hd"><span class="sec-no">4</span><span class="sec-lbl">桌台范围</span></div>
+      <div class="adm-chips">
+        ${chipBtn(tblRange,!!(t.tableIds||[]).length,'term:scope',`data-id="${t.id}"`)}
+        <button class="btn sm ghost" data-act="nav" data-v="tables">去桌台管理</button>
+      </div></section>
+    <section class="term-sec"><div class="sec-hd"><span class="sec-no">5</span><span class="sec-lbl">每工序合菜 / 配菜</span></div>
+      ${merge}</section>
+  </div>`;
+}
 function viewTerminals(){
-  return hd('终端管理','一块屏一条记录。<b>终端编码由主机分配</b>；角色 / 可见工序在卡片上只读展示，点「编辑」进配置面板修改；屏上不能自己改。',
+  return hd('终端管理','一块屏一条记录。<b>卡片头只展示屏名 / 编码 / 在线与启用状态</b>，角色、档口、桌台范围等细节默认收起，点「详情」展开、点「编辑」改配置；终端编码由主机分配，屏上不能自己改。',
     `<button class="btn" data-act="nav" data-v="routing">路由自检 <span class="tag late">${badCount()}</span></button>
      <button class="btn primary" data-act="term:new">+ 新建屏</button>`)+
   statBar()+
   `<div class="adm-terms">`+DATA.terminals.map(t=>{
-    const bound=t.stations||[];
-    const tblRange=!t.tableIds||!t.tableIds.length?'不限桌台':`${t.tableIds.length} 张桌台`;
-    const merge=`<div class="term-sec"><span class="sec-lbl">每工序合菜</span>${
-      ALL_STAGES.map(st=>{
-        const m=(t.merge&&t.merge[st])||{topping:false,custom:false,rules:MERGE_GLOBAL};
-        const rules=m.custom?m.rules:MERGE_GLOBAL;
-        const c=(label,on,act,extra)=>`<button class="merge-act ${on?'on':''}" data-act="${act}" data-id="${t.id}" data-v="${st}" ${extra||''} aria-pressed="${!!on}">${label}</button>`;
-        return `<div class="merge-row"><b>${STAGE[st]||st}</b>
-          ${c('配菜'+(m.topping?'合并':'分开'),m.topping,'term:mergeTopping')}
-          ${c('自定义'+(m.custom?'开':'关'),m.custom,'term:mergeCustom')}
-          ${c('超时菜'+(rules.timeout?'合并':'不合并'),rules.timeout,'term:mergeRule','data-k="timeout"')}</div>`;
-      }).join('')}</div>`;
-    return `<div class="adm-term ${t.enabled?'':'muted'}">
+    const open=!!S.termOpen[t.id];
+    const [role,bound,range]=termMeta(t);
+    return `<article class="adm-term ${t.enabled?'':'is-off'}">
       <div class="adm-term-hd">
-        <span class="nm">${esc(t.name)}</span><span class="code">${esc(t.code)}</span>
+        <div class="term-id"><span class="nm">${esc(t.name)}</span><span class="code">${esc(t.code)}</span></div>
         <span class="sp"></span>
         <span class="tag ${t.online?'done':''}">${t.online?'在线':'离线'}</span>
         <span class="tag ${t.enabled?'blue':''}">${t.enabled?'启用':'停用'}</span>
       </div>
-      <div class="adm-term-bd">
-        <div class="adm-key"><span class="lbl">DeviceKey</span><span class="val">${esc(t.deviceKey||'—')}</span>
-          <span class="sp"></span><button class="btn sm ghost" data-act="term:gen" data-id="${t.id}">${t.deviceKey?'重置':'生成'}</button></div>
-        ${roleCard(t)}
-        <div class="term-sec"><span class="sec-lbl">类型 / 可操作</span>
-          <div class="adm-chips">
-            ${chipBtn(t.type==='Composite'?'综合屏':'工序屏',true,'term:typeinfo',`data-id="${t.id}"`)}
-            ${chipBtn(t.operate?'可操作':'只读',t.operate,'term:operate',`data-id="${t.id}"`)}
-          </div></div>
-        <div class="term-sec"><span class="sec-lbl">绑定档口</span>
-          <div class="adm-chips">${DATA.stations.filter(x=>x.enabled).map(x=>
-            chipBtn(x.name,bound.includes(x.id),'term:station',`data-id="${t.id}" data-v="${x.id}"`)).join('')}</div></div>
-        <div class="term-sec"><span class="sec-lbl">屏账号 / 桌台范围</span>
-          <div class="adm-chips">
-            ${t.account?chipBtn(t.account,true,'term:pin',`data-id="${t.id}"`)
-                       :chipBtn('无 · 创建屏账号',false,'acc:create',`data-id="${t.id}"`)}
-            ${chipBtn(t.pin?'PIN 已设':'PIN 未设',!!t.pin,'term:pin',`data-id="${t.id}"`)}
-            ${chipBtn(tblRange,!!(t.tableIds||[]).length,'term:scope',`data-id="${t.id}"`)}
-          </div></div>
-        ${merge}
+      <div class="adm-term-meta"><span>${esc(role)}</span><span class="dot-sep">·</span>
+        <span>${esc(bound)}</span><span class="dot-sep">·</span><span>${esc(range)}</span></div>
+      ${open?termDetail(t):''}
+      <div class="adm-term-ft">
+        <button class="btn sm ghost" data-act="term:detail" data-id="${t.id}" aria-expanded="${open}">
+          ${open?'收起':'详情'} <span class="mono">${open?'−':'+'}</span></button>
+        <span class="sp"></span>
+        <span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
+        <button class="btn sm" data-act="term:edit" data-id="${t.id}">编辑</button>
       </div>
-      <div class="adm-term-ft"><span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
-        <span class="sp"></span><button class="btn sm ghost" data-act="term:edit" data-id="${t.id}">编辑</button></div>
-    </div>`;
+    </article>`;
   }).join('')+`</div>`;
 }
 /* ---------- 2. 档口管理（v2：7 个档口，反选三字段） ---------- */
@@ -783,7 +853,7 @@ function viewLogin(){
       <div class="la-mark">KDS</div><div class="la-title">厨房显示系统</div>
       <div class="la-sub">${esc(DATA.store.name)}</div>
       <div class="la-meta"><span>${esc(DATA.store.code)}</span><span>Asia/Shanghai (UTC+08:00)</span></div>
-      <div class="la-foot">水平导航 · 内容画布 · 栅格控制台</div>
+      <div class="la-foot">分组导航 · 内容画布 · 栅格控制台</div>
     </div>
     <div class="login-card">
       <div class="lg-hd"><b>账号登录</b><span>管理员 · ${esc(DATA.store.code)}</span></div>
@@ -921,11 +991,15 @@ function render(){
       <a class="btn sm ghost" href="app.html${S.lang==='zh'?'':'?lang='+S.lang}">作业屏</a>
       <button class="btn sm ghost" data-act="logout">退出</button>
     </header>
-    <nav class="adm-nav">${NAV.map(n=>{
-      if(n.grp)return `<span class="nav-grp">${n.grp}</span>`;
-      return `<button class="adm-nav-item ${S.view===n.id?'on':''}" data-act="nav" data-v="${n.id}">${n.label}${
-        n.id==='routing'?`<span class="c bad">${bad}</span>`:''}</button>`}).join('')}</nav>
-    <main class="adm-canvas"><div class="adm-wrap">${(VIEWS[S.view]||viewTerminals)()}</div></main>
+    <div class="adm-body">
+      <nav class="adm-side" aria-label="主导航">${NAV.map(g=>`<div class="adm-grp">
+        <div class="adm-grp-hd">${esc(g.grp)}</div>
+        ${g.items.map(n=>`<button class="adm-nav-item ${!n.shortcut&&S.view===n.id?'on':''}${n.shortcut?' is-shortcut':''}"
+          data-act="nav" data-v="${n.id}"><span>${esc(n.label)}</span>${
+          n.id==='routing'&&!n.shortcut?`<span class="c bad">${bad}</span>`:(n.shortcut?'<span class="arrow">↗</span>':'')}</button>`).join('')}
+      </div>`).join('')}</nav>
+      <main class="adm-canvas"><div class="adm-wrap">${(VIEWS[S.view]||viewOverview)()}</div></main>
+    </div>
   </div>`+overlayHTML();
   /* 每次重建 DOM 后统一落语言：文案翻译 + <html lang/dir/data-lang> + 字体栈元数据 */
   KDSApplyLang(S.lang);
@@ -949,7 +1023,7 @@ function act(a,ds,el){
       if(!u||pw.length<6||pw==='0000'){S.login.err='账号或密码不正确（密码至少 6 位）';render();return}
       const acc=DATA.accounts.find(x=>x.user.toLowerCase()===u.toLowerCase()&&x.type==='Admin');
       if(!acc||!acc.enabled){S.login.err='该管理员账号不存在或已停用';render();return}
-      S.me=acc.user;S.authed=true;S.view='terminals';S.login.err='';
+      S.me=acc.user;S.authed=true;S.view='overview';S.login.err='';
       setUrl({view:null,init:null});toast(`欢迎回来，${acc.disp}`,'ok');render();return;
     }
     case 'goWizard':
@@ -987,6 +1061,8 @@ function act(a,ds,el){
     case 'cf:cancel': S.confirm=null;render();return;
 
     /* ---- 终端管理 ---- */
+    case 'term:detail':
+      if(id){S.termOpen[id]=!S.termOpen[id];render()}return;
     case 'term:edit': S.termEdit=id;S.stEdit=null;S.tbl.drawer=null;render();return;
     case 'term:new':
       S.modal={kind:'term',code:'TERM-010',name:'',deviceKey:'',type:'Station',role:'Prep',stations:[],stages:['Prep']};render();return;
@@ -1290,7 +1366,7 @@ document.addEventListener('keydown',e=>{
   const v=q.get('view'),init=q.get('init');
   if(v==='login'||init==='wizard'){S.view=(init==='wizard')?'wizard':'login';S.authed=false}
   else if(v&&VIEWS[v]){S.view=v;S.authed=true}
-  else {S.view='terminals';S.authed=true}
+  else {S.view='overview';S.authed=true}
   render();
 })();
 </script>
