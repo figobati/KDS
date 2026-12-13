@@ -74,7 +74,7 @@ CREATE TABLE StoreConfig (
     HqStoreToken                    nvarchar(500)    NULL,
     HqApiVersion                    int              NOT NULL CONSTRAINT DF_StoreConfig_Hav DEFAULT 1,
     HqBatchSize                     int              NOT NULL CONSTRAINT DF_StoreConfig_Hbs DEFAULT 500,
-    HqTimeoutSeconds                int              NOT NULL CONSTRAINT DF_StoreConfig_Hts DEFAULT 30,
+    HqTimeoutSeconds                int              NOT NULL CONSTRAINT DF_StoreConfig_HqTs DEFAULT 30,
     HqCompress                      bit              NOT NULL CONSTRAINT DF_StoreConfig_Hc  DEFAULT 1,
     HqRetryMaxCount                 int              NOT NULL CONSTRAINT DF_StoreConfig_Hrmc DEFAULT 10,
     HqUploadIntervalMinutes         int              NOT NULL CONSTRAINT DF_StoreConfig_Huim DEFAULT 5,
@@ -107,7 +107,10 @@ CREATE TABLE TerminalConfig (
     TerminalName                    nvarchar(200)    NOT NULL,
     TerminalType                    nvarchar(32)     NOT NULL CONSTRAINT DF_TerminalConfig_Type DEFAULT N'Station',
     Role                            nvarchar(16)     NULL,
+    VisibleStages                   nvarchar(50)     NULL,        -- Prep,Cook,Expo 任意非空子集；空 = 按 Role 推导（v7.5）
     StationIds                      nvarchar(max)    NULL,
+    TableIds                        nvarchar(max)    NULL,        -- 屏显示桌台范围：DiningTable.Uid 逗号列表；空 = 该维不限（v7.9）
+    TableAreaIds                    nvarchar(max)    NULL,        -- 屏显示区域（厅面）范围：DiningTable.AreaName 逗号列表；与 TableIds 并集（v7.11）
     BaseGroupMode                   nvarchar(32)     NOT NULL CONSTRAINT DF_TerminalConfig_Bgm DEFAULT N'TableMode',
     DefaultView                     nvarchar(32)     NOT NULL CONSTRAINT DF_TerminalConfig_Dv DEFAULT N'BaseGroupView',
     LastActiveView                  nvarchar(32)     NULL,
@@ -118,13 +121,9 @@ CREATE TABLE TerminalConfig (
     SingleView_SortMode             nvarchar(32)     NOT NULL CONSTRAINT DF_TerminalConfig_Svsm DEFAULT N'WaitDuration',
     SingleView_HideCancelled        bit              NOT NULL CONSTRAINT DF_TerminalConfig_Svhc DEFAULT 0,
     TableView_SortMode              nvarchar(32)     NOT NULL CONSTRAINT DF_TerminalConfig_Tvsm DEFAULT N'TableOrder',
-    DisplayStyle                    nvarchar(32)     NOT NULL CONSTRAINT DF_TerminalConfig_Ds  DEFAULT N'DishSummary',
-    DishColumns                     int              NOT NULL CONSTRAINT DF_TerminalConfig_Dc  DEFAULT 8,
-    DishRows                        int              NOT NULL CONSTRAINT DF_TerminalConfig_Dr  DEFAULT 6,
+    -- 显示与网格：v7.13 删除 DisplayStyle / DishColumns / DishRows / OrderColumns / OrderRows / FontScale
+    --（v7.7 起 9 项显示偏好下放终端本地 localStorage，本表不建列，07 §9.2 开头）
     FixDishPosition                 bit              NOT NULL CONSTRAINT DF_TerminalConfig_Fdp DEFAULT 0,
-    FontScale                       nvarchar(4)      NOT NULL CONSTRAINT DF_TerminalConfig_Fs  DEFAULT N'M',
-    OrderColumns                    int              NOT NULL CONSTRAINT DF_TerminalConfig_Oc  DEFAULT 2,
-    OrderRows                       int              NOT NULL CONSTRAINT DF_TerminalConfig_Or  DEFAULT 2,
     CardSize                        nvarchar(4)      NOT NULL CONSTRAINT DF_TerminalConfig_Cs  DEFAULT N'S',
     DishSortMode                    nvarchar(16)     NOT NULL CONSTRAINT DF_TerminalConfig_Dsm DEFAULT N'OrderSeq',
     ShowCompleted                   bit              NOT NULL CONSTRAINT DF_TerminalConfig_Scp DEFAULT 1,
@@ -145,6 +144,10 @@ CREATE TABLE TerminalConfig (
     Merge_Timeout                   bit              NOT NULL CONSTRAINT DF_TerminalConfig_M5 DEFAULT 1,
     Merge_Rush                      bit              NOT NULL CONSTRAINT DF_TerminalConfig_M6 DEFAULT 1,
     Merge_Hold                      bit              NOT NULL CONSTRAINT DF_TerminalConfig_M7 DEFAULT 1,
+    Merge_Topping_Prep              bit              NOT NULL CONSTRAINT DF_TerminalConfig_Mtp DEFAULT 0,   -- 每工序配菜合并（v7.5）
+    Merge_Topping_Cook              bit              NOT NULL CONSTRAINT DF_TerminalConfig_Mtc DEFAULT 0,
+    Merge_Topping_Expo              bit              NOT NULL CONSTRAINT DF_TerminalConfig_Mte DEFAULT 1,
+    MergeRuleByStageJson            nvarchar(max)    NULL,                                            -- 每工序 7 项 Merge_* 覆盖 JSON；空 = 统一用本表
     Merge_LinkedTable               bit              NOT NULL CONSTRAINT DF_TerminalConfig_Mlt DEFAULT 0,
     Merge_LinkedTable_CrossArea     bit              NOT NULL CONSTRAINT DF_TerminalConfig_Mltca DEFAULT 0,
     EnableOperate                   bit              NOT NULL CONSTRAINT DF_TerminalConfig_Eo DEFAULT 1,
@@ -173,6 +176,7 @@ CREATE TABLE DishItem (
     StoreId                         uniqueidentifier NOT NULL,
     ItemCode                        nvarchar(64)     NOT NULL,
     ItemName                        nvarchar(max)    NOT NULL,   -- LocalizedText JSON
+    SearchIndex                     nvarchar(200)    NULL,       -- 拼音检索索引（全拼+首字母，Menu.Sync 时服务端计算，v7.5）
     DishTypeId                      uniqueidentifier NULL,
     SaleMode                        nvarchar(16)     NOT NULL CONSTRAINT DF_DishItem_Sm DEFAULT N'ByPiece',
     QtyStep                         decimal(18,3)    NOT NULL CONSTRAINT DF_DishItem_Qs DEFAULT 1,
@@ -203,6 +207,7 @@ CREATE TABLE DishType (
     SortOrder                       int              NOT NULL CONSTRAINT DF_DishType_So DEFAULT 0,
     DefaultStagePath                nvarchar(50)     NULL,        -- 品类默认 StagePath
     DefaultStageStandardSeconds     nvarchar(max)    NULL,        -- 品类默认阶段标准工时 JSON
+    DefaultTotalTimeoutSeconds      int              NULL,        -- 品类默认总超时阈值（秒，超时三级追溯第②级，v7.5）
     CreatedAt                       datetimeoffset   NOT NULL,
     CreatedBy                       nvarchar(64)     NULL,
     UpdatedAt                       datetimeoffset   NOT NULL,
@@ -239,7 +244,7 @@ CREATE TABLE Station (
     StoreId                         uniqueidentifier NOT NULL,
     StationCode                     nvarchar(64)     NOT NULL,
     Name                            nvarchar(max)    NOT NULL,
-    Role                            nvarchar(16)     NOT NULL,
+    -- v7.13：Role 已删除（v7.7 起角色只属于屏幕 TerminalConfig.Role / VisibleStages）
     SortOrder                       int              NOT NULL CONSTRAINT DF_Station_So DEFAULT 0,
     IncludeTypeIds                  nvarchar(max)    NULL,
     ExcludeItemIds                  nvarchar(max)    NULL,
@@ -253,7 +258,6 @@ CREATE TABLE Station (
     IsDeleted                       bit              NOT NULL CONSTRAINT DF_Station_Del DEFAULT 0
 );
 CREATE UNIQUE INDEX UX_Station_Code ON Station (StoreId, StationCode);
-CREATE INDEX IX_Station_Role ON Station (StoreId, Role, SortOrder);
 
 -- §9.11 品项自定义工序流程
 CREATE TABLE Workflow (
@@ -420,6 +424,7 @@ CREATE TABLE OrderDetail (
     IsCancel                        bit              NOT NULL CONSTRAINT DF_OrderDetail_Ic DEFAULT 0,
     IsRush                          bit              NOT NULL CONSTRAINT DF_OrderDetail_Ir DEFAULT 0,
     IsRemind                        bit              NOT NULL CONSTRAINT DF_OrderDetail_Irem DEFAULT 0,
+    IsAdded                         bit              NOT NULL CONSTRAINT DF_OrderDetail_Ia DEFAULT 0,   -- 加菜标记（v7.5，Order.Update 新增行=1）
     IsHold                          bit              NOT NULL CONSTRAINT DF_OrderDetail_Iho DEFAULT 0,
     IsFire                          bit              NOT NULL CONSTRAINT DF_OrderDetail_If DEFAULT 0,
     SpecialFlags                    nvarchar(max)    NULL,
@@ -450,6 +455,10 @@ CREATE TABLE OrderDetail (
     StageCompleteTime               datetimeoffset   NULL,
     StageElapsedSeconds             int              NULL,
     StatusUpdatedAt                 datetimeoffset   NOT NULL,
+    LastBumpStage                   nvarchar(16)     NULL,        -- 最后一手划单（v7.5）：Prep / Cook / Expo
+    LastBumpTerminalId              uniqueidentifier NULL,
+    LastBumpOperator                nvarchar(64)     NULL,
+    LastBumpAt                      datetimeoffset   NULL,
     CurrentStationId                uniqueidentifier NULL,
     SkippedStages                   nvarchar(50)     NULL,
     NotifyState                     int              NOT NULL CONSTRAINT DF_OrderDetail_Ns DEFAULT 0,
@@ -460,6 +469,7 @@ CREATE TABLE OrderDetail (
     HoldAccumSeconds                int              NOT NULL CONSTRAINT DF_OrderDetail_Has DEFAULT 0,
     TotalWaitBeginTime              datetimeoffset   NOT NULL,
     TotalTimeoutSeconds             int              NOT NULL,
+    TotalTimeoutSource              nvarchar(16)     NOT NULL CONSTRAINT DF_OrderDetail_Tts DEFAULT N'Store',  -- 阈值来源 Item/Type/Store（v7.5）
     ProducedAt                      datetimeoffset   NULL,
     ProducedSeconds                 int              NULL,
     IsTimeout                       bit              NOT NULL CONSTRAINT DF_OrderDetail_Ito DEFAULT 0,
@@ -500,6 +510,7 @@ CREATE TABLE OrderTableRel (
     SortOrderSnapshot               int              NULL,
     AreaNameSnapshot                nvarchar(200)    NULL,
     Status                          nvarchar(16)     NOT NULL CONSTRAINT DF_OrderTableRel_St DEFAULT N'Active',
+    OpenedAt                        datetimeoffset   NULL,        -- 开台时刻（v7.5，用餐时长起点）
     CreatedAt                       datetimeoffset   NOT NULL,
     CreatedBy                       nvarchar(64)     NULL,
     UpdatedAt                       datetimeoffset   NOT NULL,
@@ -555,6 +566,9 @@ CREATE TABLE OperationLog (
     IsUndoable                      bit              NOT NULL CONSTRAINT DF_OperationLog_Iu DEFAULT 0,
     RevertedAt                      datetimeoffset   NULL,
     RevertedBy                      nvarchar(64)     NULL,
+    BatchUid                        uniqueidentifier NULL,        -- 操作批次（v7.5）：一次整桌划共享同一值；单行操作为空
+    RedoOfOperationUid              uniqueidentifier NULL,        -- 重划溯源：指向被撤销的操作（只溯源、不豁免校验）
+    RedoAt                          datetimeoffset   NULL,        -- 重划时刻（算"撤销→重划"耗时）
     ClientEventId                   uniqueidentifier NULL,
     BeforeState                     nvarchar(200)    NULL,
     AfterState                      nvarchar(200)    NULL,
@@ -569,6 +583,7 @@ CREATE INDEX IX_OperationLog_Terminal ON OperationLog (TerminalId, CreatedAt);
 CREATE INDEX IX_OperationLog_Biz ON OperationLog (TerminalId, BusinessDate, CreatedAt);
 CREATE INDEX IX_OperationLog_Undo ON OperationLog (TerminalId, BusinessDate, IsUndoable, RevertedAt);
 CREATE UNIQUE INDEX UX_OperationLog_ClientEventId ON OperationLog (ClientEventId) WHERE ClientEventId IS NOT NULL;
+CREATE INDEX IX_OperationLog_Batch ON OperationLog (BatchUid);   -- v7.5：整批撤销定位（索引 72 → 73）
 
 -- §9.13 原始事件日志
 CREATE TABLE EventLog (
