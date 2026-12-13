@@ -1,13 +1,14 @@
 namespace Kds.Api.Endpoints;
 
 using Kds.Api.Contracts;
+using Kds.Api.Realtime;
 using Kds.Api.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 
 /// <summary>
-/// 最小可协作 REST 端点（PRD 08 §10.5 的路径/方法口径；本卡只做终端 3 个 + 管理端 4 个查询）。
+/// 最小可协作 REST 端点（PRD 08 §10.5 的路径/方法口径；本卡补 <c>Poll</c> 增量轮询）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -40,6 +41,15 @@ public static class KdsEndpoints
             (Guid terminalId, string? stages, string? view, bool? singlePortion, DisplayQueryService service, TimeProvider clock) =>
             {
                 var outcome = service.GetActiveItems(terminalId, stages, view, singlePortion ?? false, clock.GetLocalNow());
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        // 本机轻量轮询（PRD 02 §2.10.2 / 08 §10.5）：无变化只回 RevChanged=false，窗口外回 RequiredFullSync=true
+        app.MapGet(
+            "/api/Terminal/{terminalId:guid}/Poll",
+            (Guid terminalId, long? sinceRevision, string? view, bool? singlePortion, TerminalSyncService service, TimeProvider clock) =>
+            {
+                var outcome = service.Poll(terminalId, sinceRevision, view, singlePortion ?? false, clock.GetLocalNow());
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             });
 

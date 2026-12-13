@@ -80,6 +80,7 @@ public sealed record StoreState(
 /// <param name="IsEnabled">是否启用。</param>
 /// <param name="ConfigVersion">配置版本。</param>
 /// <param name="DefaultView">缺省视图（<see cref="DisplayViewMode"/>）。</param>
+/// <param name="DeviceKey">终端绑定密钥（PRD 08 §10.5 Hub 鉴权；<see langword="null"/> = 未配置，放行）。</param>
 public sealed record TerminalState(
     Guid Uid,
     string TerminalCode,
@@ -95,7 +96,8 @@ public sealed record TerminalState(
     bool EnableOperate,
     bool IsEnabled,
     int ConfigVersion,
-    DisplayViewMode DefaultView)
+    DisplayViewMode DefaultView,
+    string? DeviceKey = null)
 {
     /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
     public ScreenScope Screen => new(Uid, Type, VisibleStages, StationIds, TableIds, TableAreaIds);

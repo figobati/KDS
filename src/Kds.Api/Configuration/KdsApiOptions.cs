@@ -63,6 +63,26 @@ public sealed class KdsApiOptions
     /// <summary>是否放开开发期 CORS（任意来源 / 方法 / 头）。生产可按需关闭并由网关收紧。</summary>
     public bool AllowAnyOriginCors { get; init; } = true;
 
+    /// <summary>
+    /// 增量环缓冲容量（PRD 02 §2.10.4 ②：最近 300 个 <c>Revision</c> 的变更集，约 10 分钟）。
+    /// <para>小于它的滞后能拿到增量；超出窗口的 <c>sinceRevision</c> 一律要求客户端全量同步。</para>
+    /// </summary>
+    public int RevisionWindowSize { get; init; } = Kds.Api.Realtime.RevisionJournal.DefaultCapacity;
+
+    /// <summary>下发给屏端的轮询间隔（秒，PRD 02 §2.10.4 ⑤；客户端再乘 0.8~1.2 抖动）。</summary>
+    public int PollIntervalSeconds { get; init; } = 15;
+
+    /// <summary>
+    /// 是否在宿主里跑 Outbox 轮询投递器（<c>false</c> = 只写消息不投递，测试宿主用这种模式保证确定性）。
+    /// </summary>
+    public bool RunOutboxPump { get; init; }
+
+    /// <summary>Outbox 投递循环间隔（毫秒）。</summary>
+    public int OutboxPumpIntervalMilliseconds { get; init; } = 1000;
+
+    /// <summary>Outbox 每批投递条数（小批避免长事务占住 SQLite 写锁）。</summary>
+    public int OutboxBatchSize { get; init; } = 50;
+
     /// <summary>按配置装配参数（<c>Kds:*</c> + <c>ConnectionStrings:Kds</c>）。</summary>
     /// <param name="configuration">宿主配置。</param>
     /// <param name="baseDirectory">默认库文件的落地目录（通常 <see cref="AppContext.BaseDirectory"/>）。</param>
@@ -89,6 +109,20 @@ public sealed class KdsApiOptions
             AllowAnyOriginCors = !bool.TryParse(configuration["Kds:AllowAnyOriginCors"], out var cors) || cors,
             StaticRootPath = string.IsNullOrWhiteSpace(configuration["Kds:StaticRoot"]) ? null : configuration["Kds:StaticRoot"],
             ContentRootPath = baseDirectory,
+            RevisionWindowSize = int.TryParse(configuration["Kds:RevisionWindowSize"], out var window) && window > 0
+                ? window
+                : Kds.Api.Realtime.RevisionJournal.DefaultCapacity,
+            PollIntervalSeconds = int.TryParse(configuration["Kds:PollIntervalSeconds"], out var pollSeconds) && pollSeconds > 0
+                ? pollSeconds
+                : 15,
+            // 真实服务默认开投递器；测试宿主不读配置，直接 new KdsApiOptions 时保持关（确定性）
+            RunOutboxPump = !bool.TryParse(configuration["Kds:RunOutboxPump"], out var pumpEnabled) || pumpEnabled,
+            OutboxPumpIntervalMilliseconds = int.TryParse(configuration["Kds:OutboxPumpIntervalMilliseconds"], out var pumpInterval) && pumpInterval > 0
+                ? pumpInterval
+                : 1000,
+            OutboxBatchSize = int.TryParse(configuration["Kds:OutboxBatchSize"], out var outboxBatch) && outboxBatch > 0
+                ? outboxBatch
+                : 50,
         };
     }
 

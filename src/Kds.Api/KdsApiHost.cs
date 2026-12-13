@@ -6,6 +6,8 @@ using Kds.Api.Configuration;
 using Kds.Api.Contracts;
 using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
+using Kds.Api.Outbox;
+using Kds.Api.Realtime;
 using Kds.Api.Seeding;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
@@ -83,6 +85,27 @@ public static class KdsApiHost
         builder.Services.AddSingleton<MasterSnapshot>();
         builder.Services.AddSingleton<DisplayQueryService>();
         builder.Services.AddSingleton<AdminQueryService>();
+
+        // 实时同步三件套（PRD 02 §2.10 / 08 §10.5 / 07 §9.14）：
+        // 环缓冲 + 增量推送服务 + Outbox 投递器。全是单例，全程吃内存投影（0 查库）。
+        builder.Services.AddSingleton(_ => new RevisionJournal(options.RevisionWindowSize));
+        builder.Services.AddSingleton<TerminalSyncService>();
+
+        builder.Services.AddSignalR().AddJsonProtocol(json =>
+        {
+            // PRD 06 §10：JSON 序列化强制 PascalCase（默认 camelCase 会让屏端字段名与 REST 不一致）
+            json.PayloadSerializerOptions.PropertyNamingPolicy = null;
+            json.PayloadSerializerOptions.DictionaryKeyPolicy = null;
+            json.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        });
+
+        builder.Services.AddSingleton<IOutboxTransport, LoggedOutboxTransport>();
+        builder.Services.AddSingleton<OutboxPump>();
+        if (options.RunOutboxPump)
+        {
+            builder.Services.AddHostedService<OutboxPumpService>();
+        }
+
         builder.Services.AddScoped<LineCommandService>();
 
         // 载荷格式错也要走 §10.6 错误信封：让 RequestDelegateFactory 抛 BadHttpRequestException，
@@ -102,6 +125,9 @@ public static class KdsApiHost
 
         app.Use(MapApiExceptionsAsync);
 
+        // WebSocket 升级中间件：SignalR 的 WebSocket 传输依赖它（缺了会退化成 404/400，屏端永远连不上）
+        app.UseWebSockets();
+
         // 顺序：CORS 在最外层（预检不被后面任何中间件吃掉）→ 原型静态站点 → API 端点
         if (options.AllowAnyOriginCors)
         {
@@ -112,6 +138,9 @@ public static class KdsApiHost
         app.MapPrototypeSite(options);
 
         app.MapKdsApi();
+
+        // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
+        app.MapHub<KdsHub>(KdsHub.Path);
 
         return app;
     }
@@ -141,6 +170,9 @@ public static class KdsApiHost
 
         var snapshot = app.Services.GetRequiredService<MasterSnapshot>();
         snapshot.Load(await SnapshotLoader.LoadAsync(db, now, cancellationToken).ConfigureAwait(false));
+
+        // 整体加载后重置 Revision 环缓冲基线：早于此刻的 sinceRevision 一律让客户端全量（PRD 02 §2.10.4 ②）
+        app.Services.GetRequiredService<RevisionJournal>().Reset(snapshot.Revision);
 
         return report;
     }

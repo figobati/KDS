@@ -299,7 +299,8 @@ public static class SnapshotLoader
             terminal.EnableOperate,
             terminal.IsEnabled,
             terminal.ConfigVersion,
-            ParseViewMode(terminal.DefaultView));
+            ParseViewMode(terminal.DefaultView),
+            terminal.DeviceKey);
     }
 
     /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>
