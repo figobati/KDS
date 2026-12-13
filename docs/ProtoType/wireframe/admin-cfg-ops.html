@@ -1,0 +1,1634 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KDS 管理端 · 配置 + 运维 8 页线框图</title>
+<style>
+:root{
+  --ink:#000;
+  --mid:#666;
+  --dim:#999;
+  --line:#ccc;
+  --fill:#f0f0f0;
+  --paper:#fff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font:13px/1.55 "Segoe UI","Microsoft YaHei",Arial,sans-serif;
+  color:var(--ink);background:var(--paper);
+}
+a{color:var(--mid);text-decoration:none}
+h1,h2,h3,h4{margin:0;font-weight:600}
+h1{font-size:18px}
+h2{font-size:13px}
+h3{font-size:12px;color:var(--mid);letter-spacing:.02em}
+
+/* ---------- 顶栏 + 锚点导航 ---------- */
+.top{
+  display:flex;align-items:baseline;gap:14px;
+  padding:12px 20px 8px;border-bottom:1px solid var(--ink);
+}
+.top .brand{font-size:15px;font-weight:700;letter-spacing:.02em}
+.top .meta{font-size:11px;color:var(--mid)}
+.nav{
+  display:flex;flex-wrap:wrap;gap:0;
+  border-bottom:1px solid var(--line);background:var(--fill);
+  padding:0 12px;position:sticky;top:0;z-index:9;
+}
+.nav button{
+  font:inherit;font-size:12px;color:var(--mid);background:transparent;
+  border:0;border-bottom:2px solid transparent;
+  padding:8px 12px;cursor:pointer;white-space:nowrap;
+}
+.nav button:hover{color:var(--ink);background:#fff}
+.nav button.on{color:var(--ink);font-weight:700;border-bottom-color:var(--ink);background:#fff}
+.nav .sep{align-self:center;color:var(--dim);font-size:10px;padding:0 2px}
+
+main{padding:16px 20px 60px;max-width:1500px}
+
+/* ---------- 图例 ---------- */
+.legend{
+  border:1px solid var(--line);background:var(--fill);
+  padding:8px 12px;margin-bottom:14px;font-size:12px;color:var(--mid);
+  display:flex;flex-wrap:wrap;gap:6px 22px;
+}
+.legend b{color:var(--ink);font-weight:600}
+.legend span{white-space:nowrap}
+
+/* ---------- 页骨架 ---------- */
+.page{display:none}
+.page.on{display:block}
+.pg-head{
+  display:flex;justify-content:space-between;align-items:flex-end;gap:16px;
+  border-bottom:2px solid var(--ink);padding-bottom:8px;margin-bottom:14px;
+}
+.pg-head .crumb{font-size:11px;color:var(--mid);letter-spacing:.04em}
+.pg-head .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.pg-head .sub{font-size:11px;color:var(--mid);margin-top:2px}
+
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start}
+.cols.even{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.cols.wide-right{grid-template-columns:minmax(0,1fr) 430px}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+
+/* ---------- 面板 ---------- */
+.panel{border:1px solid var(--line);background:var(--paper);min-width:0}
+.panel > .ph{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  background:var(--fill);border-bottom:1px solid var(--line);
+  padding:6px 10px;font-size:12px;font-weight:600;
+}
+.panel > .ph .hint{font-weight:400;color:var(--mid);font-size:11px}
+.panel > .pb{padding:10px 12px}
+.panel.dark > .ph{background:var(--ink);color:#fff;border-bottom-color:var(--ink)}
+.panel.dark > .ph .hint{color:#ccc}
+.panel.dashed{border-style:dashed}
+
+/* ---------- 表单 ---------- */
+.fld{display:inline-block;border:1px dashed var(--dim);background:#fff;
+  color:var(--mid);padding:0 6px;line-height:20px;font-size:12px;min-width:40px}
+.fld.w{display:inline-block;min-width:150px}
+.fld.ro{border-style:solid;background:var(--fill);color:var(--mid)}
+.fld.ta{display:block;min-height:96px;line-height:1.6;padding:8px;
+  white-space:pre-wrap;margin:0 0 8px}
+.lbl{color:var(--mid);font-size:12px}
+.req{color:var(--ink);font-weight:700}
+
+.frow{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 12px;align-items:start}
+.frow > .lbl{padding-top:2px}
+.frow .help{font-size:11px;color:var(--dim);margin-top:2px;line-height:1.5}
+.grp{border-top:1px solid var(--fill);padding-top:10px;margin-top:10px}
+.grp:first-child{border-top:0;padding-top:0;margin-top:0}
+.grp > h3{margin-bottom:8px;color:var(--ink);font-size:12px;font-weight:700;
+  border-left:2px solid var(--ink);padding-left:6px}
+
+/* ---------- 按钮标注 ---------- */
+.btn{display:inline-block;border:1px solid var(--ink);background:#fff;
+  padding:1px 8px;font-size:12px;line-height:18px;white-space:nowrap}
+.btn.pri{background:var(--ink);color:#fff}
+.btn.ghost{border-color:var(--line);color:var(--mid)}
+.btn.dgr{border-style:double;border-width:3px;font-weight:600}
+.btn.sm{font-size:11px;padding:0 6px;line-height:16px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* ---------- 表格 ---------- */
+table.wf{width:100%;border-collapse:collapse;font-size:12px}
+table.wf th,table.wf td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+table.wf th{background:var(--fill);font-weight:600;white-space:nowrap}
+table.wf td.num,table.wf th.num{text-align:right;font-variant-numeric:tabular-nums}
+table.wf tr.dim td{color:var(--dim)}
+table.wf tr.hl td{background:#f0f0f0;font-weight:600}
+.tbl-wrap{overflow-x:auto}
+
+/* ---------- 状态 ---------- */
+.st{display:inline-block;font-size:11px;line-height:16px;padding:0 5px;border:1px solid var(--line);background:#fff;white-space:nowrap}
+.st.ok{border-color:var(--line);color:var(--mid)}
+.st.e{border-color:var(--ink);color:var(--ink);font-weight:700}
+.st.w{border-style:dashed;border-color:var(--mid);color:var(--mid)}
+.st.i{border-style:dotted;border-color:var(--dim);color:var(--dim)}
+.dot{font-size:10px;letter-spacing:0}
+
+/* ---------- 开关 ---------- */
+.sw{display:inline-flex;gap:6px;align-items:center;margin-right:16px;white-space:nowrap}
+.sw .box{font-size:14px;line-height:1;width:14px;display:inline-block;text-align:center}
+.radio{display:inline-flex;gap:4px;align-items:center;margin-right:14px;white-space:nowrap}
+.tag{display:inline-block;border:1px solid var(--line);background:var(--fill);
+  color:var(--mid);font-size:10px;line-height:14px;padding:0 4px;margin-left:4px;vertical-align:1px}
+
+/* ---------- 说明 / 提示 ---------- */
+.note{border-left:3px solid var(--ink);background:var(--fill);
+  padding:6px 10px;font-size:11.5px;color:var(--mid);line-height:1.6}
+.note.dgr{border-left-style:double;border-left-width:4px;color:var(--ink)}
+.note b{color:var(--ink)}
+.noteline{display:flex;gap:8px;align-items:flex-start}
+.noteline .mk{font-weight:700}
+
+.ann{margin:12px 0 0;border-top:1px dashed var(--line);padding-top:8px}
+.ann h3{margin-bottom:4px}
+.ann ul{margin:0;padding-left:16px}
+.ann li{font-size:11.5px;color:var(--mid);line-height:1.6}
+.ann code{font-family:Consolas,"Courier New",monospace;font-size:11px;color:var(--ink);background:var(--fill);padding:0 3px}
+
+/* ---------- Tab 条 ---------- */
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--ink);margin-bottom:0}
+.tabs span{padding:5px 14px;border:1px solid var(--line);border-bottom:0;
+  font-size:12px;color:var(--mid);background:var(--fill);margin-right:-1px}
+.tabs span.on{color:var(--ink);font-weight:700;background:#fff;border-color:var(--ink)}
+.tabs-body{border:1px solid var(--ink);border-top:0;padding:12px}
+
+/* ---------- 小票预览 ---------- */
+.slip{border:1px dashed var(--mid);background:#fff;padding:10px;font-family:Consolas,"Courier New",monospace;
+  font-size:11px;color:var(--mid);line-height:1.7;white-space:pre;overflow-x:auto}
+.slip b{color:var(--ink)}
+.slip .cut{color:var(--dim)}
+
+/* ---------- 折叠 ---------- */
+.fold{border:1px solid var(--line);margin-bottom:-1px}
+.fold > .fh{display:flex;justify-content:space-between;align-items:center;
+  padding:6px 10px;background:var(--fill);font-size:12px;cursor:default}
+.fold > .fh .t{font-weight:600}
+.fold > .fb{padding:8px 10px}
+.fold > .fb .itemrow{display:grid;grid-template-columns:58px 206px minmax(130px,200px) minmax(0,1fr) auto;
+  gap:6px 10px;align-items:start;padding:5px 0;border-top:1px dotted var(--line);font-size:11.5px}
+.fold > .fb .itemrow:first-child{border-top:0}
+.fold > .fb .itemrow .code{font-family:Consolas,monospace;font-size:10.5px;color:var(--mid);word-break:break-all;line-height:1.45}
+
+/* ---------- 竖排分组导航 (B-23) ---------- */
+.split{display:grid;grid-template-columns:190px minmax(0,1fr);gap:0;border:1px solid var(--ink)}
+.split .side{border-right:1px solid var(--line);background:var(--fill);padding:6px 0}
+.split .side div{padding:6px 12px;font-size:12px;color:var(--mid);border-left:3px solid transparent}
+.split .side div.on{color:var(--ink);font-weight:700;background:#fff;border-left-color:var(--ink)}
+.split .body{padding:12px 14px}
+.savebar{border:1px solid var(--ink);border-top-style:double;border-top-width:4px;
+  background:var(--fill);padding:8px 12px;display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--mid)}
+
+/* ---------- 灰化区 ---------- */
+.muted{background:repeating-linear-gradient(45deg,var(--fill),var(--fill) 5px,#fff 5px,#fff 10px);
+  color:var(--dim);border:1px dashed var(--dim);padding:10px 12px;font-size:11.5px}
+.mini{font-size:10.5px;color:var(--dim)}
+
+@media (max-width:1180px){
+  .cols,.cols.wide-right,.cols.even{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand">KDS 管理端 · 配置 + 运维 8 页线框图</div>
+  <div class="meta">灰阶线框 / 非视觉稿 / 单文件页内切换（B-11 · B-12 · B-13 · B-18 · B-20 · B-21 · B-22 · B-23）</div>
+</div>
+
+<nav class="nav" id="nav">
+  <button data-p="p-b11" class="on">B-11 工作流配置</button>
+  <button data-p="p-b12">B-12 打印配置</button>
+  <button data-p="p-b13">B-13 语音播报模板</button>
+  <span class="sep">|</span>
+  <button data-p="p-b18">B-18 健康检查 / 自检</button>
+  <button data-p="p-b20">B-20 数据库设置</button>
+  <button data-p="p-b21">B-21 备份 / 还原</button>
+  <button data-p="p-b22">B-22 日志与诊断包</button>
+  <span class="sep">|</span>
+  <button data-p="p-b23">B-23 系统设置</button>
+</nav>
+
+<main>
+
+<div class="legend">
+  <span><b>区块</b> 实线框 = 面板 / 虚线框 = 对话框与抽屉</span>
+  <span><b>[字段名]</b> = 输入或展示字段占位</span>
+  <span><b>[按钮:xxx]</b> = 可点交互</span>
+  <span><b>☑ / ☐</b> = 开关（复选）</span>
+  <span><b>● / ○</b> = 单选</span>
+  <span><b>▼</b> = 下拉</span>
+  <span><b>[通过] [警告] [错误]</b> = 状态徽标（文字 + 边框，不只靠颜色）</span>
+  <span><b>▸ / ▾</b> = 折叠 / 展开</span>
+</div>
+
+<!-- ================================================================= -->
+<!-- B-11 工作流配置                                                    -->
+<!-- ================================================================= -->
+<section class="page on" id="p-b11">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 配置</div>
+      <h1>B-11 工作流配置</h1>
+      <div class="sub">门店总开关 + 自动流转边 + 门店默认工序路径；品类 / 品项路径只读，编辑入口在 B-09 菜品管理 › 流程工序</div>
+    </div>
+    <div class="actions">
+      <span class="btn">[按钮:校验路由]</span>
+      <span class="btn">[按钮:取消]</span>
+      <span class="btn pri">[按钮:保存]</span>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="stack">
+
+      <div class="panel">
+        <div class="ph"><span>① 门店总开关</span><span class="hint">StoreConfig.EnableWorkflowState / FlowMode</span></div>
+        <div class="pb">
+          <div style="margin-bottom:8px">
+            <span class="sw"><span class="box">☑</span>启用三段流转（切配 → 制作 → 传菜）</span>
+            <span class="tag">默认开</span>
+          </div>
+          <div class="help" style="margin-bottom:10px">关闭后仅保留「待出 / 已划单」二态；下方阶段路径与自动流转边整块置灰。</div>
+          <div>
+            <span class="lbl">流转模式 FlowMode：</span>
+            <span class="radio"><span class="dot">●</span>自动 Auto</span>
+            <span class="radio" style="color:#999"><span class="dot">○</span>手动 Manual<span class="tag">V2</span></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>② 自动流转</span><span class="hint">总开关 + 逐边细化</span></div>
+        <div class="pb">
+          <div style="margin-bottom:8px">
+            <span class="sw"><span class="box">☐</span>启用自动流转（细化为每条边）</span>
+          </div>
+          <table class="wf">
+            <thead><tr><th>边</th><th>说明</th><th style="width:110px">启用</th><th style="width:150px">触发条件</th></tr></thead>
+            <tbody>
+              <tr><td>切配 → 制作</td><td>切配全部 RemainingQty=0 后自动进入制作</td><td><span class="sw"><span class="box">☐</span>开</span></td><td><span class="fld">[触发条件]</span></td></tr>
+              <tr><td>制作 → 传菜</td><td>制作全部完成后自动进入传菜</td><td><span class="sw"><span class="box">☐</span>开</span></td><td><span class="fld">[触发条件]</span></td></tr>
+            </tbody>
+          </table>
+          <div class="note" style="margin-top:8px">自动流转触发条件为业务未定项（PRD 附录 B-2）：本开关可见但默认关，落地前不启用。</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>③ 默认工序路径（门店）</span><span class="hint">勾选即生效，顺序由系统固定</span></div>
+        <div class="pb">
+          <div class="btns" style="margin-bottom:8px">
+            <span class="sw"><span class="box">☑</span>切配 Prep</span>
+            <span class="sw"><span class="box">☑</span>制作 Cook</span>
+            <span class="sw"><span class="box">☑</span>传菜 Expo</span>
+            <span class="mini">至少勾一道；不支持拖动改顺序</span>
+          </div>
+          <div class="help">生成路径预览：<b>切配 → 制作 → 传菜</b></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>④ 适用范围 × 阶段路径（品类 / 品项行只读）</span><span class="hint">v7.9 起只读</span></div>
+        <div class="tbl-wrap">
+          <table class="wf">
+            <thead>
+              <tr>
+                <th style="width:180px">适用范围</th>
+                <th style="width:96px">Scope</th>
+                <th>阶段路径</th>
+                <th style="width:150px">自动流转边</th>
+                <th style="width:110px">来源</th>
+                <th style="width:190px">编辑入口</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="hl">
+                <td>默认（全店）</td>
+                <td class="mini">Store</td>
+                <td>☑ 切配 → ☑ 制作 → ☑ 传菜</td>
+                <td>无</td>
+                <td>门店</td>
+                <td><span class="btn sm">[按钮:编辑]</span></td>
+              </tr>
+              <tr>
+                <td>热菜（品类）</td>
+                <td class="mini">Type</td>
+                <td>切配 → 制作 → 传菜</td>
+                <td>制作 → 传菜</td>
+                <td>覆盖默认</td>
+                <td><span class="btn sm">[按钮:去菜品管理页编辑]</span></td>
+              </tr>
+              <tr>
+                <td>凉菜A（品项）</td>
+                <td class="mini">Item</td>
+                <td>制作 → 传菜</td>
+                <td>无</td>
+                <td>覆盖品类</td>
+                <td><span class="btn sm">[按钮:去菜品管理页编辑]</span></td>
+              </tr>
+              <tr class="dim">
+                <td>酒水（品类）</td>
+                <td class="mini">Type</td>
+                <td>— 未配，继承门店</td>
+                <td>无</td>
+                <td>继承门店</td>
+                <td><span class="btn sm ghost">[按钮:去菜品管理页编辑]</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pb" style="border-top:1px solid var(--line)">
+          <div class="note">品类 / 品项行的阶段路径与自动流转边<b>只显示现值，不可在本页改</b>；同一数据不做两个可写入口。行尾按钮跳到 B-09「流程工序」并定位该行。</div>
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>⑤ 关闭总开关后的置灰示意</span><span class="hint">EnableWorkflowState = 0</span></div>
+        <div class="pb">
+          <div class="muted">阶段路径 / 自动流转边 / 适用范围表 整块置灰且不可点；页面顶部给提示条「关闭后仅保留 待出 / 已划单」。</div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stack">
+      <div class="panel">
+        <div class="ph"><span>校验结果</span><span class="hint">STAGE_NO_STATION</span></div>
+        <div class="pb">
+          <div class="noteline" style="margin-bottom:8px">
+            <span class="mk">!</span>
+            <div>有 <b>1</b> 个品项的阶段路径中某阶段无档口承接，该阶段不会出现在任何屏上。</div>
+          </div>
+          <div class="btns"><span class="btn sm">[按钮:查看明细]</span><span class="btn sm">[按钮:去档口配置]</span></div>
+          <div class="mini" style="margin-top:8px">上次校验：今天 12:00 · 覆盖 12 品类 / 148 品项</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>层级与来源</span></div>
+        <div class="pb">
+          <div class="help" style="line-height:1.9">
+            优先级：<b>品项 &gt; 品类 &gt; 门店默认</b><br>
+            「来源」列说明该行现值从哪一层生效：<br>
+            · <b>门店</b> = 全店默认路径<br>
+            · <b>覆盖默认</b> = 品类自定义<br>
+            · <b>覆盖品类</b> = 单品自定义<br>
+            · <b>继承门店</b> = 本层未配，落到上层
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>保存行为</span></div>
+        <div class="pb help" style="line-height:1.9">
+          · 只对之后新下的单生效（订单快照），已进厨房的单不被改写<br>
+          · 关闭总开关 / 清空某条路径属危险项，保存时二次确认<br>
+          · 未保存离开页面 → 确认弹层
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li><code>[按钮:校验路由]</code> 立即跑 STAGE_NO_STATION 等检查，结果回显右侧「校验结果」面板；不保存也能校验。</li>
+      <li><code>[按钮:保存]</code> 只写门店层（总开关 / FlowMode / 门店默认路径 / 自动流转边），成功后按钮回到禁用态。</li>
+      <li><code>[按钮:编辑]</code> 仅「默认（全店）」行出现；品类 / 品项行一律 <code>[按钮:去菜品管理页编辑]</code> 跳 B-09 › 流程工序。</li>
+      <li>关闭「启用三段流转」→ ②⑤ 整块置灰 + 顶部提示条；再打开恢复原值，不丢配置。</li>
+      <li>自动流转总开关关时，下方逐边开关与触发条件一并置灰。</li>
+      <li><code>[按钮:查看明细]</code> 右侧抽屉列出无档口承接的品项清单（品项 / 阶段 / 建议档口）。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================= -->
+<!-- B-12 打印配置                                                      -->
+<!-- ================================================================= -->
+<section class="page" id="p-b12">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 配置</div>
+      <h1>B-12 打印配置</h1>
+      <div class="sub">打印机列表 + 模板选择 + 三类划单单据开关（整桌汇总单 / 品项汇总单 / 跟盘单）</div>
+    </div>
+    <div class="actions">
+      <span class="btn">[按钮:自检]</span>
+      <span class="btn pri">[按钮:保存]</span>
+    </div>
+  </div>
+
+  <div class="cols wide-right">
+    <div class="stack">
+
+      <div class="panel" style="border-bottom:0">
+        <div class="pb" style="padding:0">
+          <div class="tabs" style="padding:0 12px;padding-top:8px;border-bottom:1px solid var(--ink)">
+            <span class="on">打印机</span>
+            <span>打印规则</span>
+            <span>模板</span>
+            <span>任务记录</span>
+            <span>自检</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:0">
+        <div class="ph"><span>打印机</span><span class="hint">共 3 台 · 1 台不通</span></div>
+        <div class="pb" style="padding:0">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead>
+                <tr>
+                  <th>名称</th><th>型号</th><th>连接</th><th>执行终端</th>
+                  <th>纸张</th><th>渲染</th><th>状态</th><th style="width:186px">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>炒锅机</td><td>芯烨 XP-58</td><td>网络 :9100</td><td>Master</td>
+                  <td>58mm</td><td>图片</td><td><span class="st ok">● 正常</span></td>
+                  <td><span class="btn sm">[按钮:试打]</span> <span class="btn sm">[按钮:编辑]</span></td>
+                </tr>
+                <tr>
+                  <td>传菜机</td><td>佳博 GP-80</td><td>USB</td><td>TERM-005</td>
+                  <td>80mm</td><td>图片</td><td><span class="st e">● 不通</span></td>
+                  <td><span class="btn sm">[按钮:重连]</span> <span class="btn sm">[按钮:编辑]</span></td>
+                </tr>
+                <tr>
+                  <td>凉菜机</td><td>芯烨 XP-58</td><td>网络 :9100</td><td>Master</td>
+                  <td>58mm</td><td>图片</td><td><span class="st w">● 未测试</span></td>
+                  <td><span class="btn sm">[按钮:试打]</span> <span class="btn sm">[按钮:编辑]</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pb btns" style="border-top:1px solid var(--line)">
+            <span class="btn">[按钮:添加打印机]</span>
+            <span class="mini">未绑定的打印机不参与出单；USB / 蓝牙必须指定执行终端</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>三类划单单据开关</span><span class="hint">划单触发时出哪种单</span></div>
+        <div class="pb" style="padding:0">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead>
+                <tr>
+                  <th style="width:44px">启用</th><th style="width:170px">单据类型</th>
+                  <th style="width:170px">模板</th><th style="width:80px">份数</th>
+                  <th style="width:150px">打印机</th><th>触发与说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="sw"><span class="box">☑</span></span></td>
+                  <td>整桌汇总单</td>
+                  <td><span class="fld w">[模板 ▼ 桌台汇总]</span></td>
+                  <td><span class="fld">[1]</span></td>
+                  <td><span class="fld w">[▼ 炒锅机]</span></td>
+                  <td>整桌全部品项出齐时打一张，含桌号 / 人数 / 全部菜名份数</td>
+                </tr>
+                <tr>
+                  <td><span class="sw"><span class="box">☑</span></span></td>
+                  <td>品项汇总单</td>
+                  <td><span class="fld w">[模板 ▼ 品项汇总]</span></td>
+                  <td><span class="fld">[1]</span></td>
+                  <td><span class="fld w">[▼ 传菜机]</span></td>
+                  <td>按档口聚合，同档口品项合并一张；跨档口各出一张</td>
+                </tr>
+                <tr>
+                  <td><span class="sw"><span class="box">☐</span></span></td>
+                  <td>跟盘单</td>
+                  <td><span class="fld w">[模板 ▼ 跟盘 58]</span></td>
+                  <td><span class="fld">[1]</span></td>
+                  <td><span class="fld w">[▼ 凉菜机]</span></td>
+                  <td>每个品项一张小单随盘走；份数 = 品项份数</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pb">
+            <div class="note">三类单据互相独立：开了整桌汇总单不等于关掉跟盘单。关全部三类 = 划单不出纸（仅屏上淡出）。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>打印自检提示</span><span class="hint">7 项 · 1 项警告</span></div>
+        <div class="pb">
+          <div class="noteline" style="margin-bottom:8px">
+            <span class="mk">!</span>
+            <div><b>QUEUE_BACKLOG</b>：传菜机队列积压 52 条，最后一单已等待 3 分 12 秒。</div>
+          </div>
+          <div class="btns"><span class="btn sm">[按钮:查看队列]</span><span class="btn sm">[按钮:清空重试]</span><span class="btn sm">[按钮:去 B-18 自检]</span></div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stack">
+      <div class="panel">
+        <div class="ph"><span>模板预览</span><span class="hint">缩放 100% · 58mm</span></div>
+        <div class="pb">
+          <div class="btns" style="margin-bottom:8px">
+            <span class="fld">[缩放 ▼ 100%]</span>
+            <span class="fld">[纸张 ▼ 58mm]</span>
+            <span class="fld">[模板 ▼ 桌台汇总]</span>
+          </div>
+          <div class="slip">      <b>思乐餐厅</b>
+ 桌台 A05      12:03
+ 人数 2
+ ─────────────────────
+ 宫保鸡丁            2份
+   微辣
+ 米饭                2份
+ 拍黄瓜              1份
+ ─────────────────────
+ 合计                5份
+ <span class="cut">- - - - - - - - - - -</span></div>
+          <div class="btns" style="margin-top:8px">
+            <span class="btn">[按钮:试打]</span>
+            <span class="btn">[按钮:导出图片]</span>
+            <span class="btn ghost">[按钮:编辑模板]</span>
+          </div>
+          <div class="help" style="margin-top:8px">按真实纸张宽度渲染（58 / 80mm），预览即实际出单效果；渲染模式默认图片（位图，规避多语言乱码）。</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>字段与取值</span></div>
+        <div class="pb help" style="line-height:1.9">
+          · <b>连接</b>：网络 :9100 / USB / 蓝牙 / 共享<br>
+          · <b>执行终端</b>：网络机可 Master 直发；USB / 蓝牙必须指定一台终端<br>
+          · <b>纸张</b>：58mm / 80mm（决定预览宽度与折行）<br>
+          · <b>渲染</b>：图片（默认）/ 文本（仅纯中文门店）<br>
+          · <b>份数</b>：1~3，整数
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>保存行为</span></div>
+        <div class="pb help" style="line-height:1.9">
+          · 改打印机 / 单据开关不影响已排队任务<br>
+          · 关掉某类单据 → 该类的待打任务同步作废，列表标「已作废」<br>
+          · 试打不受开关限制（用于验证，不产生真实单据存档）
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li>5 个 Tab：打印机 / 打印规则 / 模板 / 任务记录 / 自检；本页线框展示「打印机 + 三类单据开关」，其余 Tab 结构同款。</li>
+      <li><code>[按钮:添加打印机]</code> 右侧抽屉：名称 / 型号 / 连接方式 / 执行终端 / 纸张 / 渲染模式，保存后立即试探连接。</li>
+      <li><code>[按钮:试打]</code> 出测试单（不影响业务单据），结果回写「状态」列。</li>
+      <li>三类单据开关 → 关闭时该行模板 / 份数 / 打印机一并置灰；全关时页面给提示条。</li>
+      <li>预览面板随 <code>[纸张 ▼]</code> 切换宽度重排；<code>[按钮:导出图片]</code> 生成 PNG 供客户确认。</li>
+      <li><code>[按钮:去 B-18 自检]</code> 跳健康检查 › 打印自检分组。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================= -->
+<!-- B-13 语音播报模板编辑                                              -->
+<!-- ================================================================= -->
+<section class="page" id="p-b13">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 配置</div>
+      <h1>B-13 语音播报模板编辑</h1>
+      <div class="sub">按「场景 × 语言」编辑播报文案；白名单变量 + 实时预览 + 字数/秒数估算</div>
+    </div>
+    <div class="actions">
+      <span class="btn ghost">[按钮:恢复内置默认]</span>
+      <span class="btn">[按钮:取消]</span>
+      <span class="btn pri">[按钮:保存]</span>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="stack">
+
+      <div class="panel">
+        <div class="ph"><span>编辑目标</span><span class="hint">场景 × 语言</span></div>
+        <div class="pb">
+          <div class="btns">
+            <span class="lbl">场景</span> <span class="fld w">[▼ 叫号 Call]</span>
+            <span class="lbl">语言</span> <span class="fld w">[▼ 简体中文 zh-CN]</span>
+            <span class="btn sm">[按钮:预览]</span>
+            <span class="btn sm">[按钮:试播]</span>
+          </div>
+          <div class="help" style="margin-top:8px">5 场景：叫号 Call / 整桌齐 AllDone / 超时 Timeout / 催菜 Remind / 沽清 SoldOut</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>播报文案模板</span><span class="hint">空 = 该场景不播报</span></div>
+        <div class="pb">
+          <div class="fld ta">{TableNo}桌，{DishNames}已好，请取餐</div>
+          <div class="btns" style="margin-bottom:8px">
+            <span class="lbl">插入变量：</span>
+            <span class="btn sm">[按钮:桌号 {TableNo}]</span>
+            <span class="btn sm">[按钮:联台桌号 {LinkedTables}]</span>
+            <span class="btn sm">[按钮:桌台名 {TableName}]</span>
+            <span class="btn sm">[按钮:菜名列表 {DishNames}]</span>
+            <span class="btn sm">[按钮:人数 {GuestCount}]</span>
+          </div>
+          <div style="border:1px solid var(--line);background:var(--fill);padding:8px 10px;margin-bottom:6px">
+            <div class="lbl" style="margin-bottom:2px">实时预览</div>
+            <div style="font-size:13px">A05桌，宫保鸡丁、米饭已好，请取餐</div>
+          </div>
+          <div class="btns">
+            <span class="mini">字数 22 / 60</span>
+            <span class="mini">预计播报 4.4 秒（按 5 字/秒估算）</span>
+            <span class="text" style="font-size:11px;color:#666">超 60 字转黄提示</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>▸ 变量说明（点击展开）</span><span class="hint">降错关键</span></div>
+        <div class="pb">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead><tr><th style="width:190px">变量</th><th style="width:150px">含义</th><th style="width:200px">会变成什么</th><th>真实例子</th></tr></thead>
+              <tbody>
+                <tr><td class="mini">{TableNo}</td><td>桌号</td><td>桌号原样</td><td>A05</td></tr>
+                <tr><td class="mini">{LinkedTables}</td><td>联台桌号</td><td>各桌号顿号连接</td><td>A05、A06</td></tr>
+                <tr><td class="mini">{TableName}</td><td>桌台名</td><td>后台维护的桌台名</td><td>靠窗 5 号</td></tr>
+                <tr><td class="mini">{DishNames}</td><td>菜名列表</td><td>顿号连接，超长截断</td><td>宫保鸡丁、米饭</td></tr>
+                <tr><td class="mini">{GuestCount}</td><td>人数</td><td>整数</td><td>2</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="note" style="margin-top:8px">白名单外变量拒绝保存并定位高亮；空内容保存 = 该场景不播报，需一次确认。</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>当前模板全文</span><span class="hint">只读回显</span></div>
+        <div class="pb">
+          <div class="fld ta" style="min-height:60px">{TableNo}桌，{DishNames}已好，请取餐</div>
+          <div class="btns"><span class="btn sm">[按钮:复制到其他语言]</span><span class="btn sm ghost">[按钮:还原本场景内置默认]</span></div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stack">
+      <div class="panel">
+        <div class="ph"><span>场景 × 语言 覆盖矩阵</span><span class="hint">● 已自定义 / ○ 内置默认 / — 不播报</span></div>
+        <div class="tbl-wrap">
+          <table class="wf">
+            <thead>
+              <tr><th>场景</th><th class="num">简体中文</th><th class="num">繁體中文</th><th class="num">English</th></tr>
+            </thead>
+            <tbody>
+              <tr class="hl"><td>叫号 Call</td><td class="num">● 自定义</td><td class="num">○ 默认</td><td class="num">● 自定义</td></tr>
+              <tr><td>整桌齐 AllDone</td><td class="num">○ 默认</td><td class="num">○ 默认</td><td class="num">○ 默认</td></tr>
+              <tr><td>超时 Timeout</td><td class="num">● 自定义</td><td class="num">— 不播报</td><td class="num">— 不播报</td></tr>
+              <tr><td>催菜 Remind</td><td class="num">○ 默认</td><td class="num">○ 默认</td><td class="num">— 不播报</td></tr>
+              <tr><td>沽清 SoldOut</td><td class="num">● 自定义</td><td class="num">● 自定义</td><td class="num">○ 默认</td></tr>
+            </tbody>
+          </table>
+          <div class="pb">
+            <div class="btns"><span class="btn sm">[按钮:仅看未翻译]</span><span class="btn sm">[按钮:全部恢复默认]</span></div>
+            <div class="mini" style="margin-top:8px">点表格单元格直接切到该「场景 × 语言」的编辑目标。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>试播</span><span class="hint">TtsProvider / 音量 / 语速</span></div>
+        <div class="pb">
+          <div class="btns" style="margin-bottom:8px">
+            <span class="fld w">[▼ 系统 TTS]</span>
+            <span class="fld">[音量 80]</span>
+            <span class="fld">[语速 1.0]</span>
+          </div>
+          <div class="btns"><span class="btn">[按钮:试播当前模板]</span><span class="btn ghost">[按钮:试播全部场景]</span></div>
+          <div class="help" style="margin-top:8px">试播只在本机管理端发声，不推送到作业屏。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li><code>[场景 ▼] + [语言 ▼]</code> 组合决定当前编辑对象；矩阵单元格点击等效于改这两个下拉。</li>
+      <li>编辑框边打边渲染「实时预览」，字数与预计秒数同步刷新（&gt;60 字转黄）。</li>
+      <li>变量按钮 → 在光标处插入占位符；手输未知变量 → 保存被拒并高亮该处。</li>
+      <li><code>[按钮:保存]</code> 保存当前「场景 × 语言」一格；<code>[按钮:恢复内置默认]</code> 只影响当前格，需确认。</li>
+      <li>清空文案 → 保存时确认「该场景将不播报」。</li>
+      <li><code>[按钮:复制到其他语言]</code> 勾选目标语言后覆盖（覆盖前显示现有内容摘要）。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================= -->
+<!-- B-18 健康检查 / 自检                                               -->
+<!-- ================================================================= -->
+<section class="page" id="p-b18">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 运维</div>
+      <h1>B-18 健康检查 / 自检</h1>
+      <div class="sub">系统健康项逐项状态 + 四类自检分组（路由 10 / 打印 7 / 语言包 9 / 数据库 4）</div>
+    </div>
+    <div class="actions">
+      <span class="btn pri">[按钮:立即自检]</span>
+      <span class="btn">[按钮:导出报告 CSV]</span>
+      <span class="btn">[按钮:导出 PDF]</span>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:12px">
+    <div class="pb" style="display:flex;flex-wrap:wrap;gap:20px;align-items:center;justify-content:space-between">
+      <div class="btns" style="gap:20px">
+        <span><span class="st e">● 错误 2</span></span>
+        <span><span class="st w">● 警告 5</span></span>
+        <span><span class="st i">● 提示 3</span></span>
+        <span><span class="st ok">● 通过 22</span></span>
+      </div>
+      <div class="mini">上次自检：今天 12:00 · 耗时 1.8 秒 · 触发方式：定时（每日 12:00 / 18:00）</div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="stack">
+
+      <div class="panel">
+        <div class="ph"><span>系统健康项</span>
+          <span><span class="btn sm">[按钮:检测全部]</span></span>
+        </div>
+        <div class="pb" style="padding:0">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead>
+                <tr><th style="width:150px">健康项</th><th>实测值</th><th style="width:100px">状态</th><th style="width:120px">操作</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>数据库连接</td><td>SQLite · %ProgramData%\Kds\data\kds.db · 3ms</td><td><span class="st ok">● 通过</span></td><td><span class="btn sm">[按钮:重测]</span></td></tr>
+                <tr><td>数据库文件</td><td>主库 412MB · WAL 18MB</td><td><span class="st ok">● 通过</span></td><td><span class="btn sm">[按钮:重测]</span></td></tr>
+                <tr><td>磁盘剩余</td><td>D:\ 剩余 3.1GB（建议 ≥ 2GB）</td><td><span class="st w">● 警告</span></td><td><span class="btn sm">[按钮:重测]</span></td></tr>
+                <tr><td>Master 服务</td><td>运行中 · PID 4820 · 已运行 6 天 4 小时</td><td><span class="st ok">● 通过</span></td><td><span class="btn sm">[按钮:重测]</span></td></tr>
+                <tr><td>监听端口</td><td>0.0.0.0:5000（HTTP）· 局域网可达</td><td><span class="st ok">● 通过</span></td><td><span class="btn sm">[按钮:重测]</span></td></tr>
+                <tr><td>POS 连接</td><td>MQTT 已连 · 最后心跳 12 秒前</td><td><span class="st ok">● 通过</span></td><td><span class="btn sm">[按钮:重测]</span></td></tr>
+                <tr><td>终端在线</td><td>4 / 5 在线（TERM-005 离线 8 分钟）</td><td><span class="st e">● 错误</span></td><td><span class="btn sm">[按钮:查看]</span></td></tr>
+                <tr><td>打印队列</td><td>积压 52 条 · 传菜机不通</td><td><span class="st w">● 警告</span></td><td><span class="btn sm">[按钮:查看]</span></td></tr>
+                <tr><td>最近备份</td><td>今天 03:00 自动备份成功（412MB）</td><td><span class="st ok">● 通过</span></td><td><span class="btn sm">[按钮:去备份页]</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="fold">
+        <div class="fh"><span class="t">▾ 路由自检（10 项）</span><span><span class="st e">● 错误 1</span> <span class="st w">● 警告 2</span></span></div>
+        <div class="fb">
+          <div class="itemrow">
+            <span><span class="st e">错误</span></span><span class="code">STATION_NO_SCREEN</span>
+            <span>档口「热菜制作2」</span>
+            <span>该档口没有绑定任何屏幕，命中它的品项不会出现在任何屏上。</span>
+            <span><span class="btn sm">[按钮:去修复]</span></span>
+          </div>
+          <div class="itemrow">
+            <span><span class="st w">警告</span></span><span class="code">AUTO_CREATED_TABLE</span>
+            <span>桌台资料</span>
+            <span>存在 3 个自动创建桌台（POS 推来但后台未补录），名称与区域为空。</span>
+            <span><span class="btn sm">[按钮:去补录]</span></span>
+          </div>
+          <div class="itemrow">
+            <span><span class="st w">警告</span></span><span class="code">ITEM_NO_STATION</span>
+            <span>品项路由</span>
+            <span>2 个品项的「传菜」阶段无档口承接，该阶段不会出现。</span>
+            <span><span class="btn sm">[按钮:查看]</span></span>
+          </div>
+          <div class="itemrow"><span><span class="st ok">通过</span></span><span class="code">—</span><span>其余 7 项</span><span>档口黑名单 / 白名单冲突、桌台无屏等检查通过。</span><span><span class="btn sm ghost">[按钮:展开]</span></span></div>
+        </div>
+      </div>
+
+      <div class="fold">
+        <div class="fh"><span class="t">▾ 打印自检（7 项）</span><span><span class="st w">● 警告 1</span></span></div>
+        <div class="fb">
+          <div class="itemrow">
+            <span><span class="st w">警告</span></span><span class="code">QUEUE_BACKLOG</span>
+            <span>打印队列</span>
+            <span>队列积压 52 条，传菜机（USB · TERM-005）不可达。</span>
+            <span><span class="btn sm">[按钮:查看]</span></span>
+          </div>
+          <div class="itemrow"><span><span class="st ok">通过</span></span><span class="code">—</span><span>其余 6 项</span><span>中文样张 / 多语言样张 / 加料折行 / 断网重试 / 补打不重复 / 模板完整性。</span><span><span class="btn sm ghost">[按钮:展开]</span></span></div>
+        </div>
+      </div>
+
+      <div class="fold">
+        <div class="fh"><span class="t">▸ 语言包自检（9 项）</span><span><span class="st ok">● 全部通过</span></span></div>
+        <div class="fb" style="display:none"></div>
+      </div>
+
+      <div class="fold">
+        <div class="fh"><span class="t">▾ 数据库自检（4 项）</span><span><span class="st e">● 错误 1</span></span></div>
+        <div class="fb">
+          <div class="itemrow">
+            <span><span class="st e">错误</span></span><span class="code">DB_RECOVERY_MODE_CHANGED</span>
+            <span>恢复模式</span>
+            <span>恢复模式已变为 FULL，且未检出日志备份作业 → LDF 会持续增长直至磁盘满。</span>
+            <span><span class="btn sm">[按钮:去查看]</span></span>
+          </div>
+          <div class="itemrow"><span><span class="st ok">通过</span></span><span class="code">—</span><span>其余 3 项</span><span>库可写 / 索引完整 / 迁移版本一致。</span><span><span class="btn sm ghost">[按钮:展开]</span></span></div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stack">
+      <div class="panel">
+        <div class="ph"><span>自检结果模型</span></div>
+        <div class="pb help" style="line-height:1.9">
+          <b>Code</b> 稳定错误码（契约号段只增不改）<br>
+          <b>Level</b> Error / Warn / Info<br>
+          <b>Category</b> 路由 / 打印 / 语言包 / 数据库<br>
+          <b>Detail</b> 可读说明 + 一条可操作建议<br>
+          <b>FixTarget</b> 「去修复」目标页与定位键
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>签收</span><span class="hint">现场门禁 G3</span></div>
+        <div class="pb">
+          <div class="help" style="line-height:1.9;margin-bottom:8px">导出报告后由门店签字留档；Warn 项不阻断上线，但必须在实施单上逐条签收。</div>
+          <div class="btns"><span class="btn">[按钮:导出报告 CSV]</span><span class="btn">[按钮:导出 PDF]</span></div>
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>下钻</span></div>
+        <div class="pb">
+          <div class="help" style="line-height:1.9;margin-bottom:8px">路由类问题可跳「B-19 路由自检矩阵」看品项 × 阶段 × 档口四态（● ◐ ○ ●!），与自检共用同一解析器。</div>
+          <div class="btns"><span class="btn sm">[按钮:打开路由矩阵]</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li><code>[按钮:检测全部]</code> / 单行 <code>[按钮:重测]</code> 只刷新健康项，不跑全量自检；全量自检走页头 <code>[按钮:立即自检]</code>（带进度）。</li>
+      <li>分组标题 <code>▸ / ▾</code> 点击折叠；分组右侧常显错误 / 警告计数，折叠也不隐藏。</li>
+      <li>每条问题行固定五列：状态 / Code / 对象 / 可读说明 / <code>[按钮:去修复]</code>，跳到对应配置页并定位。</li>
+      <li>状态同时给「文字 + 边框差异」，不只靠颜色（色盲可用）。</li>
+      <li><code>[按钮:导出报告 CSV/PDF]</code> 含总览 + 全部明细 + 时间戳 + 门店名，供签字。</li>
+      <li>自检进行中按钮变「自检中…」，分组逐块回填，不整页遮罩。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================= -->
+<!-- B-20 数据库设置（只读检测）                                        -->
+<!-- ================================================================= -->
+<section class="page" id="p-b20">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 运维</div>
+      <h1>B-20 数据库设置（只读检测）</h1>
+      <div class="sub">运行期只允许检测，不允许改连接；改配置须停服走 Kds.DbSetup.exe</div>
+    </div>
+    <div class="actions">
+      <span class="btn pri">[按钮:重新检测]</span>
+      <span class="btn">[按钮:复制诊断信息]</span>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="stack">
+
+      <div class="panel">
+        <div class="ph"><span>① 连接信息</span><span class="hint">密码掩码 · 只读</span></div>
+        <div class="pb">
+          <div class="frow">
+            <span class="lbl">引擎 provider</span>
+            <span><span class="fld ro">[SQL Server]</span> <span class="tag">SQLite 门店显示 SQLite</span></span>
+
+            <span class="lbl">服务器</span>
+            <span><span class="fld ro w">[192.168.1.10\SQLEXPRESS]</span></span>
+
+            <span class="lbl">数据库</span>
+            <span><span class="fld ro w">[Kds_S001]</span></span>
+
+            <span class="lbl">认证方式</span>
+            <span><span class="fld ro">[SqlLogin ▼]</span> <span class="mini">或 Windows 认证</span></span>
+
+            <span class="lbl">账号</span>
+            <span><span class="fld ro w">[kds_user]</span></span>
+
+            <span class="lbl">密码</span>
+            <span><span class="fld ro w">[••••••••••]</span> <span class="mini">DPAPI 加密存储，界面不可解密显示</span></span>
+
+            <span class="lbl">加密连接</span>
+            <span><span class="sw"><span class="box">☑</span>要求 TLS</span> <span class="mini">服务器不支持则降级明文并告警</span></span>
+
+            <span class="lbl">配置文件</span>
+            <span><span class="fld ro w">[%ProgramData%\Kds\connection.json]</span></span>
+
+            <span class="lbl">配置时间 / 来源</span>
+            <span><span class="fld ro">[2026-10-21 09:12]</span> <span class="fld ro">[SETUP-TOOL]</span></span>
+
+            <span class="lbl">环境变量覆盖</span>
+            <span><span class="fld ro">[KDS_DB_CONNECTION 未设置]</span> <span class="mini">设置后优先级高于文件</span></span>
+          </div>
+          <div class="note dgr" style="margin-top:10px">本页<b>只读</b>：运行中切换数据源会让内存投影与库不一致、Outbox 待发错乱。修改连接参数请停服后使用独立的 <b>Kds.DbSetup.exe</b>。</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>② 检测结果（12 项）</span><span class="hint">Error 阻断建库 / Warn 不阻断但需签收</span></div>
+        <div class="pb" style="padding:0">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead>
+                <tr><th style="width:34px" class="num">#</th><th style="width:120px">检测项</th><th style="width:210px">实测值</th><th style="width:80px">结果</th><th>可读提示 / 可操作建议</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="num">1</td><td>网络可达</td><td>192.168.1.10:1433（12ms）</td><td><span class="st ok">通过</span></td><td>端口可连，实例响应正常。</td></tr>
+                <tr><td class="num">2</td><td>登录成功</td><td>账号 kds_user</td><td><span class="st ok">通过</span></td><td>凭据有效。</td></tr>
+                <tr><td class="num">3</td><td>实例版本</td><td>SQL Server 2019（15.0.4236）</td><td><span class="st ok">通过</span></td><td>≥ 2012，满足最低要求。</td></tr>
+                <tr><td class="num">4</td><td>实例版本上限</td><td>2019（≥ 2016）</td><td><span class="st ok">通过</span></td><td>推荐版本区间。</td></tr>
+                <tr class="hl"><td class="num">5</td><td>建库权限</td><td>无 dbcreator</td><td><span class="st e">错误</span></td><td>当前账号无建库权限。可改用【使用已有库】，或请 DBA 授予 dbcreator。</td></tr>
+                <tr><td class="num">6</td><td>目标库已存在</td><td>Kds_S001 已存在</td><td><span class="st w">警告</span></td><td>库已存在：将执行迁移（不改恢复模式）。若要重建请先确认数据。</td></tr>
+                <tr class="hl"><td class="num">7</td><td>库内权限</td><td>db_owner 缺失</td><td><span class="st e">错误</span></td><td>账号对该库无足够权限，迁移会失败。请授予 db_owner。</td></tr>
+                <tr><td class="num">8</td><td>磁盘空间</td><td>D:\ 剩余 3.1GB</td><td><span class="st w">警告</span></td><td>建议 ≥ 2GB，当前够用；日志与数据将持续增长，请保持监控。</td></tr>
+                <tr><td class="num">9</td><td>排序规则</td><td>Chinese_PRC_CI_AS</td><td><span class="st ok">通过</span></td><td>与建库脚本一致，不影响功能，仅提示核对。</td></tr>
+                <tr><td class="num">10</td><td>加密 / TLS</td><td>服务器不支持加密</td><td><span class="st w">警告</span></td><td>将降级为明文（内网可接受；跨网段请升级实例证书）。</td></tr>
+                <tr><td class="num">11</td><td>RCSI 现状</td><td>0（未开启）</td><td><span class="st w">警告</span></td><td>建议开启（需独占连接），否则报表会阻塞划单。<span class="btn sm">[按钮:一键开启]</span></td></tr>
+                <tr><td class="num">12</td><td>恢复模式现状</td><td>FULL（无日志备份作业）</td><td><span class="st w">警告</span></td><td>LDF 会无限增长。建议改 SIMPLE 或确认已配日志备份。<span class="sw"><span class="box">☐</span>已确认存在日志备份</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pb" style="border-top:1px solid var(--line)">
+            <div class="note">Error（1 / 2 / 3 / 5 / 7）<b>阻断</b>建库；Warn（4 / 8 / 9 / 10 / 11 / 12）不阻断但必须显示并在实施单上签收。每项都给可操作建议，不写「连接失败」四个字。</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stack">
+      <div class="panel">
+        <div class="ph"><span>汇总</span></div>
+        <div class="pb">
+          <div class="btns" style="gap:12px;margin-bottom:8px">
+            <span class="st e">● 错误 2</span>
+            <span class="st w">● 警告 5</span>
+            <span class="st ok">● 通过 5</span>
+          </div>
+          <div class="help">检测时间：今天 12:04:10 · 耗时 1.2 秒</div>
+          <div class="btns" style="margin-top:10px">
+            <span class="btn sm">[按钮:重新检测]</span>
+            <span class="btn sm ghost">[按钮:导出检测报告]</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>能力边界</span><span class="hint">管理端 vs DbSetup</span></div>
+        <div class="pb" style="padding:0">
+          <table class="wf">
+            <thead><tr><th>能力</th><th style="width:80px">管理端</th><th style="width:96px">DbSetup</th></tr></thead>
+            <tbody>
+              <tr><td>查看连接信息（密码掩码）</td><td>可</td><td>可</td></tr>
+              <tr class="hl"><td>检测连接与健康项（12 项）</td><td>只读检测</td><td>可</td></tr>
+              <tr><td>修改连接参数</td><td>—</td><td>可</td></tr>
+              <tr><td>自动建库 / 迁移</td><td>—</td><td>可</td></tr>
+              <tr><td>备份 / 还原</td><td>可</td><td>可</td></tr>
+              <tr><td>切换 SQLite ↔ SQL Server</td><td>—</td><td>可</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>脱敏</span></div>
+        <div class="pb help" style="line-height:1.9">
+          本页所有复制 / 导出内容中，连接串与密码一律替换为 <b>***</b>；日志与诊断包同规则。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li><code>[按钮:重新检测]</code> 重跑 12 项，逐项回填结果与实测值，已有汇总计数同步刷新。</li>
+      <li>检测项 5 / 7 为 Error，行整体加底色并置顶提示；修复建议内联可读文案。</li>
+      <li>第 11 项 <code>[按钮:一键开启]</code>、第 12 项勾选确认，属于本页唯一的「写」动作（改库设置），执行前二次确认并提示「需短暂独占」。</li>
+      <li><code>[按钮:复制诊断信息]</code> 复制已脱敏的 JSON 摘要（provider / server / database / 12 项结果）。</li>
+      <li>连接参数字段全部 <code>[只读]</code>，无输入框；修改入口只在 DbSetup。</li>
+      <li>SQLite 门店：provider 显示 SQLite，第 1~3、5~12 项替换为「不适用（SQLite 无实例概念）」，仅保留文件 / 磁盘两项实测。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================= -->
+<!-- B-21 备份 / 还原                                                   -->
+<!-- ================================================================= -->
+<section class="page" id="p-b21">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 运维</div>
+      <h1>B-21 备份 / 还原</h1>
+      <div class="sub">备份列表 + 新建备份 + 还原（停写）对话框</div>
+    </div>
+    <div class="actions">
+      <span class="btn ghost">[按钮:刷新]</span>
+      <span class="btn pri">[按钮:新建备份]</span>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:12px">
+    <div class="pb" style="display:flex;flex-wrap:wrap;gap:18px;align-items:center">
+      <span><span class="sw"><span class="box">☑</span>自动备份</span></span>
+      <span class="lbl">每日 <span class="fld">[03:00]</span></span>
+      <span class="lbl">保留 <span class="fld">[7]</span> 份</span>
+      <span class="lbl">目录 <span class="fld ro w">[%ProgramData%\Kds\backup]</span></span>
+      <span class="mini">迁移前自动备份额外保留最近 5 份，不受上面份数限制</span>
+      <span class="btn sm">[按钮:修改策略]</span>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="stack">
+
+      <div class="panel">
+        <div class="ph"><span>备份列表</span><span class="hint">共 9 份 · 合计 3.4GB</span></div>
+        <div class="pb" style="padding:0">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead>
+                <tr>
+                  <th>文件名</th><th style="width:96px">类型</th><th class="num" style="width:80px">大小</th>
+                  <th style="width:140px">创建时间</th><th style="width:90px">库版本</th>
+                  <th style="width:86px">校验</th><th style="width:200px">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="hl">
+                  <td>kds-auto-20261213-0300.db</td><td>自动</td><td class="num">412MB</td>
+                  <td>2026-12-13 03:00</td><td>v6.99</td><td><span class="st ok">● 通过</span></td>
+                  <td><span class="btn sm">[按钮:还原]</span> <span class="btn sm">[按钮:删除]</span></td>
+                </tr>
+                <tr>
+                  <td>kds-manual-20261212-2210.db</td><td>手动</td><td class="num">409MB</td>
+                  <td>2026-12-12 22:10</td><td>v6.99</td><td><span class="st ok">● 通过</span></td>
+                  <td><span class="btn sm">[按钮:还原]</span> <span class="btn sm">[按钮:删除]</span></td>
+                </tr>
+                <tr>
+                  <td>pre-migrate-20261210-0915.db</td><td>迁移前</td><td class="num">398MB</td>
+                  <td>2026-12-10 09:15</td><td>v6.98</td><td><span class="st ok">● 通过</span></td>
+                  <td><span class="btn sm">[按钮:还原]</span> <span class="mini">只读保留</span></td>
+                </tr>
+                <tr class="dim">
+                  <td>kds-auto-20261209-0300.db</td><td>自动</td><td class="num">392MB</td>
+                  <td>2026-12-09 03:00</td><td>v6.98</td><td><span class="st w">● 校验失败</span></td>
+                  <td><span class="btn sm ghost">[按钮:还原]</span> <span class="btn sm">[按钮:删除]</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pb btns" style="border-top:1px solid var(--line)">
+            <span class="btn sm">[按钮:验证所选]</span>
+            <span class="btn sm">[按钮:打开备份目录]</span>
+            <span class="mini">校验失败（CRC / 完整性检查不通过）的备份禁止还原</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>新建备份（对话框）</span><span class="hint">点 [按钮:新建备份] 弹出</span></div>
+        <div class="pb">
+          <div class="frow">
+            <span class="lbl">备份名称</span>
+            <span><span class="fld w">[kds-manual-20261213-1240]</span><br><span class="mini">默认按 类型-日期-时刻 生成，可改</span></span>
+
+            <span class="lbl">备份范围</span>
+            <span>
+              <span class="radio"><span class="dot">●</span>全库（数据 + 配置）</span>
+              <span class="radio"><span class="dot">○</span>仅主库（不含配置快照）</span>
+            </span>
+
+            <span class="lbl">包含配置快照</span>
+            <span><span class="sw"><span class="box">☑</span>config-snapshot.json</span></span>
+
+            <span class="lbl">目标目录</span>
+            <span><span class="fld ro w">[%ProgramData%\Kds\backup]</span></span>
+          </div>
+          <div class="btns" style="margin-top:10px">
+            <span class="btn">[按钮:取消]</span>
+            <span class="btn pri">[按钮:开始备份]</span>
+            <span class="mini">SQLite：VACUUM INTO 一致性快照；SQL Server：BACKUP DATABASE</span>
+          </div>
+          <div style="border:1px solid var(--line);margin-top:10px;padding:8px 10px;font-size:11.5px;color:#666">
+            进度示意：复制主库 ████████░░ 78% · 预计剩余 12 秒 · <span class="btn sm ghost">[按钮:中止]</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>还原（危险对话框）</span><span class="hint">选中 kds-auto-20261213-0300.db</span></div>
+        <div class="pb">
+          <div class="note dgr" style="margin-bottom:10px">
+            <b>还原会覆盖当前数据库全部数据</b>，且执行期间系统进入停写状态（排空写队列 + 拒新写），作业屏与 POS 回执暂停。当前库将先自动备份一份作为回滚点。
+          </div>
+          <div class="frow">
+            <span class="lbl">来源备份</span>
+            <span><span class="fld ro w">[kds-auto-20261213-0300.db]</span> <span class="mini">412MB · 2026-12-13 03:00 · 库版本 v6.99</span></span>
+
+            <span class="lbl">回滚点</span>
+            <span><span class="fld ro w">[pre-restore-20261213-1241.db]</span></span>
+
+            <span class="lbl">确认</span>
+            <span>
+              <span class="sw"><span class="box">☐</span>我已了解将覆盖当前数据</span><br>
+              <span class="mini">输入确认词以继续：<span class="fld">[输入 BACKUP]</span></span>
+            </span>
+          </div>
+          <div class="btns" style="margin-top:10px">
+            <span class="btn">[按钮:取消]</span>
+            <span class="btn dgr">[按钮:还原（停写）]</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stack">
+      <div class="panel">
+        <div class="ph"><span>备份字段说明</span></div>
+        <div class="pb help" style="line-height:1.9">
+          <b>类型</b> 自动 / 手动 / 迁移前 / 还原前<br>
+          <b>大小</b> 文件实际体积<br>
+          <b>库版本</b> 备份时的 schema 版本（还原前校验，低于当前版本会触发迁移）<br>
+          <b>校验</b> CRC + 完整性检查；失败禁还原<br>
+          <b>创建时间</b> 秒级精度，与门店时区一致
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>还原后</span></div>
+        <div class="pb help" style="line-height:1.9">
+          · 所有终端会话失效，需重新拉取配置<br>
+          · 未打印任务不恢复（不补打历史单）<br>
+          · 页面给出还原结果摘要：表数 / 行数 / 耗时 / 校验结果<br>
+          · 失败自动回滚到 pre-restore 备份并拒绝启动 Master
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>空态</span></div>
+        <div class="pb">
+          <div class="muted">无备份时：显示「还没有任何备份」+ 说明「自动备份每日 03:00 执行；离开店前建议手动备份一次」+ <span class="btn sm">[按钮:立即备份]</span>。不写「暂无数据」。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li><code>[按钮:新建备份]</code> 打开虚线对话框；备份进行中列表顶部出现进行中行，可中止。</li>
+      <li>行内 <code>[按钮:还原]</code> → 危险对话框（红色语义由双线边框 + 文案表达，不用彩色）；必须勾选 + 输入确认词双条件才可点。</li>
+      <li>校验失败的行整体置灰，<code>[按钮:还原]</code> 不可点。</li>
+      <li><code>[按钮:删除]</code> 二次确认；迁移前备份不可删（只保留策略控制）。</li>
+      <li>还原期间顶栏出现状态条「系统停写中 · 预计 40 秒」，所有写操作按钮禁用。</li>
+      <li><code>[按钮:修改策略]</code> 跳 B-23 系统设置 › 数据保留分组（策略字段不在本页重复实现）。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================= -->
+<!-- B-22 日志与诊断包                                                  -->
+<!-- ================================================================= -->
+<section class="page" id="p-b22">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 运维</div>
+      <h1>B-22 日志与诊断包</h1>
+      <div class="sub">级别 / 类别 / 时间筛选 + 日志列表 + 单条详情 + 导出诊断包（打包时脱敏）</div>
+    </div>
+    <div class="actions">
+      <span class="btn ghost">[按钮:刷新]</span>
+      <span class="btn pri">[按钮:导出诊断包]</span>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:12px">
+    <div class="pb" style="display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end">
+      <span><span class="lbl" style="display:block">开始</span><span class="fld w">[2026-12-13 00:00]</span></span>
+      <span><span class="lbl" style="display:block">结束</span><span class="fld w">[2026-12-13 12:40]</span></span>
+      <span><span class="lbl" style="display:block">类别</span><span class="fld w">[▼ 全部 app/http/print/db/crash]</span></span>
+      <span><span class="lbl" style="display:block">级别</span><span class="fld w">[▼ Information 及以上]</span></span>
+      <span><span class="lbl" style="display:block">关键字</span><span class="fld w">[订单号 / 菜名 / 关键字]</span></span>
+      <span><span class="lbl" style="display:block">TraceId</span><span class="fld w">[粘贴 TraceId]</span></span>
+      <span class="btns"><span class="btn pri">[按钮:查询]</span><span class="btn ghost">[按钮:重置]</span></span>
+    </div>
+    <div class="pb" style="border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span class="lbl">级别快捷筛选：</span>
+      <span class="btn sm">[按钮:Trace]</span><span class="btn sm">[按钮:Debug]</span>
+      <span class="btn sm pri">[按钮:Info 1284]</span><span class="btn sm">[按钮:Warn 21]</span>
+      <span class="btn sm">[按钮:Error 3]</span><span class="btn sm">[按钮:Fatal 0]</span>
+      <span class="mini">Debug 级别 24 小时后自动回落（防忘记关，避免 IO 暴涨）</span>
+    </div>
+  </div>
+
+  <div class="cols wide-right">
+    <div class="stack">
+
+      <div class="panel">
+        <div class="ph"><span>日志列表</span><span class="hint">命中 1308 条 · 每页 100</span></div>
+        <div class="pb" style="padding:0">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead>
+                <tr>
+                  <th style="width:130px">时间</th><th style="width:70px">级别</th><th style="width:56px">类别</th>
+                  <th style="width:120px">TraceId</th><th>消息</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="hl">
+                  <td>12:40:12.318</td><td><span class="st e">Error</span></td><td>print</td><td class="mini">a1f8c2e4…</td>
+                  <td>打印失败：传菜机（USB · TERM-005）不可达，任务 5821 重试 3 次后置待补打</td>
+                </tr>
+                <tr>
+                  <td>12:39:55.002</td><td><span class="st w">Warn</span></td><td>db</td><td class="mini">b73d10aa…</td>
+                  <td>慢查询 412ms：SELECT … FROM OrderLine WHERE Stage=@p0（阈值 200ms）</td>
+                </tr>
+                <tr>
+                  <td>12:39:41.771</td><td><span class="st i">Info</span></td><td>app</td><td class="mini">c90e55f1…</td>
+                  <td>订单 Order-20261213-0412 分流完成：热菜 → 制作（3 行）</td>
+                </tr>
+                <tr>
+                  <td>12:39:02.140</td><td><span class="st i">Info</span></td><td>http</td><td class="mini">d12a0b73…</td>
+                  <td>POST /api/v1/inbound/OrderCreated 200（118ms，报文 2.1KB 未入库）</td>
+                </tr>
+                <tr>
+                  <td>12:38:40.009</td><td><span class="st w">Warn</span></td><td>app</td><td class="mini">e55b91c8…</td>
+                  <td>终端 TERM-005 心跳超时 30s，标记为离线</td>
+                </tr>
+                <tr class="dim">
+                  <td>12:38:11.502</td><td><span class="st i">Info</span></td><td>app</td><td class="mini">f0c31a26…</td>
+                  <td>配置推送：TerminalConfig ConfigVersion 从 41 → 42，3 台在线终端已确认</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pb" style="border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center">
+            <span class="mini">第 1 / 14 页 · 命中 1308 条</span>
+            <span class="btns"><span class="btn sm">[按钮:上一页]</span><span class="btn sm">[按钮:下一页]</span><span class="fld">[跳转页码]</span></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>日志文件（按天滚动）</span><span class="hint">logs\ 下 app/http/print/db/crash 五类</span></div>
+        <div class="pb" style="padding:0">
+          <div class="tbl-wrap">
+            <table class="wf">
+              <thead><tr><th>文件</th><th style="width:70px">类别</th><th class="num" style="width:80px">大小</th><th style="width:90px">压缩</th><th style="width:130px">保留到期</th></tr></thead>
+              <tbody>
+                <tr><td>kds-app-20261213.log</td><td>app</td><td class="num">84MB</td><td>否（活跃）</td><td>2027-01-12</td></tr>
+                <tr><td>kds-print-20261213.log</td><td>print</td><td class="num">12MB</td><td>否（活跃）</td><td>2027-01-12</td></tr>
+                <tr><td>kds-db-20261213.log</td><td>db</td><td class="num">3.1MB</td><td>否（活跃）</td><td>2027-01-12</td></tr>
+                <tr><td>kds-crash-20261201.log</td><td>crash</td><td class="num">1.2MB</td><td>是</td><td>2027-03-01</td></tr>
+                <tr class="dim"><td>archive/kds-app-20261201.zip</td><td>app</td><td class="num">9.8MB</td><td>已压缩</td><td>2026-12-31</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pb btns" style="border-top:1px solid var(--line)">
+            <span class="btn sm">[按钮:打开日志目录]</span>
+            <span class="btn sm">[按钮:立即清理（到期文件）]</span>
+            <span class="mini">保留 30 天 / 总容量上限 2048MB / 超 7 天自动压缩</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel dashed">
+        <div class="ph"><span>导出诊断包</span><span class="hint">kds-diag-20261213-1240.zip</span></div>
+        <div class="pb">
+          <table class="wf" style="margin-bottom:10px">
+            <thead><tr><th style="width:230px">包内条目</th><th>内容与规则</th></tr></thead>
+            <tbody>
+              <tr><td>logs\*.log</td><td>最近 3 天，已脱敏（连接串 / Token 替换为 ***）</td></tr>
+              <tr><td>health.json</td><td>健康检查与自检快照（B-18 同一份结果模型）</td></tr>
+              <tr><td>config-snapshot.json</td><td>配置快照（不含密码类字段）</td></tr>
+              <tr><td>db-meta.json</td><td>表行数 / 库文件大小 / LDF 使用率</td></tr>
+              <tr><td>manifest.txt</td><td>版本号 / 部署形态 / 终端清单</td></tr>
+            </tbody>
+          </table>
+          <div class="btns">
+            <span class="btn pri">[按钮:导出诊断包]</span>
+            <span class="check mini"><span class="sw"><span class="box">☑</span>含最近 3 天日志</span></span>
+            <span class="mini">脱敏在打包时自动完成，不依赖使用人处理</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <div class="stack">
+      <div class="panel">
+        <div class="ph"><span>单条详情</span><span class="hint">选中第 1 行</span></div>
+        <div class="pb">
+          <div class="slip">{
+  "ts": "2026-12-13T12:40:12.318+08:00",
+  "lvl": "Error",
+  "cat": "print",
+  "traceId": "a1f8c2e4-9b31-4d0a-8f77-2c1e5d6a7b90",
+  "eventId": "evt-8842",
+  "msg": "打印失败：打印机不可达",
+  "ex": "… 堆栈已截断至 8KB …"
+}</div>
+          <div class="btns" style="margin-top:8px">
+            <span class="btn sm">[按钮:按 TraceId 追链]</span>
+            <span class="btn sm">[按钮:查看相关事件]</span>
+            <span class="btn sm">[按钮:复制]</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>内容红线</span></div>
+        <div class="pb help" style="line-height:1.9">
+          · 不记录密码 / Token / HqStoreToken / 连接串<br>
+          · 不记录 POS 报文正文，只留 EventType + EventId + 长度<br>
+          · 每条带 TraceId，可与 EventLog / OperationLog 串联<br>
+          · 异常记堆栈但截断 8KB
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="ph"><span>保留策略</span></div>
+        <div class="pb">
+          <div class="help" style="line-height:1.9;margin-bottom:8px">
+            保留天数 / 容量上限 / 压缩阈值在 B-23 系统设置 › 日志 组维护；本页只读显示当前生效值。
+          </div>
+          <div class="btns"><span class="btn sm">[按钮:去系统设置]</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li>筛选条件改动后按 <code>[按钮:查询]</code> 生效；级别快捷按钮 = 单选级别筛选（点第二次取消）。</li>
+      <li>列表行点击 → 右侧「单条详情」显示结构化 JSON；<code>[按钮:按 TraceId 追链]</code> 用该 TraceId 回填筛选并重查。</li>
+      <li><code>[按钮:导出诊断包]</code> 弹出确认（含范围勾选 + 预计体积），导出后给「保存位置 + 打开目录」。</li>
+      <li>诊断包内文件固定 5 项，不允许用户自定义删减（防止排障缺件）。</li>
+      <li>清理按钮执行前给「将删除 N 个文件 / 释放 X MB」确认；营业中不自动清理，仅手动触发时提示。</li>
+      <li>空态：无命中时显示「当前条件下没有日志」+ 建议（放宽时间 / 清空关键字 / 切类别），并给 <code>[按钮:重置筛选]</code>。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================= -->
+<!-- B-23 系统设置（分组表单）                                          -->
+<!-- ================================================================= -->
+<section class="page" id="p-b23">
+  <div class="pg-head">
+    <div>
+      <div class="crumb">管理端 › 设置</div>
+      <h1>B-23 系统设置（分组表单）</h1>
+      <div class="sub">左侧分组 + 右侧表单；右侧固定「保存 / 取消」，未保存离开给确认</div>
+    </div>
+    <div class="actions">
+      <span class="btn">[按钮:取消]</span>
+      <span class="btn pri">[按钮:保存]</span>
+    </div>
+  </div>
+
+  <div class="split">
+    <div class="side">
+      <div class="on">门店信息</div>
+      <div>营业日与餐段</div>
+      <div>语言默认</div>
+      <div>时间与时区</div>
+      <div>划单与撤销</div>
+      <div>数据保留</div>
+      <div>日志</div>
+      <div>叫号与语音</div>
+      <div class="mini" style="padding:8px 12px;color:#999">危险项（保留天数调小 / 关闭归档）保存时二次确认</div>
+    </div>
+
+    <div class="body">
+      <div class="grp">
+        <h3>门店信息</h3>
+        <div class="frow">
+          <span class="lbl"><span class="req">*</span> 门店名称</span>
+          <span><span class="fld w">[思乐餐厅 S001]</span><div class="help">显示在单据抬头与播报，≤ 30 字</div></span>
+
+          <span class="lbl">门店编码</span>
+          <span><span class="fld ro w">[S001]</span><div class="help">由 POS / 总部分配，本页只读</div></span>
+
+          <span class="lbl">门店地址</span>
+          <span><span class="fld w" style="min-width:320px">[省 / 市 / 区 / 街道门牌]</span></span>
+
+          <span class="lbl">联系电话</span>
+          <span><span class="fld w">[手机或固话]</span></span>
+
+          <span class="lbl">门店 Logo</span>
+          <span><span class="btn sm">[按钮:上传图片]</span> <span class="mini">PNG / 单色建议 200×200，用于单据抬头</span></span>
+        </div>
+      </div>
+
+      <div class="grp">
+        <h3>营业日与餐段</h3>
+        <div class="frow">
+          <span class="lbl">营业日起点</span>
+          <span><span class="fld">[04:00]</span><div class="help">跨过该时刻即进入下一营业日；影响日报归属与跨日单处理</div></span>
+
+          <span class="lbl">餐段</span>
+          <span>
+            <table class="wf" style="margin-bottom:6px">
+              <thead><tr><th style="width:120px">餐段名</th><th style="width:130px">开始</th><th style="width:130px">结束</th><th style="width:80px">启用</th><th style="width:80px">操作</th></tr></thead>
+              <tbody>
+                <tr><td>早市</td><td><span class="fld">[06:30]</span></td><td><span class="fld">[10:00]</span></td><td><span class="sw"><span class="box">☑</span></span></td><td><span class="btn sm">[按钮:删]</span></td></tr>
+                <tr><td>午市</td><td><span class="fld">[10:30]</span></td><td><span class="fld">[14:00]</span></td><td><span class="sw"><span class="box">☑</span></span></td><td><span class="btn sm">[按钮:删]</span></td></tr>
+                <tr><td>晚市</td><td><span class="fld">[16:30]</span></td><td><span class="fld">[21:00]</span></td><td><span class="sw"><span class="box">☑</span></span></td><td><span class="btn sm">[按钮:删]</span></td></tr>
+                <tr><td>夜宵</td><td><span class="fld">[21:00]</span></td><td><span class="fld">[01:00]</span></td><td><span class="sw"><span class="box">☐</span></span></td><td><span class="btn sm">[按钮:删]</span></td></tr>
+              </tbody>
+            </table>
+            <span class="btn sm">[按钮:新增餐段]</span>
+            <div class="help">允许跨零点（结束 &lt; 开始）；餐段不可重叠，重叠保存报错</div>
+          </span>
+        </div>
+      </div>
+
+      <div class="grp">
+        <h3>语言默认</h3>
+        <div class="frow">
+          <span class="lbl">默认语言</span>
+          <span><span class="fld w">[▼ 简体中文 zh-CN]</span><div class="help">新终端首次启动与新建数据使用；6 语言：简中 / 繁中 / EN / DE / AR / JA</div></span>
+
+          <span class="lbl">管理端语言</span>
+          <span><span class="fld w">[▼ 跟随处登录账号]</span></span>
+
+          <span class="lbl">单据语言</span>
+          <span><span class="fld w">[▼ 品项主语言]</span> <span class="mini">多语言门店可选「主语言 + 副语言」双列打印</span></span>
+
+          <span class="lbl">语言包版本</span>
+          <span><span class="fld ro">[v6.99 · 761 条]</span> <span class="btn sm">[按钮:检查更新]</span></span>
+        </div>
+      </div>
+
+      <div class="grp">
+        <h3>时间与时区</h3>
+        <div class="frow">
+          <span class="lbl">时区</span>
+          <span><span class="fld w">[▼ (UTC+08:00) 北京]</span><div class="help">日志按自然日滚动、日报归属均取本时区，不取 UTC</div></span>
+
+          <span class="lbl">时间同步</span>
+          <span>
+            <span class="sw"><span class="box">☑</span>启用 NTP 校时</span>
+            <span class="fld w">[ntp.aliyun.com]</span>
+            <span class="fld">[间隔 60 分钟]</span>
+            <div class="help">各终端以 Master 时间为准，不单独校时</div>
+          </span>
+
+          <span class="lbl">默认总超时</span>
+          <span><span class="fld">[900]</span> 秒 <span class="mini">1~1440 整数；品项级特例在 B-09 超时设置</span></span>
+
+          <span class="lbl">预警比例</span>
+          <span><span class="fld">[0.8]</span><div class="help">超时的 80% 起显示预警，预警时间派生只读</div></span>
+        </div>
+      </div>
+
+      <div class="grp">
+        <h3>划单与撤销</h3>
+        <div class="frow">
+          <span class="lbl">启用三段流转</span>
+          <span><span class="sw"><span class="box">☑</span>EnableWorkflowState</span> <span class="mini">关闭 = 待出 / 已划单二态（与 B-11 同一字段，双入口同步）</span></span>
+
+          <span class="lbl">流转模式</span>
+          <span>
+            <span class="radio"><span class="dot">●</span>自动 Auto</span>
+            <span class="radio" style="color:#999"><span class="dot">○</span>手动 Manual<span class="tag">V2</span></span>
+          </span>
+
+          <span class="lbl">允许撤销</span>
+          <span>
+            <span class="sw"><span class="box">☑</span>启用撤销</span>
+            <span class="lbl">可撤销窗口</span> <span class="fld">[30]</span> 秒
+            <span class="lbl">范围</span> <span class="fld">[▼ 本档口]</span>
+          </span>
+
+          <span class="lbl">撤销约束</span>
+          <span>
+            <span class="sw"><span class="box">☑</span>仅同操作人可撤销</span>
+            <span class="sw"><span class="box">☐</span>撤销时打印作废单</span>
+            <div class="help">已打印的单据撤销时强制弹确认，不静默撤销</div>
+          </span>
+        </div>
+      </div>
+
+      <div class="grp">
+        <h3>数据保留</h3>
+        <div class="frow">
+          <span class="lbl">订单明细保留</span>
+          <span><span class="fld">[90]</span> 天 <span class="tag">危险项</span></span>
+
+          <span class="lbl">订单头保留</span>
+          <span><span class="fld">[365]</span> 天</span>
+
+          <span class="lbl">自动清理</span>
+          <span><span class="sw"><span class="box">☑</span>启用（每日维护窗口执行）</span> <span class="fld">[03:30]</span></span>
+
+          <span class="lbl">月度归档</span>
+          <span><span class="sw"><span class="box">☑</span>启用归档卷</span> <span class="mini">关闭后主库持续增长，需现场确认磁盘余量</span></span>
+        </div>
+      </div>
+
+      <div class="grp">
+        <h3>日志</h3>
+        <div class="frow">
+          <span class="lbl">文件日志保留</span>
+          <span><span class="fld">[30]</span> 天 <span class="mini">最小 7 天，低于 7 天不允许保存</span></span>
+
+          <span class="lbl">总容量上限</span>
+          <span><span class="fld">[2048]</span> MB <span class="mini">超限从最老的开始删（不看天数）</span></span>
+
+          <span class="lbl">日志级别</span>
+          <span><span class="fld w">[▼ Information]</span> <span class="mini">临时改 Debug 后 24 小时自动回落</span></span>
+
+          <span class="lbl">慢查询阈值</span>
+          <span><span class="fld">[200]</span> ms</span>
+        </div>
+      </div>
+
+      <div class="savebar" style="margin-top:14px">
+        <span>共 6 个分组有改动 · 上次保存 今天 09:12（店长 admin）· 未保存离开将提示</span>
+        <span class="btns"><span class="btn">[按钮:取消]</span><span class="btn pri">[按钮:保存]</span></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="ann">
+    <h3>交互标注</h3>
+    <ul>
+      <li>左侧分组点击切换右侧表单；切换分组未保存时给「放弃修改 / 留在本页」二选一。</li>
+      <li>保存为整组保存：只提交当前分组改动，成功后在分组旁打「已保存」标记。</li>
+      <li>危险项（订单明细保留天数调小、关闭归档、关闭自动清理）→ 保存前二次确认，提示影响面与不可逆性。</li>
+      <li>与 B-11 重叠字段（EnableWorkflowState / FlowMode）双入口同一字段，任一页保存后另一页刷新即一致。</li>
+      <li>字段级校验即时反馈：保留天数范围、餐段重叠、时区必填、超时 1~1440 整数。</li>
+      <li>右侧固定「保存 / 取消」条常显（滚动时吸底），不放页脚之外的浮动按钮。</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<script>
+(function () {
+  var nav = document.getElementById('nav');
+  var buttons = Array.prototype.slice.call(nav.querySelectorAll('button[data-p]'));
+  var pages = Array.prototype.slice.call(document.querySelectorAll('.page'));
+
+  function show(id, push) {
+    var found = false;
+    buttons.forEach(function (b) {
+      var on = b.getAttribute('data-p') === id;
+      b.classList.toggle('on', on);
+      if (on) found = true;
+    });
+    if (!found) { id = 'p-b11'; buttons[0].classList.add('on'); }
+    pages.forEach(function (p) { p.classList.toggle('on', p.id === id); });
+    if (push && location.hash !== '#' + id) {
+      try { history.replaceState(null, '', '#' + id); } catch (e) { location.hash = id; }
+    }
+    window.scrollTo(0, 0);
+  }
+
+  buttons.forEach(function (b) {
+    b.addEventListener('click', function () { show(b.getAttribute('data-p'), true); });
+  });
+
+  window.addEventListener('hashchange', function () {
+    show((location.hash || '#p-b11').slice(1), false);
+  });
+
+  if (location.hash) show(location.hash.slice(1), false);
+})();
+</script>
+</body>
+</html>
