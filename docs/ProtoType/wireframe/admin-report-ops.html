@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<!-- KDS 原型 v3 · 管理端「报表 + 运营」7 页线框图（灰阶设计稿，不是产品页） -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KDS 管理端 · 报表与运营 7 页 · 线框图</title>
+<style>
+/* 灰阶线框：只用 #000 / #666 / #999 / #ccc / #f0f0f0，禁止彩色 */
+:root{--ink:#000;--mid:#666;--soft:#999;--line:#ccc;--fill:#f0f0f0;--paper:#fff;--mono:Consolas,"Courier New",monospace}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--fill);color:var(--ink)}
+body{font:13px/1.65 "Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--ink)}
+code,.ph,.mono{font-family:var(--mono)}
+
+/* ---------- 顶栏 + 7 页导航 ---------- */
+.topbar{position:sticky;top:0;z-index:9;background:var(--paper);border-bottom:2px solid var(--ink)}
+.tb-in{max-width:1180px;margin:0 auto;padding:10px 24px 0}
+.tb-row{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.tb-t{font-size:15px;font-weight:800;letter-spacing:.02em}
+.tb-note{font-size:11px;color:var(--mid)}
+.tabs{display:flex;gap:0;flex-wrap:wrap;margin-top:8px;border-top:1px solid var(--line)}
+.tabs a{padding:7px 12px;font-size:12px;color:var(--mid);text-decoration:none;border-right:1px solid var(--line);white-space:nowrap}
+.tabs a:first-child{border-left:1px solid var(--line)}
+.tabs a.on{color:var(--ink);font-weight:800;background:var(--fill);box-shadow:inset 0 -2px 0 var(--ink)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;padding:8px 0 10px;font-size:11px;color:var(--mid);border-top:1px dashed var(--line);margin-top:0}
+.legend b{font-weight:800;color:var(--ink)}
+
+/* ---------- 页容器 ---------- */
+.page{display:none;scroll-margin-top:104px}
+.page.on{display:block}
+.wrap{max-width:1180px;margin:0 auto;padding:22px 24px 90px}
+.pg-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:10px;border-bottom:2px solid var(--ink)}
+.pg-code{font-family:var(--mono);font-size:12px;font-weight:800;letter-spacing:.12em;border:1px solid var(--ink);padding:2px 8px}
+.pg-head h2{font-size:20px;font-weight:800;margin:0}
+.pg-meta{font-size:11px;color:var(--mid);margin-inline-start:auto}
+.aim{font-size:12.5px;color:var(--mid);margin:10px 0 0;max-width:92ch}
+.aim b{color:var(--ink)}
+
+h3.sec{font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--mid);text-transform:uppercase;
+  margin:26px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+
+/* ---------- 线框画布 ---------- */
+.wf{border:2px solid var(--ink);background:var(--paper);padding:12px;display:flex;flex-direction:column;gap:9px}
+.wf .cap{font-size:10px;letter-spacing:.1em;color:var(--soft);text-transform:uppercase}
+.r{border:1px dashed var(--soft);padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.r.solid{border-style:solid;border-color:var(--line)}
+.r.dark{border:1px solid var(--ink)}
+.lb{display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--soft);letter-spacing:.06em}
+.lb .n{display:inline-grid;place-items:center;width:15px;height:15px;border:1px solid var(--soft);color:var(--mid);font-size:9px;flex:none}
+.lb em{font-style:normal;color:var(--mid)}
+.ph{font-size:11.5px;color:var(--soft)}
+.btn-ph{display:inline-block;border:1px solid var(--ink);background:var(--fill);padding:1px 8px;font-size:11px;white-space:nowrap}
+.btn-ph.ghost{border-color:var(--soft);color:var(--mid)}
+.btn-ph.pri{background:var(--ink);color:var(--paper)}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.g5{display:grid;grid-template-columns:repeat(5,1fr);gap:9px}
+.kpi{border:1px solid var(--line);padding:8px 9px;display:flex;flex-direction:column;gap:3px}
+.kpi .k{font-size:10.5px;color:var(--mid)}
+.kpi .v{font-family:var(--mono);font-size:21px;line-height:1.1;color:var(--soft)}
+.kpi .d{font-size:10px;color:var(--soft)}
+.chart{height:88px;border:1px dashed var(--soft);display:grid;place-items:center;font-size:11px;color:var(--soft)}
+.bars{display:flex;flex-direction:column;gap:6px}
+.bars .bl{display:flex;justify-content:space-between;font-size:10.5px;color:var(--mid)}
+.bar{height:7px;background:var(--line)}
+.bar.w60{width:60%}.bar.w45{width:45%}.bar.w30{width:30%}.bar.w18{width:18%}
+.sk{height:6px;background:var(--fill);border:1px solid var(--line)}
+ul.dots{margin:0;padding-left:15px;font-size:11px;color:var(--mid)}
+ul.dots li{margin:2px 0}
+.tag{display:inline-block;border:1px solid var(--soft);color:var(--mid);font-size:10px;padding:0 5px;white-space:nowrap}
+.mode{border:1px solid var(--ink);background:var(--fill);padding:6px 9px;font-size:11px;color:var(--mid)}
+.mode b{color:var(--ink)}
+
+/* 线框内表格 */
+table.wt{width:100%;border-collapse:collapse;font-size:11px}
+table.wt th{border:1px solid var(--line);background:var(--fill);color:var(--mid);font-weight:700;text-align:left;padding:4px 6px;white-space:nowrap}
+table.wt td{border:1px solid var(--line);padding:4px 6px;color:var(--soft);font-family:var(--mono);font-size:10.5px;white-space:nowrap}
+table.wt td.l{font-family:"Segoe UI",system-ui,sans-serif}
+table.wt tr.sum td{border-top:2px solid var(--soft);color:var(--mid);font-weight:700}
+.pager{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--mid);gap:10px;flex-wrap:wrap}
+
+/* ---------- 字段清单 / 交互 / 备注 ---------- */
+table.flist{width:100%;border-collapse:collapse;font-size:12px;background:var(--paper)}
+table.flist th{border:1px solid var(--line);background:var(--fill);text-align:left;padding:6px 9px;font-size:11px;color:var(--mid);letter-spacing:.04em}
+table.flist td{border:1px solid var(--line);padding:6px 9px;vertical-align:top}
+table.flist td:nth-child(1){white-space:nowrap;color:var(--mid);width:96px}
+table.flist td:nth-child(2){width:280px}
+table.flist code{font-size:11.5px}
+ul.ix,ul.note{list-style:none;margin:0;padding:0;font-size:12px}
+ul.ix li,ul.note li{padding:5px 0 5px 16px;border-bottom:1px dotted var(--line);position:relative;color:var(--mid)}
+ul.ix li:before{content:"▸";position:absolute;left:2px;color:var(--soft)}
+ul.note li:before{content:"·";position:absolute;left:0;color:var(--soft);font-size:16px;line-height:1.1}
+ul.ix li b,ul.note li b{color:var(--ink)}
+ul.ix code,ul.note code{color:var(--ink);background:var(--fill);padding:0 3px}
+.warnbox{border:1px solid var(--ink);border-left-width:6px;padding:8px 11px;font-size:12px;color:var(--mid);background:var(--paper);margin:12px 0 0}
+.warnbox b{color:var(--ink)}
+.foot{margin-top:34px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;color:var(--soft)}
+@media (max-width:900px){.g5,.g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:1fr}.g2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="tb-in">
+    <div class="tb-row">
+      <span class="tb-t">KDS 管理端 · 报表 + 运营 · 7 页线框图</span>
+      <span class="tb-note">灰阶设计稿，非产品页 · 只画布局 / 字段 / 交互，不画视觉</span>
+    </div>
+    <nav class="tabs" id="tabs">
+      <a href="#b03">B-03 概览看板</a>
+      <a href="#b04">B-04 报表·日报</a>
+      <a href="#b05">B-05 报表·区间</a>
+      <a href="#b06">B-06 报表·明细 5 类</a>
+      <a href="#b16">B-16 沽清管理</a>
+      <a href="#b17">B-17 跨日未完成</a>
+      <a href="#b15">B-15 在线会话</a>
+    </nav>
+    <div class="legend">
+      <span><b>灰阶</b> #000 文字 / #666 次级 / #999 占位 / #ccc 分割 / #f0f0f0 填充</span>
+      <span><b>[字段名]</b> = 数据占位符</span>
+      <span><b>[按钮:xxx]</b> = 交互标注</span>
+      <span><b>▭ 虚线框</b> = 分区边界</span>
+      <span>画布 1440×900（最小 1280）</span>
+    </div>
+  </div>
+</header>
+
+<noscript><style>.page{display:block!important}</style></noscript>
+
+<!-- ===================================================================== -->
+<!-- B-03 概览看板 -->
+<!-- ===================================================================== -->
+<article class="page" id="b03">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">B-03</span>
+    <h2>概览看板</h2>
+    <span class="pg-meta">管理端 · 概览分组（登录默认首页） · 依据 PRD §4.2 / §13.6.7</span>
+  </header>
+  <p class="aim">一句话：<b>店长进来先看「现在怎么样」</b>——5 张 KPI 卡 + 两条趋势 + 异常提醒，只读不下钻到配置。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="wf">
+    <div class="cap">1440 × 900 · B-03</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头 · 时间与控制</em></div>
+      <div class="row between">
+        <div class="row">
+          <span class="ph">概览</span><span class="ph">营业日 [2026-10-21]</span>
+          <span class="btn-ph ghost">[下拉:今天 | 最近5日 | 最近7日 | 最近30日 | 最近3月 | 选择日期]</span>
+        </div>
+        <div class="row">
+          <span class="ph">数据更新于 [hh:mm:ss]</span>
+          <span class="btn-ph">[按钮:健康检查 2]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">2</span><em>KPI 卡 ×5（单日对比「前 7 个营业日同餐别日均」）</em></div>
+      <div class="g5">
+        <div class="kpi"><span class="k">待制作</span><span class="v">[12]</span><span class="d">[↑/↓ N 较 7 日]</span></div>
+        <div class="kpi"><span class="k">平均出品</span><span class="v">[18 分]</span><span class="d">[↑ 2 分]</span></div>
+        <div class="kpi"><span class="k">超时数</span><span class="v">[3]</span><span class="d">[3.2%]</span></div>
+        <div class="kpi"><span class="k">退单数</span><span class="v">[8]</span><span class="d">[1.1%]</span></div>
+        <div class="kpi"><span class="k">报损数</span><span class="v">[2]</span><span class="d">[0.3%]</span></div>
+      </div>
+    </div>
+
+    <div class="g2">
+      <div class="r">
+        <div class="lb"><span class="n">3</span><em>出品趋势（近 7 个营业日）</em></div>
+        <div class="chart">[折线图占位 · X=营业日 · Y=出品份数/平均时长]</div>
+        <span class="ph">[图例: 份数 / 平均出品时长]</span>
+      </div>
+      <div class="r">
+        <div class="lb"><span class="n">4</span><em>档口负荷（今日）</em></div>
+        <div class="bars">
+          <div class="bl"><span>[档口名 A]</span><span>[68%]</span></div><div class="bar w60"></div>
+          <div class="bl"><span>[档口名 B]</span><span>[32%]</span></div><div class="bar w45"></div>
+          <div class="bl"><span>[档口名 C]</span><span>[18%]</span></div><div class="bar w30"></div>
+          <div class="bl"><span>[档口名 D]</span><span>[12%]</span></div><div class="bar w18"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">5</span><em>异常提醒（逐条带入口）</em></div>
+      <ul class="dots">
+        <li>[△ 跨日未完成 N 道] <span class="btn-ph ghost">[按钮:查看 →B-17]</span></li>
+        <li>[△ 沽清申请待确认 N 项] <span class="btn-ph ghost">[按钮:查看 →B-16]</span></li>
+        <li>[△ 打印队列积压 N] <span class="btn-ph ghost">[按钮:查看 →B-18]</span></li>
+        <li>[△ 归档未完成 / Outbox 死信 N] <span class="btn-ph ghost">[按钮:查看 →B-18]</span></li>
+      </ul>
+      <span class="ph">[无异常时: 全部正常 · 上次自检 hh:mm]</span>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>1 页头</td><td><code>[营业日]</code></td><td>当前营业日，只读文本，不可点选</td></tr>
+      <tr><td>1 页头</td><td><code>[时间范围]</code></td><td>今天 / 最近5日 / 最近7日 / 最近30日 / 最近3月 / 选择日期。<b>禁止出现「营业日 / 营业月」字样</b>（§13.6.8）</td></tr>
+      <tr><td>1 页头</td><td><code>[数据更新时间]</code></td><td>5 分钟 TTL，过期显示「数据可能已过期」</td></tr>
+      <tr><td>1 页头</td><td><code>[健康检查 N]</code></td><td>Error+Warn 合计条数，点击进 B-18</td></tr>
+      <tr><td>2 KPI</td><td><code>[待制作 N]</code></td><td>不含 <code>Closed</code>（跨日已清理不计入，§2.14.3）</td></tr>
+      <tr><td>2 KPI</td><td><code>[平均出品 N 分]</code></td><td>= 总出品时长（<b>起菜→制作完成</b>），不是「点菜→传菜」</td></tr>
+      <tr><td>2 KPI</td><td><code>[超时数 N / x.x%]</code></td><td>超时明细条数 / 占出品份数比</td></tr>
+      <tr><td>2 KPI</td><td><code>[退单数 N / x.x%]</code></td><td>POS 与 KDS 退菜合计</td></tr>
+      <tr><td>2 KPI</td><td><code>[报损数 N / x.x%]</code></td><td>§2.17.3 报损单列，不与退菜合并</td></tr>
+      <tr><td>2 KPI</td><td><code>[环比 ↑/↓ N]</code></td><td>分母取 <code>CompareDivisorMode</code>（前 7 个营业日同餐别日均）</td></tr>
+      <tr><td>3 趋势</td><td><code>[7 点折线] [图例]</code></td><td>份数 + 平均出品时长双轴；点选不联动筛选（V1 只跳 B-04）</td></tr>
+      <tr><td>4 负荷</td><td><code>[档口名] [占比]</code></td><td>按档口今日明细条数占比，横条按比例</td></tr>
+      <tr><td>5 异常</td><td><code>[类型] [N] [入口]</code></td><td>跨日未完成 / 沽清待确认 / 打印积压 / 归档失败 / Outbox 死信</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[下拉:时间范围]</code> 切换后整页重算，KPI 卡环比基准随之变</li>
+    <li><code>[按钮:健康检查 N]</code> → 跳 B-18 健康检查页，定位到对应分组</li>
+    <li><code>[按钮:查看]</code> 每条异常各有去路：跨日→B-17、沽清→B-16、打印/归档/死信→B-18</li>
+    <li>点 KPI 卡 → 跳对应报表：待制作/平均出品→B-04，超时/退单/报损→B-06 对应明细页签</li>
+    <li>点趋势图 → B-04 日报；点档口横条 → B-06 档口明细（带该档口筛选）</li>
+    <li>无自动刷新；右上时间戳为唯一新鲜度提示，手动刷新 = 重新进入本页</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>图表形态已定：<b>KPI 卡 + 折线 + 横条</b>，管理端视觉语言由本页统一（其余报表页不得另画一套）</li>
+    <li>V1 不做图表联动筛选（PRD 确认清单第 7 条：静态图 + 点击跳明细）</li>
+    <li>报损口径 = 报损单（§2.17.3），B-04 另给「退菜 + 报损」合并损耗总览，两页口径必须一致</li>
+  </ul>
+  <div class="foot">B-03 · 线框图 v1 · 依据 docs/Prd/KDS-UI清单与原型说明.md §4.2</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- B-04 报表 · 日报 -->
+<!-- ===================================================================== -->
+<article class="page" id="b04">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">B-04</span>
+    <h2>报表 · 日报</h2>
+    <span class="pg-meta">管理端 · 报表分组 · 依据 PRD §4.3 / §13.6.8</span>
+  </header>
+  <p class="aim">一句话：<b>一个营业日的全量经营快照</b>——核心指标、损耗、三张榜、按品项/档口/时段的汇总表，可导出 CSV。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="wf">
+    <div class="cap">1440 × 900 · B-04</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头 · 单日 + 餐别 + 导出</em></div>
+      <div class="row between">
+        <div class="row">
+          <span class="ph">报表 · 日报</span>
+          <span class="btn-ph ghost">[按钮:昨天]</span><span class="btn-ph ghost">[按钮:今天]</span>
+          <span class="btn-ph ghost">[按钮:选择日期]</span>
+          <span class="ph">餐别</span><span class="btn-ph ghost">[下拉:全部 / 午餐 / 晚餐 / 夜宵]</span>
+        </div>
+        <div class="row"><span class="btn-ph">[按钮:导出CSV]</span><span class="btn-ph">[按钮:打印]</span></div>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">2</span><em>核心指标带</em></div>
+      <div class="row" style="gap:14px">
+        <span class="ph">订单 <b>[412]</b></span><span class="ph">明细 <b>[2,146]</b></span>
+        <span class="ph">出品 <b>[2,038 份]</b></span><span class="ph">退单 <b>[8]</b></span><span class="ph">报损 <b>[2]</b></span>
+      </div>
+      <div class="row" style="gap:14px;border-top:1px dashed var(--line);padding-top:6px">
+        <span class="ph">平均出品 <b>[18 分]</b></span><span class="ph">P50 <b>[15]</b></span><span class="ph">P90 <b>[26]</b></span>
+        <span class="ph">超时率 <b>[3.2%]</b></span><span class="ph">越级完成 <b>[1.1%]</b></span>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">3</span><em>损耗总览（退菜 + 报损，分开列但给合计）</em></div>
+      <div class="row" style="gap:18px">
+        <span class="ph">退菜 [8 份] / [¥256]</span><span class="ph">报损 [2 份] / [¥88]</span>
+        <span class="ph">合计 [10 份] / [¥344]</span><span class="ph">损耗率 [x.x%]</span>
+      </div>
+    </div>
+
+    <div class="g3">
+      <div class="r">
+        <div class="lb"><span class="n">4</span><em>热销 TOP10（含饮品/酒水/套餐子项）</em></div>
+        <ul class="dots">
+          <li>[排名] [品名] [份数] [占比]</li><li>[排名] [品名] [份数] [占比]</li>
+          <li>[排名] [品名] [份数] [占比]</li><li>[… 至 10]</li>
+        </ul>
+      </div>
+      <div class="r">
+        <div class="lb"><span class="n">5</span><em>易退单菜品</em></div>
+        <ul class="dots"><li>[品名] [退菜份数] [占该品项比]</li><li>[品名] [份数] [占比]</li><li>[…]</li></ul>
+      </div>
+      <div class="r">
+        <div class="lb"><span class="n">6</span><em>易报损菜品</em></div>
+        <ul class="dots"><li>[品名] [报损份数] [占该品项比]</li><li>[品名] [份数] [占比]</li><li>[…]</li></ul>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">7</span><em>汇总表 · 三个维度共用一块区域</em></div>
+      <div class="row"><span class="btn-ph pri">[页签:按品项]</span><span class="btn-ph ghost">[页签:按档口]</span><span class="btn-ph ghost">[页签:按时段]</span>
+        <span class="ph" style="margin-inline-start:auto">[排序: 份数 ↓] <span class="btn-ph ghost">[按钮:切换排序]</span></span></div>
+      <table class="wt">
+        <thead><tr><th>[维度名列]</th><th>[分类/角色]</th><th>份数</th><th>金额</th><th>占比</th><th>退菜份数</th><th>报损份数</th><th>平均制作时长</th><th>超时率</th></tr></thead>
+        <tbody>
+          <tr><td>[值]</td><td>[值]</td><td>[N]</td><td>[¥]</td><td>[x.x%]</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td></tr>
+          <tr><td>[值]</td><td>[值]</td><td>[N]</td><td>[¥]</td><td>[x.x%]</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td></tr>
+          <tr class="sum"><td>合计</td><td>—</td><td>[N]</td><td>[¥]</td><td>100%</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="g2">
+      <div class="r"><div class="lb"><span class="n">8</span><em>时段分布（柱状）</em></div>
+        <div class="chart">[柱状图占位 · X=小时/餐段 · Y=份数]</div></div>
+      <div class="r"><div class="lb"><span class="n">9</span><em>餐段对比（本期 vs 上周同期）</em></div>
+        <div class="chart">[分组柱状占位 · 午餐 / 晚餐 / 夜宵 × 本周 / 上周]</div></div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">10</span><em>日终未完成（§2.14.4 要求日报末尾必须有）</em></div>
+      <div class="row"><span class="ph">日终未完成 [N 道]</span><span class="ph">已清理 [M 道]</span>
+        <span class="btn-ph ghost">[按钮:查看跨日清单 →B-17]</span></div>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>1 页头</td><td><code>[营业日] [餐别]</code></td><td>单日；餐别下拉 = 全部 + 门店餐段（<code>MealPeriods</code>）</td></tr>
+      <tr><td>2 指标</td><td><code>[订单] [明细] [出品份数]</code></td><td>订单=当日营业日订单数；明细=明细行数；出品=已划份数</td></tr>
+      <tr><td>2 指标</td><td><code>[退单] [报损]</code></td><td>两列分开，不与损耗总览混算</td></tr>
+      <tr><td>2 指标</td><td><code>[平均出品] [P50] [P90]</code></td><td>平均=总出品时长/出品份数；P50/P90 为分位</td></tr>
+      <tr><td>2 指标</td><td><code>[超时率] [越级完成率]</code></td><td>越级完成 = 跳过工序直接完成的占比</td></tr>
+      <tr><td>3 损耗</td><td><code>[退菜份数/金额] [报损份数/金额] [合计] [损耗率]</code></td><td>§2.17.3：分开列 + 合并总览</td></tr>
+      <tr><td>4 榜</td><td><code>[排名] [品名] [份数] [占比]</code></td><td><b>按份数不按次数</b>；含饮品/酒水/套餐子项；占比分母 = 全店该品类合计，非 TOP10 之和</td></tr>
+      <tr><td>5/6 榜</td><td><code>[品名] [份数] [占该品项销量比]</code></td><td>易退单 / 易报损各一列，用于找问题菜</td></tr>
+      <tr><td>7 按品项</td><td><code>[品项] [品类] [份数] [金额] [占比] [退菜] [报损] [平均时长] [超时率]</code></td><td>行 = 品项；合计行 = 全量 SUM</td></tr>
+      <tr><td>7 按档口</td><td><code>[档口] [角色] [明细数] [出品份数] [平均制作时长] [超时数] [超时率]</code></td><td>行 = 档口；用于看哪个档口拖后腿</td></tr>
+      <tr><td>7 按时段</td><td><code>[时段/餐段] [订单数] [份数] [平均出品] [超时率]</code></td><td>行 = 小时段或餐段（餐别筛选为「全部」时按小时段）</td></tr>
+      <tr><td>8/9 图</td><td><code>[时段柱] [餐段对比柱]</code></td><td>静态图 + 点击跳 B-06，不做联动筛选</td></tr>
+      <tr><td>10 日终</td><td><code>[日终未完成 N] [已清理 M]</code></td><td>即 <code>CrossDayOpenCount</code> / <code>CrossDayClosedCount</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[按钮:昨天] [按钮:今天] [按钮:选择日期]</code> —— 三个快捷 + 日期弹层，切换即重算（不保留上次餐别）</li>
+    <li><code>[下拉:餐别]</code> 与时间段联动：选具体餐别时图表 X 轴退回该餐段内小时</li>
+    <li><code>[按钮:导出CSV]</code> —— <b>全量导出，不受分页/展示条数限制</b>；文件名含营业日与餐别</li>
+    <li><code>[页签:按品项/按档口/按时段]</code> —— 同一块区域切三张表，表头随维度变，合计行恒为全量</li>
+    <li>点榜单行 / 汇总表行 → B-06 明细页并带入筛选（品项或档口 + 日期）</li>
+    <li>点时段柱 → B-06 超时明细或按时段汇总，二选一由点击目标决定（V1 只做跳转）</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>平均出品口径必须写死在页内提示：<b>总出品时长（起菜→制作完成）</b>，避免被读成「点菜→传菜」</li>
+    <li>损耗区不得只写「退菜」——退菜与报损是两个来源，合并数只作总览</li>
+    <li>本页与 B-05 共用同一套区块，B-05 只换时间控件 + 加「按日汇总」表</li>
+  </ul>
+  <div class="foot">B-04 · 线框图 v1 · 依据 §4.3；汇总表三维度为本卡新增要求（PRD 原文只列 TOP 榜与时段图）</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- B-05 报表 · 区间 -->
+<!-- ===================================================================== -->
+<article class="page" id="b05">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">B-05</span>
+    <h2>报表 · 区间</h2>
+    <span class="pg-meta">管理端 · 报表分组 · 依据 PRD §13.6.8（同 B-04，换时间控件）</span>
+  </header>
+  <p class="aim">一句话：<b>把日报换成一段日期</b>——同样 10 个区块，多一张「按日汇总」和逐日趋势，跨 90 天自动提示归档。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="wf">
+    <div class="cap">1440 × 900 · B-05（与 B-04 的差异用 ★ 标出）</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头 · 起止日期 + 快捷区间 ★</em></div>
+      <div class="row between">
+        <div class="row">
+          <span class="ph">报表 · 区间</span>
+          <span class="ph">起 [2026-10-01]</span><span class="ph">止 [2026-10-21]</span>
+          <span class="btn-ph ghost">[按钮:近7日]</span><span class="btn-ph ghost">[按钮:近30日]</span><span class="btn-ph ghost">[按钮:本月]</span>
+        </div>
+        <div class="row">
+          <span class="ph">餐别</span><span class="btn-ph ghost">[下拉:全部]</span>
+          <span class="btn-ph ghost">[下拉:对比: 上一区间 / 上周同期 / 不对比]</span>
+          <span class="btn-ph">[按钮:导出CSV]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">2</span><em>覆盖提示条 ★（仅命中条件时出现）</em></div>
+      <span class="ph">[区间 X 天 · 其中 N 天取自历史归档卷 · 归档数据为日粒度，不含明细行]</span>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">3</span><em>核心指标带（区间合计 + 环比率）</em></div>
+      <div class="row" style="gap:14px">
+        <span class="ph">订单 <b>[N]</b></span><span class="ph">明细 <b>[N]</b></span><span class="ph">出品 <b>[N 份]</b></span>
+        <span class="ph">退单 <b>[N]</b></span><span class="ph">报损 <b>[N]</b></span><span class="ph">平均出品 <b>[N 分]</b></span>
+        <span class="ph">超时率 <b>[x.x%]</b></span><span class="ph">日均营业额 <b>[¥]</b></span>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">4</span><em>损耗总览（区间合计）</em></div>
+      <div class="row" style="gap:18px"><span class="ph">退菜 [N 份/¥]</span><span class="ph">报损 [N 份/¥]</span><span class="ph">合计 [N 份/¥]</span></div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">5 ★</span><em>逐日趋势（区间 N 天）</em></div>
+      <div class="chart">[折线/柱状占位 · X=营业日 · Y=份数 / 营业额 · 对比线 = 上一区间]</div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">6</span><em>汇总表（按品项 / 按档口 / 按时段，同 B-04）</em></div>
+      <div class="row"><span class="btn-ph pri">[页签:按品项]</span><span class="btn-ph ghost">[页签:按档口]</span><span class="btn-ph ghost">[页签:按时段]</span>
+        <span class="btn-ph ghost" style="margin-inline-start:auto">[下拉:排序]</span></div>
+      <table class="wt">
+        <thead><tr><th>[维度]</th><th>区间份数</th><th>区间金额</th><th>占比</th><th>日均份数</th><th>退菜</th><th>报损</th><th>平均制作时长</th><th>区间超时率</th><th>同比/环比</th></tr></thead>
+        <tbody>
+          <tr><td>[值]</td><td>[N]</td><td>[¥]</td><td>[x.x%]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td><td>[±x.x%]</td></tr>
+          <tr><td>[值]</td><td>[N]</td><td>[¥]</td><td>[x.x%]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td><td>[±x.x%]</td></tr>
+          <tr class="sum"><td>合计</td><td>[N]</td><td>[¥]</td><td>100%</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td><td>—</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">7 ★</span><em>按日汇总表（日报没有的那张）</em></div>
+      <table class="wt">
+        <thead><tr><th>营业日</th><th>订单</th><th>份数</th><th>出品</th><th>退单</th><th>报损</th><th>平均出品</th><th>超时率</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>[日期]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td><td class="l">[按钮:看该日日报 →B-04]</td></tr>
+          <tr><td>[日期]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N 分]</td><td>[x.x%]</td><td class="l">[按钮:看该日日报 →B-04]</td></tr>
+          <tr><td>[… 区间内每日]</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="g2">
+      <div class="r"><div class="lb"><span class="n">8</span><em>时段分布（区间合计）</em></div><div class="chart">[柱状图占位]</div></div>
+      <div class="r"><div class="lb"><span class="n">9</span><em>餐段对比（区间 vs 对比区间）</em></div><div class="chart">[分组柱状占位]</div></div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">10</span><em>日终未完成（区间合计）</em></div>
+      <div class="row"><span class="ph">区间内日终未完成 [N 道]</span><span class="ph">已清理 [M 道]</span><span class="btn-ph ghost">[按钮:查看跨日清单 →B-17]</span></div>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>1 页头</td><td><code>[起始日期] [结束日期]</code></td><td>必填；结束 ≥ 起始；默认近 30 日</td></tr>
+      <tr><td>1 页头</td><td><code>[快捷区间]</code></td><td>近7日 / 近30日 / 本月（按营业日切分，不是自然月）</td></tr>
+      <tr><td>1 页头</td><td><code>[对比区间]</code></td><td>上一等长区间 / 上周同期 / 不对比；影响汇总表最后一列与图表对比线</td></tr>
+      <tr><td>2 提示</td><td><code>[区间天数] [归档天数]</code></td><td>区间跨 90 天自动切归档卷，提示「含历史归档数据」</td></tr>
+      <tr><td>3 指标</td><td><code>[区间合计] [日均]</code></td><td>日均 = 合计 ÷ 有营业的天数（不是日历天数）</td></tr>
+      <tr><td>5 趋势</td><td><code>[逐日点] [对比线]</code></td><td>区间 &gt; 31 天时 X 轴按周聚合，避免点挤成线</td></tr>
+      <tr><td>6 汇总</td><td>同 B-04 + <code>[日均份数] [环比]</code></td><td>合计行 = 区间全量 SUM，不是当前页之和</td></tr>
+      <tr><td>7 按日</td><td><code>[营业日] [订单] [份数] [退单] [报损] [平均出品] [超时率] [操作]</code></td><td>每行可跳该日日报（B-04 带日期）</td></tr>
+      <tr><td>8/9 图</td><td><code>[时段柱] [餐段对比]</code></td><td>与 B-04 同组件，数据换成区间合计</td></tr>
+      <tr><td>10 日终</td><td><code>[日终未完成 N] [已清理 M]</code></td><td>区间内逐日累加</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[按钮:近7日/近30日/本月]</code> 直接填两个日期框，不弹层</li>
+    <li>起止日期非法（止 &lt; 起）→ 只标红输入框 + 禁用查询与导出，不弹框打断</li>
+    <li><code>[下拉:对比]</code> 切换只影响「对比」列与图表对比线，不重算主数据</li>
+    <li>按日汇总行末 <code>[按钮:看该日日报]</code> → B-04，日期带入</li>
+    <li><code>[按钮:导出CSV]</code> 全量；跨归档时导出含「数据来源=归档/在线」列</li>
+    <li>汇总表行点击 → B-06 明细，日期区间与维度筛选一并带入</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>本页与 B-04 <b>必须是同一套组件</b>，只换时间控件、加按日表——不要各画一套表格样式</li>
+    <li>「本月」按营业日边界算，与自然月不一致时页内要提示（如营业日 06:00 切分）</li>
+    <li>归档卷只有日粒度，跨归档时明细类数字（P50/P90）不可得 → 显示「—」并提示，不许填 0</li>
+  </ul>
+  <div class="foot">B-05 · 线框图 v1 · 依据 §13.6.8「同 B-04，换时间控件」</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- B-06 报表 · 明细（5 类） -->
+<!-- ===================================================================== -->
+<article class="page" id="b06">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">B-06</span>
+    <h2>报表 · 明细（5 类）</h2>
+    <span class="pg-meta">管理端 · 报表下钻（不出现在导航，只能从 B-03/B-04/B-05 进入） · 依据 PRD §4.4</span>
+  </header>
+  <p class="aim">一句话：<b>所有汇总数字都能下钻到行</b>——5 个页签共用一套筛选条、一套表格、一套导出；合计行是全量 SUM。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="wf">
+    <div class="cap">1440 × 900 · B-06（表格列随页签变化，其余区块固定）</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头 · 5 页签 + 区间 + 导出</em></div>
+      <div class="row" style="margin-bottom:6px"><span class="ph">明细报表</span>
+        <span class="ph">[进入来源: B-04 日报 2026-10-21 · 按品项 宫保鸡丁]</span></div>
+      <div class="row">
+        <span class="btn-ph pri">[页签:品项明细]</span><span class="btn-ph ghost">[页签:档口明细]</span>
+        <span class="btn-ph ghost">[页签:划单明细]</span><span class="btn-ph ghost">[页签:退菜明细]</span>
+        <span class="btn-ph ghost">[页签:超时明细]</span>
+        <span class="btn-ph" style="margin-inline-start:auto">[按钮:导出CSV]</span>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">2</span><em>筛选条（页签共用）</em></div>
+      <div class="row">
+        <span class="ph">[2026-10-01] ~ [2026-10-21]</span>
+        <span class="btn-ph ghost">[下拉:档口]</span>
+        <span class="btn-ph ghost">[下拉:品项/品类]</span>
+        <span class="btn-ph ghost">[下拉:操作人]</span>
+        <span class="ph">[输入:单号 / 台号 / 品名]</span>
+        <span class="btn-ph">[按钮:查询]</span><span class="btn-ph ghost">[按钮:重置]</span>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">3</span><em>明细表（示为「退菜明细」页签）</em></div>
+      <table class="wt">
+        <thead><tr><th>#</th><th>单号</th><th>台号</th><th>菜品</th><th>规格</th><th>数量</th><th>单价</th><th>小计</th><th>时长</th><th>原因</th><th>发起方</th><th>操作人</th><th>时间</th></tr></thead>
+        <tbody>
+          <tr><td>[1]</td><td>[单号]</td><td>[台号]</td><td>[品名]</td><td>[规格]</td><td>[N]</td><td>[¥]</td><td>[¥]</td><td>[N 分]</td><td>[原因码/文本]</td><td>[POS/KDS]</td><td>[姓名]</td><td>[hh:mm]</td></tr>
+          <tr><td>[2]</td><td>[单号]</td><td>[台号]</td><td>[品名]</td><td>[规格]</td><td>[N]</td><td>[¥]</td><td>[¥]</td><td>[—]</td><td>[原因]</td><td>[POS]</td><td>[姓名]</td><td>[hh:mm]</td></tr>
+          <tr><td>[…]</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+          <tr class="sum"><td colspan="5">合计（全量筛选 SUM，非当前页之和）</td><td>[N]</td><td>—</td><td>[¥]</td><td>[平均 N 分]</td><td colspan="4">[条数 N]</td></tr>
+        </tbody>
+      </table>
+      <div class="pager">
+        <span class="ph">[已筛 N 条 · 序号跨页连续（第 2 页从 51 起）]</span>
+        <span class="ph">‹ [1] [2] [3] … [12] ›  每页 <span class="btn-ph ghost">[50 ▾]</span></span>
+      </div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">4</span><em>归档提示条（跨 90 天时出现）</em></div>
+      <span class="ph">[本区间含历史归档数据：N 天可查明细，M 天仅日汇总 → 查看日汇总]</span>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">5</span><em>空态 / 异常态</em></div>
+      <span class="ph">[无匹配数据] <span class="btn-ph ghost">[按钮:清空筛选]</span> &nbsp;|&nbsp; [查询失败: 错误码 XXX] <span class="btn-ph ghost">[按钮:重试]</span></span>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单（5 个页签各自的列）</h3>
+  <table class="flist">
+    <thead><tr><th>页签</th><th>列（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>品项明细</td><td><code>[#] [单号] [台号] [品名] [规格] [数量] [单价] [小计] [档口] [制作时长] [状态] [退菜/报损标记]</code></td><td>一行 = 一个 POS <code>LineNo</code>（D13 不合并同品项多行）；金额按单价×数量</td></tr>
+      <tr><td>档口明细</td><td><code>[档口] [角色] [品项] [订单数] [明细数] [完成份数] [平均制作时长] [超时数] [超时率]</code></td><td>按「档口 × 品项」聚合，用于定位拖后腿的档口单品</td></tr>
+      <tr><td>划单明细</td><td><code>[时间] [单号] [台号] [品名] [数量] [工序] [操作人] [终端] [方式:单条/整桌/批量] [耗时] [是否撤销]</code></td><td>行级轨迹，含撤销记录（撤销不删行，追加一条撤销）</td></tr>
+      <tr><td>退菜明细</td><td><code>[时间] [单号] [台号] [菜品] [规格] [数量] [单价] [小计] [时长] [原因] [发起方 POS/KDS] [操作人] [是否部分退]</code></td><td>D14：仅 POS 发起退菜；部分完成由 POS 选择性接受</td></tr>
+      <tr><td>超时明细</td><td><code>[单号] [台号] [菜品] [档口] [应完成时间] [实际完成] [超出时长] [超时阈值] [工序] [处理:无/加急/已说明]</code></td><td>阈值取品项→品类→门店三级继承，列内要能看出取的哪一级</td></tr>
+      <tr><td>共用 — 筛选</td><td><code>[起止日期] [档口] [品项/品类] [操作人] [关键词]</code></td><td>切页签保留筛选，只换表头与数据源</td></tr>
+      <tr><td>共用 — 合计</td><td><code>[条数] [份数] [金额] [平均时长]</code></td><td><b>全量筛选 SUM</b>，不是当前页之和（§13.6.8 硬规则）</td></tr>
+      <tr><td>共用 — 分页</td><td><code>[序号] [页码] [每页 50]</code></td><td>序号跨页连续，第 2 页从 51 起</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[页签:5 类]</code> 切换只换表头/数据源，筛选条与日期区间保持不变</li>
+    <li><code>[按钮:查询]</code> 显式触发（不做输入即查）；<code>[按钮:重置]</code> 回到进入时的默认区间</li>
+    <li><code>[按钮:导出CSV]</code> 导出当前页签 + 当前筛选的<b>全量</b>，不受分页限制</li>
+    <li>点行 → 右侧抽屉「订单详情」：单号/台号/该单全部明细/轨迹时间线（只读，不在本页改数据）</li>
+    <li><code>[下拉:每页 50]</code> 可换 20/50/100；页码用首尾 + 省略号，不给「跳到第 N 页」输入框</li>
+    <li>跨 90 天：查询前先提示归档范围，用户确认后再查，避免以为丢数据</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li><b>合计行 = 全量 SUM</b>；实现若按当前页求和即为错（PRD 明确点出该错误）</li>
+    <li>退菜 / 超时两页签的数字必须与 B-03 KPI 卡、B-04 核心指标对得上（同一口径、同一数据源）</li>
+    <li>报损明细不在本卡 5 类内——报损原因/报损人两列暂随「品项明细」的标记列体现</li>
+  </ul>
+  <div class="warnbox">
+    <b>待 PM 裁决（口径冲突）</b>：PRD §4.4 的 5 个页签是 <code>退菜 / 催单 / 超时 / 报损 / 通用</code>，本卡要求的是
+    <code>品项 / 档口 / 划单 / 退菜 / 超时</code>。两者不是同一套划分（前者按事件类型，后者含两个汇总下钻维度）。
+    本线框按卡执行，并把「报损」暂挂在品项明细标记列；若最终按 PRD，则需补「催单」页签并去掉「品项/档口」两个下钻页签（或加成 B-04 汇总表的下钻而非独立页签）。
+  </div>
+  <div class="foot">B-06 · 线框图 v1 · 依据 §4.4 + 本卡「5 类」要求</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- B-16 沽清管理 -->
+<!-- ===================================================================== -->
+<article class="page" id="b16">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">B-16</span>
+    <h2>沽清管理</h2>
+    <span class="pg-meta">管理端 · 运营分组 · 依据 PRD §4.11 / §2.18 / §10.8.4</span>
+  </header>
+  <p class="aim">一句话：<b>哪些菜今天卖完了、为什么、什么时候恢复</b>——列表 + 沽清/恢复 + 全店或按档口批量，模式由 <code>SoldOutMode</code> 决定走 POS 审批还是直接生效。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="wf">
+    <div class="cap">1440 × 900 · B-16</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头 · 三个发起入口</em></div>
+      <div class="row between">
+        <div class="row"><span class="ph">沽清管理</span><span class="ph">营业日 [2026-10-21]</span></div>
+        <div class="row">
+          <span class="btn-ph ghost">[按钮:全店沽清]</span>
+          <span class="btn-ph ghost">[按钮:按档口批量沽清]</span>
+          <span class="btn-ph pri">[按钮:+ 申请沽清]</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">2</span><em>模式与规则条（只读，改去 B-23）</em></div>
+      <div class="mode">当前沽清模式 <b>SoldOutMode = [PosConfirm | KdsDirect | PosOnly]</b>
+        —— [PosConfirm: 提交后等 POS 确认 | KdsDirect: 提交即生效 | PosOnly: 本页不能发起，只能查]
+        &nbsp;<span class="btn-ph ghost">[按钮:去系统设置 →B-23]</span></div>
+      <span class="ph">[提示: 沽清不影响已点的单；UntilTime 类型跨营业日自动失效]</span>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">3</span><em>筛选条</em></div>
+      <div class="row">
+        <span class="ph">[营业日]</span>
+        <span class="btn-ph ghost">[下拉:状态 全部/申请中/已沽清/已恢复/被拒]</span>
+        <span class="btn-ph ghost">[下拉:档口]</span>
+        <span class="ph">[输入:品项关键词]</span>
+        <span class="btn-ph">[按钮:查询]</span><span class="btn-ph ghost">[按钮:重置]</span>
+        <span class="ph" style="margin-inline-start:auto">[图例（线框无彩色，用符号代替状态色）◍ 申请中 · ● 已沽清 · ○ 已恢复 · ⊘ 被拒]</span>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">4</span><em>沽清列表</em></div>
+      <table class="wt">
+        <thead><tr><th>☐</th><th>品项</th><th>类型</th><th>限量</th><th>已售</th><th>剩余</th><th>开始</th><th>预计恢复</th><th>原因</th><th>档口</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>☐</td><td>[品名]</td><td>[限量5份]</td><td>[5]</td><td>[5]</td><td>[0]</td><td>[hh:mm]</td><td>[卖完]</td><td>[原因]</td><td>[档口]</td><td>[● 已沽清]</td><td class="l">[按钮:恢复售卖]</td></tr>
+          <tr><td>☐</td><td>[品名]</td><td>[到点恢复]</td><td>—</td><td>—</td><td>—</td><td>[hh:mm]</td><td>[hh:mm]</td><td>[产能]</td><td>[档口]</td><td>[◍ 申请中]</td><td class="l">[按钮:撤销申请] [按钮:催 POS]</td></tr>
+          <tr><td>☐</td><td>[品名]</td><td>[手动]</td><td>—</td><td>—</td><td>—</td><td>[hh:mm]</td><td>—</td><td>[停售]</td><td>[档口]</td><td>[○ 已恢复]</td><td class="l">[按钮:再次沽清]</td></tr>
+          <tr><td>☐</td><td>[品名]</td><td>[限量N份]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[hh:mm]</td><td>—</td><td>[原因]</td><td>[档口]</td><td>[⊘ 被拒]</td><td class="l">[POS 已拒绝: 原因文本] [按钮:重试]</td></tr>
+        </tbody>
+      </table>
+      <div class="pager"><span class="ph">[批量条: 已选 N 项 · 生效范围 [全店 / 指定档口]] <span class="btn-ph">[按钮:批量恢复]</span> <span class="btn-ph">[按钮:批量沽清]</span></span>
+        <span class="ph">‹ 1 2 3 ›  每页 [50 ▾]</span></div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">5</span><em>抽屉 · 申请沽清 / 全店沽清 / 批量（三者共用一张表单）</em></div>
+      <div class="row"><span class="ph">品项</span><span class="btn-ph ghost">[按钮:选择品项… 已选 N 项]</span>
+        <span class="ph">类型 <span class="btn-ph ghost">[单选:限量 / 到点恢复 / 手动 / 跨日失效]</span></span></div>
+      <div class="row"><span class="ph">限量 [N 份]</span><span class="ph">预计恢复 [hh:mm]</span><span class="ph">原因 [输入/常用原因]</span></div>
+      <div class="row"><span class="ph">生效范围 <span class="btn-ph ghost">[单选:全店 / 指定档口]</span></span>
+        <span class="ph">[档口多选]</span></div>
+      <div class="row between"><span class="ph">[影响面: 本次将影响 N 个档口 / N 块屏]</span>
+        <span class="row"><span class="btn-ph ghost">[按钮:取消]</span><span class="btn-ph pri">[按钮:提交]</span></span></div>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>1 页头</td><td><code>[营业日]</code></td><td>沽清记录按营业日归属（跨日自动失效）</td></tr>
+      <tr><td>1 页头</td><td><code>[全店沽清] [按档口批量] [+申请沽清]</code></td><td>三个入口产物相同，只是预填的「生效范围」不同</td></tr>
+      <tr><td>2 模式</td><td><code>[SoldOutMode]</code></td><td>PosConfirm / KdsDirect / PosOnly；PosOnly 时隐藏发起按钮并说明原因（错误码 <code>SOLD_OUT_POS_ONLY</code>）</td></tr>
+      <tr><td>4 列表</td><td><code>[品项] [类型]</code></td><td>类型：限量N份 / 到点恢复 / 手动 / 跨日失效（<code>UntilTime</code> 标注「跨营业日自动失效」）</td></tr>
+      <tr><td>4 列表</td><td><code>[限量] [已售] [剩余]</code></td><td>仅限量类型有值；其余显示「—」不许填 0</td></tr>
+      <tr><td>4 列表</td><td><code>[开始] [预计恢复] [原因]</code></td><td>时间用秒级 ISO 展示为 hh:mm；原因是自由文本 + 常用原因快捷</td></tr>
+      <tr><td>4 列表</td><td><code>[档口] [状态]</code></td><td>状态四态：申请中 / 已沽清 / 已恢复 / 被拒；被拒行显示 POS 回复原因，<b>不静默消失</b></td></tr>
+      <tr><td>4 列表</td><td><code>[操作]</code></td><td>恢复售卖 / 撤销申请 / 再次沽清 / 重试 —— 按状态二选一，不并列全给</td></tr>
+      <tr><td>5 抽屉</td><td><code>[品项] [类型] [限量] [预计恢复] [原因] [生效范围] [档口多选] [影响面]</code></td><td>限量 1~9999；到点恢复必填时间且须晚于当前；原因为空时必填</td></tr>
+      <tr><td>批量条</td><td><code>[已选 N] [批量沽清] [批量恢复]</code></td><td>未勾选时按钮置灰，不弹提示</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[按钮:+ 申请沽清]</code> → 抽屉，类型默认「手动」，生效范围默认「全店」</li>
+    <li><code>[按钮:全店沽清]</code> → 同一抽屉，品项预填「全部在售」并<b>二次确认</b>（影响全店，不可逆要提示）</li>
+    <li><code>[按钮:按档口批量沽清]</code> → 抽屉，范围预填档口多选，品项按档口过滤</li>
+    <li>行内 <code>[按钮:恢复售卖]</code> → 直接调 Release，成功后行状态变「已恢复」并追加结束时间，不整页刷新</li>
+    <li><code>[按钮:撤销申请]</code> 只对「申请中」可用；「被拒」行给 <code>[按钮:重试]</code>，重试需重新填原因</li>
+    <li>每行首列勾选 → 底部批量条出现；全店沽清与批量恢复都要二次确认</li>
+    <li>PosConfirm 模式下提交后行变「申请中」，页面顶部显示「等待 POS 确认 N 项」，POS 拒绝也要落一行</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>页内必须写死这句：<b>「沽清不影响已点的单」</b>（§2.18.9），否则店长会以为能拦掉已下单的菜</li>
+    <li>限量沽清的「已售」来自 POS 回传，KDS 不自算；两端口径不一致时以 POS 为准并在行上标注「POS 口径」</li>
+    <li>被拒记录不删除、不过滤掉，页面要能按「被拒」筛出来复盘</li>
+  </ul>
+  <div class="foot">B-16 · 线框图 v1 · 依据 §4.11 / §2.18 / §10.8.4</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- B-17 跨日未完成清单 -->
+<!-- ===================================================================== -->
+<article class="page" id="b17">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">B-17</span>
+    <h2>跨日未完成清单</h2>
+    <span class="pg-meta">管理端 · 运营分组 · 依据 PRD §2.14（2.14.1–2.14.6）</span>
+  </header>
+  <p class="aim">一句话：<b>上个营业日没收尾的菜</b>——按挂起天数排序，逐条或批量「清理 / 恢复」；模式为 <code>AutoClose</code> 时本页只读。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="wf">
+    <div class="cap">1440 × 900 · B-17</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头</em></div>
+      <div class="row between">
+        <div class="row"><span class="ph">跨日未完成清单</span><span class="ph">当前营业日 [2026-10-21]</span></div>
+        <div class="row"><span class="btn-ph ghost">[按钮:导出CSV]</span><span class="btn-ph ghost">[按钮:刷新]</span></div>
+      </div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">2</span><em>策略条（只读，改去 B-23 系统设置）</em></div>
+      <div class="mode">处理策略 <b>CrossDayHandleMode = [MarkOnly | AutoClose | Prompt]</b> · 自动关闭天数 <b>[CrossDayAutoCloseDays]</b>
+        &nbsp;<span class="btn-ph ghost">[按钮:去系统设置 →B-23]</span></div>
+      <div class="row"><span class="ph">未完成 [N 道]</span><span class="ph">已清理 [M 道]</span><span class="ph">最长挂起 [X 天]</span>
+        <span class="ph">[AutoClose 模式提示: 已按策略自动清理，本页为只读视图]</span></div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">3</span><em>页签 + 筛选</em></div>
+      <div class="row"><span class="btn-ph pri">[页签:未完成]</span><span class="btn-ph ghost">[页签:已清理]</span>
+        <span class="btn-ph ghost">[下拉:挂起天数 全部/1天/2天/3天以上]</span>
+        <span class="btn-ph ghost">[下拉:档口]</span>
+        <span class="ph">[输入:单号/台号/品名]</span>
+        <span class="btn-ph">[按钮:查询]</span></div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">4</span><em>清单表（按跨日天数倒序）</em></div>
+      <table class="wt">
+        <thead><tr><th>☐</th><th>单号</th><th>台号</th><th>品名</th><th>规格</th><th>数量</th><th>营业日</th><th>跨日天数</th><th>当时工序</th><th>等待时长</th><th>档口</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>☐</td><td>[单号]</td><td>[台号]</td><td>[品名]</td><td>[规格]</td><td>[N]</td><td>[昨日]</td><td>[跨日 1 天]</td><td>[待制作]</td><td>[18h 32m]</td><td>[档口]</td><td class="l">[按钮:清理] [按钮:继续做]</td></tr>
+          <tr><td>☐</td><td>[单号]</td><td>[台号]</td><td>[品名]</td><td>[规格]</td><td>[N]</td><td>[N 日前]</td><td>[跨日 3 天]</td><td>[待切配]</td><td>[72h 10m]</td><td>[档口]</td><td class="l">[按钮:清理] [按钮:继续做]</td></tr>
+          <tr><td>☐</td><td>[…]</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        </tbody>
+      </table>
+      <div class="pager">
+        <span class="ph">[已选 N 条] <span class="btn-ph">[按钮:批量清理]</span> <span class="btn-ph">[按钮:批量恢复]</span></span>
+        <span class="ph">‹ 1 2 › 每页 [50 ▾]</span>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">5</span><em>「已清理」页签的额外列</em></div>
+      <table class="wt">
+        <thead><tr><th>单号</th><th>台号</th><th>品名</th><th>数量</th><th>营业日</th><th>跨日天数</th><th>清理时间</th><th>清理方式</th><th>清理人</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>[单号]</td><td>[台号]</td><td>[品名]</td><td>[N]</td><td>[日期]</td><td>[N 天]</td><td>[hh:mm]</td><td>[自动/店长手动]</td><td>[姓名]</td><td class="l">[按钮:恢复]</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">6</span><em>清理确认弹窗</em></div>
+      <div class="row"><span class="ph">确认清理 [N] 道菜？</span></div>
+      <ul class="dots">
+        <li>[清理后不再出现在任何屏幕的待制作列表]</li>
+        <li>[将向 POS 发送 Item.Cancelled（Reason = 跨日未完成自动清理），POS 侧按退菜处理]</li>
+        <li>[可恢复：清理后在「已清理」页签可一键恢复，不做物理删除]</li>
+      </ul>
+      <div class="row" style="justify-content:flex-end"><span class="btn-ph ghost">[按钮:取消]</span><span class="btn-ph pri">[按钮:确认清理]</span></div>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>2 策略条</td><td><code>[CrossDayHandleMode] [CrossDayAutoCloseDays]</code></td><td>MarkOnly 只标记 / AutoClose 自动关 / Prompt 进待办由人决定；<b>本页只读，改配置去 B-23</b></td></tr>
+      <tr><td>2 汇总</td><td><code>[未完成 N] [已清理 M] [最长挂起 X 天]</code></td><td>对应 <code>CrossDayOpenCount</code> / <code>CrossDayClosedCount</code></td></tr>
+      <tr><td>4 列表</td><td><code>[单号] [台号] [品名] [规格] [数量]</code></td><td>一行 = 一个明细行；不按单聚合（要能逐菜清理）</td></tr>
+      <tr><td>4 列表</td><td><code>[营业日] [跨日天数] [当时工序] [等待时长] [档口]</code></td><td>跨日天数 = 当前营业日 − 该行营业日，显示「跨日 N 天」；等待时长按墙钟继续累计</td></tr>
+      <tr><td>4 操作</td><td><code>[清理] [继续做]</code></td><td>「继续做」= 保留标记不动（MarkOnly 下等同不做处理），不是恢复</td></tr>
+      <tr><td>5 已清理</td><td><code>[清理时间] [清理方式] [清理人] [恢复]</code></td><td>清理方式 <code>CrossDayAutoClose</code> / 店长手动；恢复后回原阶段、<code>StageStatus=Waiting</code>、<code>IsCrossDay=0</code></td></tr>
+      <tr><td>6 弹窗</td><td><code>[待清理条数] [POS 通知说明] [可恢复说明]</code></td><td>清理 = 发 <code>Item.Cancelled</code>，不新增事件类型</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li>默认按<b>跨日天数倒序</b>（挂最久的在前），其次按等待时长</li>
+    <li><code>[按钮:清理]</code> 单条 → 确认弹窗；<code>[按钮:批量清理]</code> 勾选后 → 同一弹窗，条数为已选数</li>
+    <li><code>[按钮:恢复]</code>（已清理页签）→ 无二次确认，恢复后行回到「未完成」页签顶部</li>
+    <li>AutoClose 模式下：未完成页签的清理按钮<b>置灰</b>，顶部提示「已按策略自动清理」；「已清理」页签仍可恢复</li>
+    <li>清理 / 恢复成功后局部更新行 + 顶部三个汇总数，不整页刷新</li>
+    <li>勾选全选只作用于<b>当前页</b>，跨页勾选不做（避免误清一整批）</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>默认 <code>MarkOnly</code>：<b>本页不做任何自动动作</b>，只是让店长看见并可手工处理</li>
+    <li>清理<b>不等于删除</b>：字段 <code>ClosedAt</code> + <code>ClosedReason</code> 必须落库，且允许恢复（§2.14.3）</li>
+    <li>跨日菜<b>计入</b>待制作数、按最严重级别显示超时；已清理的不计入（B-03 KPI 卡与此对齐）</li>
+    <li>营业日切换时本页应有一次性入口（B-03 异常提醒里的「跨日未完成 N 道」）</li>
+  </ul>
+  <div class="foot">B-17 · 线框图 v1 · 依据 §2.14.1–2.14.6</div>
+</div>
+</article>
+
+<!-- ===================================================================== -->
+<!-- B-15 在线会话 -->
+<!-- ===================================================================== -->
+<article class="page" id="b15">
+<div class="wrap">
+  <header class="pg-head">
+    <span class="pg-code">B-15</span>
+    <h2>在线会话</h2>
+    <span class="pg-meta">管理端 · 设置分组 · 依据 PRD §13.11.4 / §10.8.1</span>
+  </header>
+  <p class="aim">一句话：<b>谁在线、在哪台设备、什么时候过期</b>——列表为主，唯一动作是「强制下线」（仅 Owner，Manager 只读）。</p>
+
+  <h3 class="sec">① 布局（1440×900）</h3>
+  <div class="wf">
+    <div class="cap">1440 × 900 · B-15</div>
+
+    <div class="r dark">
+      <div class="lb"><span class="n">1</span><em>页头 + 汇总</em></div>
+      <div class="row between">
+        <div class="row"><span class="ph">在线会话</span>
+          <span class="ph">屏会话 [N]</span><span class="ph">管理会话 [N]</span><span class="ph">24h 内到期 [N]</span></div>
+        <div class="row"><span class="ph">角色提示: 当前登录 [Owner / Manager]</span><span class="btn-ph">[按钮:刷新]</span></div>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">2</span><em>筛选条</em></div>
+      <div class="row">
+        <span class="btn-ph ghost">[下拉:会话类型 全部/屏会话/管理会话]</span>
+        <span class="btn-ph ghost">[下拉:角色 全部/Owner/Manager/Viewer/Operator]</span>
+        <span class="ph">[输入:终端编码 / 账号]</span>
+        <span class="btn-ph">[按钮:查询]</span><span class="btn-ph ghost">[按钮:重置]</span>
+      </div>
+    </div>
+
+    <div class="r">
+      <div class="lb"><span class="n">3</span><em>会话列表（默认按最后活动倒序）</em></div>
+      <table class="wt">
+        <thead><tr><th>终端编码</th><th>终端名称</th><th>登录账号</th><th>角色</th><th>会话类型</th><th>最后活动</th><th>到期</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr><td>[TERM-001]</td><td>[切配屏1]</td><td>[张师傅 (zhang01)]</td><td>[Operator]</td><td>[屏会话]</td><td>[hh:mm:ss]</td><td>[日期]</td><td class="l">[按钮:强制下线]</td></tr>
+          <tr><td>[— 本机]</td><td>[— 管理端]</td><td>[李店长 (admin)]</td><td>[Owner]</td><td>[管理会话]</td><td>[hh:mm:ss]</td><td>[日期]</td><td class="l">[按钮:强制下线 · 置灰=自己]</td></tr>
+          <tr><td>[TERM-009]</td><td>[大厅综合屏]</td><td>[王传菜 (wang02)]</td><td>[Operator]</td><td>[屏会话]</td><td>[hh:mm:ss]</td><td>[日期]</td><td class="l">[按钮:强制下线]</td></tr>
+        </tbody>
+      </table>
+      <div class="pager"><span class="ph">[共 N 条 · 屏会话含离线未过期会话，最后活动 &gt; 5 分钟标灰「可能离线」]</span>
+        <span class="ph">‹ 1 2 › 每页 [50 ▾]</span></div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">4</span><em>强制下线确认弹窗</em></div>
+      <span class="ph">确认强制下线 [终端名称 / 账号] ？该屏将立即回到登录页，需重新登录才能继续划单。</span>
+      <div class="row" style="justify-content:flex-end"><span class="btn-ph ghost">[按钮:取消]</span><span class="btn-ph pri">[按钮:确认下线]</span></div>
+    </div>
+
+    <div class="r solid">
+      <div class="lb"><span class="n">5</span><em>说明区（不是按钮，是规则文字）</em></div>
+      <ul class="dots">
+        <li>[强制下线 = 撤销该会话（RevokedAt），设备令牌随即失效]</li>
+        <li>[停用账号 / 改密码 / 改角色 / 重置终端 DeviceKey → 相关会话立即全部失效，无需在本页逐一踢]</li>
+        <li>[Manager 只能看，不能执行强制下线]</li>
+        <li>[屏会话默认长期有效（可配 30 天 / 0=永久），到期前自动轮转新令牌]</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 class="sec">② 字段清单</h3>
+  <table class="flist">
+    <thead><tr><th>分区</th><th>字段（占位）</th><th>说明 / 口径</th></tr></thead>
+    <tbody>
+      <tr><td>1 汇总</td><td><code>[屏会话 N] [管理会话 N] [24h 内到期 N]</code></td><td>当前在线口径 = 未撤销且未过期</td></tr>
+      <tr><td>3 列表</td><td><code>[TerminalCode] [TerminalName]</code></td><td>管理会话无终端，显示「— 本机」</td></tr>
+      <tr><td>3 列表</td><td><code>[DisplayName (UserName)]</code></td><td>账号与显示名同格，便于对人对号</td></tr>
+      <tr><td>3 列表</td><td><code>[角色]</code></td><td>Owner / Manager / Viewer / Operator</td></tr>
+      <tr><td>3 列表</td><td><code>[会话类型]</code></td><td>屏会话 / 管理会话</td></tr>
+      <tr><td>3 列表</td><td><code>[LastSeenAt] [ExpiresAt]</code></td><td>最后活动 &gt; 5 分钟标「可能离线」（灰字，非彩色）</td></tr>
+      <tr><td>3 操作</td><td><code>[强制下线]</code></td><td>仅 Owner 可点；自己的会话置灰；Manager 整列只读</td></tr>
+      <tr><td>4 弹窗</td><td><code>[终端名称 / 账号] [后果说明]</code></td><td>必须写「该屏将立即回登录页」，避免被当成通知</td></tr>
+    </tbody>
+  </table>
+
+  <h3 class="sec">③ 交互标注</h3>
+  <ul class="ix">
+    <li><code>[按钮:强制下线]</code> → 二次确认 → 成功后行消失（或标「已下线」），顶部屏会话数 −1，<b>不整页刷新</b></li>
+    <li>当前自己的会话：按钮置灰 + tooltip「不能下线自己当前会话，请用退出登录」</li>
+    <li>Manager 登录时：操作列整列置灰，页头提示「只读：强制下线需 Owner 权限」</li>
+    <li>不提供「下线全部会话」批量按钮（一次踢掉全店屏幕会直接停业，V1 不给）</li>
+    <li><code>[按钮:刷新]</code> 手动拉一次；本页不做自动轮询，避免频繁请求</li>
+    <li>行点击 → 右侧抽屉：该会话的设备信息（DeviceKey 指纹、创建时间、IP/主机名占位）、登录日志最近 5 条</li>
+  </ul>
+
+  <h3 class="sec">④ 口径 / 待定</h3>
+  <ul class="note">
+    <li>本页是<b>运维兜底</b>，不是权限管理主入口：账号停用、改密、改角色在 B-14 做，且会连带失效会话</li>
+    <li>「已下线」的记录不留在本页（本页只列在线），历史查询走登录日志（B-14 的 <code>LoginLogs</code>）</li>
+    <li>屏会话可能显示「在线」但机器实际关机（无心跳）——用「最后活动」+ 可能离线标记表达，不给硬判定</li>
+  </ul>
+  <div class="foot">B-15 · 线框图 v1 · 依据 §13.11.4 与 §10.8.1</div>
+</div>
+</article>
+
+<script>
+/* 7 页单页切换：hash 深链 + 点击锚点；无 JS 时 noscript 展平所有页 */
+(function(){
+  var pages = Array.prototype.slice.call(document.querySelectorAll('.page'));
+  var tabs  = Array.prototype.slice.call(document.querySelectorAll('#tabs a'));
+  function show(id){
+    var target = document.getElementById(id) || pages[0];
+    pages.forEach(function(p){ p.classList.toggle('on', p === target); });
+    tabs.forEach(function(a){ a.classList.toggle('on', a.getAttribute('href') === '#' + target.id); });
+    window.scrollTo(0,0);
+  }
+  function byHash(){ show((location.hash || '#b03').slice(1)); }
+  window.addEventListener('hashchange', byHash);
+  byHash();
+})();
+</script>
+</body>
+</html>
