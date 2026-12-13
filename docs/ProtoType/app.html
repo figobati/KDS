@@ -8,6 +8,21 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
 <script src="js/i18n.js"></script>
+<script>
+/* v7.11 · 本页新增词条：不进 js/i18n.js（本卡红线只允许改 app.html / admin.html / css）。
+   中文原文仍是 key；DOM 翻译层整段精确匹配，此块在首次 render 之前就把词条补进 KDS_I18N。 */
+Object.assign(KDS_I18N,{
+ "通知提醒":{"yue":"通知提醒","en":"Alerts","de":"Hinweise","ru":"Оповещения","ar":"التنبيهات"},
+ "新单提示音":{"yue":"新單提示音","en":"New-order sound","de":"Ton neue Bestellung","ru":"Звук нового заказа","ar":"صوت طلب جديد"},
+ "起菜提示音":{"yue":"起菜提示音","en":"Start-course sound","de":"Ton Gangstart","ru":"Звук подачи","ar":"صوت بدء التقديم"},
+ "催菜提示音":{"yue":"催菜提示音","en":"Rush sound","de":"Ton «Eilig»","ru":"Звук «Срочно»","ar":"صوت «عاجل»"},
+ "划单成功提示音":{"yue":"劃單成功提示音","en":"Bump-success sound","de":"Ton «Abhaken erledigt»","ru":"Звук отметки","ar":"صوت التأشير"},
+ "叫号音":{"yue":"叫號音","en":"Call chime","de":"Aufruf-Ton","ru":"Звук вызова","ar":"نغمة النداء"},
+ "叫号提示":{"yue":"叫號提示","en":"Call alert","de":"Aufruf-Hinweis","ru":"Оповещение вызова","ar":"تنبيه النداء"},
+ "重复次数":{"yue":"重複次數","en":"Repeat count","de":"Wiederholungen","ru":"Повторов","ar":"عدد التكرار"},
+ "这里只管这块屏响不响、响几次；播报话术在管理端「语音播报模板」里设。":{"yue":"呢度只管呢塊屏響唔響、響幾次；播報話術喺管理端「語音播報模板」設定。","en":"Only controls whether this screen rings and how many times. Voice templates are set in Admin › Voice templates.","de":"Steuert nur, ob dieser Bildschirm klingelt und wie oft. Sprechvorlagen: Verwaltung › Sprachvorlagen.","ru":"Определяет только, звонит ли этот экран и сколько раз. Шаблоны озвучки — в админке «Голосовые шаблоны».","ar":"يتحكم فقط في رنين هذه الشاشة وعدد المرات. قوالب الصوت في الإدارة › قوالب الصوت."},
+});
+</script>
 <script>(function(){
   /* 主题首帧：?theme=a|b 深链优先，其次本机设置里的 theme。
      必须留在 CSS 之前，否则设置页切到夜航后刷新会先闪一帧晨光。 */
@@ -465,10 +480,13 @@ const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dty
      自动行列 = 屏幕比配置更宽时才自动加成更多列 / 行（见 refit），
      所以 1600 / 1366 两台验收机上都稳定落在 2×2，不会因为开了自动就变挤。 */
   /* 行列按视图分开：桌台模式 cols/rows，菜品模式 singleCols/singleRows。
-     cols/rows 沿用旧键名，旧 localStorage 与 ?cols=&rows= 深链不会失效。 */
+     cols/rows 沿用旧键名，旧 localStorage 与 ?cols=&rows= 深链不会失效。
+     v7.11 §17.6：本页只留显示元素 + 通知提醒；合并条件 / 厅面 / 超时 / 打印机
+     等业务配置一律不在此（改错会漏单，只在管理端配）。 */
   set:{cols:'2',rows:'2',singleCols:'3',singleRows:'2',theme:'b',lang:'zh',
-       scale:1,contrast:'标准',auto:true,fill:false,lines:1,gift:true,
-       voice:true,timeout:20,warn:40,combo:true}};
+       scale:1,contrast:'标准',auto:true,lines:1,gift:true,
+       sndNew:true,sndFire:true,sndRemind:true,sndBump:true,sndCall:true,
+       call:true,callRepeat:1}};
 /* 初始演示态：每桌「卡头 △ x/y 里的 y」道菜视为已在待切配划过单，
    卡头剩余数与「已切配」列表都从这份记录算，不再是两套数据。 */
 TABLES.forEach(t=>{
@@ -1246,7 +1264,8 @@ function kbdockHTML(){
    用户看到的就是「改成 3 行 3 列保存没效果」。列/行还要同步写回 S.cols/S.rows，
    让作业屏首帧就是配置效果，不用等 rAF 收敛。 */
 const SET_KEY='kds.v3.app.settings';
-const SET_FIELDS=['cols','rows','singleCols','singleRows','theme','lang','scale','auto','combo','topping','no','contrast','voice','timeout','warn','lines','gift'];
+const SET_FIELDS=['cols','rows','singleCols','singleRows','theme','lang','scale','auto',
+  'contrast','lines','gift','sndNew','sndFire','sndRemind','sndBump','sndCall','call','callRepeat'];
 function loadSettings(){
   try{
     const raw=localStorage.getItem(SET_KEY);if(!raw)return;
@@ -1622,6 +1641,20 @@ function renderSettings(){
       </div>
 
       <div class="setpg-hr"></div>
+
+      <div class="setpg-title">通知提醒</div>
+      <div class="setpg-block">
+        ${line('新单提示音',sw('set:sndNew',S.set.sndNew!==false,'新单提示音'))}
+        ${line('起菜提示音',sw('set:sndFire',S.set.sndFire!==false,'起菜提示音'))}
+        ${line('催菜提示音',sw('set:sndRemind',S.set.sndRemind!==false,'催菜提示音'))}
+        ${line('划单成功提示音',sw('set:sndBump',S.set.sndBump!==false,'划单成功提示音'))}
+        ${line('叫号音',sw('set:sndCall',S.set.sndCall!==false,'叫号音'))}
+        ${line('叫号提示',sw('set:call',S.set.call!==false,'叫号提示'))}
+        ${line('重复次数',nums('set:callRepeat',S.set.callRepeat,['1','2','3','4','5'],'call'))}
+        <div class="setpg-modetip"><i></i>这里只管这块屏响不响、响几次；播报话术在管理端「语音播报模板」里设。</div>
+      </div>
+
+      <div class="setpg-hr"></div>
     </div></div>`;
 }
 
@@ -1823,6 +1856,13 @@ document.addEventListener('click',e=>{
     S.set.theme=(v==='夜航')?'a':'b';
     applyTheme(S.set.theme);saveSettings();render();
   }
+  else if(a==='set:sndNew'){S.set.sndNew=!(S.set.sndNew!==false);saveSettings();render()}
+  else if(a==='set:sndFire'){S.set.sndFire=!(S.set.sndFire!==false);saveSettings();render()}
+  else if(a==='set:sndRemind'){S.set.sndRemind=!(S.set.sndRemind!==false);saveSettings();render()}
+  else if(a==='set:sndBump'){S.set.sndBump=!(S.set.sndBump!==false);saveSettings();render()}
+  else if(a==='set:sndCall'){S.set.sndCall=!(S.set.sndCall!==false);saveSettings();render()}
+  else if(a==='set:call'){S.set.call=!(S.set.call!==false);saveSettings();render()}
+  else if(a==='set:callRepeat'){S.set.callRepeat=Math.max(1,Math.min(5,parseInt(v,10)||1));saveSettings();render()}
   else if(a==='noop'){}
 });
 /* 菜品卡双击 = 快速划单（触屏两次点按，浏览器同样派发 dblclick） */
