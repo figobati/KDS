@@ -122,7 +122,7 @@
 
 /* 中部订单流：左侧固定键盘占位 + 右侧卡片区；卡片区用 JS 设定的 grid，永不滚动 */
 .wk-flow{overflow:hidden;display:flex;flex-direction:row;min-height:0;min-width:0;
-  padding:12px 18px 0;background:var(--bg-page)}
+  padding:12px 16px 0;background:var(--bg-page)}
 .wk-flow-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
 /* 键盘隐藏后仍可清除搜索条件（挂顶栏右侧，与「管理端」同高） */
 .wk-qchip{flex:none;height:27px;padding:0 10px;border:1px solid var(--brand);border-radius:var(--r);
@@ -131,11 +131,11 @@
 .wk-qchip b{margin-inline-start:6px;font-size:var(--fs-sm)}
 
 /* 左侧固定键盘占位：单列大键，按可用高度均分，触控目标远大于旧 3 列小键。
-   左右留白对称：.wk-flow 自带 18px 内边距，键盘起始外边距补到 28px，
-   结束外边距同为 28px —— 键盘到导轨、键盘到卡片区的距离一致（RTL 自动镜像）。
-   键盘自身宽度 132px 不变，卡片区因此窄 26px；窄屏（≤1280）回落到 18px，
-   否则 1080 竖屏上卡片头会挤爆（实测 20px 起 ka041/ka008 卡头溢出）。 */
-.wk-kbdock{flex:none;width:132px;margin-inline:10px 28px;display:flex;flex-direction:column;gap:6px;
+   左右留白对称且收窄：.wk-flow 内边距 16px 就是键盘起始留白（键盘 margin-inline-start:0），
+   键盘结束外边距同样 16px —— 键盘到导轨、键盘到卡片区的距离一致 16px（RTL 自动镜像）。
+   键盘自身宽度 132px 不变，卡片区因此比 28px 版宽 24px；留白一旦放宽到 ≥20px，
+   1080 竖屏上卡片头会挤爆（实测 20px 起 ka041/ka008 卡头溢出），故不许回填。 */
+.wk-kbdock{flex:none;width:132px;margin-inline:0 16px;display:flex;flex-direction:column;gap:6px;
   padding:8px;border:1px solid var(--border);background:var(--bg-surface);min-height:0}
 .wk-kbsearch{display:flex;flex-direction:column;gap:6px}
 .wk-kbsearch .wk-q{width:100%;height:36px;font-size:var(--fs-sm)}
@@ -641,7 +641,7 @@ html[dir="rtl"] .setpg-range::-webkit-slider-runnable-track{background:linear-gr
 @media (max-width:1280px){
   .wk-top{gap:10px;padding:0 12px}
   .wk-toggle-group{gap:4px}
-  .wk-kbdock{width:110px;margin-inline:0 18px;padding:6px;gap:5px}
+  .wk-kbdock{width:110px;margin-inline:0 16px;padding:6px;gap:5px}
   .wk-kbsearch .wk-q{height:32px}
   .wk-kbtab{height:30px}
   .wk-kbkeys{grid-auto-rows:minmax(40px,1fr);gap:4px}
