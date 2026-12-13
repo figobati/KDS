@@ -20,6 +20,14 @@ Object.assign(KDS_I18N,{
  "叫号音":{"yue":"叫號音","en":"Call chime","de":"Aufruf-Ton","ru":"Звук вызова","ar":"نغمة النداء"},
  "叫号提示":{"yue":"叫號提示","en":"Call alert","de":"Aufruf-Hinweis","ru":"Оповещение вызова","ar":"تنبيه النداء"},
  "重复次数":{"yue":"重複次數","en":"Repeat count","de":"Wiederholungen","ru":"Повторов","ar":"عدد التكرار"},
+ /* 顶栏「当前操作人」与设置页三组标题 */
+ "当前：":{"yue":"目前：","en":"Operator: ","de":"Aktiv: ","ru":"Оператор: ","ar":"المستخدم: "},
+ "当前操作人":{"yue":"目前操作人","en":"Current operator","de":"Aktiver Bediener","ru":"Текущий оператор","ar":"المستخدم الحالي"},
+ "换人：打开屏账号登录":{"yue":"換人：打開屏帳號登入","en":"Switch user: open screen sign-in","de":"Benutzer wechseln: Bildschirm-Anmeldung","ru":"Сменить пользователя: вход на экран","ar":"تبديل المستخدم: فتح تسجيل دخول الشاشة"},
+ "退出：返回屏登录页":{"yue":"登出：返去屏登入頁","en":"Log out: back to the sign-in screen","de":"Abmelden: zurück zur Bildschirm-Anmeldung","ru":"Выйти: вернуться к входу на экран","ar":"تسجيل الخروج: العودة إلى شاشة الدخول"},
+ "外观":{"yue":"外觀","en":"Appearance","de":"Darstellung","ru":"Внешний вид","ar":"المظهر"},
+ "网格":{"yue":"網格","en":"Grid","de":"Raster","ru":"Сетка","ar":"الشبكة"},
+ "声音与叫号":{"yue":"聲音同叫號","en":"Sound & calls","de":"Ton & Aufrufe","ru":"Звук и вызовы","ar":"الصوت والنداء"},
  "这里只管这块屏响不响、响几次；播报话术在管理端「语音播报模板」里设。":{"yue":"呢度只管呢塊屏響唔響、響幾次；播報話術喺管理端「語音播報模板」設定。","en":"Only controls whether this screen rings and how many times. Voice templates are set in Admin › Voice templates.","de":"Steuert nur, ob dieser Bildschirm klingelt und wie oft. Sprechvorlagen: Verwaltung › Sprachvorlagen.","ru":"Определяет только, звонит ли этот экран и сколько раз. Шаблоны озвучки — в админке «Голосовые шаблоны».","ar":"يتحكم فقط في رنين هذه الشاشة وعدد المرات. قوالب الصوت في الإدارة › قوالب الصوت."},
 });
 </script>
@@ -472,7 +480,9 @@ const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dty
   dpg:1, dRows:6, kbAlpha:false, cardPg:{}, cardRows:3, cardNarrow:false,
   /* 右栏：pick 勾选的行 id（换卡 / 换工序即作废）、cf 全部划的二次确认、dsort 明细排序 */
   pick:[], cf:false, dsort:'table',
-  q:'',kb:false,login:{emp:'',pin:'',err:'',fails:0,lockUntil:0},
+  q:'',kb:false,login:{emp:'',pin:'',err:'',fails:0,lockUntil:0,back:false},
+  /* 当前操作人：op 是屏上显示的名字，opId 是登录页的工号（换人时预填） */
+  op:'张师傅',opId:'1001',
   wizard:{done:false,step:0},
   wz:{code:'S001',name:'思乐餐厅朝阳店',biz:'full',db:'sqlite',day:6,timeout:1200,
       meals:[true,true,true,false],acc:'admin',disp:'店长',pwd:'',pwd2:'',ack:false,tested:false},
@@ -503,6 +513,11 @@ const VIEWS=[{id:'table',label:'桌台'},{id:'merge',label:'合菜'},{id:'single
 const LANGS=[['zh','简体中文'],['yue','繁體中文'],['en','English'],['de','Deutsch'],['ru','Русский'],['ar','العربية']];
 /* 设置页 / 登录页语言按钮用短名，避免语言名本身被翻译层改写 */
 const LANG_SHORT={zh:'中文',yue:'繁體',en:'EN',de:'DE',ru:'RU',ar:'AR'};
+/* 屏上「当前操作人」（PRD §3.2）：原型用一张小名册模拟屏账号登录后的回写 ——
+   登录页填的工号在名册里就显示姓名，不在名册里就直接显示工号，
+   顶栏「当前：xx」永远与最近一次登录一致，换人后自动更新。 */
+const OPERATORS=[{id:'1001',name:'张师傅'},{id:'1002',name:'李师傅'},
+  {id:'1003',name:'王师傅'},{id:'1004',name:'刘师傅'}];
 
 /* ---------- 数据源 ---------- */
 function source(){
@@ -680,6 +695,18 @@ function v2TopbarHTML(){
     </div>
   </div>`;
 }
+/* 顶栏右侧「当前操作人 + 换人 + 退出」（PRD §3.2）。
+   换人走登录页（与左导轨「⏻ 换人 / 登录」同一个入口，登录页会预填当前工号）；
+   退出＝清掉工号与 PIN 回屏登录页。操作人来自本机状态 S.op，默认「张师傅」。 */
+function opbarHTML(){
+  return `<div class="wk-op" role="group" aria-label="当前操作人">
+    <span class="wk-op-lb">当前：</span><b class="wk-op-nm">${esc(S.op)}</b>
+    <button type="button" class="wk-op-btn" data-act="page" data-v="login"
+      title="换人：打开屏账号登录">换人</button>
+    <button type="button" class="wk-op-btn quit" data-act="logout"
+      title="退出：返回屏登录页">退出</button>
+  </div>`;
+}
 function topbar(extra){
   const now=new Date();
   const hh=String(now.getHours()).padStart(2,'0'),mm=String(now.getMinutes()).padStart(2,'0');
@@ -698,6 +725,7 @@ function topbar(extra){
     ${S.page==='board'?v2TopbarHTML():''}
     <div class="sp"></div>
     ${extra||''}
+    ${S.page==='board'?opbarHTML():''}
     <button class="wk-panel-toggle wk-detail-toggle ${S.detailCollapsed?'off':''}" data-act="detailToggle"
       title="${S.detailCollapsed?'展开详情':'收起详情'}" aria-label="${S.detailCollapsed?'展开详情':'收起详情'}"
       aria-pressed="${!S.detailCollapsed}">${panelIcon('right',S.detailCollapsed)}</button>
@@ -1498,6 +1526,9 @@ function renderLogin(){
       `<option value="${v}" ${S.set.lang===v?'selected':''} lang="${KDSMeta(v).tag}" data-i18n-skip>${n}</option>`).join('')}
     </select><i class="lg-sel-arrow" aria-hidden="true"></i></span></label>`;
   const tgt=S.login.tgt||'emp';
+  /* 从作业屏点「换人」进来时才给返回出口：换人未必一定要登进另一个工号，
+     点错了要能一键退回原屏，而不是被留在登录页出不去。 */
+  const back=S.login.back?`<button class="btn sm ghost lg-back" data-act="page" data-v="board">返回作业屏</button>`:'';
   $('#root').innerHTML=`<div class="wk-auth">
     <div class="auth-side"><div class="la-mark">KDS</div><div class="la-title">厨房显示系统</div>
       <div class="la-sub">思乐餐厅朝阳店 · S001</div>
@@ -1510,7 +1541,7 @@ function renderLogin(){
         <div class="lg-field"><label>PIN</label><div class="auth-inp ${tgt==='pin'?'on':''}" data-act="authfocus" data-v="pin">${S.login.pin?'•'.repeat(S.login.pin.length):'<span class="ph">点击输入 PIN</span>'}</div></div>
         <div class="lg-err">${esc(S.login.err)}</div>
         <button class="btn primary lg-submit" data-act="lg:submit">登录</button>
-        <div class="lg-term"><span class="dot"></span>终端 TERM-001 · 在线</div>
+        <div class="lg-term"><span class="dot"></span>终端 TERM-001 · 在线${back}</div>
         <div class="lg-foot"><span>班次</span><span>v3.0</span></div>
         ${S.wizard.done?'':`<div class="lg-init"><span>首次使用？先完成初始化配置</span>
           <button class="btn sm" data-act="page" data-v="wizard">初始化配置</button></div>`}
@@ -1567,10 +1598,11 @@ function renderWizard(){
     </div></div>`;
 }
 
-/* ---------- 设置页（对齐 v2 面板的「界面视觉」）
-   v2 的设置面板最终只留一个分组：界面视觉 8 项（其余 .legacy-group 在 v2 里是隐藏的），
-   而且是「实时生效」——改完立刻作用到作业屏，没有保存 / 取消。
-   v3 照此实现：整页只有这一屏，控件动一下就落到 localStorage + CSS 属性上。 */
+/* ---------- 设置页 · 三组双列卡片
+   外观（主题 / 对比度 / 界面语言）、网格（显示模式 + 行列 + 字号 + 菜名 / 赠菜）、
+   声音与叫号（5 个提示音 + 叫号提示 + 重复次数）。
+   仍然是「实时生效」——控件动一下就落到 localStorage + CSS 属性，没有保存 / 取消。
+   行列仍按「桌台 / 菜品」两套分开保存，只显示当前显示模式那一套（提示在卡片下方）。 */
 function renderSettings(){
   const seg=(act,val,opts,wide)=>{
     const cells=opts.map(o=>`<button type="button" class="setpg-opt ${val===o?'on':''}"
@@ -1582,10 +1614,9 @@ function renderSettings(){
   const nums=(act,val,opts,m)=>`<div class="setpg-nums">${opts.map(o=>`<button type="button"
     class="${String(val)===o?'on':''}" data-act="${act}" data-m="${m}" data-v="${o}"
     aria-pressed="${String(val)===o}">${o}</button>`).join('')}</div>`;
-  /* 标签在上、控件在下的两行（对比度 / 显示模式）：v2 就是这种「分组标题式」的排布 */
-  const field=(lb,ct)=>`<div class="setpg-field"><span class="setpg-lb">${lb}</span>${ct}</div>`;
-  /* 标签在左、控件在右（从 168px 起）：自动行列 / 卡片数 / 行数 / 缩放 / 菜名 / 赠菜徽标 */
-  const line=(lb,ct)=>`<div class="setpg-line"><span class="setpg-lb">${lb}</span>${ct}</div>`;
+  /* 设置项卡片：标签在左、控件在右，卡片两列排布（≤900px 自动落一列）。
+     分段 / 数字 / 开关 / 滑块本体不变，只是被 .setpg-ctl 推到卡片右端。 */
+  const card=(lb,ct)=>`<div class="setpg-card"><span class="setpg-lb">${lb}</span><div class="setpg-ctl">${ct}</div></div>`;
 
   const auto=S.set.auto!==false;
   /* 数字按钮显示的是「你选了哪个」（配置值），不是屏宽算出来的结果：
@@ -1609,59 +1640,70 @@ function renderSettings(){
   const langSeg=`<div class="setpg-lang setpg-seg wide" role="group" data-i18n-skip>${LANGS.map(([v])=>
     `<button type="button" class="setpg-opt ${S.set.lang===v?'on':''}"
       data-act="set:lang" data-v="${v}" aria-pressed="${S.set.lang===v}">${LANG_SHORT[v]}</button>`).join('')}</div>`;
-  const langTip=`<div class="setpg-modetip setpg-langtip"><i></i>当前语言：<b>${meta.name}</b><span class="${meta.len>=1.7?'warn':'ok'}">· 文本长度 ×${meta.len.toFixed(2)}</span></div>`;
+  const langTip=`<div class="setpg-note"><i></i><span>当前语言：</span><b>${meta.name}</b><span class="${meta.len>=1.7?'warn':'ok'}">· 文本长度 ×${meta.len.toFixed(2)}</span></div>`;
+  /* 行列只显示一套：跟着「显示模式」走，提示紧跟在那两张卡后面说清现在配的是哪一套 */
+  const modeTip=`<div class="setpg-note"><i></i><span>当前配置：</span><b>${curDish?'菜品模式':'桌台模式'}</b><span>· 切换上方「显示模式」可配置另一套</span></div>`;
+  const soundTip=`<div class="setpg-note"><i></i><span>这里只管这块屏响不响、响几次；播报话术在管理端「语音播报模板」里设。</span></div>`;
+  /* 字号缩放：拖动中只改值与 <html> 上的系数，绝不整页重绘（否则拖动会断） */
+  const rangeCtl=`<input class="setpg-range" type="range" min="0.75" max="1.35" step="0.05"
+    value="${S.set.scale}" style="--fill:${fill}%" data-act="set:scale" aria-label="字号缩放">`;
 
   $('#root').innerHTML=`<div class="setpg">
     <header class="setpg-hd"><b>设置</b>
       <button type="button" class="setpg-back" data-act="page" data-v="board">返回作业屏</button></header>
     <div class="setpg-body">
-      <div class="setpg-title">界面视觉</div>
 
-      <div class="setpg-block setpg-stack">
-        ${field('主题',seg('set:theme',themeName,['晨光','夜航'],true))}
-        ${field('对比度',seg('set:contrast',S.set.contrast,['标准','强反光'],true))}
-        ${field('界面语言',langSeg)}
-        ${langTip}
-      </div>
+      <section class="setpg-group">
+        <h2 class="setpg-title">外观</h2>
+        <div class="setpg-grid">
+          ${card('主题',seg('set:theme',themeName,['晨光','夜航'],true))}
+          ${card('对比度',seg('set:contrast',S.set.contrast,['标准','强反光'],true))}
+          ${card('界面语言',langSeg)}
+          ${langTip}
+        </div>
+      </section>
 
-      <div class="setpg-hr"></div>
+      <section class="setpg-group">
+        <h2 class="setpg-title">网格</h2>
+        <div class="setpg-grid">
+          ${card('显示模式',seg('set:mode',view,['桌台','菜品'],true))}
+          ${card('按屏幕自动定行列',sw('set:auto',auto,'按屏幕自动定行列'))}
+          ${card('每行卡片数',nums('set:cols',curC,['2','3','4','5','6'],curM))}
+          ${card('每列行数',nums('set:rows',curR,['1','2','3','4'],curM))}
+          ${card(`字号缩放 <b id="setpgPct">${pct}%</b>`,rangeCtl)}
+          ${card('桌台卡菜名',seg('set:lines',lines,['单行省略','两行截断']))}
+          ${card('显示赠菜徽标',sw('set:gift',S.set.gift!==false,'显示赠菜徽标'))}
+          ${modeTip}
+        </div>
+      </section>
 
-      <div class="setpg-block">
-        ${field('显示模式',seg('set:mode',view,['桌台','菜品'],true))}
-        ${line('按屏幕自动定行列',sw('set:auto',auto,'按屏幕自动定行列'))}
-        <div class="setpg-modetip"><i></i>当前配置：<b>${curDish?'菜品模式':'桌台模式'}</b><span>· 切换上方「显示模式」可配置另一套</span></div>
-        ${line('每行卡片数',nums('set:cols',curC,['2','3','4','5','6'],curM))}
-        ${line('每列行数',nums('set:rows',curR,['1','2','3','4'],curM))}
-        ${line(`字号缩放 <b id="setpgPct">${pct}%</b>`,
-          `<input class="setpg-range" type="range" min="0.75" max="1.35" step="0.05"
-            value="${S.set.scale}" style="--fill:${fill}%" data-act="set:scale"
-            aria-label="字号缩放">`)}
-        ${line('桌台卡菜名',seg('set:lines',lines,['单行省略','两行截断']))}
-        ${line('显示赠菜徽标',sw('set:gift',S.set.gift!==false,'显示赠菜徽标'))}
-      </div>
+      <section class="setpg-group">
+        <h2 class="setpg-title">声音与叫号</h2>
+        <div class="setpg-grid">
+          ${card('新单提示音',sw('set:sndNew',S.set.sndNew!==false,'新单提示音'))}
+          ${card('起菜提示音',sw('set:sndFire',S.set.sndFire!==false,'起菜提示音'))}
+          ${card('催菜提示音',sw('set:sndRemind',S.set.sndRemind!==false,'催菜提示音'))}
+          ${card('划单成功提示音',sw('set:sndBump',S.set.sndBump!==false,'划单成功提示音'))}
+          ${card('叫号音',sw('set:sndCall',S.set.sndCall!==false,'叫号音'))}
+          ${card('叫号提示',sw('set:call',S.set.call!==false,'叫号提示'))}
+          ${card('重复次数',nums('set:callRepeat',S.set.callRepeat,['1','2','3','4','5'],'call'))}
+          ${soundTip}
+        </div>
+      </section>
 
-      <div class="setpg-hr"></div>
-
-      <div class="setpg-title">通知提醒</div>
-      <div class="setpg-block">
-        ${line('新单提示音',sw('set:sndNew',S.set.sndNew!==false,'新单提示音'))}
-        ${line('起菜提示音',sw('set:sndFire',S.set.sndFire!==false,'起菜提示音'))}
-        ${line('催菜提示音',sw('set:sndRemind',S.set.sndRemind!==false,'催菜提示音'))}
-        ${line('划单成功提示音',sw('set:sndBump',S.set.sndBump!==false,'划单成功提示音'))}
-        ${line('叫号音',sw('set:sndCall',S.set.sndCall!==false,'叫号音'))}
-        ${line('叫号提示',sw('set:call',S.set.call!==false,'叫号提示'))}
-        ${line('重复次数',nums('set:callRepeat',S.set.callRepeat,['1','2','3','4','5'],'call'))}
-        <div class="setpg-modetip"><i></i>这里只管这块屏响不响、响几次；播报话术在管理端「语音播报模板」里设。</div>
-      </div>
-
-      <div class="setpg-hr"></div>
     </div></div>`;
 }
 
 /* ---------- 路由 ---------- */
 /* 页面状态写进地址栏：点「设置」后 URL 变成 ?view=settings，刷新 / 重开仍是设置页。
    之前只改 S.page 不写 URL，刷新一次就退回作业屏 —— 「设置的效果看不见」的根因。 */
-function gotoPage(v){
+function gotoPage(v,opt){
+  /* 换人：进登录页时把当前工号预填好（换的是操作人，不该让师傅重录一遍工号）；
+     只有从作业屏点进来才给「返回作业屏」出口 —— 退出登录（opt.noBack）不给。 */
+  if(v==='login'){
+    if(!S.login.emp&&S.opId)S.login.emp=S.opId;
+    S.login.back=(opt&&opt.noBack)?false:(S.page==='board');
+  }else if(S.login){S.login.back=false}
   S.page=v;
   try{
     const u=new URL(location.href);
@@ -1812,8 +1854,21 @@ document.addEventListener('click',e=>{
     else S.login[f]+=v;render();
   }
   else if(a==='lg:submit'){
-    if(S.login.emp&&S.login.pin){S.login.err='';S.page='board';render()}
+    const emp=(S.login.emp||'').trim();
+    if(emp&&S.login.pin){
+      /* 登录＝换人：把工号换成屏上的「当前操作人」（名册里有就显示姓名） */
+      const hit=OPERATORS.find(o=>o.id===emp);
+      S.op=hit?hit.name:emp;S.opId=emp;
+      S.login.err='';S.login.back=false;S.page='board';render();
+    }
     else{S.login.err='请输入工号与 PIN';render()}
+  }
+  else if(a==='logout'){
+    /* 退出：清掉这一班留下的工号与 PIN，回屏登录页；操作人下次登录再写回。
+       noBack：退出后不该再有「返回作业屏」—— 那是给「换人点错了」用的。 */
+    S.login={emp:'',pin:'',err:'',fails:0,lockUntil:0,tgt:'emp',back:false};
+    S.opId='';
+    gotoPage('login',{noBack:true});
   }
   else if(a==='wz:biz'){S.wz.biz=v;render()}
   else if(a==='wz:db'){S.wz.db=v;render()}
