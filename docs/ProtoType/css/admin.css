@@ -141,6 +141,20 @@
 .picker-item.is-off{opacity:.55}
 .picker-item input{accent-color:var(--brand)}
 .picker-item .muted{margin-inline-start:auto;font-size:var(--fs-sm)}
+/* v7.11 区域（厅面）→ 桌台 两级树：组头带「整区」勾选，整区勾选后成员桌台只读 */
+.picker-grp-hd.has-pick{display:flex;align-items:center;gap:8px;text-transform:none;letter-spacing:0;
+  font-size:var(--fs-sm);font-weight:700;color:var(--text)}
+.picker-grp-hd.has-pick .sp{flex:1}
+.picker-grp-hd .whole{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;
+  border:1px solid var(--border-strong);border-radius:var(--r);background:var(--bg-surface);
+  font-size:var(--fs-xs);font-weight:700;letter-spacing:0;text-transform:none;color:var(--text-2);cursor:pointer}
+.picker-grp-hd .whole:hover{border-color:var(--brand);color:var(--brand-ink)}
+.picker-grp-hd .whole input{accent-color:var(--brand)}
+.picker-grp-hd .muted{font-weight:600;letter-spacing:0;text-transform:none}
+.picker-item.is-locked{cursor:default}
+.picker-item.is-locked:hover{background:var(--brand-tint)}
+/* 说明行里两段规则挨着写会粘成一句，用 · 分开（RTL 下 margin 走逻辑属性） */
+.note .sep{margin:0 8px;color:var(--text-3)}
 .empty{padding:24px;text-align:center;color:var(--text-2);font-size:var(--fs-md)}
 .adm-table tr.off{opacity:.6}
 .adm-table.matrix th.num{min-width:74px}

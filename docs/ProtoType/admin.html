@@ -8,6 +8,50 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/admin.css">
 <script src="js/i18n.js"></script>
+<script>
+/* v7.11 · 本页新增词条：不进 js/i18n.js（本卡红线只允许改 app.html / admin.html / css）。
+   中文原文仍是 key；DOM 翻译层整段精确匹配，此块在首次 render 之前就把词条补进 KDS_I18N。 */
+Object.assign(KDS_I18N,{
+ "设置范围":{"yue":"設定範圍","en":"Set scope","de":"Umfang festlegen","ru":"Задать область","ar":"ضبط النطاق"},
+ "指定范围":{"yue":"指定範圍","en":"Specific scope","de":"Bestimmter Umfang","ru":"Заданная область","ar":"نطاق محدد"},
+ "整区":{"yue":"成區","en":"Whole area","de":"Ganzer Bereich","ru":"Вся зона","ar":"المنطقة كاملة"},
+ "未分区":{"yue":"未分區","en":"No area","de":"Ohne Bereich","ru":"Без зоны","ar":"بلا منطقة"},
+ "已失效":{"yue":"已失效","en":"stale","de":"ungültig","ru":"недействительна","ar":"غير صالحة"},
+ "清理失效区域":{"yue":"清走失效區域","en":"Clear stale areas","de":"Ungültige Bereiche entfernen","ru":"Убрать недействительные зоны","ar":"إزالة المناطق غير الصالحة"},
+ "未分区桌台只能逐桌勾":{"yue":"未分區檯只能逐檯揀","en":"Tables without an area can only be picked one by one","de":"Tische ohne Bereich nur einzeln wählbar","ru":"Столы без зоны выбираются только по одному","ar":"الطاولات بلا منطقة تُحدد واحدة واحدة"},
+ "勾一个区域 = 该区全部桌台（含今后新增）；要排除某桌请取消整区、改逐桌勾":{"yue":"揀一個區域 = 嗰區全部檯（包括之後新增）；要剔走某檯就取消成區再逐檯揀","en":"Picking an area covers every table in it, including future ones; to exclude a table, clear the area and pick tables one by one","de":"Ein Bereich umfasst alle seine Tische, auch künftige; zum Ausschließen Bereich abwählen und Tische einzeln wählen","ru":"Зона охватывает все свои столы, включая будущие; чтобы исключить стол, снимите зону и выберите столы по одному","ar":"اختيار منطقة يشمل كل طاولاتها بما فيها المستقبلية؛ لاستثناء طاولة ألغِ المنطقة واختر الطاولات واحدة واحدة"},
+ "指定范围至少要选 1 个区域或 1 张桌台，否则本屏永远无数据":{"yue":"指定範圍最少要揀 1 個區域或 1 張檯，唔係呢塊屏永遠冇數據","en":"Pick at least one area or one table, otherwise this screen never shows data","de":"Mindestens ein Bereich oder ein Tisch, sonst zeigt dieser Bildschirm nie Daten","ru":"Выберите хотя бы одну зону или один стол, иначе экран никогда не покажет данные","ar":"اختر منطقة واحدة أو طاولة واحدة على الأقل، وإلا لن تعرض الشاشة بيانات أبداً"},
+ "勾区域 = 区域级；勾桌台 = 桌台级；取并集":{"yue":"揀區域 = 區域級；揀檯 = 檯級；取聯集","en":"Area = area-level scope; table = table-level scope; combined as a union","de":"Bereich = Bereichsumfang; Tisch = Tischumfang; als Vereinigung","ru":"Зона = область по зонам; стол = область по столам; объединяются","ar":"منطقة = نطاق على مستوى المنطقة؛ طاولة = نطاق على مستوى الطاولة؛ يُجمعان"},
+ "范围 = 区域 ∪ 桌台；两列都空才是不限":{"yue":"範圍 = 區域 ∪ 檯；兩列都空先算不限","en":"Scope = areas ∪ tables; both lists empty means All","de":"Umfang = Bereiche ∪ Tische; beide Listen leer = Alle","ru":"Область = зоны ∪ столы; оба списка пусты = все","ar":"النطاق = المناطق ∪ الطاولات؛ القائمتان فارغتان = الكل"},
+ "区域（厅面）":{"yue":"區域（廳面）","en":"Area (dining room)","de":"Bereich (Saal)","ru":"Зона (зал)","ar":"المنطقة (الصالة)"},
+ "屏显示范围":{"yue":"屏幕顯示範圍","en":"Screen scope","de":"Bildschirmumfang","ru":"Область экрана","ar":"نطاق الشاشة"},
+ "编码 / 桌名 / 区域":{"yue":"編碼 / 檯名 / 區域","en":"Code / table / area","de":"Code / Tisch / Bereich","ru":"Код / стол / зона","ar":"الرمز / الطاولة / المنطقة"},
+ "没有匹配的桌台，换个关键词":{"yue":"冇符合嘅檯，換個關鍵詞","en":"No matching tables. Try another keyword.","de":"Keine passenden Tische. Anderer Suchbegriff?","ru":"Нет подходящих столов. Измените запрос.","ar":"لا توجد طاولات مطابقة. جرّب كلمة أخرى."},
+ "没有匹配的桌台，换个关键词或区域":{"yue":"冇符合嘅檯，換個關鍵詞或區域","en":"No matching tables. Try another keyword or area.","de":"Keine passenden Tische. Anderer Suchbegriff oder Bereich?","ru":"Нет подходящих столов. Измените запрос или зону.","ar":"لا توجد طاولات مطابقة. جرّب كلمة أو منطقة أخرى."},
+ "清空桌台勾选":{"yue":"清空檯勾選","en":"Clear table picks","de":"Tischauswahl leeren","ru":"Снять выбор столов","ar":"مسح تحديد الطاولات"},
+ "经区域":{"yue":"經區域","en":"Via area","de":"Über Bereich","ru":"Через зону","ar":"عبر المنطقة"}
+});
+/* 带数字的模板句：与 js/i18n.js 里 KDS_PAT 同构，本页自行编译后**插到最前面**—— */
+/* KDSText 命中第一个模式即返回，而 i18n.js 里裸的「{n} 张桌台」会把         */
+/* 「1 个区域 · 2 张桌台」整体吃成「1 个区域 · 2 tables」，故具体句必须优先。 */
+(function(){
+  const compile=(zh,trs)=>{
+    const names=[];let src='^';
+    zh.split(/(\{\w+\})/).forEach(seg=>{
+      if(/^\{\w+\}$/.test(seg)){names.push(seg.slice(1,-1));src+='(.+?)'}
+      else src+=seg.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    });
+    const t={};['yue','en','de','ru','ar'].forEach((l,i)=>t[l]=trs[i]);
+    return {re:new RegExp(src+'$'),names,t};
+  };
+  KDS_PAT.unshift(
+    compile("{a} 个区域 · {t} 张桌台",["{a} 個區域 · {t} 張檯","{a} areas · {t} tables","{a} Bereiche · {t} Tische","{a} зон · {t} стол.","{a} منطقة · {t} طاولة"]),
+    compile("{n} 个区域",["{n} 個區域","{n} areas","{n} Bereiche","{n} зон","{n} منطقة"]),
+    compile("未分区（{n} 张桌台）",["未分區（{n} 張檯）","No area ({n} tables)","Ohne Bereich ({n} Tische)","Без зоны ({n} стол.)","بلا منطقة ({n} طاولة)"]),
+    compile("总 {n} · 匹配 {m} · 已选 {k}",["總 {n} · 匹配 {m} · 已揀 {k}","Total {n} · match {m} · picked {k}","Gesamt {n} · Treffer {m} · gewählt {k}","Всего {n} · совпало {m} · выбрано {k}","الإجمالي {n} · مطابق {m} · محدد {k}"])
+  );
+})();
+</script>
 <script>(function(){var t=new URLSearchParams(location.search).get('theme');document.documentElement.setAttribute('data-theme',t==='a'?'a':'b')})()</script>
 </head>
 <body>
@@ -64,28 +108,32 @@ const DATA = {
   /* 终端：一块屏一条记录。DeviceKey 由 Master 分配（PRD 06 §5.1.2）。
      v7.7：显示偏好（行列 / 字号 / 主题）不再存在 Master，改由终端本地配置
      v7.9：tableIds = 屏显示范围第③维「桌台范围」（空 = 不限桌台/全店，与 StationIds 空语义相反）；
-           merge = 每工序合菜/配菜设置（Merge_Topping_* + MergeRuleByStageJson） */
+           merge = 每工序合菜/配菜设置（Merge_Topping_* + MergeRuleByStageJson）
+     v7.11：tableAreaIds = 区域（厅面）级范围；与 tableIds 并列、并集生效，
+           两列都空才是不限桌台。区域标识 = DiningTable.AreaName 文本（V1 无区域表）。 */
   terminals:[
     {id:'T1', code:'TERM-001', name:'切配屏1', type:'Station', role:'Prep',
      stations:['s1'], stages:['Prep'], operate:true, enabled:true, deviceKey:'DK-7F3A2C-9B14',
      account:'term-001', pin:'✓ 已设', cfgVer:7, online:true,
-     tableIds:[]},
+     tableAreaIds:[],tableIds:[]},
     {id:'T2', code:'TERM-002', name:'制作屏1', type:'Station', role:'Cook',
      stations:['s2','s3'], stages:['Cook'], operate:true, enabled:true, deviceKey:'DK-2B81E4-77C0',
      account:'term-002', pin:'', cfgVer:12, online:true,
-     tableIds:['tbA01','tbA02','tbA03','tbA04','tbB01','tbB02']},
+     /* 并集演示：整区「一楼大厅」+ 逐桌 B01/B02 */
+     tableAreaIds:['一楼大厅'],tableIds:['tbB01','tbB02']},
     {id:'T3', code:'TERM-003', name:'传菜屏1', type:'Station', role:'Expo',
      stations:['s5'], stages:['Expo'], operate:true, enabled:true, deviceKey:'DK-9C44A1-3E26',
      account:'term-003', pin:'✓ 已设', cfgVer:5, online:true,
-     tableIds:['tbA01','tbA02','tbA03','tbA04','tbA05','tbA06','tbB01','tbB02','tbB03','tbB04']},
+     /* 两个整区 = 该区全部桌台（含今后新增），无需逐桌维护 */
+     tableAreaIds:['一楼大厅','二楼包间'],tableIds:[]},
     {id:'T4', code:'TERM-004', name:'吧台屏',  type:'Station', role:'Cook',
      stations:['s6'], stages:['Cook','Expo'], operate:true, enabled:true, deviceKey:'DK-51D3B8-0F62',
      account:'term-004', pin:'✓ 已设', cfgVer:3, online:false,
-     tableIds:['tbC01','tbC02']},
+     tableAreaIds:['露台'],tableIds:[]},
     {id:'T5', code:'TERM-009', name:'大厅综合屏', type:'Composite', role:'',
      stations:['s1','s2','s3','s4','s5','s6','s7'], stages:['Prep','Cook','Expo'], operate:false, enabled:true,
      deviceKey:'DK-EE70C5-11A9', account:'', pin:'', cfgVer:9, online:true,
-     tableIds:['tbA01','tbA02','tbA03','tbA04','tbA05','tbA06'],
+     tableAreaIds:['一楼大厅'],tableIds:[],
      /* 演示「本工序单独设置」：传菜工序覆盖为「超时菜不合并」（MergeRuleByStageJson.Expo） */
      merge:{ Prep:{topping:false, custom:false, rules:{diffOrder:true, diffFlavor:true, dineTake:true, combo:true, timeout:true, rush:true, hold:true}},
              Cook:{topping:false, custom:false, rules:{diffOrder:true, diffFlavor:true, dineTake:true, combo:true, timeout:true, rush:true, hold:true}},
@@ -94,18 +142,19 @@ const DATA = {
     {id:'T6', code:'TERM-005', name:'凉菜备用屏', type:'Station', role:'Cook',
      stations:['s4'], stages:['Cook'], operate:true, enabled:false, deviceKey:'DK-3A9F27-6D18',
      account:'', pin:'', cfgVer:2, online:false,
-     tableIds:['tbB03']},
+     tableAreaIds:[],tableIds:['tbB03']},
     /* 非综合屏却没绑档口 → SCREEN_NO_STATION */
     {id:'T7', code:'TERM-006', name:'备用屏', type:'Station', role:'Prep',
      stations:[], stages:['Prep'], operate:true, enabled:true, deviceKey:'',
      account:'', pin:'', cfgVer:1, online:false,
-     tableIds:[]},
+     tableAreaIds:[],tableIds:[]},
     /* 切配屏绑了制作档口：v7.7 起合法（角色只决定看哪个工序，档口无角色可对不上），
        此处演示「同一档口被不同工序的屏绑定」 */
     {id:'T8', code:'TERM-007', name:'误配屏', type:'Station', role:'Prep',
      stations:['s2'], stages:['Prep'], operate:false, enabled:true, deviceKey:'DK-0D62FB-58E3',
      account:'term-007', pin:'', cfgVer:1, online:false,
-     tableIds:[]}
+     /* v7.11 边界：区域改名 / 不存在的区域 → 该列失效，抽屉标红并可一键清理 */
+     tableAreaIds:['三楼'],tableIds:[]}
   ],
   /* 桌台：DiningTable（POS 同步 + 管理端补录）。TableCode 是 POS 对齐键、保存后不可改；
      isAuto = IsAutoCreated=1（适配层自动建、资料待补录，PRD 04 §3.11.3）。
@@ -194,6 +243,8 @@ const S={view:'terminals',me:'admin',lang:'zh',authed:true,
   wz:{code:'S001',name:'思乐餐厅朝阳店',biz:'full',db:'sqlite',dayStart:6,timeout:1200,
       meals:[true,true,true,false],acc:'admin',disp:'店长',pwd:'',pwd2:'',ack:false,tested:false,lang:'zh'},
   tbl:{area:'',kw:'',screen:'T2',limited:true,drawer:null,draft:null},
+  /* 终端卡「屏显示范围」抽屉草稿：区域 + 桌台两列，保存才落 DATA.terminals */
+  scopeDraft:null,
   dish:{cat:'t1',tab:'flow',kw:''},dishEdit:JSON.parse(JSON.stringify(DATA.items)),
   termEdit:null,stEdit:null,termStage:{},modal:null,confirm:null,
   routing:{kw:'',abnormalOnly:false},comp:{day:'2026/11/26',kw:'',mine:true,page:1,size:10}};
@@ -238,7 +289,26 @@ const ROLE_DEFAULT_STAGES={Prep:['Prep'],Cook:['Cook'],Expo:['Expo'],'':['Prep',
 const MERGE_GLOBAL={diffOrder:true,diffFlavor:true,dineTake:true,combo:true,timeout:true,rush:true,hold:true};
 function defaultMerge(){const o={};ALL_STAGES.forEach(st=>o[st]={topping:false,custom:false,rules:{...MERGE_GLOBAL}});return o}
 /* v2 数据里只有综合屏带 merge；工序屏编辑抽屉也要能用，统一补一份默认配置 */
-DATA.terminals.forEach(t=>{if(!t.merge)t.merge=defaultMerge()});
+DATA.terminals.forEach(t=>{if(!t.merge)t.merge=defaultMerge();if(!Array.isArray(t.tableIds))t.tableIds=[];if(!Array.isArray(t.tableAreaIds))t.tableAreaIds=[]});
+
+/* ---------- 屏显示范围：区域（厅面）∪ 桌台（v7.11） ----------
+   区域标识 = DiningTable.AreaName 文本（V1 无区域表、无 Uid，07 §9.7）。
+   两列都空 ⇔ 不限桌台；只清桌台列表不算不限（04 §3.11.3）。
+   勾一个区域 = 该区全部桌台（含今后新增）；并集无排除语义。 */
+function scopeAreaIds(t){return Array.isArray(t.tableAreaIds)?t.tableAreaIds:[]}
+function areaNames(){return [...new Set(DATA.tables.map(t=>t.area).filter(Boolean))]}
+function areaTables(a){return DATA.tables.filter(t=>t.area===a)}
+function unassignedTables(){return DATA.tables.filter(t=>!t.area)}
+function scopeEmpty(t){return !(t.tableIds||[]).length&&!scopeAreaIds(t).length}
+function scopeStale(t){return scopeAreaIds(t).filter(a=>!areaNames().includes(a))}
+function areaInScope(t,tb){return !!tb.area&&scopeAreaIds(t).includes(tb.area)}
+function tableInScope(t,tb){return scopeEmpty(t)||(t.tableIds||[]).includes(tb.id)||areaInScope(t,tb)}
+function scopeCount(t){return DATA.tables.filter(tb=>tableInScope(t,tb)).length}
+function scopeSummary(t){
+  if(scopeEmpty(t))return '不限桌台';
+  const a=scopeAreaIds(t).length,n=(t.tableIds||[]).length;
+  return [a?`${a} 个区域`:null,n?`${n} 张桌台`:null].filter(Boolean).join(' · ');
+}
 
 function hit(s,it){
   const typeHit=(s.includeTypes||[]).includes(it.type);
@@ -302,10 +372,10 @@ function setUrl(o){
   history.replaceState(null,'',u);
 }
 function gotoView(v){
-  S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;
+  S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;
   setUrl({view:v==='terminals'?null:v,init:null});render();scrollTo(0,0);
 }
-function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;render()}
+function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;render()}
 function sw(on,act,extra){return `<button class="adm-sw ${on?'on':''}" data-act="${act}" ${extra||''} aria-pressed="${!!on}"${extra&&extra.includes('disabled')?' disabled':''}><i></i></button>`}
 function randHex(n){const h='0123456789ABCDEF';return Array.from({length:n},()=>h[Math.floor(Math.random()*16)]).join('')}
 function toggleArr(arr,v){const i=arr.indexOf(v);if(i>=0)arr.splice(i,1);else arr.push(v)}
@@ -333,10 +403,11 @@ function drawerTerm(){
     <div class="drawer-sec"><span class="sec-lbl">绑定档口</span><div class="adm-chips">
       ${DATA.stations.filter(s=>s.enabled).map(s=>`<button class="chip ${(t.stations||[]).includes(s.id)?'on':''}" data-act="term:station" data-id="${t.id}" data-v="${s.id}">${esc(s.name)}</button>`).join('')}</div></div>
     <div class="drawer-sec"><span class="sec-lbl">桌台范围 / 屏账号 / 可操作</span>
-      <div class="scope-row"><span class="chip">${(t.tableIds||[]).length?t.tableIds.length+' 张桌台':'不限桌台'}</span>
-        <button class="btn sm ghost" data-act="nav" data-v="tables">去桌台管理</button>
+      <div class="scope-row"><span class="chip">${scopeSummary(t)}</span>
+        <button class="btn sm ghost" data-act="term:scope" data-id="${t.id}">设置范围</button>
         ${t.account?`<span class="chip on">${esc(t.account)}</span>`:`<button class="btn sm" data-act="acc:create" data-id="${t.id}">创建屏账号</button>`}
-        ${sw(t.operate,'term:operate',`data-id="${t.id}"`)}<span class="muted">可操作</span></div></div>
+        ${sw(t.operate,'term:operate',`data-id="${t.id}"`)}<span class="muted">可操作</span></div>
+      <div class="note">范围 = 区域 ∪ 桌台；勾一个区域 = 该区全部桌台（含今后新增），两列都空才是不限。</div></div>
     <div class="drawer-sec"><span class="sec-lbl">每工序合菜 / 配菜</span>
       <div class="seg">${stages.map(s=>`<button class="${cur===s?'on':''}" data-act="term:mergeStage" data-id="${t.id}" data-v="${s}">${STAGE[s]}</button>`).join('')}</div>
       <div class="merge-edit">
@@ -348,6 +419,68 @@ function drawerTerm(){
   <div class="adm-drawer-ft"><button class="btn ghost" data-act="drawer:close">取消</button><span class="sp"></span>
     <button class="btn ${t.enabled?'danger':'ghost'}" data-act="term:enabled" data-id="${t.id}">${t.enabled?'停用':'启用'}</button>
     <button class="btn primary" data-act="term:save" data-id="${t.id}">保存 · v${t.cfgVer+1}</button></div></aside>`;
+}
+
+/* ---------- 抽屉：屏显示范围（区域 → 桌台 两级树） ----------
+   v7.11：区域 chip 写 tableAreaIds，桌台行写 tableIds，两列并集。
+   勾整区后成员桌台只读 —— 并集没有「排除」，要排除某桌只能取消整区改逐桌勾。
+   全部改动先落草稿 S.scopeDraft，点「保存范围」才写回终端并递增配置版本。 */
+function scopeDrawer(){
+  const d=S.scopeDraft;if(!d)return '';
+  const tr=termById(d.id);if(!tr)return '';
+  const limited=d.mode!=='unlimited';
+  const kw=d.kw.trim().toLowerCase();
+  const stale=d.areaIds.filter(a=>!areaNames().includes(a));
+  const match=kw?DATA.tables.filter(tb=>(tb.code+' '+tb.name+' '+(tb.area||'')).toLowerCase().includes(kw)):DATA.tables;
+  const draft={tableIds:d.tableIds,tableAreaIds:d.areaIds};
+  /* 「已选」= 真正落库的桌台数。指定范围但两列都空时必须是 0 ——
+     不能走 tableInScope（它对空范围按「不限」返回 true，会把 0 显示成 12）。 */
+  const picked=!limited?DATA.tables.length
+    :((d.areaIds.length||d.tableIds.length)?DATA.tables.filter(tb=>tableInScope(draft,tb)).length:0);
+  const groups=areaNames().map(a=>({area:a,rows:areaTables(a)}));
+  const loose=unassignedTables();if(loose.length)groups.push({area:'',rows:loose});
+  const tree=groups.map(g=>{
+    const list=g.rows.filter(tb=>match.includes(tb));
+    if(!list.length)return '';
+    const whole=!!g.area&&d.areaIds.includes(g.area);
+    const hd=`<div class="picker-grp-hd has-pick"><span>${g.area?esc(g.area):'未分区'}</span><span>(${g.rows.length})</span><span class="sp"></span>${
+      g.area?`<label class="whole"><input type="checkbox" data-scope="area" value="${esc(g.area)}" ${whole?'checked':''} ${limited?'':'disabled'}>整区</label>`
+            :`<span class="muted">未分区桌台只能逐桌勾</span>`}</div>`;
+    return `<div class="picker-grp">${hd}${list.map(tb=>{
+      const areaOn=limited&&!!tb.area&&d.areaIds.includes(tb.area);
+      const on=limited&&(areaOn||d.tableIds.includes(tb.id));
+      return `<label class="picker-item ${on?'on':''} ${tb.enabled?'':'is-off'} ${areaOn?'is-locked':''}">
+        <input type="checkbox" data-scope="table" value="${tb.id}" ${on?'checked':''} ${(!limited||areaOn)?'disabled':''}>
+        <span class="mono"><b>${esc(tb.code)}</b></span><span>${esc(tb.name)}</span>
+        <span class="muted">${tb.seats?tb.seats+' 座':'座位待补录'}</span>
+        ${tb.isAuto?'<span class="tag warn">待补录</span>':''}
+        ${tb.enabled?'':'<span class="tag">停用</span>'}</label>`}).join('')}</div>`;
+  }).join('');
+  return `<div class="adm-scrim" data-act="scope:close"></div>
+  <aside class="adm-drawer" role="dialog" aria-modal="true">
+    <div class="adm-drawer-hd"><h2><span>屏显示范围</span> · <span>${esc(tr.name)}</span></h2><span class="sp"></span>
+      <button class="adm-x" data-act="scope:close" aria-label="关闭">×</button></div>
+    <div class="adm-drawer-bd">
+      <div class="scope-row"><span class="seg" role="group">
+        <button class="${limited?'':'on'}" data-act="scope:mode" data-v="unlimited" aria-pressed="${!limited}">不限桌台</button>
+        <button class="${limited?'on':''}" data-act="scope:mode" data-v="limited" aria-pressed="${limited}">指定范围</button></span>
+        <span class="muted">范围 = 区域 ∪ 桌台；两列都空才是不限</span></div>
+      <div class="drawer-sec"><span class="sec-lbl">区域（厅面）</span>
+        <div class="adm-chips">${areaNames().map(a=>`<button class="chip ${d.areaIds.includes(a)?'on':''}" data-act="scope:area" data-v="${esc(a)}" ${limited?'':'disabled'}><span>${esc(a)}</span><span class="muted"> · ${areaTables(a).length}</span></button>`).join('')}
+          ${stale.map(a=>`<span class="tag late">${esc(a)}</span><span class="tag late">已失效</span>`).join('')}
+          ${stale.length?`<button class="btn sm ghost" data-act="scope:staleClean">清理失效区域</button>`:''}</div>
+        <div class="note">勾一个区域 = 该区全部桌台（含今后新增）；要排除某桌请取消整区、改逐桌勾</div></div>
+      <div class="drawer-sec"><span class="sec-lbl">桌台</span>
+        <div class="scope-row"><input class="adm-inp" id="scopeKw" value="${esc(d.kw)}" placeholder="编码 / 桌名 / 区域" style="width:200px">
+          <span class="muted">总 ${DATA.tables.length} · 匹配 ${match.length} · 已选 ${picked}</span></div>
+        <div class="picker-list">${tree||'<div class="empty">没有匹配的桌台，换个关键词</div>'}</div>
+        ${limited&&!picked?'<div class="adm-bar bad"><span>指定范围至少要选 1 个区域或 1 张桌台，否则本屏永远无数据</span></div>':''}
+      </div>
+    </div>
+    <div class="adm-drawer-ft"><span class="muted">勾区域 = 区域级；勾桌台 = 桌台级；取并集</span><span class="sp"></span>
+      <button class="btn ghost" data-act="scope:close">取消</button>
+      <button class="btn primary" data-act="scope:save">保存范围</button></div>
+  </aside>`;
 }
 
 /* ---------- 抽屉：档口编辑（v2 反选三字段 + 语音 / 启用） ---------- */
@@ -380,12 +513,12 @@ function drawerTable(){
   const isNew=S.tbl.drawer==='new',tb=tableDraft();if(!tb)return '';
   const rev=isNew?'':`<div class="drawer-sec"><span class="sec-lbl">桌台 → 屏 · 反向覆盖</span>
     <div class="picker-list" style="max-height:220px">${DATA.terminals.map(scr=>{
-      const unlimited=!(scr.tableIds||[]).length,bound=(scr.tableIds||[]).includes(tb.id);
-      return `<label class="picker-item ${bound?'on':''} ${scr.enabled?'':'is-off'}">
-        <input type="checkbox" data-pick="rev" value="${scr.id}" ${bound?'checked':''}>
+      const unlimited=scopeEmpty(scr),byArea=areaInScope(scr,tb),bound=(scr.tableIds||[]).includes(tb.id)||byArea;
+      return `<label class="picker-item ${bound?'on':''} ${scr.enabled?'':'is-off'} ${byArea?'is-locked':''}">
+        <input type="checkbox" data-pick="rev" value="${scr.id}" ${bound?'checked':''} ${byArea?'disabled':''}>
         <span class="mono"><b>${esc(scr.code)}</b></span><span>${esc(scr.name)}</span>
-        <span class="muted">${unlimited?'不限桌台':(bound?'已绑定':'未绑定')}</span></label>`}).join('')}</div>
-    <div class="note">勾选即把本桌并入该屏范围；原为「不限桌台」的屏需二次确认展开。</div></div>`;
+        <span class="muted">${unlimited?'不限桌台':(byArea?'经区域':(bound?'已绑定':'未绑定'))}</span></label>`}).join('')}</div>
+    <div class="note">勾选即把本桌并入该屏范围；原为「不限桌台」的屏需二次确认展开。整区覆盖的屏只读（要排除请改屏的显示范围）。</div></div>`;
   return `<div class="adm-scrim" data-act="drawer:close"></div>
   <aside class="adm-drawer"><div class="adm-drawer-hd"><h2>${isNew?'新建桌台':`编辑桌台 · ${esc(tb.code)}`}</h2><span class="sp"></span>
     <button class="adm-x" data-act="drawer:close" aria-label="关闭">×</button></div>
@@ -449,6 +582,7 @@ function modalConfirm(){
 function overlayHTML(){
   return (S.termEdit?drawerTerm():'')+(S.stEdit?drawerStation():'')+
     (S.tbl.drawer?drawerTable():'')+
+    (S.scopeDraft?scopeDrawer():'')+
     (S.modal?(S.modal.kind==='term'?modalNewTerm():modalNewAccount()):'')+
     (S.confirm?modalConfirm():'');
 }
@@ -507,7 +641,7 @@ function viewTerminals(){
   statBar()+
   `<div class="adm-terms">`+DATA.terminals.map(t=>{
     const bound=t.stations||[];
-    const tblRange=!t.tableIds||!t.tableIds.length?'不限桌台':`${t.tableIds.length} 张桌台`;
+    const tblRange=scopeSummary(t);
     const merge=`<div class="term-sec"><span class="sec-lbl">每工序合菜</span>${
       ALL_STAGES.map(st=>{
         const m=(t.merge&&t.merge[st])||{topping:false,custom:false,rules:MERGE_GLOBAL};
@@ -542,7 +676,7 @@ function viewTerminals(){
             ${t.account?chipBtn(t.account,true,'term:pin',`data-id="${t.id}"`)
                        :chipBtn('无 · 创建屏账号',false,'acc:create',`data-id="${t.id}"`)}
             ${chipBtn(t.pin?'PIN 已设':'PIN 未设',!!t.pin,'term:pin',`data-id="${t.id}"`)}
-            ${chipBtn(tblRange,!!(t.tableIds||[]).length,'term:scope',`data-id="${t.id}"`)}
+            ${chipBtn(tblRange,!scopeEmpty(t),'term:scope',`data-id="${t.id}"`)}
           </div></div>
         ${merge}
       </div>
@@ -573,7 +707,7 @@ function viewStations(){
 }
 
 /* ---------- 3. 桌台管理（v2：12 张桌台 + 范围选择 + 覆盖提示 + 抽屉） ---------- */
-function coveredScreens(tb){return DATA.terminals.filter(t=>t.enabled&&(t.tableIds||[]).includes(tb.id))}
+function coveredScreens(tb){return DATA.terminals.filter(t=>t.enabled&&tableInScope(t,tb))}
 function viewTables(){
   const kw=S.tbl.kw.trim().toLowerCase();
   const rows=DATA.tables.filter(tb=>(!S.tbl.area||tb.area===S.tbl.area)&&
@@ -582,17 +716,24 @@ function viewTables(){
   const tr=termById(S.tbl.screen)||DATA.terminals[0];
   const limited=S.tbl.limited;
   const uncovered=DATA.tables.filter(tb=>tb.enabled&&!coveredScreens(tb).length);
-  const areas=[...new Set(DATA.tables.map(t=>t.area))];
-  const grouped={};rows.forEach(tb=>{(grouped[tb.area]=grouped[tb.area]||[]).push(tb)});
-  const pickList=Object.keys(grouped).map(area=>`<div class="picker-grp">
-    <div class="picker-grp-hd">${esc(area)}</div>
-    ${grouped[area].map(tb=>{const on=!limited||(tr.tableIds||[]).includes(tb.id);
-      return `<label class="picker-item ${on?'on':''} ${tb.enabled?'':'is-off'}">
-        <input type="checkbox" ${on?'checked':''} ${limited?'':'disabled'} data-pick="tbl" value="${tb.id}">
+  const areas=areaNames();
+  const grouped={};rows.forEach(tb=>{const k=tb.area||'__none';(grouped[k]=grouped[k]||[]).push(tb)});
+  /* picker：区域（厅面）→ 桌台 两级树。整区勾选写 tableAreaIds、成员桌台只读；
+     未分区桌台单列一组且不可整组勾（04 §3.11.3）。 */
+  const pickList=Object.keys(grouped).map(area=>{
+    const whole=area!=='__none'&&scopeAreaIds(tr).includes(area);
+    return `<div class="picker-grp">
+    <div class="picker-grp-hd has-pick"><span>${area==='__none'?'未分区':esc(area)}</span><span>(${grouped[area].length})</span><span class="sp"></span>
+      ${area==='__none'?`<span class="muted">未分区桌台只能逐桌勾</span>`
+        :`<label class="whole"><input type="checkbox" data-pickarea="${esc(area)}" ${whole?'checked':''} ${limited?'':'disabled'}>整区</label>`}</div>
+    ${grouped[area].map(tb=>{const areaOn=area!=='__none'&&scopeAreaIds(tr).includes(area);
+      const on=!limited||areaOn||(tr.tableIds||[]).includes(tb.id);
+      return `<label class="picker-item ${on?'on':''} ${tb.enabled?'':'is-off'} ${areaOn?'is-locked':''}">
+        <input type="checkbox" ${on?'checked':''} ${(!limited||areaOn)?'disabled':''} data-pick="tbl" value="${tb.id}">
         <span class="mono"><b>${esc(tb.code)}</b></span><span>${esc(tb.name)}</span>
         <span class="muted">${tb.seats?tb.seats+' 座':'座位待补录'}</span>
         ${tb.isAuto?'<span class="tag warn">待补录</span>':''}
-        ${tb.enabled?'':'<span class="tag">停用</span>'}</label>`}).join('')}</div>`).join('');
+        ${tb.enabled?'':'<span class="tag">停用</span>'}</label>`}).join('')}</div>`}).join('');
   return hd('桌台管理','POS 同步的桌台档案，可补录座位/区域。<b>桌台编码是 POS 对齐键，保存后不可改</b>；桌台范围决定每块屏显示哪些桌。',
     `<select class="adm-inp" data-sel="tbl:area"><option value="">全部区域</option>
       ${areas.map(a=>`<option value="${esc(a)}" ${S.tbl.area===a?'selected':''}>${esc(a)}</option>`).join('')}</select>
@@ -601,7 +742,7 @@ function viewTables(){
   (uncovered.length?`<div class="adm-bar warn"><span>${uncovered.length} 张启用桌台未绑定任何屏：${uncovered.map(t=>t.code).join('、')}</span>
     <button class="btn sm" data-act="nav" data-v="terminals">去配置屏</button></div>`:
     `<div class="adm-bar ok"><span>所有启用桌台均被屏覆盖</span></div>`)+
-  `<div class="adm-panel"><div class="adm-panel-hd"><h2>屏显示范围 · 桌台</h2>
+  `<div class="adm-panel"><div class="adm-panel-hd"><h2><span>屏显示范围</span> · <span>桌台</span></h2>
     <span class="hint">共 ${DATA.tables.length} 张 · 当前筛选 ${rows.length} 张</span></div>
     <div class="adm-panel-bd">
       <div class="scope-row"><span class="sec-lbl">选择屏</span>
@@ -609,13 +750,16 @@ function viewTables(){
           `<option value="${t.id}" ${tr.id===t.id?'selected':''}>${esc(t.code)} ${esc(t.name)}${t.enabled?'':' · 停用'}</option>`).join('')}</select>
         <span class="seg"><button class="${!limited?'on':''}" data-act="tbl:unlimited">不限桌台</button>
           <button class="${limited?'on':''}" data-act="tbl:limited">限定桌台</button></span>
-        <span class="sp"></span><span class="tag blue">${limited?(tr.tableIds||[]).length+' / '+DATA.tables.length+' 张':DATA.tables.length+' 张（不限）'}</span>
+        <span class="sp"></span><span class="tag blue">${limited?(scopeEmpty(tr)?'0 / '+DATA.tables.length+' 张':`<span>${scopeSummary(tr)}</span><span> · </span><span>${scopeCount(tr)} / ${DATA.tables.length} 张桌台</span>`):DATA.tables.length+' 张（不限）'}</span>
       </div>
       <div class="scope-row"><button class="btn sm" data-act="tbl:allFiltered" ${limited?'':'disabled'}>全选当前筛选</button>
-        <button class="btn sm" data-act="tbl:clearSel">清空选择</button>
+        <button class="btn sm" data-act="tbl:clearSel">清空桌台勾选</button>
         <span class="sp"></span><button class="btn sm primary" data-act="tbl:scopeSave">保存范围</button></div>
+      <div class="note"><span>勾一个区域 = 该区全部桌台（含今后新增）；要排除某桌请取消整区、改逐桌勾</span><span class="sep">·</span><span>范围 = 区域 ∪ 桌台；两列都空才是不限</span></div>
+      ${scopeStale(tr).length?`<div class="scope-row">${scopeStale(tr).map(a=>`<span class="tag late">${esc(a)}</span>`).join('')}<span class="tag late">已失效</span>
+        <button class="btn sm ghost" data-act="tbl:staleClean">清理失效区域</button></div>`:''}
       <div class="picker-list">${pickList||'<div class="empty">没有匹配的桌台，换个关键词或区域</div>'}</div>
-      ${limited&&!(tr.tableIds||[]).length?'<div class="adm-bar bad"><span>已限定但未选任何桌台 —— 这块屏将不显示任何桌台</span></div>':''}
+      ${limited&&scopeEmpty(tr)?'<div class="adm-bar bad"><span>已限定但未选任何区域或桌台 —— 这块屏将不显示任何桌台</span></div>':''}
     </div></div>
   <div class="adm-panel"><div class="adm-panel-hd"><h2>桌台档案</h2>
     <span class="hint">按区域排序 · 点击编辑补录 / 反向绑定屏</span></div><div class="adm-panel-bd">
@@ -1018,8 +1162,48 @@ function act(a,ds,el){
       term.pin=term.pin||'1';toast(`已为 ${term.account} 设置 PIN`,'ok');render();return;
     }
     case 'term:scope':{
-      if(!term)return;S.tbl.screen=term.id;S.tbl.limited=!!(term.tableIds||[]).length;
-      gotoView('tables');toast(`正在配置「${term.name}」的桌台范围`,'ok');return;
+      if(!term)return;
+      /* 打开「屏显示范围」抽屉：区域 + 桌台两列草稿，保存才落 DATA */
+      S.scopeDraft={id:term.id,mode:scopeEmpty(term)?'unlimited':'limited',
+        areaIds:[...scopeAreaIds(term)],tableIds:[...(term.tableIds||[])],kw:''};
+      S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;render();return;
+    }
+    /* ---- 屏显示范围抽屉：区域（厅面）→ 桌台 两级 ---- */
+    case 'scope:close': S.scopeDraft=null;render();return;
+    case 'scope:mode':{
+      const d=S.scopeDraft;if(!d)return;
+      d.mode=v;
+      /* 「不限桌台」= 两列一起清；只清桌台列表不叫不限（04 §3.11.3） */
+      if(v==='unlimited'){d.areaIds=[];d.tableIds=[]}
+      render();return;
+    }
+    case 'scope:area':{
+      const d=S.scopeDraft;if(!d)return;
+      d.mode='limited';toggleArr(d.areaIds,v);render();return;
+    }
+    case 'scope:table':{
+      const d=S.scopeDraft;if(!d)return;
+      d.mode='limited';toggleArr(d.tableIds,v);render();return;
+    }
+    case 'scope:staleClean':{
+      const d=S.scopeDraft;if(!d)return;
+      d.areaIds=d.areaIds.filter(a=>areaNames().includes(a));
+      /* 清理后可能两列都空：留在「指定范围」让用户显式再选，不静默变成不限 */
+      d.mode='limited';render();return;
+    }
+    case 'scope:save':{
+      const d=S.scopeDraft;if(!d)return;
+      const tr2=termById(d.id);if(!tr2)return;
+      const areas=d.mode==='unlimited'?[]:[...d.areaIds];
+      const tables=d.mode==='unlimited'?[]:[...d.tableIds];
+      if(d.mode!=='unlimited'&&!areas.length&&!tables.length){
+        toast('保存被拒绝：指定范围至少要选 1 个区域或 1 张桌台，否则本屏永远无数据','bad');render();return;
+      }
+      const changed=areas.join('|')!==scopeAreaIds(tr2).join('|')||tables.join('|')!==(tr2.tableIds||[]).join('|');
+      tr2.tableAreaIds=areas;tr2.tableIds=tables;
+      if(changed)tr2.cfgVer+=1;
+      toast(changed?`「${tr2.name}」范围已保存：${areas.length} 个区域 · ${tables.length} 张桌台 · v${tr2.cfgVer}`:`「${tr2.name}」范围未变化`,'ok');
+      S.scopeDraft=null;S.tbl.screen=tr2.id;S.tbl.limited=!scopeEmpty(tr2);render();return;
     }
     case 'term:enabled':
       if(!term)return;term.enabled=!term.enabled;
@@ -1114,26 +1298,41 @@ function act(a,ds,el){
       render();return;
     }
     case 'tbl:limited': S.tbl.limited=true;render();return;
-    case 'tbl:unlimited':
-    case 'tbl:clearSel':{
+    case 'tbl:unlimited':{
       const tr=scopeTerm();
-      if((tr.tableIds||[]).length){
-        confirmBox(`「${tr.name}」当前限定 ${tr.tableIds.length} 张桌台，清空后将改为「不限桌台」。确认继续？`,()=>{
-          tr.tableIds=[];S.tbl.limited=false;toast('已改为不限桌台','ok')});
+      if(!scopeEmpty(tr)){
+        confirmBox(`「${tr.name}」当前为区域 ∪ 桌台范围，清空后将改为「不限桌台」。确认继续？`,()=>{
+          tr.tableAreaIds=[];tr.tableIds=[];S.tbl.limited=false;toast('已改为不限桌台','ok')});
         render();return;
       }
       S.tbl.limited=false;render();return;
     }
+    case 'tbl:clearSel':{
+      /* 只清桌台级勾选；区域勾选保留（要回全店请点「不限桌台」） */
+      const tr=scopeTerm();
+      if((tr.tableIds||[]).length){tr.tableIds=[];toast('已清空桌台勾选，区域范围保留','ok')}
+      render();return;
+    }
+    case 'tbl:pickArea':{
+      const tr=scopeTerm();tr.tableAreaIds=tr.tableAreaIds||[];S.tbl.limited=true;
+      if(el&&el.checked){if(!tr.tableAreaIds.includes(v))tr.tableAreaIds.push(v)}
+      else tr.tableAreaIds=tr.tableAreaIds.filter(a=>a!==v);
+      render();return;
+    }
+    case 'tbl:staleClean':{
+      const tr=scopeTerm();tr.tableAreaIds=scopeAreaIds(tr).filter(a=>areaNames().includes(a));
+      toast('已清理失效区域','ok');render();return;
+    }
     case 'tbl:allFiltered':{
       const tr=scopeTerm(),kw=S.tbl.kw.trim().toLowerCase();S.tbl.limited=true;
       DATA.tables.filter(tb=>(!S.tbl.area||tb.area===S.tbl.area)&&(!kw||(tb.code+' '+tb.name+' '+tb.area).toLowerCase().includes(kw)))
-        .forEach(tb=>{if(!(tr.tableIds||[]).includes(tb.id))tr.tableIds.push(tb.id)});
-      toast(`已全选当前筛选的桌台（共 ${tr.tableIds.length} 张）`,'ok');render();return;
+        .forEach(tb=>{if(areaInScope(tr,tb))return;if(!(tr.tableIds||[]).includes(tb.id))tr.tableIds.push(tb.id)});
+      toast(`已全选当前筛选的桌台（区域覆盖的不重复勾；桌台级共 ${tr.tableIds.length} 张）`,'ok');render();return;
     }
     case 'tbl:scopeSave':{
       const tr=scopeTerm();
-      if(S.tbl.limited&&!(tr.tableIds||[]).length){toast('已限定但未选任何桌台，保存被拒绝','bad');render();return}
-      tr.cfgVer+=1;toast(`「${tr.name}」桌台范围已保存 · v${tr.cfgVer}`,'ok');render();return;
+      if(S.tbl.limited&&scopeEmpty(tr)){toast('保存被拒绝：指定范围至少要选 1 个区域或 1 张桌台','bad');render();return}
+      tr.cfgVer+=1;toast(`「${tr.name}」桌台范围已保存 · ${scopeSummary(tr)} · v${tr.cfgVer}`,'ok');render();return;
     }
 
     /* ---- 菜品管理 ---- */
@@ -1223,9 +1422,18 @@ document.addEventListener('click',e=>{
   act(el.dataset.act,el.dataset,el);
 });
 document.addEventListener('change',e=>{
-  const el=e.target,a=el.dataset.act,sel=el.dataset.sel,pick=el.dataset.pick,num=el.dataset.num,f=el.dataset.f;
+  const el=e.target,a=el.dataset.act,sel=el.dataset.sel,pick=el.dataset.pick,num=el.dataset.num,f=el.dataset.f,
+    scope=el.dataset.scope,pickArea=el.dataset.pickarea;
   if(sel==='tbl:area'){S.tbl.area=el.value;render();return}
-  if(sel==='tbl:screen'){S.tbl.screen=el.value;render();return}
+  if(sel==='tbl:screen'){
+    S.tbl.screen=el.value;
+    const scr=termById(S.tbl.screen);S.tbl.limited=!!scr&&!scopeEmpty(scr);
+    render();return;
+  }
+  if(scope==='area'||scope==='table'){
+    act(scope==='area'?'scope:area':'scope:table',{v:el.value},el);return;
+  }
+  if(pickArea){act('tbl:pickArea',{v:pickArea},el);return}
   if(sel==='term:role'){
     const t=termById(el.dataset.id);
     if(t){t.role=el.value;t.stages=[...(ROLE_DEFAULT_STAGES[t.role]||ALL_STAGES)];
@@ -1237,7 +1445,8 @@ document.addEventListener('change',e=>{
   }
   if(pick==='rev'){
     const tb=tableDraft(),scr=termById(el.value);if(!tb||!scr)return;
-    if(!(scr.tableIds||[]).length){
+    if(areaInScope(scr,tb))return;             /* 整区已覆盖：只读，并集无排除 */
+    if(scopeEmpty(scr)){
       if(!el.checked)return;
       confirmBox(`「${scr.name}」当前为不限桌台，勾选后将展开为 ${DATA.tables.length} 张桌台的明确范围。确认继续？`,()=>{
         scr.tableIds=DATA.tables.map(x=>x.id);scr.cfgVer+=1;toast('已并入该屏范围','ok')});
@@ -1263,6 +1472,11 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
   const el=e.target,a=el.dataset.act,f=el.dataset.f,id=el.id;
   if(f){handleField(f,el.value);return}
+  if(id==='scopeKw'){
+    if(!S.scopeDraft)return;
+    const pos=el.selectionStart;S.scopeDraft.kw=el.value;render();
+    const n=document.getElementById('scopeKw');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(err){}}return;
+  }
   if(a==='tbl:kw'||a==='dish:kw'||a==='rt:kw'||a==='comp:kw'){rerenderKeepFocus(a,el);return}
   if(a==='comp:day'){S.comp.day=el.value;return}
   if(id==='lgUser')S.login.user=el.value;
@@ -1276,7 +1490,7 @@ document.addEventListener('input',e=>{
   else if(id==='wzPwd2')S.wz.pwd2=el.value;
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&(S.confirm||S.modal||S.termEdit||S.stEdit||S.tbl.drawer))closeOverlays();
+  if(e.key==='Escape'&&(S.confirm||S.modal||S.termEdit||S.stEdit||S.tbl.drawer||S.scopeDraft))closeOverlays();
 });
 
 (function(){
