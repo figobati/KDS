@@ -1,0 +1,237 @@
+namespace Kds.Api.Snapshot;
+
+using Kds.Core.Domain;
+using Kds.Core.Domain.Enums;
+using Kds.Core.Engine;
+using Kds.Core.Reference;
+using Kds.Workflow.Display;
+
+/// <summary>
+/// 门店级只读快照（<c>StoreConfig</c> 参与判定的字段）。
+/// </summary>
+/// <param name="StoreId">门店 <c>StoreId</c>。</param>
+/// <param name="StoreName">门店名（LocalizedText 已按主语言解析）。</param>
+/// <param name="MainLang">主语言（归集主名取它）。</param>
+/// <param name="EnableWorkflowState">流转总开关（D2）；关闭 = 二态划单（D4）。</param>
+/// <param name="FlowMode">流转模式（V1 恒 Auto）。</param>
+/// <param name="DefaultTotalTimeoutSeconds">门店默认总超时（秒）。</param>
+/// <param name="WarnRatio">预警比例。</param>
+/// <param name="TreatPlacedAsFired">停留「已下单」是否把下单时刻当起菜时刻。</param>
+/// <param name="EnableUndo">撤销开关。</param>
+/// <param name="UndoWindowSeconds">撤销时间窗（秒）。</param>
+/// <param name="UndoScope">撤销范围。</param>
+/// <param name="UndoRequireSameOperator">是否只允许撤自己的操作。</param>
+/// <param name="UndoPrintVoidSlip">撤销是否打作废单。</param>
+public sealed record StoreState(
+    Guid StoreId,
+    string StoreName,
+    string MainLang,
+    bool EnableWorkflowState,
+    FlowMode FlowMode,
+    int DefaultTotalTimeoutSeconds,
+    decimal WarnRatio,
+    bool TreatPlacedAsFired,
+    bool EnableUndo,
+    int UndoWindowSeconds,
+    UndoScope UndoScope,
+    bool UndoRequireSameOperator,
+    bool UndoPrintVoidSlip)
+{
+    /// <summary>空门店（库未初始化时的兜底；判定一律走保守默认）。</summary>
+    public static StoreState Empty { get; } = new(
+        Guid.Empty,
+        string.Empty,
+        "zh-CN",
+        EnableWorkflowState: true,
+        FlowMode.Auto,
+        DefaultTotalTimeoutSeconds: 0,
+        WarnRatio: TimeoutPolicy.DefaultWarnRatio,
+        TreatPlacedAsFired: false,
+        EnableUndo: false,
+        UndoWindowSeconds: 120,
+        UndoScope.PerDetail,
+        UndoRequireSameOperator: false,
+        UndoPrintVoidSlip: false);
+
+    /// <summary>撤销配置（交给 <see cref="Kds.Core.UndoPolicy"/>）。</summary>
+    public UndoOptions ToUndoOptions() => new(
+        EnableUndo,
+        UndoWindowSeconds,
+        UndoScope,
+        UndoRequireSameOperator,
+        UndoPrintVoidSlip);
+}
+
+/// <summary>
+/// 屏配置快照（<c>TerminalConfig</c> 参与判定的字段；所有字符串已在投影时解析完毕，热路径不解析字符串）。
+/// </summary>
+/// <param name="Uid">终端 <c>Uid</c>（Rest 路径里的 <c>terminalId</c>）。</param>
+/// <param name="TerminalCode">终端编码。</param>
+/// <param name="TerminalName">终端名（已解析）。</param>
+/// <param name="Type">屏类型。</param>
+/// <param name="Role">屏角色（等价于只看这一道工序）。</param>
+/// <param name="VisibleStages">有效可见工序（已由 <see cref="EffectiveStages.Resolve"/> 推导）。</param>
+/// <param name="StationIds">绑定档口集合。</param>
+/// <param name="TableIds">绑定桌台集合。</param>
+/// <param name="TableAreaIds">绑定区域集合。</param>
+/// <param name="MergeRule">屏级 7 项合并条件。</param>
+/// <param name="StageOverrides">每工序覆盖（已解析）。</param>
+/// <param name="EnableOperate">是否有划单权限。</param>
+/// <param name="IsEnabled">是否启用。</param>
+/// <param name="ConfigVersion">配置版本。</param>
+/// <param name="DefaultView">缺省视图（<see cref="DisplayViewMode"/>）。</param>
+public sealed record TerminalState(
+    Guid Uid,
+    string TerminalCode,
+    string TerminalName,
+    TerminalType Type,
+    Stage? Role,
+    EffectiveStageSet VisibleStages,
+    IReadOnlySet<Guid> StationIds,
+    IReadOnlySet<Guid> TableIds,
+    IReadOnlySet<string> TableAreaIds,
+    MergeRule MergeRule,
+    MergeRuleByStage StageOverrides,
+    bool EnableOperate,
+    bool IsEnabled,
+    int ConfigVersion,
+    DisplayViewMode DefaultView)
+{
+    /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
+    public ScreenScope Screen => new(Uid, Type, VisibleStages, StationIds, TableIds, TableAreaIds);
+
+    /// <summary>回一份指定可见工序范围的 ScreenScope（<c>?stages=</c> 子集请求用）。</summary>
+    /// <param name="stages">本次请求的可见工序（必须是本屏可见工序的子集）。</param>
+    /// <returns>屏范围。</returns>
+    public ScreenScope ScreenWith(EffectiveStageSet stages) =>
+        new(Uid, Type, stages, StationIds, TableIds, TableAreaIds);
+
+    /// <summary>本屏是否可见该工序。</summary>
+    /// <param name="stage">工序。</param>
+    public bool SeesStage(Stage stage) => VisibleStages.Contains(stage);
+}
+
+/// <summary>品项快照（<c>DishItem</c> 参与划单/归集的字段）。</summary>
+/// <param name="Uid">品项 <c>Uid</c>。</param>
+/// <param name="ItemCode">品项编码。</param>
+/// <param name="Name">品项名（已按主语言解析）。</param>
+/// <param name="DishTypeId">品类 <c>Uid</c>。</param>
+/// <param name="SaleMode">售卖方式（称重不可分份）。</param>
+/// <param name="QtyStep">份数步长。</param>
+/// <param name="Unit">单位。</param>
+/// <param name="TotalTimeoutSeconds">菜品级总超时（秒）。</param>
+/// <param name="IsEnabled">是否启用。</param>
+/// <param name="IsSoldOut">是否沽清。</param>
+public sealed record DishState(
+    Guid Uid,
+    string ItemCode,
+    string Name,
+    Guid? DishTypeId,
+    SaleMode SaleMode,
+    decimal QtyStep,
+    string? Unit,
+    int? TotalTimeoutSeconds,
+    bool IsEnabled,
+    bool IsSoldOut)
+{
+    /// <summary>档口反选用的品项身份（无品类 → <see cref="Guid.Empty"/>）。</summary>
+    public ItemIdentity Identity => new(Uid, DishTypeId ?? Guid.Empty);
+}
+
+/// <summary>档口快照（反选规则 + 展示字段）。</summary>
+/// <param name="Rule">反选规则（判定唯一口径）。</param>
+/// <param name="StationCode">档口编码。</param>
+/// <param name="Name">档口名（已解析）。</param>
+public sealed record StationState(StationRule Rule, string StationCode, string Name);
+
+/// <summary>桌台快照（区域名参与桌台范围过滤与卡片展示）。</summary>
+/// <param name="Uid">桌台 <c>Uid</c>。</param>
+/// <param name="TableCode">桌台编码。</param>
+/// <param name="TableName">桌台名（已解析）。</param>
+/// <param name="AreaName">区域名（厅面）。</param>
+/// <param name="SortOrder">排序序号。</param>
+/// <param name="IsEnabled">是否启用。</param>
+public sealed record TableState(
+    Guid Uid,
+    string TableCode,
+    string TableName,
+    string? AreaName,
+    int SortOrder,
+    bool IsEnabled);
+
+/// <summary>
+/// 行投影（内存快照的一行 = 一个 POS <c>LineNo</c>，D13）。
+/// <para>
+/// 除 <see cref="Line"/> 之外，把判定所需的**订单 / 品项 / 桌台现成值**一并算好，
+/// 让 <c>BumpPolicy</c> / <c>DisplayAssembler</c> 直接吃这份数据，热路径 0 次查库（红线 1）。
+/// </para>
+/// </summary>
+/// <param name="Line">行快照（策略唯一输入）。</param>
+/// <param name="Merge">归集输入（主名 / 规格 / 口味 / 做法 / 订单 / 标记位 / 售卖方式）。</param>
+/// <param name="MatchedStationIds">档口反选命中集合（<see cref="StationMatcher.Match"/> 结果）。</param>
+/// <param name="AreaName">桌台区域名快照。</param>
+/// <param name="TableNo">桌台号快照（展示用）。</param>
+/// <param name="TableName">桌台名快照（展示用）。</param>
+/// <param name="OrderType">订单类型（归集 <c>y</c> 段）。</param>
+/// <param name="OrderCreateTime">下单时刻（超时起算兜底）。</param>
+/// <param name="SaleMode">售卖方式（称重不可分份）。</param>
+/// <param name="DishItemId">品项 <c>Uid</c>。</param>
+/// <param name="IsTimeoutNow">实时超时判定（不是落库位 <c>IsTimeout</c>）。</param>
+/// <param name="StageBeginTime">进入当前工序的时刻（阶段耗时基准，落库位 <c>OrderDetail.StageBeginTime</c>）。</param>
+/// <param name="StageCompleteTime">当前工序完成时刻（未完成/部分划单为 <see langword="null"/>）。</param>
+public sealed record LineState(
+    LineSnapshot Line,
+    MergeKeyInput Merge,
+    IReadOnlySet<Guid> MatchedStationIds,
+    string? AreaName,
+    string? TableNo,
+    string? TableName,
+    OrderType OrderType,
+    DateTimeOffset OrderCreateTime,
+    SaleMode SaleMode,
+    Guid? DishItemId,
+    bool IsTimeoutNow,
+    DateTimeOffset? StageBeginTime,
+    DateTimeOffset? StageCompleteTime)
+{
+    /// <summary>明细行主键。</summary>
+    public Guid DetailId => Line.DetailId;
+
+    /// <summary>该行当前工序（终态行为 <see langword="false"/>，作业视图不加载终态行）。</summary>
+    /// <param name="stage">工序。</param>
+    public bool TryGetStage(out Stage stage) => WorkflowStageRules.TryGetStage(Line.WorkflowStage, out stage);
+
+    /// <summary>转成组装 pipeline 的输入行（<c>Stage</c> 必须显式给，禁止强转 <see cref="LineSnapshot.WorkflowStage"/>）。</summary>
+    /// <param name="stage">该行的工序。</param>
+    /// <param name="singlePortion">屏端「拆成单份」开关（组装时以请求级为准）。</param>
+    public DisplayRow ToDisplayRow(Stage stage, bool singlePortion) =>
+        new(Line, Merge with { SinglePortion = singlePortion }, stage, MatchedStationIds, AreaName);
+}
+
+/// <summary>一次投影加载的完整数据（由 <see cref="SnapshotLoader"/> 产出，整体替换进 <see cref="MasterSnapshot"/>）。</summary>
+/// <param name="Store">门店配置。</param>
+/// <param name="Terminals">屏配置（键 = <c>TerminalConfig.Uid</c>）。</param>
+/// <param name="Dishes">品项。</param>
+/// <param name="Stations">档口（含反选规则）。</param>
+/// <param name="Tables">桌台。</param>
+/// <param name="Lines">在制行（主状态 ∈ Prep/Cook/Expo）。</param>
+/// <param name="ServedStages">(档口, 工序) 是否有屏承接（<see cref="Kds.Core.Ports.IServedStageProbe"/> 的拓扑）。</param>
+public sealed record MasterSnapshotData(
+    StoreState Store,
+    IReadOnlyDictionary<Guid, TerminalState> Terminals,
+    IReadOnlyDictionary<Guid, DishState> Dishes,
+    IReadOnlyList<StationState> Stations,
+    IReadOnlyDictionary<Guid, TableState> Tables,
+    IReadOnlyDictionary<Guid, LineState> Lines,
+    IReadOnlySet<(Guid StationId, Stage Stage)> ServedStages)
+{
+    /// <summary>空快照（库未初始化 / 加载失败时的兜底）。</summary>
+    public static MasterSnapshotData Empty { get; } = new(
+        StoreState.Empty,
+        new Dictionary<Guid, TerminalState>(),
+        new Dictionary<Guid, DishState>(),
+        [],
+        new Dictionary<Guid, TableState>(),
+        new Dictionary<Guid, LineState>(),
+        new HashSet<(Guid, Stage)>());
+}

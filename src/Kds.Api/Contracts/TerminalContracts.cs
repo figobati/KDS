@@ -1,0 +1,127 @@
+namespace Kds.Api.Contracts;
+
+/// <summary>
+/// <c>GET /api/Terminal/{terminalId}/ActiveItems</c> 响应（PRD 08 §10.5：明细行 + <c>CardSummaries[]</c> + <c>Revision</c> + <c>ServerNow</c>）。
+/// </summary>
+/// <param name="ErrorCode">线上错误码（成功为 <c>OK</c>）。</param>
+/// <param name="Revision">投影版本号（终端据此判断增量/全量）。</param>
+/// <param name="ServerNow">服务端当前时刻（终端本地时钟校准）。</param>
+/// <param name="Details">本屏可见的明细行（保持输入顺序）。</param>
+/// <param name="CardSummaries">卡片摘要（桌台模式 = 一条关联一卡；菜品模式 = 同键归集一卡）。</param>
+/// <param name="SourceRowCount">候选行总数（含被三维过滤掉的）。</param>
+/// <param name="FilteredOutCount">被工序/档口/桌台范围过滤掉的行数（不是错误）。</param>
+/// <param name="Warnings">诊断告警（屏配置缺陷 / 主名为空），引擎告警码原样下发。</param>
+public sealed record ActiveItemsResponse(
+    string ErrorCode,
+    long Revision,
+    DateTimeOffset ServerNow,
+    IReadOnlyList<DetailRowDto> Details,
+    IReadOnlyList<CardSummaryDto> CardSummaries,
+    int SourceRowCount,
+    int FilteredOutCount,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>明细行 DTO（渲染层只读；份数口径 = <c>Qty - CancelledQty - CompletedQty</c>）。</summary>
+public sealed record DetailRowDto(
+    Guid DetailId,
+    Guid OrderId,
+    Guid TableId,
+    string? TableNo,
+    string? TableName,
+    string? AreaName,
+    int LineNo,
+    string DishName,
+    string? Spec,
+    string? Taste,
+    string? Method,
+    decimal Qty,
+    decimal CompletedQty,
+    decimal CancelledQty,
+    decimal RemainingQty,
+    string? Unit,
+    string Stage,
+    string StageStatus,
+    int Version,
+    bool IsRush,
+    bool IsRemind,
+    bool IsHold,
+    bool IsGift,
+    bool IsComboItem,
+    decimal? GiftQty,
+    bool IsTimeout,
+    int TotalTimeoutSeconds,
+    int WaitSeconds,
+    string MergeKey);
+
+/// <summary>卡片摘要（桌台模式带 <c>OrderId</c>/<c>TableId</c>；菜品模式带 <c>DishName</c>/<c>Stage</c>/<c>MergeKey</c>）。</summary>
+public sealed record CardSummaryDto(
+    string Kind,
+    Guid? OrderId,
+    Guid? TableId,
+    string? TableNo,
+    string? DishName,
+    string? Stage,
+    string? MergeKey,
+    int RowCount,
+    decimal TotalQty,
+    decimal TotalRemainingQty);
+
+/// <summary><c>POST /api/Terminal/{terminalId}/Bump</c> 请求（落库即确认，无接单步骤，D5）。</summary>
+/// <param name="DetailId">明细行标识。</param>
+/// <param name="Stage">请求工序（二态模式留空；三态必填）。</param>
+/// <param name="Qty">本次划单份数；留空 = 剩余全部。</param>
+/// <param name="Version">屏上看到的行版本（乐观锁）。</param>
+/// <param name="ClientEventId">客户端幂等 ID（离线补发去重）；留空 = 服务端生成。</param>
+/// <param name="OperatorName">操作员显示名（撤销归属判定用）。</param>
+/// <param name="OccurredAt">命令发生时刻；留空 = 服务端 now。</param>
+public sealed record BumpRequest(
+    Guid DetailId,
+    string? Stage,
+    decimal? Qty,
+    int Version,
+    Guid? ClientEventId,
+    string? OperatorName,
+    DateTimeOffset? OccurredAt);
+
+/// <summary>划单响应。</summary>
+public sealed record BumpResponse(
+    string ErrorCode,
+    Guid DetailId,
+    Guid OperationUid,
+    decimal Qty,
+    decimal RemainingQty,
+    int Version,
+    string FromStage,
+    string ToStage,
+    string StageStatus,
+    bool IsFullComplete,
+    bool Advances,
+    string? NextStage,
+    long Revision,
+    DateTimeOffset ServerNow);
+
+/// <summary><c>POST /api/Terminal/{terminalId}/Undo</c> 请求（按 <c>OperationLog.Uid</c> 定位操作）。</summary>
+/// <param name="OperationUid">要撤销的操作记录（划单时返回的 <c>OperationUid</c>）。</param>
+/// <param name="Version">行乐观锁版本（快照版本）。</param>
+/// <param name="ClientEventId">客户端幂等 ID。</param>
+/// <param name="OperatorName">操作员显示名。</param>
+/// <param name="OccurredAt">命令发生时刻；留空 = 服务端 now。</param>
+public sealed record UndoRequest(
+    Guid OperationUid,
+    int Version,
+    Guid? ClientEventId,
+    string? OperatorName,
+    DateTimeOffset? OccurredAt);
+
+/// <summary>撤销响应。</summary>
+public sealed record UndoResponse(
+    string ErrorCode,
+    Guid DetailId,
+    Guid OperationUid,
+    string RestoredStage,
+    string StageStatus,
+    decimal CompletedQty,
+    decimal RemainingQty,
+    int Version,
+    long Revision,
+    DateTimeOffset ServerNow);

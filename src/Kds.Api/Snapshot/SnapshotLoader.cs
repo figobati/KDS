@@ -1,0 +1,389 @@
+namespace Kds.Api.Snapshot;
+
+using System.Globalization;
+using Kds.Core.Domain;
+using Kds.Core.Domain.Enums;
+using Kds.Core.Engine;
+using Kds.Core.Reference;
+using Kds.Infrastructure.Persistence;
+using Kds.Infrastructure.Persistence.Entities;
+using Kds.Workflow.Display;
+using Microsoft.EntityFrameworkCore;
+
+/// <summary>
+/// 启动时一次性把「判定所需的一切」投影进内存（红线 1 / 铁律 E2：之后屏幕查询与划单判定 0 查库）。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 加载纪律（红线 7「禁止 N+1」）：**先一次取全量 → 内存字典 → 循环内纯内存组装**，
+/// 循环体内不发任何 SQL（本类的 7 条查询都在循环之前）。
+/// </para>
+/// <para>
+/// 投影时就把字符串配置解析完（工序集合 / Id 集合 / 合并规则），热路径不再解析字符串
+/// （PRD 07 §9.2：配置变更时投影，不在请求里解析）。
+/// </para>
+/// </remarks>
+public static class SnapshotLoader
+{
+    /// <summary>加载全量投影。</summary>
+    /// <param name="db">门店运行库上下文。</param>
+    /// <param name="now">Master 时钟当前时刻（超时实时判定用）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>投影数据。</returns>
+    public static async Task<MasterSnapshotData> LoadAsync(
+        KdsDbContext db,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        var store = await LoadStoreAsync(db, cancellationToken).ConfigureAwait(false);
+
+        // ① 参考数据（7 条全量查询，全部在循环之前）
+        var terminals = await db.TerminalConfigs
+            .Where(x => !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var dishItems = await db.DishItems
+            .Where(x => !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var stations = await db.Stations
+            .Where(x => !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var tables = await db.DiningTables
+            .Where(x => !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var orders = await db.OrderHeaders
+            .Where(x => !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var relations = await db.OrderTableRels
+            .Where(x => !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var details = await db.OrderDetails
+            .Where(x => !x.IsDeleted
+                && (x.WorkflowStage == WorkflowStage.Prep
+                    || x.WorkflowStage == WorkflowStage.Cook
+                    || x.WorkflowStage == WorkflowStage.Expo))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // ② 内存字典（循环体只读字典，不发 SQL）
+        var dishById = new Dictionary<Guid, DishState>(dishItems.Count);
+        foreach (var item in dishItems)
+        {
+            dishById[item.Uid] = new DishState(
+                item.Uid,
+                item.ItemCode,
+                ResolveName(item.ItemName, store.MainLang),
+                item.DishTypeId,
+                item.SaleMode,
+                item.QtyStep,
+                item.Unit,
+                item.TotalTimeoutSeconds,
+                item.IsEnabled,
+                item.IsSoldOut);
+        }
+
+        var stationStates = new List<StationState>(stations.Count);
+        var stationRules = new List<StationRule>(stations.Count);
+        foreach (var station in stations.OrderBy(x => x.SortOrder).ThenBy(x => x.Uid))
+        {
+            var rule = StationRule.Create(
+                station.Uid,
+                station.SortOrder,
+                ParseGuidSet(station.IncludeTypeIds),
+                ParseGuidSet(station.ExcludeItemIds),
+                ParseGuidSet(station.IncludeItemIds),
+                station.IsEnabled);
+
+            stationRules.Add(rule);
+            stationStates.Add(new StationState(rule, station.StationCode, ResolveName(station.Name, store.MainLang)));
+        }
+
+        var tableById = new Dictionary<Guid, TableState>(tables.Count);
+        foreach (var table in tables)
+        {
+            tableById[table.Uid] = new TableState(
+                table.Uid,
+                table.TableCode,
+                ResolveName(table.TableName ?? table.TableCode, store.MainLang),
+                table.AreaName,
+                table.SortOrder,
+                table.IsEnabled);
+        }
+
+        var terminalById = new Dictionary<Guid, TerminalState>(terminals.Count);
+        foreach (var terminal in terminals)
+        {
+            terminalById[terminal.Uid] = ProjectTerminal(terminal, store.MainLang);
+        }
+
+        var orderById = new Dictionary<Guid, OrderHeader>(orders.Count);
+        foreach (var order in orders)
+        {
+            orderById[order.OrderId] = order;
+        }
+
+        // 一条关联 = 一卡（D10）：桌台号 / 区域名以关联快照优先，缺失回落桌台主数据
+        var relationByKey = new Dictionary<(Guid OrderId, Guid TableId), OrderTableRel>(relations.Count);
+        foreach (var relation in relations)
+        {
+            relationByKey[(relation.OrderId, relation.TableId)] = relation;
+        }
+
+        // ③ 行投影
+        var lines = new Dictionary<Guid, LineState>(details.Count);
+        foreach (var detail in details)
+        {
+            if (!WorkflowStageRules.TryGetStage(detail.WorkflowStage, out _))
+            {
+                // 终态行不进作业视图（查询已过滤，这里只兜底）
+                continue;
+            }
+
+            dishById.TryGetValue(detail.DishItemId ?? Guid.Empty, out var dish);
+            orderById.TryGetValue(detail.OrderId, out var order);
+            relationByKey.TryGetValue((detail.OrderId, detail.TableId), out var relation);
+            tableById.TryGetValue(detail.TableId, out var table);
+
+            var matched = dish is null
+                ? Array.Empty<Guid>().ToHashSet()
+                : StationMatcher.Match(stationRules, dish.Identity).Select(rule => rule.StationId).ToHashSet();
+
+            var orderCreateTime = order?.OrderCreateTime ?? detail.CreatedAt;
+            var timeoutInput = new LineTimeoutInput(
+                detail.DetailId,
+                detail.LastFireAt,
+                orderCreateTime,
+                detail.ProducedAt,
+                detail.ProducedSeconds,
+                detail.IsHold,
+                detail.WorkflowStage,
+                (NotifyState)detail.NotifyState,
+                store.TreatPlacedAsFired);
+
+            var isTimeoutNow = TimeoutPolicy
+                .Evaluate(timeoutInput, detail.TotalTimeoutSeconds, store.WarnRatio, now)
+                .IsTimeout;
+
+            var snapshot = new LineSnapshot(
+                DetailId: detail.DetailId,
+                OrderId: detail.OrderId,
+                TableId: detail.TableId,
+                LineNo: detail.LineNo,
+                Qty: detail.Qty,
+                CompletedQty: detail.CompletedQty,
+                CancelledQty: detail.CancelledQty,
+                QtyStepSnapshot: detail.QtyStepSnapshot,
+                WorkflowStage: detail.WorkflowStage,
+                StageStatus: detail.StageStatus,
+                StagePathSnapshot: detail.StagePathSnapshot,
+                Version: detail.Version,
+                GiftQty: detail.GiftQty,
+                IsRush: detail.IsRush,
+                IsRemind: detail.IsRemind,
+                IsHold: detail.IsHold,
+                NotifyState: (NotifyState)detail.NotifyState,
+                LastFireAt: detail.LastFireAt,
+                ProducedAt: detail.ProducedAt,
+                TotalTimeoutSeconds: detail.TotalTimeoutSeconds,
+                CurrentStationId: detail.CurrentStationId);
+
+            var merge = new MergeKeyInput(
+                DetailId: detail.DetailId,
+                MergeBaseName: detail.DishName,
+                Spec: detail.Spec,
+                Taste: detail.Taste,
+                Method: detail.Method,
+                OrderId: detail.OrderId,
+                OrderType: order?.OrderType ?? OrderType.DineIn,
+                IsComboItem: detail.IsComboItem,
+                IsTimeoutNow: isTimeoutNow,
+                IsRushOrRemind: detail.IsRush || detail.IsRemind,
+                IsHold: detail.IsHold,
+                SaleMode: dish?.SaleMode ?? SaleMode.ByPiece,
+                SinglePortion: false);
+
+            lines[detail.DetailId] = new LineState(
+                snapshot,
+                merge,
+                matched,
+                AreaName: relation?.AreaNameSnapshot ?? table?.AreaName,
+                TableNo: detail.TableNo ?? relation?.TableCodeSnapshot ?? table?.TableCode,
+                TableName: table?.TableName,
+                OrderType: order?.OrderType ?? OrderType.DineIn,
+                OrderCreateTime: orderCreateTime,
+                SaleMode: dish?.SaleMode ?? SaleMode.ByPiece,
+                DishItemId: detail.DishItemId,
+                IsTimeoutNow: isTimeoutNow,
+                StageBeginTime: detail.StageBeginTime,
+                StageCompleteTime: detail.StageCompleteTime);
+        }
+
+        return new MasterSnapshotData(
+            store,
+            terminalById,
+            dishById,
+            stationStates,
+            tableById,
+            lines,
+            BuildServedStages(terminalById.Values));
+    }
+
+    /// <summary>门店配置（单行表；缺行时用保守默认，不抛异常）。</summary>
+    private static async Task<StoreState> LoadStoreAsync(KdsDbContext db, CancellationToken cancellationToken)
+    {
+        var config = await db.StoreConfigs
+            .OrderBy(x => x.Uid)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (config is null)
+        {
+            return StoreState.Empty;
+        }
+
+        return new StoreState(
+            config.StoreId,
+            ResolveName(config.StoreName, config.MainLang),
+            config.MainLang,
+            config.EnableWorkflowState,
+            config.FlowMode,
+            config.DefaultTotalTimeoutSeconds,
+            config.WarnRatio,
+            config.TreatPlacedAsFired,
+            config.EnableUndo,
+            config.UndoWindowSeconds,
+            config.UndoScope,
+            config.UndoRequireSameOperator,
+            config.UndoPrintVoidSlip);
+    }
+
+    /// <summary>屏配置投影：字符串配置在此一次性解析完。</summary>
+    private static TerminalState ProjectTerminal(TerminalConfig terminal, string mainLang)
+    {
+        var visible = EffectiveStages.Resolve(terminal.TerminalType, terminal.Role, terminal.VisibleStages);
+
+        var mergeRule = new MergeRule(
+            terminal.Merge_DiffOrder,
+            terminal.Merge_DiffFlavor,
+            terminal.Merge_DineInTakeaway,
+            terminal.Merge_ComboAndNormal,
+            terminal.Merge_Timeout,
+            terminal.Merge_Rush,
+            terminal.Merge_Hold);
+
+        return new TerminalState(
+            terminal.Uid,
+            terminal.TerminalCode,
+            ResolveName(terminal.TerminalName, mainLang),
+            terminal.TerminalType,
+            terminal.Role,
+            visible,
+            ParseGuidSet(terminal.StationIds),
+            ParseGuidSet(terminal.TableIds),
+            ParseAreaSet(terminal.TableAreaIds),
+            mergeRule,
+            MergeRuleByStage.Parse(terminal.MergeRuleByStageJson),
+            terminal.EnableOperate,
+            terminal.IsEnabled,
+            terminal.ConfigVersion,
+            ParseViewMode(terminal.DefaultView));
+    }
+
+    /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>
+    private static HashSet<(Guid StationId, Stage Stage)> BuildServedStages(IEnumerable<TerminalState> terminals)
+    {
+        var served = new HashSet<(Guid, Stage)>();
+        foreach (var terminal in terminals)
+        {
+            if (!terminal.IsEnabled)
+            {
+                continue;
+            }
+
+            foreach (var stage in terminal.VisibleStages.Stages)
+            {
+                foreach (var stationId in terminal.StationIds)
+                {
+                    served.Add((stationId, stage));
+                }
+            }
+        }
+
+        return served;
+    }
+
+    /// <summary>LocalizedText JSON → 展示名（主语言优先；解析不出时回落原串，不抛异常）。</summary>
+    private static string ResolveName(string? localizedJson, string? mainLang)
+    {
+        if (string.IsNullOrWhiteSpace(localizedJson))
+        {
+            return string.Empty;
+        }
+
+        if (localizedJson.TrimStart().StartsWith('{'))
+        {
+            var name = MergeBaseNameResolver.Resolve(localizedJson, mainLang);
+            return string.IsNullOrEmpty(name) ? localizedJson : name;
+        }
+
+        return localizedJson;
+    }
+
+    /// <summary>解析 Id 列表（DDL 规范格式 <c>,g1,g2,</c>；也容忍无逗号的首尾）。</summary>
+    private static IReadOnlySet<Guid> ParseGuidSet(string? csv)
+    {
+        var ids = new HashSet<Guid>();
+        if (string.IsNullOrWhiteSpace(csv))
+        {
+            return ids;
+        }
+
+        foreach (var token in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (Guid.TryParse(token, CultureInfo.InvariantCulture, out var id) && id != Guid.Empty)
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>解析区域名集合（逗号分隔；大小写不敏感，与 <c>RowVisibility</c> 口径一致）。</summary>
+    private static IReadOnlySet<string> ParseAreaSet(string? csv)
+    {
+        var areas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(csv))
+        {
+            return areas;
+        }
+
+        foreach (var token in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            areas.Add(token);
+        }
+
+        return areas;
+    }
+
+    /// <summary>屏缺省视图：<c>BaseGroupView</c> = 桌台模式，<c>ItemView</c>/<c>SingleView</c> = 菜品模式。</summary>
+    private static DisplayViewMode ParseViewMode(string? defaultView)
+        => defaultView is not null
+            && (defaultView.Contains("Item", StringComparison.OrdinalIgnoreCase)
+                || defaultView.Contains("Single", StringComparison.OrdinalIgnoreCase))
+                ? DisplayViewMode.DishMode
+                : DisplayViewMode.TableMode;
+}

@@ -1,0 +1,229 @@
+namespace Kds.Api.Services;
+
+using Kds.Api.Contracts;
+using Kds.Api.Snapshot;
+using Kds.Core.Domain.Enums;
+using Kds.Core.Reference;
+using Kds.Workflow.Display;
+
+/// <summary>
+/// 屏幕数据查询（<c>GET /api/Terminal/{terminalId}/ActiveItems</c>）。
+/// </summary>
+/// <remarks>
+/// 全程吃 <see cref="MasterSnapshot"/> 的内存投影：**0 次 DB 查询**（红线 1），
+/// 组装顺序交给 Workflow 的 <see cref="DisplayAssembler"/>（过滤 → 分组 → MergeKey），本服务只做参数解析与 DTO 映射。
+/// </remarks>
+public sealed class DisplayQueryService(MasterSnapshot snapshot)
+{
+    /// <summary>取一块屏的当前全量菜品。</summary>
+    /// <param name="terminalId">终端 <c>Uid</c>。</param>
+    /// <param name="stagesCsv"><c>?stages=Prep,Cook</c>：本次请求的工序子集；空 = 本屏可见工序全部。</param>
+    /// <param name="view"><c>?view=TableMode|DishMode</c>；空 = 本屏缺省视图。</param>
+    /// <param name="singlePortion"><c>?singlePortion=true</c>：屏端「拆成单份」开关。</param>
+    /// <param name="now">ServerNow。</param>
+    public ApiOutcome<ActiveItemsResponse> GetActiveItems(
+        Guid terminalId,
+        string? stagesCsv,
+        string? view,
+        bool singlePortion,
+        DateTimeOffset now)
+    {
+        if (!snapshot.TryGetTerminal(terminalId, out var terminal))
+        {
+            // 屏不存在：按 PRD「terminalId 无效 → 重新绑定终端」口径返回 UNAUTHORIZED（401），不在闭合错误码里新造值
+            return ApiOutcome<ActiveItemsResponse>.Fail(ErrorCode.Unauthorized, "TerminalNotFound");
+        }
+
+        if (!terminal.IsEnabled)
+        {
+            return ApiOutcome<ActiveItemsResponse>.Fail(ErrorCode.TerminalDisabled);
+        }
+
+        var stagesError = ResolveStages(terminal, stagesCsv, out var screen);
+        if (stagesError is not null)
+        {
+            return ApiOutcome<ActiveItemsResponse>.Fail(stagesError);
+        }
+
+        var viewError = ResolveView(view, terminal.DefaultView, out var viewMode);
+        if (viewError is not null)
+        {
+            return ApiOutcome<ActiveItemsResponse>.Fail(viewError);
+        }
+
+        var lineByDetailId = new Dictionary<Guid, LineState>();
+        var rows = new List<DisplayRow>();
+        foreach (var line in snapshot.QueryLines())
+        {
+            if (!line.TryGetStage(out var stage))
+            {
+                continue;
+            }
+
+            lineByDetailId[line.DetailId] = line;
+            rows.Add(line.ToDisplayRow(stage, singlePortion));
+        }
+
+        var assembly = DisplayAssembler.Assemble(new DisplayAssemblyRequest(
+            screen,
+            viewMode,
+            rows)
+        {
+            BaseRule = terminal.MergeRule,
+            StageOverrides = terminal.StageOverrides,
+            SinglePortion = singlePortion,
+        });
+
+        var details = new List<DetailRowDto>(assembly.Rows.Count);
+        foreach (var row in assembly.Rows)
+        {
+            if (lineByDetailId.TryGetValue(row.DetailId, out var line))
+            {
+                details.Add(ToDto(row, line, now));
+            }
+        }
+
+        var cards = new List<CardSummaryDto>(assembly.Cards.Count);
+        foreach (var card in assembly.Cards)
+        {
+            cards.Add(ToDto(card));
+        }
+
+        var warnings = new List<string>(assembly.Warnings.Count);
+        foreach (var warning in assembly.Warnings)
+        {
+            warnings.Add(warning.ToString());
+        }
+
+        return ApiOutcome<ActiveItemsResponse>.Ok(new ActiveItemsResponse(
+            ErrorCode.Ok.ToWireName(),
+            snapshot.Revision,
+            now,
+            details,
+            cards,
+            assembly.SourceRowCount,
+            assembly.FilteredOutCount,
+            warnings));
+    }
+
+    /// <summary>解析 <c>?stages=</c>：缺省 = 本屏可见工序；显式值必须全部落在本屏可见范围内（越权返回 <c>STAGE_NOT_VISIBLE</c>）。</summary>
+    private static ApiError? ResolveStages(TerminalState terminal, string? stagesCsv, out ScreenScope screen)
+    {
+        screen = terminal.Screen;
+        if (string.IsNullOrWhiteSpace(stagesCsv))
+        {
+            return null;
+        }
+
+        var requested = new List<Stage>();
+        foreach (var token in stagesCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<Stage>(token, ignoreCase: true, out var stage) || !Enum.IsDefined(stage))
+            {
+                return ApiError.From(ErrorCode.ValidationFailed, "UnknownStage:" + token);
+            }
+
+            if (!terminal.SeesStage(stage))
+            {
+                return ApiError.From(ErrorCode.StageNotVisible, "Stage:" + token);
+            }
+
+            requested.Add(stage);
+        }
+
+        if (requested.Count > 0)
+        {
+            screen = terminal.ScreenWith(EffectiveStageSet.Of([.. requested]));
+        }
+
+        return null;
+    }
+
+    /// <summary>解析 <c>?view=</c>。</summary>
+    private static ApiError? ResolveView(string? view, DisplayViewMode fallback, out DisplayViewMode mode)
+    {
+        mode = fallback;
+        if (string.IsNullOrWhiteSpace(view))
+        {
+            return null;
+        }
+
+        if (!Enum.TryParse<DisplayViewMode>(view, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
+        {
+            return ApiError.From(ErrorCode.ValidationFailed, "UnknownView:" + view);
+        }
+
+        mode = parsed;
+        return null;
+    }
+
+    private DetailRowDto ToDto(AssembledRow row, LineState line, DateTimeOffset now)
+    {
+        var snapshotLine = line.Line;
+        var start = snapshotLine.LastFireAt ?? snapshotLine.ProducedAt ?? now;
+        var waitSeconds = (int)Math.Max(0, Math.Round((now - start).TotalSeconds, MidpointRounding.AwayFromZero));
+
+        string? tableNo = line.TableNo;
+        string? tableName = line.TableName;
+        if (snapshot.TryGetTable(snapshotLine.TableId, out var table))
+        {
+            tableNo ??= table.TableCode;
+            tableName ??= table.TableName;
+        }
+
+        string? unit = null;
+        if (line.DishItemId is { } dishItemId && snapshot.TryGetDish(dishItemId, out var dish))
+        {
+            unit = dish.Unit;
+        }
+
+        return new DetailRowDto(
+            snapshotLine.DetailId,
+            snapshotLine.OrderId,
+            snapshotLine.TableId,
+            snapshotLine.TableId == Guid.Empty ? null : tableNo,
+            snapshotLine.TableId == Guid.Empty ? null : tableName,
+            row.Row.AreaName,
+            snapshotLine.LineNo,
+            row.Row.Merge.MergeBaseName,
+            row.Row.Merge.Spec,
+            row.Row.Merge.Taste,
+            row.Row.Merge.Method,
+            snapshotLine.Qty,
+            snapshotLine.CompletedQty,
+            snapshotLine.CancelledQty,
+            snapshotLine.RemainingQty,
+            unit,
+            row.Stage.ToString(),
+            snapshotLine.StageStatus.ToString(),
+            snapshotLine.Version,
+            snapshotLine.IsRush,
+            snapshotLine.IsRemind,
+            snapshotLine.IsHold,
+            (snapshotLine.GiftQty ?? 0m) > 0m,
+            row.Row.Merge.IsComboItem,
+            snapshotLine.GiftQty,
+            row.Row.Merge.IsTimeoutNow,
+            snapshotLine.TotalTimeoutSeconds,
+            waitSeconds,
+            row.CurrentKey.Value);
+    }
+
+    private static CardSummaryDto ToDto(DisplayCard card)
+    {
+        var orderId = card.TableKey?.OrderId;
+        var tableId = card.TableKey?.TableId;
+
+        return new CardSummaryDto(
+            card.Kind.ToString(),
+            orderId,
+            tableId,
+            null,
+            card.DishName,
+            card.Stage?.ToString(),
+            card.Key?.Value,
+            card.RowCount,
+            card.TotalQty,
+            card.TotalRemainingQty);
+    }
+}
