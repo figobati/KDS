@@ -29,7 +29,7 @@ public static class RowVisibility
         Evaluate(screen, line).IsVisible;
 
     /// <summary>
-    /// 判定并给出原因（正常被范围过滤掉不是错误，此时 <see cref="ErrorCode"/> 为 <see cref="ErrorCode.OK"/>）。
+    /// 判定并给出原因（正常被范围过滤掉不是错误，此时 <see cref="ErrorCode"/> 为 <see cref="ErrorCode.Ok"/>）。
     /// </summary>
     /// <param name="screen">屏的三维范围。</param>
     /// <param name="line">明细行的三个维度取值。</param>
@@ -39,7 +39,7 @@ public static class RowVisibility
         // ① 工序
         if (!screen.VisibleStages.Contains(line.CurrentStage))
         {
-            return VisibilityDecision.NotVisible(ErrorCode.STAGE_NOT_VISIBLE);
+            return VisibilityDecision.NotVisible(ErrorCode.StageNotVisible);
         }
 
         // ② 档口
@@ -65,7 +65,7 @@ public static class RowVisibility
             // 综合屏：档口维度不约束（与档口屏语义相反）；档口屏：永远无数据。
             return screen.Type == TerminalType.Composite
                 ? VisibilityDecision.Visible
-                : VisibilityDecision.NotVisible(ErrorCode.SCREEN_NO_STATION);
+                : VisibilityDecision.NotVisible(ErrorCode.ScreenNoStation);
         }
 
         if (line.MatchedStationIds is not null)
@@ -79,7 +79,7 @@ public static class RowVisibility
             }
         }
 
-        return VisibilityDecision.NotVisible(ErrorCode.OK);
+        return VisibilityDecision.NotVisible(ErrorCode.Ok);
     }
 
     private static VisibilityDecision CheckTableScope(in ScreenScope screen, in LineVisibilityInput line)
@@ -111,7 +111,7 @@ public static class RowVisibility
             }
         }
 
-        return VisibilityDecision.NotVisible(ErrorCode.OK);
+        return VisibilityDecision.NotVisible(ErrorCode.Ok);
     }
 }
 
@@ -135,17 +135,17 @@ public readonly record struct LineVisibilityInput(
 /// </summary>
 /// <param name="IsVisible">是否可见。</param>
 /// <param name="ErrorCode">
-/// 不可见的原因码：工序不可见 → <see cref="ErrorCode.STAGE_NOT_VISIBLE"/>；
-/// 档口屏未绑档口 → <see cref="ErrorCode.SCREEN_NO_STATION"/>；
-/// 仅被档口交集/桌台范围正常过滤 → <see cref="ErrorCode.OK"/>（不是错误）。
+/// 不可见的原因码：工序不可见 → <see cref="ErrorCode.StageNotVisible"/>；
+/// 档口屏未绑档口 → <see cref="ErrorCode.ScreenNoStation"/>；
+/// 仅被档口交集/桌台范围正常过滤 → <see cref="ErrorCode.Ok"/>（不是错误）。
 /// </param>
 public readonly record struct VisibilityDecision(bool IsVisible, ErrorCode ErrorCode)
 {
     /// <summary>可见。</summary>
-    public static VisibilityDecision Visible => new(true, ErrorCode.OK);
+    public static VisibilityDecision Visible => new(true, ErrorCode.Ok);
 
     /// <summary>不可见。</summary>
-    /// <param name="errorCode">原因码；正常范围过滤用 <see cref="ErrorCode.OK"/>。</param>
+    /// <param name="errorCode">原因码；正常范围过滤用 <see cref="ErrorCode.Ok"/>。</param>
     /// <returns>判定结果。</returns>
-    public static VisibilityDecision NotVisible(ErrorCode errorCode = ErrorCode.OK) => new(false, errorCode);
+    public static VisibilityDecision NotVisible(ErrorCode errorCode = ErrorCode.Ok) => new(false, errorCode);
 }

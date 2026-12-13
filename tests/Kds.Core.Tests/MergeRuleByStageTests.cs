@@ -1,4 +1,5 @@
 using Kds.Core.Domain.Enums;
+using Kds.Core.Reference;
 using Kds.Core.Engine;
 using Xunit;
 

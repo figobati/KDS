@@ -55,7 +55,7 @@ public sealed class RowVisibilityTests
             screen, Fixture.Line(Stage.Cook, Fixture.Ids(StationA), TableB));
 
         Assert.False(decision.IsVisible);
-        Assert.Equal(ErrorCode.OK, decision.ErrorCode);
+        Assert.Equal(ErrorCode.Ok, decision.ErrorCode);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class RowVisibilityTests
             screen, Fixture.Line(Stage.Cook, Fixture.Ids(StationA), TableB, "hall 1"));
 
         Assert.True(decision.IsVisible, "V4 桌台命中 + 区域不命中 → 仍可见（并集，不是交集）");
-        Assert.Equal(ErrorCode.OK, decision.ErrorCode);
+        Assert.Equal(ErrorCode.Ok, decision.ErrorCode);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class RowVisibilityTests
             screen, Fixture.Line(Stage.Cook, Fixture.Ids(StationA), Guid.Empty));
 
         Assert.False(decision.IsVisible, "V5 Guid.Empty ∉ TableIds → 外卖行不在本屏");
-        Assert.Equal(ErrorCode.OK, decision.ErrorCode);
+        Assert.Equal(ErrorCode.Ok, decision.ErrorCode);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class RowVisibilityTests
             screen, Fixture.Line(Stage.Cook, Fixture.Ids(StationA), TableA));
 
         Assert.False(decision.IsVisible);
-        Assert.Equal(ErrorCode.SCREEN_NO_STATION, decision.ErrorCode);
+        Assert.Equal(ErrorCode.ScreenNoStation, decision.ErrorCode);
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class RowVisibilityTests
             screen, Fixture.Line(Stage.Cook, Fixture.Ids(StationA), TableA));
 
         Assert.False(decision.IsVisible);
-        Assert.Equal(ErrorCode.STAGE_NOT_VISIBLE, decision.ErrorCode);
+        Assert.Equal(ErrorCode.StageNotVisible, decision.ErrorCode);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class RowVisibilityTests
             screen, Fixture.Line(Stage.Cook, Fixture.Ids(StationA), TableA));
 
         Assert.False(decision.IsVisible);
-        Assert.Equal(ErrorCode.OK, decision.ErrorCode);
+        Assert.Equal(ErrorCode.Ok, decision.ErrorCode);
     }
 
     [Fact]

@@ -57,6 +57,12 @@ public enum ErrorCode
     /// <summary>整桌划时该卡该工序已无可划行。</summary>
     NothingToBump,
 
+    /// <summary>品项未命中任何启用档口（03 §2.11.2，致命配置错误）。</summary>
+    StageNoStation,
+
+    /// <summary>非综合屏未绑定任何档口（03 §2.11.2）。</summary>
+    ScreenNoStation,
+
     /// <summary>请求的工序不在这块屏的可见范围内。</summary>
     StageNotVisible,
 

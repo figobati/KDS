@@ -152,7 +152,7 @@ public sealed class StationMatcherTests
         var resolution = StationMatcher.ResolveCurrentStation(
             matched, Stage.Cook, new AllServedProbe());
         Assert.Equal(stationSort1.StationId, resolution.StationId);
-        Assert.Equal(ErrorCode.OK, resolution.ErrorCode);
+        Assert.Equal(ErrorCode.Ok, resolution.ErrorCode);
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed class StationMatcherTests
         var resolution = StationMatcher.ResolveCurrentStation(matched, Stage.Expo, probe);
 
         Assert.Equal(station3.StationId, resolution.StationId);
-        Assert.Equal(ErrorCode.OK, resolution.ErrorCode);
+        Assert.Equal(ErrorCode.Ok, resolution.ErrorCode);
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public sealed class StationMatcherTests
 
         Assert.Null(resolution.StationId);
         Assert.False(resolution.IsResolved);
-        Assert.Equal(ErrorCode.STAGE_NO_STATION, resolution.ErrorCode);
+        Assert.Equal(ErrorCode.StageNoStation, resolution.ErrorCode);
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public sealed class StationMatcherTests
         var resolution = StationMatcher.ResolveCurrentStation(matched, Stage.Expo, new ServedProbe());
 
         Assert.Null(resolution.StationId);
-        Assert.Equal(ErrorCode.OK, resolution.ErrorCode);
+        Assert.Equal(ErrorCode.Ok, resolution.ErrorCode);
         Assert.Equal("NoServedScreen", resolution.Reason);
     }
 

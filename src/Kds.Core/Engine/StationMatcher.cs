@@ -62,8 +62,8 @@ public static class StationMatcher
     /// <param name="stage">当前工序。</param>
     /// <param name="served">拓扑探针；<see langword="null"/> 视为"无屏承接"。</param>
     /// <returns>
-    /// 命中 0 档口 → <see cref="ErrorCode.STAGE_NO_STATION"/>（禁止静默当完成）；
-    /// 有命中档口但本工序无屏承接 → 工序跳过（<see cref="ErrorCode.OK"/> + 原因 <c>NoServedScreen</c>）。
+    /// 命中 0 档口 → <see cref="ErrorCode.StageNoStation"/>（禁止静默当完成）；
+    /// 有命中档口但本工序无屏承接 → 工序跳过（<see cref="ErrorCode.Ok"/> + 原因 <c>NoServedScreen</c>）。
     /// </returns>
     public static StationResolution ResolveCurrentStation(
         IReadOnlyList<StationRule>? matched,
@@ -72,12 +72,12 @@ public static class StationMatcher
     {
         if (matched is null || matched.Count == 0)
         {
-            return StationResolution.Unresolved(ErrorCode.STAGE_NO_STATION, StationResolution.NoMatchedStation);
+            return StationResolution.Unresolved(ErrorCode.StageNoStation, StationResolution.NoMatchedStation);
         }
 
         if (served is null)
         {
-            return StationResolution.Unresolved(ErrorCode.OK, StationResolution.NoServedScreen);
+            return StationResolution.Unresolved(ErrorCode.Ok, StationResolution.NoServedScreen);
         }
 
         foreach (var rule in matched.OrderBy(r => r.SortOrder).ThenBy(r => r.StationId))
@@ -88,7 +88,7 @@ public static class StationMatcher
             }
         }
 
-        return StationResolution.Unresolved(ErrorCode.OK, StationResolution.NoServedScreen);
+        return StationResolution.Unresolved(ErrorCode.Ok, StationResolution.NoServedScreen);
     }
 
     /// <summary>
@@ -109,11 +109,11 @@ public static class StationMatcher
 /// 当前主档口解析结果（策略返回结果而非抛异常，设计 §6.4 E3）。
 /// </summary>
 /// <param name="StationId">主档口；<see langword="null"/> = 无档口承接，该工序跳过。</param>
-/// <param name="ErrorCode">业务错误码；仅有 0 命中档口时是 <see cref="Kds.Core.ErrorCode.STAGE_NO_STATION"/>。</param>
+/// <param name="ErrorCode">业务错误码；仅有 0 命中档口时是 <see cref="Kds.Core.Domain.Enums.ErrorCode.StageNoStation"/>。</param>
 /// <param name="Reason">机器可读补充原因（<c>NoMatchedStation</c> / <c>NoServedScreen</c>）。</param>
 public readonly record struct StationResolution(Guid? StationId, ErrorCode ErrorCode, string? Reason = null)
 {
-    /// <summary>0 命中档口：品项全程无屏（配置错误，自检 <c>STAGE_NO_STATION</c>）。</summary>
+    /// <summary>0 命中档口：品项全程无屏（配置错误，自检 <c>StageNoStation</c>）。</summary>
     public const string NoMatchedStation = "NoMatchedStation";
 
     /// <summary>有命中档口，但本工序没有任何屏承接（该工序跳过，自检 <c>ROLE_NO_SCREEN</c>）。</summary>
@@ -125,7 +125,7 @@ public readonly record struct StationResolution(Guid? StationId, ErrorCode Error
     /// <summary>构造已解析结果。</summary>
     /// <param name="stationId">主档口。</param>
     /// <returns>解析结果。</returns>
-    public static StationResolution Resolved(Guid stationId) => new(stationId, ErrorCode.OK);
+    public static StationResolution Resolved(Guid stationId) => new(stationId, ErrorCode.Ok);
 
     /// <summary>构造未解析结果。</summary>
     /// <param name="errorCode">业务错误码。</param>

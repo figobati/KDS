@@ -8,7 +8,7 @@ namespace Kds.Core.Reference;
 /// <remarks>
 /// 空值语义**不对称**，这是最容易配错的地方：
 /// <list type="bullet">
-/// <item><see cref="StationIds"/> 空 = 不绑任何档口 → 档口屏永远无数据（<c>SCREEN_NO_STATION</c>）；综合屏则不约束。</item>
+/// <item><see cref="StationIds"/> 空 = 不绑任何档口 → 档口屏永远无数据（<c>ScreenNoStation</c>）；综合屏则不约束。</item>
 /// <item><see cref="TableIds"/> + <see cref="TableAreaIds"/> 都空 = 不限桌台（全店）；任一非空即按并集过滤。</item>
 /// </list>
 /// </remarks>
