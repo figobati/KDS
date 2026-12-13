@@ -1,0 +1,180 @@
+namespace Kds.Api;
+
+using System.Net;
+using System.Text.Json.Serialization;
+using Kds.Api.Configuration;
+using Kds.Api.Contracts;
+using Kds.Api.Endpoints;
+using Kds.Api.Seeding;
+using Kds.Api.Services;
+using Kds.Api.Snapshot;
+using Kds.Core.Domain.Enums;
+using Kds.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+/// <summary>
+/// Master 宿主组合根（PRD 06 §13.8.1 v7.12：Windows 服务宿主 + Kestrel 固定端口 :5000）。
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>一条装配路径</b>：<c>Program</c> 与冒烟测试都走 <see cref="Build"/> + <see cref="InitializeAsync"/>，
+/// 测试跑的就是真宿主（真 Kestrel + 真 SQLite 迁移 + 真种子），不存在「测试里另写一套」的漂移。
+/// </para>
+/// <para>
+/// 启动顺序：建宿主 → 建库/迁移/种子（<see cref="KdsDatabaseInitializer"/>）→ 演示订单（可关）→ 加载内存投影
+/// → 开始监听。**先初始化再监听**，避免首个请求打到空投影上。
+/// </para>
+/// </remarks>
+public static class KdsApiHost
+{
+    /// <summary>Windows 服务名（PRD 06 §13.8.1）。</summary>
+    public const string ServiceName = "KdsMaster";
+
+    /// <summary>按参数装配 WebApplication（不启动）。</summary>
+    /// <param name="options">宿主参数。</param>
+    /// <returns>已注册端点、尚未监听的宿主。</returns>
+    public static WebApplication Build(KdsApiOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var builderOptions = new WebApplicationOptions
+        {
+            Args = [],
+            ApplicationName = typeof(KdsApiHost).Assembly.GetName().Name,
+            ContentRootPath = string.IsNullOrWhiteSpace(options.ContentRootPath) ? null : options.ContentRootPath,
+        };
+
+        var builder = WebApplication.CreateBuilder(builderOptions);
+
+        if (options.UseWindowsService)
+        {
+            // 非 Windows / 非服务方式运行时是 no-op；服务方式启动时由 SCM 接管生命周期
+            builder.Host.UseWindowsService(host => host.ServiceName = ServiceName);
+        }
+
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Any, options.Port));
+
+        builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddDbContext<KdsDbContext>(db => ConfigureProvider(db, options));
+
+        // 内存投影是单例：屏幕查询与划单判定都只读它（红线 1：热路径 0 查库）
+        builder.Services.AddSingleton<MasterSnapshot>();
+        builder.Services.AddSingleton<DisplayQueryService>();
+        builder.Services.AddSingleton<AdminQueryService>();
+        builder.Services.AddScoped<LineCommandService>();
+
+        // 载荷格式错也要走 §10.6 错误信封：让 RequestDelegateFactory 抛 BadHttpRequestException，
+        // 由 MapApiExceptionsAsync 统一翻成 VALIDATION_FAILED（否则 Kestrel 只回 400 空体，客户端拿不到错误码）
+        builder.Services.Configure<RouteHandlerOptions>(routing => routing.ThrowOnBadRequest = true);
+
+        // JSON 契约：属性名 PascalCase（PRD §1.5 强制），枚举走 PascalCase 文本（Stage/StageStatus 口径）
+        builder.Services.ConfigureHttpJsonOptions(json =>
+        {
+            json.SerializerOptions.PropertyNamingPolicy = null;
+            json.SerializerOptions.DictionaryKeyPolicy = null;
+            json.SerializerOptions.PropertyNameCaseInsensitive = true;
+            json.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        });
+
+        var app = builder.Build();
+
+        app.Use(MapApiExceptionsAsync);
+        app.MapKdsApi();
+
+        return app;
+    }
+
+    /// <summary>建库 + 迁移 + 种子 + 演示订单 + 加载内存投影（幂等，可重复调用）。</summary>
+    /// <param name="app">已装配的宿主。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>数据库初始化报告。</returns>
+    public static async Task<DatabaseInitializationReport> InitializeAsync(
+        WebApplication app,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<KdsDbContext>();
+        var report = await new KdsDatabaseInitializer(db).InitializeAsync(cancellationToken).ConfigureAwait(false);
+
+        var options = app.Services.GetRequiredService<KdsApiOptions>();
+        var now = DateTimeOffset.Now;
+
+        if (options.SeedDemoOrders)
+        {
+            var demoLines = await DemoOrderSeeder.SeedAsync(db, now, cancellationToken).ConfigureAwait(false);
+            app.Logger.LogInformation("演示订单种子：本次写入 {Lines} 行（0 = 已存在）", demoLines);
+        }
+
+        var snapshot = app.Services.GetRequiredService<MasterSnapshot>();
+        snapshot.Load(await SnapshotLoader.LoadAsync(db, now, cancellationToken).ConfigureAwait(false));
+
+        return report;
+    }
+
+    /// <summary>宿主实际监听的地址（端口 0 时由内核分配，测试用）。</summary>
+    /// <param name="app">已启动的宿主。</param>
+    /// <returns>地址列表（形如 <c>http://0.0.0.0:5000</c>）。</returns>
+    public static IReadOnlyList<string> GetAddresses(WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        var feature = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();
+        return feature is null ? [] : [.. feature.Addresses];
+    }
+
+    private static void ConfigureProvider(DbContextOptionsBuilder db, KdsApiOptions options)
+    {
+        if (string.Equals(options.DatabaseProvider, KdsApiOptions.ProviderSqlServer, StringComparison.OrdinalIgnoreCase))
+        {
+            db.UseSqlServer(options.ConnectionString);
+            return;
+        }
+
+        db.UseSqlite(options.ConnectionString);
+    }
+
+    /// <summary>端点兜底：业务失败一律走错误信封（E3），这里只兜「请求格式错」与「程序错」。</summary>
+    private static async Task MapApiExceptionsAsync(HttpContext context, RequestDelegate next)
+    {
+        try
+        {
+            await next(context).ConfigureAwait(false);
+        }
+        catch (BadHttpRequestException exception)
+        {
+            if (context.Response.HasStarted)
+            {
+                throw;
+            }
+
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response
+                .WriteAsJsonAsync(ApiError.From(ErrorCode.ValidationFailed, exception.Message))
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!context.Response.HasStarted)
+        {
+            var logger = context.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger("Kds.Api.Unhandled");
+            logger.LogError(exception, "未处理异常：{Method} {Path}", context.Request.Method, context.Request.Path);
+
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await context.Response
+                .WriteAsJsonAsync(ApiError.From(ErrorCode.InternalError))
+                .ConfigureAwait(false);
+        }
+    }
+}

@@ -1,0 +1,675 @@
+namespace Kds.Api.Services;
+
+using System.Text.Json;
+using Kds.Api.Contracts;
+using Kds.Api.Snapshot;
+using Kds.Core;
+using Kds.Core.Domain;
+using Kds.Core.Domain.Enums;
+using Kds.Core.Engine;
+using Kds.Core.Reference;
+using Kds.Infrastructure.Persistence;
+using Kds.Infrastructure.Persistence.Entities;
+using Microsoft.EntityFrameworkCore;
+
+/// <summary>
+/// 划单 / 撤单命令服务：**判定（Core 策略，0 查库）→ 七步写路径的落库部分 → 更新内存投影**。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 判定一律交给 <see cref="BumpPolicy"/> / <see cref="UndoPolicy"/>：本类不重算任何业务口径，
+/// 只负责「判定结果 → 单条条件 UPDATE（乐观锁）→ 审计行 → 投影替换」。
+/// </para>
+/// <para>
+/// 写路径按设计 §5.6 的 ②–④：<c>OrderDetail</c> 单条 <c>ExecuteUpdate</c>（<c>Version</c> 守卫）、
+/// <c>OrderDetailStageLog</c>（阶段完成时 1 行）、<c>OperationLog</c>（1 行，含 <c>ClientEventId</c> 幂等键）。
+/// 回执（<c>OutboxMessage</c>）与推送（SignalR）不在本卡范围。
+/// </para>
+/// <para>所有业务失败都返回错误码（E3），不抛异常；只有真正的程序错误才冒泡到端点的兜底。</para>
+/// </remarks>
+public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
+{
+    private const string ActionStageComplete = "StageComplete";
+    private const string ActionStageUndo = "StageUndo";
+    private const string ResultSuccess = "Success";
+
+    /// <summary>划单（<c>POST /api/Terminal/{terminalId}/Bump</c>）：落库即确认，无接单步骤（D5）。</summary>
+    /// <param name="terminalId">终端 <c>Uid</c>。</param>
+    /// <param name="request">划单请求。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<BumpResponse>> BumpAsync(
+        Guid terminalId,
+        BumpRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!snapshot.TryGetTerminal(terminalId, out var terminal))
+        {
+            return ApiOutcome<BumpResponse>.Fail(ErrorCode.Unauthorized, "TerminalNotFound");
+        }
+
+        if (!terminal.IsEnabled)
+        {
+            return ApiOutcome<BumpResponse>.Fail(ErrorCode.TerminalDisabled);
+        }
+
+        if (!snapshot.TryGetLine(request.DetailId, out var line))
+        {
+            return ApiOutcome<BumpResponse>.Fail(ErrorCode.DetailNotFound);
+        }
+
+        var stageError = ParseStage(request.Stage, out var stage);
+        if (stageError is not null)
+        {
+            return ApiOutcome<BumpResponse>.Fail(stageError);
+        }
+
+        var clientEventId = request.ClientEventId ?? Guid.NewGuid();
+        var occurredAt = TruncateToSeconds(request.OccurredAt ?? now);
+
+        // 幂等：重复投递必须原样返回「已处理」，不能因为快照已变而改报版本冲突（B10）
+        var alreadyProcessed = await db.OperationLogs
+            .AnyAsync(x => x.ClientEventId == clientEventId, cancellationToken)
+            .ConfigureAwait(false);
+
+        var store = snapshot.Store;
+        var command = new BumpCommand(
+            DetailId: request.DetailId,
+            Stage: stage,
+            Qty: request.Qty ?? line.Line.RemainingQty,
+            ExpectedVersion: request.Version,
+            TerminalId: terminalId,
+            OperatorName: request.OperatorName,
+            ClientEventId: clientEventId,
+            OccurredAt: occurredAt);
+
+        var context = new BumpContext
+        {
+            EnableOperate = terminal.EnableOperate,
+            EnableWorkflowState = store.EnableWorkflowState,
+            FlowMode = store.FlowMode,
+            VisibleStages = terminal.VisibleStages,
+            Path = StagePathParser.Normalize(line.Line.StagePathSnapshot),
+            MatchedStationIds = line.MatchedStationIds,
+            Served = snapshot,
+            SaleMode = line.SaleMode,
+            OrderCreateTime = line.OrderCreateTime,
+            Now = now,
+            ProcessedClientEventIds = alreadyProcessed ? new HashSet<Guid> { clientEventId } : null,
+        };
+
+        var decision = BumpPolicy.DecideStageComplete(command, line.Line, context);
+        if (!decision.IsAllowed)
+        {
+            if (decision.IsDuplicate)
+            {
+                // 200 + DUPLICATE_EVENT：幂等命中不是失败
+                snapshot.MarkProcessed(clientEventId);
+                return ApiOutcome<BumpResponse>.Ok(new BumpResponse(
+                    ErrorCode.DuplicateEvent.ToWireName(),
+                    line.DetailId,
+                    Guid.Empty,
+                    command.Qty,
+                    line.Line.RemainingQty,
+                    line.Line.Version,
+                    line.Line.WorkflowStage.ToString(),
+                    line.Line.WorkflowStage.ToString(),
+                    line.Line.StageStatus.ToString(),
+                    IsFullComplete: false,
+                    Advances: false,
+                    NextStage: null,
+                    snapshot.Revision,
+                    now));
+            }
+
+            return ApiOutcome<BumpResponse>.Fail(ApiError.From(decision.ErrorCode, decision.Reason));
+        }
+
+        var plan = decision.Plan!;
+        var operationUid = Guid.NewGuid();
+        var writeOutcome = await ApplyBumpAsync(
+                terminalId,
+                line,
+                plan,
+                request,
+                command,
+                operationUid,
+                occurredAt,
+                now,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (writeOutcome is not null)
+        {
+            return ApiOutcome<BumpResponse>.Fail(writeOutcome);
+        }
+
+        // 提交后更新内存投影（设计 §5.6 第 ⑦ 步；推送不在本卡范围）
+        var updatedLine = ApplyBumpToSnapshot(line, plan, now);
+        snapshot.UpdateLine(updatedLine);
+        snapshot.MarkProcessed(clientEventId);
+
+        return ApiOutcome<BumpResponse>.Ok(new BumpResponse(
+            ErrorCode.Ok.ToWireName(),
+            updatedLine.DetailId,
+            operationUid,
+            plan.Qty,
+            plan.RemainingQtyAfter,
+            updatedLine.Line.Version,
+            plan.FromStage.ToString(),
+            plan.ToStage.ToString(),
+            plan.ToStatus.ToString(),
+            plan.IsFullComplete,
+            plan.Advances,
+            plan.NextStage?.ToString(),
+            snapshot.Revision,
+            now));
+    }
+
+    /// <summary>撤单（<c>POST /api/Terminal/{terminalId}/Undo</c>）：四条判定全部满足才允许，时间窗默认 120s。</summary>
+    /// <param name="terminalId">终端 <c>Uid</c>。</param>
+    /// <param name="request">撤销请求。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<UndoResponse>> UndoAsync(
+        Guid terminalId,
+        UndoRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!snapshot.TryGetTerminal(terminalId, out var terminal))
+        {
+            return ApiOutcome<UndoResponse>.Fail(ErrorCode.Unauthorized, "TerminalNotFound");
+        }
+
+        if (!terminal.IsEnabled)
+        {
+            return ApiOutcome<UndoResponse>.Fail(ErrorCode.TerminalDisabled);
+        }
+
+        var operation = await db.OperationLogs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Uid == request.OperationUid, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (operation is null || operation.DetailId is not { } detailId)
+        {
+            return ApiOutcome<UndoResponse>.Fail(ErrorCode.DetailNotFound, "OperationNotFound");
+        }
+
+        if (!snapshot.TryGetLine(detailId, out var line))
+        {
+            return ApiOutcome<UndoResponse>.Fail(ErrorCode.DetailNotFound, "LineNotInSnapshot");
+        }
+
+        var occurredAt = TruncateToSeconds(request.OccurredAt ?? now);
+        var command = new UndoCommand(
+            OperationUid: request.OperationUid,
+            TerminalId: terminalId,
+            OperatorName: request.OperatorName,
+            ExpectedVersion: request.Version,
+            ClientEventId: request.ClientEventId ?? Guid.NewGuid(),
+            OccurredAt: occurredAt);
+
+        var decision = UndoPolicy.Decide(
+            command,
+            ToSnapshot(operation),
+            line.Line,
+            snapshot.Store.ToUndoOptions(),
+            now);
+
+        if (!decision.IsAllowed)
+        {
+            return ApiOutcome<UndoResponse>.Fail(ApiError.From(decision.ErrorCode, decision.Reason));
+        }
+
+        var writeOutcome = await ApplyUndoAsync(request, operation, line, now, cancellationToken).ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return ApiOutcome<UndoResponse>.Fail(writeOutcome);
+        }
+
+        var updatedLine = ApplyUndoToSnapshot(line, operation, now);
+        snapshot.UpdateLine(updatedLine);
+
+        return ApiOutcome<UndoResponse>.Ok(new UndoResponse(
+            ErrorCode.Ok.ToWireName(),
+            updatedLine.DetailId,
+            request.OperationUid,
+            updatedLine.Line.WorkflowStage.ToString(),
+            updatedLine.Line.StageStatus.ToString(),
+            updatedLine.Line.CompletedQty,
+            updatedLine.Line.RemainingQty,
+            updatedLine.Line.Version,
+            snapshot.Revision,
+            now));
+    }
+
+    private async Task<ApiError?> ApplyBumpAsync(
+        Guid terminalId,
+        LineState line,
+        LineTransitionPlan plan,
+        BumpRequest request,
+        BumpCommand command,
+        Guid operationUid,
+        DateTimeOffset occurredAt,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = request.Version;
+        var completedQty = QtyMath.Normalize(line.Line.CompletedQty + plan.Qty);
+        var writtenAt = TruncateToSeconds(now);
+        var toStage = plan.ToStage;
+        var toStatus = plan.ToStatus;
+        var fromStage = plan.FromStage;
+        var producedAt = plan.ProducedAt;
+        var producedSeconds = plan.ProducedSeconds;
+        var isTimeout = plan.IsTimeout;
+        var timeoutSeconds = plan.TimeoutSeconds;
+        var stageCompleteTime = plan.WritesStageCompleteTime ? writtenAt : (DateTimeOffset?)null;
+        var stageElapsedSeconds = plan.WritesStageCompleteTime && line.StageBeginTime is { } begin
+            ? (int)Math.Max(0, Math.Round((now - begin).TotalSeconds, MidpointRounding.AwayFromZero))
+            : (int?)null;
+        var stageBeginTime = plan.Advances ? writtenAt : (DateTimeOffset?)null;
+        var lastBumpStage = WorkflowStageRules.TryGetStage(fromStage, out var fromWorkStage)
+            ? fromWorkStage
+            : (Stage?)null;
+        var skippedStages = plan.WritesSkippedStages
+            ? string.Join(',', plan.SkippedStages.Select(stage => stage.ToString()))
+            : null;
+        var advancesToNextStation = plan.Advances;
+        var nextStationId = ResolveNextStation(line, plan);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        var affected = await db.OrderDetails
+            .Where(detail => detail.DetailId == line.DetailId && detail.Version == expectedVersion)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(detail => detail.CompletedQty, _ => completedQty)
+                    .SetProperty(detail => detail.WorkflowStage, _ => toStage)
+                    .SetProperty(detail => detail.StageStatus, _ => toStatus)
+                    .SetProperty(detail => detail.Version, _ => expectedVersion + 1)
+                    .SetProperty(detail => detail.StatusUpdatedAt, _ => writtenAt)
+                    .SetProperty(detail => detail.UpdatedAt, _ => writtenAt)
+                    .SetProperty(detail => detail.UpdatedBy, _ => request.OperatorName)
+                    .SetProperty(detail => detail.LastBumpStage, _ => lastBumpStage)
+                    .SetProperty(detail => detail.LastBumpTerminalId, _ => terminalId)
+                    .SetProperty(detail => detail.LastBumpOperator, _ => request.OperatorName)
+                    .SetProperty(detail => detail.LastBumpAt, _ => occurredAt)
+                    .SetProperty(detail => detail.ProducedAt, detail => producedAt ?? detail.ProducedAt)
+                    .SetProperty(detail => detail.ProducedSeconds, detail => producedSeconds ?? detail.ProducedSeconds)
+                    .SetProperty(detail => detail.IsTimeout, detail => isTimeout ?? detail.IsTimeout)
+                    .SetProperty(detail => detail.TimeoutSeconds, detail => timeoutSeconds ?? detail.TimeoutSeconds)
+                    .SetProperty(detail => detail.StageCompleteTime, detail => stageCompleteTime ?? detail.StageCompleteTime)
+                    .SetProperty(detail => detail.StageElapsedSeconds, detail => stageElapsedSeconds ?? detail.StageElapsedSeconds)
+                    .SetProperty(detail => detail.StageBeginTime, detail => stageBeginTime ?? detail.StageBeginTime)
+                    .SetProperty(detail => detail.SkippedStages, detail => skippedStages ?? detail.SkippedStages)
+                    // 档口只在推进到下一站时重算（BumpContracts：进入下一站才重算）；部分划单保留原值
+                    .SetProperty(detail => detail.CurrentStationId, detail => advancesToNextStation ? nextStationId : detail.CurrentStationId),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (affected == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            return ApiError.From(await ClassifyWriteFailureAsync(line.DetailId, expectedVersion, cancellationToken).ConfigureAwait(false));
+        }
+
+        if (plan.IsFullComplete)
+        {
+            await AppendStageLogAsync(line, writtenAt, request.OperatorName, cancellationToken).ConfigureAwait(false);
+        }
+
+        db.OperationLogs.Add(new OperationLog
+        {
+            Uid = operationUid,
+            StoreId = snapshot.Store.StoreId,
+            TerminalId = terminalId,
+            OperatorName = request.OperatorName,
+            Action = ActionStageComplete,
+            OrderId = line.Line.OrderId,
+            DetailId = line.DetailId,
+            Stage = fromStage,
+            FromStage = fromStage,
+            ToStage = toStage,
+            FromStatus = line.Line.StageStatus.ToString(),
+            ToStatus = toStatus.ToString(),
+            Qty = plan.Qty,
+            VersionAt = expectedVersion,
+            IsUndoable = true,
+            ClientEventId = command.ClientEventId,
+            BeforeState = SerializeState(line.Line),
+            AfterState = SerializeState(line.Line with
+            {
+                CompletedQty = completedQty,
+                WorkflowStage = toStage,
+                StageStatus = toStatus,
+                Version = expectedVersion + 1,
+            }),
+            Result = ResultSuccess,
+            BusinessDate = BusinessDateOf(occurredAt),
+            OccurredAt = occurredAt,
+            CreatedAt = writtenAt,
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        return null;
+    }
+
+    private async Task<ApiError?> ApplyUndoAsync(
+        UndoRequest request,
+        OperationLog operation,
+        LineState line,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var writtenAt = TruncateToSeconds(now);
+        var qty = operation.Qty ?? 0m;
+        var restoredStage = operation.FromStage ?? line.Line.WorkflowStage;
+        var restoredStatus = ParseStatus(operation.FromStatus) ?? StageStatus.Waiting;
+        var completedQty = QtyMath.Normalize(line.Line.CompletedQty - qty);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        var affected = await db.OrderDetails
+            .Where(detail => detail.DetailId == line.DetailId && detail.Version == request.Version)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(detail => detail.CompletedQty, _ => completedQty)
+                    .SetProperty(detail => detail.WorkflowStage, _ => restoredStage)
+                    .SetProperty(detail => detail.StageStatus, _ => restoredStatus)
+                    .SetProperty(detail => detail.Version, _ => request.Version + 1)
+                    .SetProperty(detail => detail.StatusUpdatedAt, _ => writtenAt)
+                    .SetProperty(detail => detail.UpdatedAt, _ => writtenAt)
+                    .SetProperty(detail => detail.UpdatedBy, _ => request.OperatorName)
+                    // B19 幽灵超时：撤销制作完成必须把四件套清空
+                    .SetProperty(detail => detail.ProducedAt, _ => (DateTimeOffset?)null)
+                    .SetProperty(detail => detail.ProducedSeconds, _ => (int?)null)
+                    .SetProperty(detail => detail.IsTimeout, _ => false)
+                    .SetProperty(detail => detail.TimeoutSeconds, _ => (int?)null)
+                    // B20 越级撤销：SkippedStages 一并清空
+                    .SetProperty(detail => detail.SkippedStages, _ => (string?)null),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (affected == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            return ApiError.From(await ClassifyWriteFailureAsync(line.DetailId, request.Version, cancellationToken).ConfigureAwait(false));
+        }
+
+        var revertedAt = writtenAt;
+        var revertedBy = request.OperatorName;
+        await db.OperationLogs
+            .Where(log => log.Uid == request.OperationUid)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(log => log.RevertedAt, _ => revertedAt)
+                    .SetProperty(log => log.RevertedBy, _ => revertedBy)
+                    .SetProperty(log => log.IsUndoable, _ => false),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        // 撤销也是一条操作记录（审计完整：谁在什么时候撤了哪一条）
+        db.OperationLogs.Add(new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = snapshot.Store.StoreId,
+            TerminalId = operation.TerminalId,
+            OperatorName = request.OperatorName,
+            Action = ActionStageUndo,
+            OrderId = operation.OrderId,
+            DetailId = line.DetailId,
+            Stage = operation.ToStage,
+            FromStage = operation.ToStage,
+            ToStage = restoredStage,
+            FromStatus = operation.ToStatus,
+            ToStatus = restoredStatus.ToString(),
+            Qty = qty,
+            VersionAt = request.Version,
+            IsUndoable = false,
+            RedoOfOperationUid = null,
+            ClientEventId = request.ClientEventId,
+            Result = ResultSuccess,
+            BusinessDate = BusinessDateOf(writtenAt),
+            OccurredAt = TruncateToSeconds(request.OccurredAt ?? now),
+            CreatedAt = writtenAt,
+        });
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        return null;
+    }
+
+    /// <summary>提交后的投影更新：划单（部分划单不推进、整段划完推进到下一站）。</summary>
+    private LineState ApplyBumpToSnapshot(LineState line, LineTransitionPlan plan, DateTimeOffset now)
+    {
+        var updated = line.Line with
+        {
+            CompletedQty = QtyMath.Normalize(line.Line.CompletedQty + plan.Qty),
+            WorkflowStage = plan.ToStage,
+            StageStatus = plan.ToStatus,
+            Version = line.Line.Version + 1,
+            ProducedAt = plan.ProducedAt ?? line.Line.ProducedAt,
+            // 与写路径同口径：只有推进到下一站才重算档口
+            CurrentStationId = plan.Advances ? ResolveNextStation(line, plan) : line.Line.CurrentStationId,
+        };
+
+        return RefreshTimeout(line with { Line = updated }, now);
+    }
+
+    /// <summary>提交后的投影更新：撤销回原阶段，并清空超时定格（B19）。</summary>
+    private LineState ApplyUndoToSnapshot(LineState line, OperationLog operation, DateTimeOffset now)
+    {
+        var qty = operation.Qty ?? 0m;
+        var restoredStage = operation.FromStage ?? line.Line.WorkflowStage;
+        var restoredStatus = ParseStatus(operation.FromStatus) ?? StageStatus.Waiting;
+
+        var updated = line.Line with
+        {
+            CompletedQty = QtyMath.Normalize(line.Line.CompletedQty - qty),
+            WorkflowStage = restoredStage,
+            StageStatus = restoredStatus,
+            Version = line.Line.Version + 1,
+            ProducedAt = null,
+        };
+
+        return RefreshTimeout(line with { Line = updated }, now);
+    }
+
+    /// <summary>
+    /// 重算实时超时（<c>MergeKeyInput.IsTimeoutNow</c> 是派生量，不落库；改动后必须按同一口径重算）。
+    /// 这一步纯内存，不查库。
+    /// </summary>
+    private LineState RefreshTimeout(LineState line, DateTimeOffset now)
+    {
+        var store = snapshot.Store;
+        var input = new LineTimeoutInput(
+            line.Line.DetailId,
+            line.Line.LastFireAt,
+            line.OrderCreateTime,
+            line.Line.ProducedAt,
+            null,
+            line.Line.IsHold,
+            line.Line.WorkflowStage,
+            line.Line.NotifyState,
+            store.TreatPlacedAsFired);
+
+        var isTimeoutNow = TimeoutPolicy
+            .Evaluate(input, line.Line.TotalTimeoutSeconds, store.WarnRatio, now)
+            .IsTimeout;
+
+        return line with
+        {
+            IsTimeoutNow = isTimeoutNow,
+            Merge = line.Merge with { IsTimeoutNow = isTimeoutNow },
+        };
+    }
+
+    /// <summary>推进到下一站时重算主档口（<c>StationMatcher.ResolveCurrentStation</c>，内存拓扑）。</summary>
+    private Guid? ResolveNextStation(LineState line, LineTransitionPlan plan)
+    {
+        if (!plan.Advances || plan.NextStage is not { } nextStage)
+        {
+            return null;
+        }
+
+        var rules = snapshot.ResolveStationRules(line.MatchedStationIds);
+        return StationMatcher.ResolveStationId(rules, nextStage, new EngineProbe(snapshot));
+    }
+
+    /// <summary>
+    /// 适配 <see cref="Kds.Core.Engine.IServedStageProbe"/>（<c>StationMatcher</c> 用的那份）到内存投影。
+    /// Core 里 <c>Ports</c> 与 <c>Engine</c> 各有一份同签名探针，这里只做桥接，不改 Core。
+    /// </summary>
+    private sealed class EngineProbe(MasterSnapshot snapshot) : Kds.Core.Engine.IServedStageProbe
+    {
+        /// <inheritdoc />
+        public bool IsServed(Guid stationId, Stage stage) => snapshot.IsServed(stationId, stage);
+    }
+
+    /// <summary>阶段完成时补一行 <c>OrderDetailStageLog</c>（(DetailId, Stage) 唯一，重复跳过）。</summary>
+    private async Task AppendStageLogAsync(
+        LineState line,
+        DateTimeOffset writtenAt,
+        string? operatorName,
+        CancellationToken cancellationToken)
+    {
+        if (!line.TryGetStage(out var stage))
+        {
+            return;
+        }
+
+        var exists = await db.OrderDetailStageLogs
+            .AnyAsync(log => log.DetailId == line.DetailId && log.Stage == stage, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (exists)
+        {
+            return;
+        }
+
+        db.OrderDetailStageLogs.Add(new OrderDetailStageLog
+        {
+            Uid = Guid.NewGuid(),
+            DetailId = line.DetailId,
+            OrderId = line.Line.OrderId,
+            BusinessDate = BusinessDateOf(writtenAt),
+            Stage = stage,
+            EnterAt = line.StageBeginTime ?? writtenAt,
+            ExitAt = writtenAt,
+            ElapsedSeconds = line.StageBeginTime is { } begin
+                ? (int)Math.Max(0, Math.Round((writtenAt - begin).TotalSeconds, MidpointRounding.AwayFromZero))
+                : null,
+            StationId = line.Line.CurrentStationId,
+            OperatorName = operatorName,
+            EnterSource = "Order",
+            ExitReason = "StageComplete",
+            IsReverted = false,
+            CreatedAt = writtenAt,
+        });
+    }
+
+    /// <summary>条件更新影响 0 行时区分原因：版本变了 → <c>VERSION_CONFLICT</c>；份数已不够 → <c>QTY_EXCEEDS_REMAINING</c>。</summary>
+    private async Task<ErrorCode> ClassifyWriteFailureAsync(
+        Guid detailId,
+        int expectedVersion,
+        CancellationToken cancellationToken)
+    {
+        var current = await db.OrderDetails
+            .AsNoTracking()
+            .Where(detail => detail.DetailId == detailId)
+            .Select(detail => new { detail.Version, detail.Qty, detail.CompletedQty, detail.CancelledQty })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (current is null)
+        {
+            return ErrorCode.DetailNotFound;
+        }
+
+        if (current.Version != expectedVersion)
+        {
+            return ErrorCode.VersionConflict;
+        }
+
+        return QtyMath.IsPositive(QtyMath.Remaining(current.Qty, current.CancelledQty, current.CompletedQty))
+            ? ErrorCode.VersionConflict
+            : ErrorCode.QtyExceedsRemaining;
+    }
+
+    /// <summary>解析请求里的工序文本（<c>null</c> = 二态划单，允许）；非法值返回错误信封。</summary>
+    private static ApiError? ParseStage(string? raw, out Stage? stage)
+    {
+        stage = null;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        if (!Enum.TryParse<Stage>(raw, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
+        {
+            return ApiError.From(ErrorCode.ValidationFailed, "UnknownStage:" + raw);
+        }
+
+        stage = parsed;
+        return null;
+    }
+
+    private static StageStatus? ParseStatus(string? raw) =>
+        Enum.TryParse<StageStatus>(raw, ignoreCase: true, out var status) && Enum.IsDefined(status)
+            ? status
+            : null;
+
+    private static OperationSnapshot ToSnapshot(OperationLog operation) => new(
+        operation.Uid,
+        operation.DetailId ?? Guid.Empty,
+        operation.TerminalId,
+        operation.OperatorName,
+        operation.FromStage,
+        operation.ToStage,
+        ParseStatus(operation.FromStatus),
+        ParseStatus(operation.ToStatus),
+        operation.Qty,
+        operation.VersionAt,
+        operation.OccurredAt,
+        operation.RevertedAt,
+        operation.RedoOfOperationUid?.ToString("D"));
+
+    private static string SerializeState(LineSnapshot line) => JsonSerializer.Serialize(new
+    {
+        line.DetailId,
+        WorkflowStage = line.WorkflowStage.ToString(),
+        StageStatus = line.StageStatus.ToString(),
+        line.Version,
+        line.Qty,
+        line.CompletedQty,
+        line.CancelledQty,
+    });
+
+    /// <summary>营业日：以 <c>BusinessDayStartHour</c> 为界（PRD 03 §2.13）。</summary>
+    private DateOnly BusinessDateOf(DateTimeOffset at)
+    {
+        var startHour = 6;
+        var local = at.LocalDateTime;
+        var date = DateOnly.FromDateTime(local);
+        return local.Hour < startHour ? date.AddDays(-1) : date;
+    }
+
+    /// <summary>写库时间统一秒级精度（AGENTS.md 双引擎约定）。</summary>
+    private static DateTimeOffset TruncateToSeconds(DateTimeOffset value)
+    {
+        var offset = value.Offset;
+        var ticks = value.UtcTicks - (value.UtcTicks % TimeSpan.TicksPerSecond);
+        return new DateTimeOffset(ticks, TimeSpan.Zero).ToOffset(offset);
+    }
+}

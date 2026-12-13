@@ -1,0 +1,76 @@
+namespace Kds.Api.Endpoints;
+
+using Kds.Api.Contracts;
+using Kds.Api.Services;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+/// <summary>
+/// 最小可协作 REST 端点（PRD 08 §10.5 的路径/方法口径；本卡只做终端 3 个 + 管理端 4 个查询）。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 端点职责只有三件：解析入参 → 调服务 → 按错误码映射 HTTP 状态（§10.6）。
+/// 业务判定全在 Core/Workflow，服务层失败一律返回 <see cref="ApiError"/>，**不抛业务异常**。
+/// </para>
+/// <para>
+/// 路由用 <c>api/Terminal/...</c> 声明；ASP.NET 路由匹配大小写不敏感，故 PRD 里的
+/// <c>/api/Admin/Stations</c> 与本卡的 <c>/api/Admin/stations</c> 是同一条端点。
+/// </para>
+/// </remarks>
+public static class KdsEndpoints
+{
+    /// <summary>注册全部端点。</summary>
+    /// <param name="app">端点路由。</param>
+    public static IEndpointRouteBuilder MapKdsApi(this IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        MapTerminalEndpoints(app);
+        MapAdminEndpoints(app);
+        return app;
+    }
+
+    private static void MapTerminalEndpoints(IEndpointRouteBuilder app)
+    {
+        // 拉本屏当前全量菜品（初始化 / 重连 / 轮询要求全量）：明细行 + CardSummaries + Revision + ServerNow
+        app.MapGet(
+            "/api/Terminal/{terminalId:guid}/ActiveItems",
+            (Guid terminalId, string? stages, string? view, bool? singlePortion, DisplayQueryService service, TimeProvider clock) =>
+            {
+                var outcome = service.GetActiveItems(terminalId, stages, view, singlePortion ?? false, clock.GetLocalNow());
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        // 划单（落库即确认，无接单步骤 D5）
+        app.MapPost(
+            "/api/Terminal/{terminalId:guid}/Bump",
+            async (Guid terminalId, BumpRequest request, LineCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service.BumpAsync(terminalId, request, clock.GetLocalNow(), cancellationToken).ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        // 撤单（120s 窗口 + 四条判定）
+        app.MapPost(
+            "/api/Terminal/{terminalId:guid}/Undo",
+            async (Guid terminalId, UndoRequest request, LineCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service.UndoAsync(terminalId, request, clock.GetLocalNow(), cancellationToken).ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+    }
+
+    private static void MapAdminEndpoints(IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/Admin/terminals", (AdminQueryService service) => Success(service.GetTerminals()));
+        app.MapGet("/api/Admin/stations", (AdminQueryService service) => Success(service.GetStations()));
+        app.MapGet("/api/Admin/tables", (AdminQueryService service) => Success(service.GetTables()));
+        app.MapGet("/api/Admin/dishes", (AdminQueryService service) => Success(service.GetDishes()));
+    }
+
+    private static IResult Success<T>(T payload) => TypedResults.Json(payload, statusCode: StatusCodes.Status200OK);
+
+    private static IResult Failure(ApiError error) => TypedResults.Json(error, statusCode: error.HttpStatus);
+}
