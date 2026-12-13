@@ -1,6 +1,6 @@
 # KDS 核心引擎 · 领域模型与接口契约
 
-> **卡**：t_90a5ae74（architect 设计卡）· **基线**：PRD v7.12 · **产出**：`docs/design/core-engine-design.md`
+> **卡**：t_90a5ae74（architect 设计卡）· **基线**：PRD v7.12 · **产出**：`docs/Design/core-engine-design.md`（卡上写作 `docs/design/`，本仓 `docs/Design/` 为既有目录，Windows 下同一路径）
 > **用途**：供 coder 按 test-first 实现的**唯一契约源**；tester 据此写边界用例。本文**不含生产代码、不改 PRD、不改 DDL**。
 > **状态**：draft v1.0，**无待定项**；口径冲突一律标注「待 PM 裁决」并给出建议（见 §7）。
 
