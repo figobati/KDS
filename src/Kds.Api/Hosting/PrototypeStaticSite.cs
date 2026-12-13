@@ -1,0 +1,143 @@
+namespace Kds.Api.Hosting;
+
+using Kds.Api.Configuration;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
+
+/// <summary>
+/// 作业屏原型（<c>docs/ProtoType</c>）的静态托管：让浏览器直接打开 <c>http://localhost:5000/app.html</c>。
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>只加不改</b>：本类只在宿主装配阶段往管道里插 <c>UseDefaultFiles</c> / <c>UseStaticFiles</c>，
+/// 不触碰任何 API 端点的语义与错误码；找不到原型目录时整段跳过（服务照跑，<c>/app.html</c> 就是 404）。
+/// </para>
+/// <para>
+/// <b>为什么自动探测</b>：同一个 exe 可能从 <c>bin/Release/net10.0</c>（开发）、发布目录（部署）、
+/// 测试临时目录（冒烟）三个位置启动，写死相对层级迟早错一处。这里沿目录树向上找
+/// <c>docs/ProtoType/app.html</c>，找到就用；显式配置 <c>Kds:StaticRoot</c> 优先。
+/// </para>
+/// </remarks>
+public static class PrototypeStaticSite
+{
+    /// <summary>原型入口文件名（探测存在性用）。</summary>
+    public const string EntryFile = "app.html";
+
+    /// <summary>原型目录相对仓库根的路径片段。</summary>
+    private static readonly string[] RelativeSegments = ["docs", "ProtoType"];
+
+    /// <summary>向上探测的最大层数（bin/Release/net10.0 → 仓库根约 5 层，留余量）。</summary>
+    private const int MaxDepth = 8;
+
+    /// <summary>
+    /// 解析原型目录的绝对路径。
+    /// </summary>
+    /// <param name="configured">显式配置的目录（<c>Kds:StaticRoot</c>）；空 = 自动探测。</param>
+    /// <param name="contentRootPath">宿主内容根（通常是 exe 目录）。</param>
+    /// <returns>含 <see cref="EntryFile"/> 的绝对目录；找不到返回 <see langword="null"/>。</returns>
+    public static string? ResolveRoot(string? configured, string? contentRootPath)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return HasEntry(configured) ? Path.GetFullPath(configured) : null;
+        }
+
+        foreach (var start in CandidateStarts(contentRootPath))
+        {
+            var found = ProbeUpwards(start);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 把原型目录挂成静态站点（入口 <c>app.html</c>，<c>/</c> 落到 <c>index.html</c>）。
+    /// </summary>
+    /// <param name="app">已装配的宿主。</param>
+    /// <param name="options">宿主参数。</param>
+    /// <returns>实际挂载的绝对目录；未挂载返回 <see langword="null"/>。</returns>
+    public static string? MapPrototypeSite(this WebApplication app, KdsApiOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!options.ServeStaticFiles)
+        {
+            app.Logger.LogInformation("原型静态托管：已按配置关闭（Kds:ServeStaticFiles=false）");
+            return null;
+        }
+
+        var root = ResolveRoot(options.StaticRootPath, options.ContentRootPath);
+        if (root is null)
+        {
+            app.Logger.LogWarning(
+                "原型静态托管：未找到 docs/ProtoType/{Entry}（contentRoot={ContentRoot}），/app.html 将返回 404；" +
+                "可用 Kds:StaticRoot 显式指定目录",
+                EntryFile,
+                options.ContentRootPath);
+            return null;
+        }
+
+        var provider = new PhysicalFileProvider(root);
+
+        // 原型的相对引用（css/、js/）都相对该目录，所以两份中间件的 FileProvider 同一个根
+        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = provider });
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = provider,
+            ServeUnknownFileTypes = false,
+            OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+        });
+
+        app.Logger.LogInformation("原型静态托管：root={Root}（入口 /{Entry}）", root, EntryFile);
+        return root;
+    }
+
+    private static IEnumerable<string> CandidateStarts(string? contentRootPath)
+    {
+        if (!string.IsNullOrWhiteSpace(contentRootPath))
+        {
+            yield return contentRootPath;
+        }
+
+        yield return AppContext.BaseDirectory;
+        yield return Directory.GetCurrentDirectory();
+    }
+
+    private static string? ProbeUpwards(string start)
+    {
+        var current = new DirectoryInfo(Path.GetFullPath(start));
+        for (var depth = 0; current is not null && depth < MaxDepth; depth++, current = current.Parent)
+        {
+            var candidate = Path.Combine([current.FullName, .. RelativeSegments]);
+            if (HasEntry(candidate))
+            {
+                return Path.GetFullPath(candidate);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasEntry(string directory)
+    {
+        try
+        {
+            return Directory.Exists(directory) && File.Exists(Path.Combine(directory, EntryFile));
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}
