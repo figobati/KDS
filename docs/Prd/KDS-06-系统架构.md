@@ -4,19 +4,20 @@
 
 | 角色 | 做什么 |
 |------|--------|
-| **Master** | 持 SQLite + 业务逻辑 + Kestrel + MQTT；本地显示 UI |
-| **Worker** | 只跑 UI，连 Master WebSocket；**不碰数据库** |
+| **Master 服务** | **Windows 服务宿主**（v7.12）：持 SQLite/SQL Server + 业务逻辑 + Kestrel + MQTT + 内存投影；**无界面**，管理端 / 向导 / REST API 全由它提供 |
+| **Worker（客户端）** | 只跑 UI，连 Master WebSocket；**不碰数据库** |
 | **Browser** | Win7 / 安卓浏览器直接访问 Master（BS 终端） |
 
 - 同一时间**只能有一个 Master**（高可用由备份与快速重装承担）；
 - 所有状态变更由 Master 统一管理；终端仅做展示与提交操作，**不直接操作数据库**。
+- **部署形态（v7.12 定稿）**：Master = **Windows 服务 + Kestrel 固定端口**（默认 `:5000`）；客户端 = **WPF 壳 + WebView2** 或系统浏览器，访问**同一服务、同一套 REST API**（无第二套接口）。原「桌面应用内嵌 Kestrel」形态已废止，详见 10 号文件 **§13.8.1**。
 
 **终端形态：**
 
 | 终端 | 技术 | 说明 |
 |------|------|------|
-| Win10 Master | WPF + WebView2 | Kestrel + SQLite + 本地 UI |
-| Win10 Worker | WPF + WebView2 | 连 Master |
+| **Master 服务**（Windows 服务 `KdsMaster`） | 服务宿主 + Kestrel 固定端口 | SQLite/SQL Server + 业务逻辑 + 内存投影；无界面、登录前即可运行 |
+| Win10 客户端（本机作业屏 / Worker） | WPF 壳 + WebView2 | 连 Master：Kestrel + SQLite 都在服务侧，壳只管界面 |
 | Android / iOS | MAUI 或浏览器 BS | SignalR + 本地缓存（V1 以浏览器为主） |
 | Win7 | Edge 109 浏览器 | kiosk 访问 Master |
 
