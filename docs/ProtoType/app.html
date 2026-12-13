@@ -32,6 +32,8 @@ const APP_I18N_EXTRA={
   '订单类型':{yue:'訂單類型',en:'Order type',de:'Bestellart',ru:'Тип заказа',ar:'نوع الطلب'},
   '双击快速划单':{yue:'雙擊快速劃菜',en:'Double-click to bump',de:'Doppelklick zum Abhaken',
     ru:'Двойной щелчок — отметить',ar:'انقر مرتين للتأشير'},
+  '双击快速划菜':{yue:'雙擊快速劃菜',en:'Double-click to bump',de:'Doppelklick zum Abhaken',
+    ru:'Двойной щелчок — отметить',ar:'انقر مرتين للتأشير'},
   '含外卖':{yue:'含外賣',en:'Incl. takeout',de:'Mit Außer-Haus',ru:'С собой',ar:'يشمل الخارجي'},
   '大杯':{yue:'大杯',en:'Large',de:'Groß',ru:'Большой',ar:'كبير'},
   '中杯':{yue:'中杯',en:'Medium',de:'Mittel',ru:'Средний',ar:'وسط'},
@@ -42,7 +44,32 @@ const APP_I18N_EXTRA={
     en:'Try another order type or status — a stage with nothing left looks the same.',
     de:'Andere Bestellart oder anderen Status wählen; eine fertige Stufe sieht genauso aus.',
     ru:'Смените тип заказа или статус; полностью закрытый этап выглядит так же.',
-    ar:'جرّب نوع طلب أو حالة أخرى؛ المرحلة المكتملة تبدو هكذا أيضاً.'}
+    ar:'جرّب نوع طلب أو حالة أخرى؛ المرحلة المكتملة تبدو هكذا أيضاً.'},
+  /* ---- 菜品模式右栏（逐桌明细 + 批量划） ---- */
+  '共':{yue:'共',en:'Total',de:'Gesamt',ru:'Всего',ar:'الإجمالي'},
+  '制':{yue:'製',en:'COOK',de:'ZUB',ru:'ГОТ',ar:'طهي'},
+  '切':{yue:'切',en:'PREP',de:'VORB',ru:'ЗАГ',ar:'تحضير'},
+  '传':{yue:'傳',en:'PASS',de:'SERV',ru:'ВЫД',ar:'تقديم'},
+  '按桌台号':{yue:'按檯號',en:'By table',de:'Nach Tisch',ru:'По столу',ar:'حسب الطاولة'},
+  '按等待时长':{yue:'按等候時間',en:'By wait',de:'Nach Wartezeit',ru:'По ожиданию',ar:'حسب الانتظار'},
+  '选中划':{yue:'揀中劃',en:'Clear picked',de:'Auswahl erledigen',ru:'Закрыть выбранные',ar:'إنهاء المحدد'},
+  '全部划':{yue:'全部劃',en:'Clear all',de:'Alle erledigen',ru:'Закрыть все',ar:'إنهاء الكل'},
+  '划菜':{yue:'劃菜',en:'Bump',de:'Abhaken',ru:'Отметить',ar:'تأشير'},
+  '确认全部划单？':{yue:'確認全部劃單？',en:'Clear every line listed?',de:'Alle gelisteten Positionen erledigen?',
+    ru:'Закрыть все позиции в списке?',ar:'إنهاء كل الأصناف المدرجة؟'},
+  '确认':{yue:'確認',en:'Confirm',de:'Bestätigen',ru:'Подтвердить',ar:'تأكيد'},
+  '点左侧菜品卡':{yue:'點左邊菜式卡',en:'Tap a dish card on the left',de:'Gericht links wählen',
+    ru:'Выберите блюдо слева',ar:'اختر بطاقة طبق على اليسار'},
+  '看这道菜分在哪几桌，再勾选批量划。':{yue:'睇呢道菜喺邊幾檯，再勾選批量劃。',
+    en:'See which tables ordered it, then tick the ones to clear.',
+    de:'Sehen, welche Tische es bestellt haben, dann auswählen und abhaken.',
+    ru:'Посмотрите столы заказа, отметьте нужные и закройте.',
+    ar:'اطّلع على طاولات الطلب ثم حدد ما تريد إنهاءه.'},
+  '这一张卡在本工序的明细都划完了。':{yue:'呢張卡喺本工序嘅明細都劃完晒。',
+    en:'Every line of this card is cleared at this stage.',
+    de:'Alle Positionen dieser Karte sind in dieser Stufe erledigt.',
+    ru:'Все позиции этой карточки на этом этапе закрыты.',
+    ar:'كل أصناف هذه البطاقة أُنهيت في هذه المرحلة.'}
 };
 Object.keys(APP_I18N_EXTRA).forEach(k=>{KDS_I18N[k]=APP_I18N_EXTRA[k]});
 
@@ -359,6 +386,16 @@ function mergeKeyOf(x){
   if(!MERGE_CFG.hold)      k+='#'+(x.tone==='hold'?1:0);
   return k;
 }
+/* 明细行的工序标记 [制]/[切]/[传]（§3.2.5）：热菜·烧腊 = 制作、凉菜·面点 = 切配、
+   汤水·饮品 = 传菜。合并卡只剩菜名，三档工序的信息必须由右栏逐条交代清楚。 */
+const STAGE_BY_ST={st_hot:'cook',st_cold:'prep',st_dim:'prep',st_roast:'cook',st_drink:'expo'};
+const STAGE_FIX={d_soup:'expo',d_coke:'expo',d_soursoup:'expo',d_beer:'expo'};
+const STAGE_TAG={prep:'切',cook:'制',expo:'传'};
+const STAGE_FULL={prep:'切配',cook:'制作',expo:'传菜'};
+const lineStage=l=>STAGE_FIX[l.d]||STAGE_BY_ST[l.st]||'cook';
+/* 行身份 = 桌号 + 原单下标。不带工序 —— 勾选只对「当前这一屏要划的行」成立，
+   换工序后整组作废（由 dropMergePick 兜底清） */
+const lineId=l=>l.tb+'#'+l.idx;
 /* 等待时长按秒比：'100:00' 与 '25:00' 用字符串比会排反（跨日单真有三位数分钟） */
 const secOf = w => { const p=String(w||'0:0').split(':'); return (+p[0]||0)*60+(+p[1]||0); };
 const TONE_RANK = {timeout:3, warn:2, hold:1, '':0};
@@ -418,6 +455,8 @@ const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dty
   stage:'待切配', completed:null, marks:{},
   pg:1, cols:2, rows:2, railCollapsed:false, detailCollapsed:false, kbCollapsed:false,
   dpg:1, dRows:6, kbAlpha:false, cardPg:{}, cardRows:3, cardNarrow:false,
+  /* 右栏：pick 勾选的行 id（换卡 / 换工序即作废）、cf 全部划的二次确认、dsort 明细排序 */
+  pick:[], cf:false, dsort:'table',
   q:'',kb:false,login:{emp:'',pin:'',err:'',fails:0,lockUntil:0},
   wizard:{done:false,step:0},
   wz:{code:'S001',name:'思乐餐厅朝阳店',biz:'full',db:'sqlite',day:6,timeout:1200,
@@ -572,7 +611,7 @@ function closeStageMenu(){
 function chooseStage(stage,done){
   hideToast();                    /* 换工序后旧提示里的「撤回」会串到别的工序，先收掉 */
   S.stage=stage;S.completed=done?stage:null;
-  S.pg=1;S.cardPg={};S.dpg=1;
+  S.pg=1;S.cardPg={};S.dpg=1;S.pick=[];S.cf=false;
   render();
 }
 function openStageMenu(stage,arrow){
@@ -797,6 +836,9 @@ function mergeCard(g){
 /* 选中：只改选中态，不动数据（再点同一张＝取消选中） */
 function selectDishCard(key){
   S.sel=(S.sel===key)?'':key;
+  /* 勾选与二次确认都属于「上一张卡」，换卡即作废 —— 留着它，
+     下一次「选中划」就会划掉你根本没看过的那几条 */
+  S.pick=[];S.cf=false;
   S.dpg=1;
   renderBoard();
 }
@@ -810,6 +852,7 @@ function bumpDishCard(key){
   const keys=g.lines.map(l=>markKey(l.tb,l.idx)).filter(k=>!S.marks[k]);
   if(!keys.length)return;
   keys.forEach(k=>S.marks[k]=true);
+  S.pick=[];S.cf=false;
   const name=DISH[g.d]||g.d,qty=g.qty;
   if(S.sel===key)S.sel='';
   renderBoard();
@@ -918,6 +961,159 @@ function detailActions(){
   return `<div class="wk-detail-ft"><button class="btn" data-act="noop">催菜</button>
     <button class="btn primary" data-act="noop">划单</button></div>`;
 }
+/* ============================================================================
+   4.5 菜品模式右栏：选中卡的逐桌明细 + 批量划
+   ----------------------------------------------------------------------------
+   合并卡回答「这道菜一共几份」；师傅真正要定的是「先做哪几桌」。
+   右栏把这张卡摊回逐条明细（一行 = 一个 POS LineNo）：勾几条划几条，或者整道菜
+   一次划掉。数据仍只有一份 —— 行来自 DISH_LINES，划单写的是桌台模式那份 S.marks，
+   两种模式永远看到同一个状态。
+   ============================================================================ */
+/* 选中卡的全部待做明细，与左侧卡**同源**（同一 MergeKey + 同一套行级筛选）：
+   卡上份数、右栏条数、页脚计数永远对得上，不会出现「卡说 3 份、右栏只有 2 条」 */
+function mergeLinesOf(key){
+  if(!key)return [];
+  const list=dishLines().filter(l=>mergeKeyOf(l)===key);
+  /* 默认桌台顺序；切「等待时长」按秒倒序（'100:00' 与 '25:00' 字符串比会排反） */
+  list.sort((a,b)=>S.dsort==='wait'
+    ?(secOf(b.w)-secOf(a.w))||(a.sort-b.sort)
+    :(a.sort-b.sort)||(secOf(b.w)-secOf(a.w)));
+  return list;
+}
+/* 指向「已经不存在的行」的勾选必须清掉：划掉 / 换筛选 / 划空之后还留着 id，
+   下一次「选中划」就会去划一条屏上根本看不见的菜 */
+function dropMergePick(){
+  const keep=new Set(mergeLinesOf(S.sel).map(lineId));
+  const n=S.pick.length;
+  S.pick=S.pick.filter(id=>keep.has(id));
+  if(!S.pick.length&&n)S.cf=false;
+}
+/* 一条明细：○勾选 / 桌号 + 阶段 + 份数 / 菜名 + 等待 / 行尾【划菜】 */
+function mergeRowHTML(l){
+  const id=lineId(l),on=S.pick.indexOf(id)>=0,stg=lineStage(l);
+  const tone=l.tone==='timeout'||l.flag==='b_timeout'?'tone-late'
+    :l.tone==='warn'?'tone-warn'
+    :l.tone==='hold'||l.flag==='b_hold'?'tone-hold':'';
+  return `<div class="mrd-row ${tone}${on?' pick':''}" data-act="pick" data-v="${esc(id)}"
+    role="checkbox" aria-checked="${on}" tabindex="0">
+    <span class="mrd-chk" aria-hidden="true"></span>
+    <span class="mrd-main">
+      <span class="mrd-l1"><b class="mrd-tb${l.type==='take'?' take':''}">${esc(l.tb)}</b>
+        <i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>
+        <span class="mrd-q">×<b>${l.q}</b><i>份</i></span></span>
+      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}</span>
+        <span class="mrd-w${l.tone==='timeout'?' late':''}">${esc(l.w)}</span></span>
+    </span>
+    <button type="button" class="mrd-kick" data-act="mkick" data-v="${esc(id)}"
+      title="划单">划菜</button>
+  </div>`;
+}
+function mergeDetailHTML(){
+  const lines=mergeLinesOf(S.sel);
+  const tabN=new Set(lines.map(l=>l.tb)).size;
+  /* 头部：左「* 双击快速划菜」右「共 N 桌」。没选中时不写「共 0 桌」——
+     0 桌不是事实（是还没选），写成事实评审一眼就会当成计数错了 */
+  const head=`<div class="mrd-hd"><span class="mrd-tip"><i>*</i> 双击快速划菜</span>${lines.length
+    ?`<span class="mrd-cnt">共 <b>${tabN}</b> 桌</span>`:''}</div>`;
+  /* 没选中 / 选中卡已划空：说清下一步点哪儿，不留一句「暂无数据」 */
+  if(!lines.length){
+    return `<aside class="wk-detail mrdetail">${head}<div class="mrd-empty">
+      <b>${S.sel?'本工序暂无待出的菜品':'点左侧菜品卡'}</b>
+      <span>${S.sel?'这一张卡在本工序的明细都划完了。':'看这道菜分在哪几桌，再勾选批量划。'}</span></div></aside>`;
+  }
+  const g=dishCards().find(x=>x.key===S.sel);
+  const nm=g?esc(DISH[g.d]||g.d)+(g.spec?' · '+esc(g.spec):''):'';
+  const tot=lines.reduce((n,l)=>n+l.q,0);
+  const picked=S.pick.filter(id=>lines.some(l=>lineId(l)===id));
+  /* 选中条：这一屏的主语（菜名 + 合计份数）。没有它，右栏就是一列没有主语的明细 */
+  const sel=`<div class="mrd-sel"><span class="mrd-sel-n">${nm}</span>
+    <span class="mrd-sel-q"><b>${tot}</b><i>份</i></span>
+    <button type="button" class="mrd-sel-x" data-act="mselX" title="取消">✕</button></div>`;
+  const sort=`<div class="mrd-sort"><span class="mrd-sort-lb">排序</span>
+    <button type="button" class="mrd-sortb${S.dsort==='wait'?'':' on'}" data-act="msort" data-v="table"
+      aria-pressed="${S.dsort!=='wait'}">按桌台号</button>
+    <button type="button" class="mrd-sortb${S.dsort==='wait'?' on':''}" data-act="msort" data-v="wait"
+      aria-pressed="${S.dsort==='wait'}">按等待时长</button></div>`;
+  /* 列表本体不露滚动条（后厨湿手拖不动细条），▲▼ 常驻右侧、只有真溢出才显形 */
+  const list=`<div class="mrd-bd"><div class="mrd-list" id="mrdList">${lines.map(mergeRowHTML).join('')}</div>
+    <div class="mrd-nav"><button type="button" class="mrd-arrow" data-act="mnav" data-dir="-1"
+      aria-label="上一页">▲</button><button type="button" class="mrd-arrow" data-act="mnav" data-dir="1"
+      aria-label="下一页">▼</button></div></div>`;
+  /* 二次确认就地出，不弹模态（作业屏不给模态确认）：手上全是油的时候，
+     弹窗要「找到 ✕」才能关，比误划一单还难受 */
+  const cf=S.cf?`<div class="mrd-cf"><span class="mrd-cf-t">确认全部划单？</span>
+    <button type="button" class="mrd-cbtn yes" data-act="mcfYes">确认</button>
+    <button type="button" class="mrd-cbtn no" data-act="mcfNo">取消</button></div>`:'';
+  const ft=`<div class="mrd-ft">${cf}<div class="mrd-act">
+    <button type="button" class="mrd-btn" data-act="mpickClear"${picked.length?'':' disabled'}>选中划</button>
+    <button type="button" class="mrd-btn primary" data-act="mallClear">全部划</button>
+    <button type="button" class="mrd-btn" data-act="mprint">划单打印</button></div></div>`;
+  return `<aside class="wk-detail mrdetail">${head}${sel}${sort}${list}${ft}</aside>`;
+}
+/* 只重画右栏：勾一条就整屏重绘会把左栏与右栏的滚动位置一起丢掉 */
+function paintMerge(){
+  const old=$('.wk-detail');if(!old)return;
+  const list=old.querySelector('.mrd-list'),top=list?list.scrollTop:0;
+  /* 键盘勾选时焦点要留在原来那一行：整块换 DOM 会把焦点丢回 body，
+     连勾三条就得重新 Tab 三次 */
+  const act=document.activeElement;
+  const keep=act&&act.classList&&act.classList.contains('mrd-row')?act.dataset.v:null;
+  old.outerHTML=mergeDetailHTML();
+  const nl=document.getElementById('mrdList');if(nl)nl.scrollTop=top;
+  if(keep){const r=document.querySelector('.mrd-row[data-v="'+keep+'"]');if(r)r.focus()}
+  KDSApplyLang(S.set.lang);
+  syncMergeNav();
+}
+/* ▲▼ 显隐与置灰按实测滚动高度定：只有真溢出才出现，到顶置灰 ▲、到底置灰 ▼ */
+function syncMergeNav(){
+  const pane=$('.wk-detail');if(!pane)return;
+  const list=pane.querySelector('.mrd-list'),nav=pane.querySelector('.mrd-nav');
+  if(!list||!nav)return;
+  list.onscroll=syncMergeNav;
+  nav.classList.toggle('on',list.scrollHeight>list.clientHeight+2);
+  const up=nav.querySelector('[data-dir="-1"]'),dn=nav.querySelector('[data-dir="1"]');
+  if(up)up.disabled=list.scrollTop<=1;
+  if(dn)dn.disabled=list.scrollTop+list.clientHeight>=list.scrollHeight-1;
+}
+function scrollMerge(dir){
+  const list=document.getElementById('mrdList');if(!list)return;
+  const row=list.querySelector('.mrd-row');
+  /* 一屏一屏地走：一个明细行 50~70px，逐行滚在触屏上像「没反应」 */
+  const step=Math.max(90,(row?row.offsetHeight:56)*3);
+  list.scrollBy({top:dir*step,behavior:'smooth'});
+  setTimeout(syncMergeNav,340);
+}
+function toggleMergePick(id){
+  const i=S.pick.indexOf(id);
+  if(i>=0)S.pick.splice(i,1);else S.pick.push(id);
+  S.cf=false;
+  paintMerge();
+}
+/* 划掉若干明细行：只置 S.marks，不删行 —— 桌台模式看的是同一份状态，
+   删行等于让另一模式凭空少一道菜 */
+function clearMergeLines(ids,print){
+  if(completedView())return;
+  const stage=S.stage,key=S.sel,set=new Set(ids);
+  const lines=DISH_LINES.filter(l=>set.has(lineId(l))&&!lineDone(l));
+  if(!lines.length)return;
+  lines.forEach(l=>S.marks[markKeyAt(stage,l.tb,l.idx)]=true);
+  const n=lines.reduce((s,l)=>s+l.q,0),name=DISH[lines[0].d]||lines[0].d;
+  S.pick=[];S.cf=false;S.dpg=1;
+  renderBoard();
+  showToast(`${name} · ${print?'已划并送打印':'已划'} ${n} 份`,()=>{
+    if(S.stage!==stage)return;      /* 期间切了工序：这一笔不再撤销 */
+    lines.forEach(l=>delete S.marks[markKeyAt(stage,l.tb,l.idx)]);
+    S.sel=key;renderBoard();showToast(`${name} · 已撤销划菜`);
+  },5000);
+}
+/* 划单打印：勾了就先划再打印；没勾＝只补打这张菜的划单条、**不划单** ——
+   顺手划掉才是最容易出事的默认值，「全部划」那边必须自带二次确认 */
+function printMergeLines(){
+  if(S.pick.length){clearMergeLines(S.pick.slice(),true);return}
+  const lines=mergeLinesOf(S.sel);
+  if(!lines.length)return;
+  showToast(`已发送打印 ${lines.length} 条（未划单）`);
+}
 function detailPage(arr){
   const size=Math.max(1,S.dRows);
   const pages=Math.max(1,Math.ceil(arr.length/size));
@@ -935,6 +1131,8 @@ function detailPagerHTML(pg){
   </div>`;
 }
 function detailHTML(){
+  /* 菜品模式的右栏不是「一列分组」而是「逐桌明细 + 批量划」：独立渲染（见 4.5） */
+  if(S.view==='merge')return mergeDetailHTML();
   const rows=detailRows();
   const pg=detailPage(rows);
   const groups={};rows.forEach(r=>{(groups[r.st]=groups[r.st]||[]).push(r)});
@@ -1151,6 +1349,7 @@ function renderBoard(){
   if(S.view==='table'&&shown.length&&!shown.some(x=>x.no===S.sel)){S.sel=shown[0].no;S.dpg=1}
   /* 菜品模式同理：选中的卡被划空 / 被筛掉后，右栏不能还停在一张不存在的卡上 */
   if(S.view==='merge'&&shown.length&&!shown.some(x=>x.key===S.sel)){S.sel=shown[0].key;S.dpg=1}
+  if(S.view==='merge')dropMergePick();
   const paged=pageSlice(shown);
   renderBoardContent(shown,paged,paged.pages);
   /* 翻页 / refit / 选卡等路径直接调 renderBoard() 绕过 render()，
@@ -1247,7 +1446,7 @@ function renderBoardContent(shown,paged,pages){
   const tools=`<div class="wk-tools">${qchip}
     <a class="btn sm" href="admin.html${S.set.lang==='zh'?'':'?lang='+S.set.lang}">管理端</a>
   </div>`;
-  $('#root').innerHTML=`<div class="wk ${S.railCollapsed?'rail-collapsed':''} ${S.detailCollapsed?'no-detail':''} ${S.kbCollapsed?'no-kb':''} ${S.cardNarrow?'card-narrow':''}" style="--cols:${S.cols};--rows:${S.rows}">${topbar(tools)}
+  $('#root').innerHTML=`<div class="wk ${S.railCollapsed?'rail-collapsed':''} ${S.detailCollapsed?'no-detail':''} ${S.kbCollapsed?'no-kb':''} ${S.cardNarrow?'card-narrow':''} ${S.view==='merge'?'merge':''}" style="--cols:${S.cols};--rows:${S.rows}">${topbar(tools)}
     <nav class="wk-rail">${railHTML()}</nav>
     <main class="wk-flow">${S.kbCollapsed?'':kbdockHTML()}
       <div class="wk-flow-main">
@@ -1262,6 +1461,7 @@ function renderBoardContent(shown,paged,pages){
   S.__rowsCache[S.cols+'x'+S.rows]=S.cardRows;
   watchFlow();
   fitDetail();
+  syncMergeNav();
   /* 新 DOM 尺寸稳定后再收敛一次列×行与每卡行数；值不变则不重绘，避免循环 */
   requestAnimationFrame(()=>{
     const before=S.cols+'x'+S.rows+'/'+S.cardRows;
@@ -1482,7 +1682,7 @@ document.addEventListener('click',e=>{
   else if(a==='dpgPrev'){if(S.dpg>1){S.dpg--;renderDetailOnly()}}
   else if(a==='dpgNext'){S.dpg++;renderDetailOnly()}
   else if(a==='page'){gotoPage(v)}
-  else if(a==='v2stage'){hideToast();S.stage=v;S.completed=null;S.pg=1;S.dpg=1;render()}
+  else if(a==='v2stage'){hideToast();S.stage=v;S.completed=null;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;render()}
   else if(a==='v2stageMenu'){e.stopPropagation();openStageMenu(v,el)}
   else if(a==='mark'){
     /* 待处理视角：点一行＝划单（v2 markDish）。这一行随即从卡上消失、卡头剩余数 −1，
@@ -1527,7 +1727,7 @@ document.addEventListener('click',e=>{
     },5000);
   }
   else if(a==='view'){
-    S.view=v;S.pg=1;S.dpg=1;S.scope=v==='combo'?'all':S.scope;
+    S.view=v;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;S.scope=v==='combo'?'all':S.scope;
     /* 菜品模式的选中键是 MergeKey（不是菜名）：同一道菜按规格 / 称重拆卡时，
        只有 key 能唯一指向屏上那一张 */
     S.sel=v==='table'?TABLES[0].no:(source()[0]?(v==='merge'?source()[0].key:source()[0].tb):'');
@@ -1541,7 +1741,17 @@ document.addEventListener('click',e=>{
     clearTimeout(__mcardTimer);
     __mcardTimer=setTimeout(()=>selectDishCard(v),200);
   }
-  else if(a==='dtype'){S.dtype=v;S.pg=1;S.dpg=1;render()}
+  else if(a==='pick'){toggleMergePick(v)}
+  else if(a==='mkick'){clearMergeLines([v])}
+  else if(a==='msort'){S.dsort=v==='wait'?'wait':'table';paintMerge()}
+  else if(a==='mselX'){selectDishCard(S.sel)}
+  else if(a==='mpickClear'){if(S.pick.length)clearMergeLines(S.pick.slice())}
+  else if(a==='mallClear'){S.cf=!S.cf;paintMerge()}
+  else if(a==='mcfNo'){S.cf=false;paintMerge()}
+  else if(a==='mcfYes'){clearMergeLines(mergeLinesOf(S.sel).map(lineId))}
+  else if(a==='mprint'){printMergeLines()}
+  else if(a==='mnav'){scrollMerge(Number(el.dataset.dir||1))}
+  else if(a==='dtype'){S.dtype=v;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;render()}
   else if(a==='sel'){S.sel=v;S.dpg=1;render()}
   else if(a==='expand'){e.stopPropagation();S.sel=v;S.expand=!S.expand;render()}
   else if(a==='kbMode'){S.kbAlpha=(v==='abc');render()}
@@ -1560,7 +1770,7 @@ document.addEventListener('click',e=>{
     else S.q+=v;
     S.pg=1;render();
   }
-  else if(a==='filter'){S.status=v;S.pg=1;S.dpg=1;render()}
+  else if(a==='filter'){S.status=v;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;render()}
   else if(a==='lg:lang'){applyLangCfg(v);saveSettings();render()}
   else if(a==='authfocus'){S.login.tgt=v;render()}
   else if(a==='lg:key'){
@@ -1684,7 +1894,16 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('mcard')){
     e.preventDefault();e.target.click();return;
   }
+  /* 右栏明细行：回车 / 空格 = 勾选（点行身就是勾选，不是划单） */
+  if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('mrd-row')){
+    e.preventDefault();e.target.click();return;
+  }
   const inDetail=!!(e.target.closest&&e.target.closest('.wk-detail'));
+  /* 菜品模式右栏是一列滚动明细，不是分页详情：上下键滚列表 */
+  if(inDetail&&S.view==='merge'){
+    if(e.key==='ArrowDown'){e.preventDefault();scrollMerge(1);return}
+    if(e.key==='ArrowUp'){e.preventDefault();scrollMerge(-1);return}
+  }
   if(e.key==='ArrowRight')inDetail?turnDetailPage(1):turnPage(1);
   else if(e.key==='ArrowLeft')inDetail?turnDetailPage(-1):turnPage(-1);
   else if(inDetail&&e.key==='ArrowDown')turnDetailPage(1);
