@@ -128,6 +128,10 @@ public static class KdsApiHost
         // WebSocket 升级中间件：SignalR 的 WebSocket 传输依赖它（缺了会退化成 404/400，屏端永远连不上）
         app.UseWebSockets();
 
+        // Hub 接入闸门：terminalId / deviceKey 在握手阶段就拒（PRD 08 §10.5），
+        // 不能等 101 升级完再 Context.Abort()——那样屏端只看到「连上又被踢」，无法区分鉴权失败
+        app.UseKdsHubAccess();
+
         // 顺序：CORS 在最外层（预检不被后面任何中间件吃掉）→ 原型静态站点 → API 端点
         if (options.AllowAnyOriginCors)
         {

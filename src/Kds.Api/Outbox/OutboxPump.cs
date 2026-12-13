@@ -146,6 +146,9 @@ public sealed class OutboxPump(
     {
         var candidates = await db.OutboxMessages
             .Where(message => message.Status == OutboxStatuses.Pending || message.Status == OutboxStatuses.Failed)
+            // 不要在这里加 OrderBy(CreatedAt)：SQLite provider 直接抛
+            // NotSupportedException（"SQLite does not support expressions of type 'DateTimeOffset' in ORDER BY clauses"），
+            // 投递器会整轮异常。排序统一在内存里做（下面 Sort），候选集由 Take 裁到几倍批大小。
             .Take(options.OutboxBatchSize * 4)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

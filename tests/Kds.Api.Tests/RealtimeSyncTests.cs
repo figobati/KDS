@@ -330,7 +330,8 @@ public sealed class RealtimeSyncTests
 
         await using var client = await SignalRWebSocketClient.ConnectAsync(host.Client.BaseAddress!, terminalId);
 
-        var target = screen.Details[0];
+        // 用「还剩多份」的行：部分划单后这一行仍留在本屏，推送里必须是 upsert（不是删除）
+        var target = screen.Details.First(row => row.RemainingQty > 1m);
         var (_, body) = await host.PostAsync(
             $"/api/Terminal/{terminalId}/Bump",
             new BumpRequest(target.DetailId, target.Stage, 1m, target.Version, null, "tester", null));
@@ -351,6 +352,35 @@ public sealed class RealtimeSyncTests
         Assert.Equal(target.DetailId, row.DetailId);
         Assert.Equal(target.RemainingQty - 1m, row.RemainingQty);
         Assert.Equal(target.Version + 1, row.Version);
+        Assert.Empty(increment.DeletedDetails);
+    }
+
+    [Fact]
+    public async Task WebSocket_push_reports_a_line_leaving_the_screen_as_deleted()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (terminalId, screen) = await ResolveScreenAsync(host, CookScreenCode);
+
+        await using var client = await SignalRWebSocketClient.ConnectAsync(host.Client.BaseAddress!, terminalId);
+
+        // 整份划完 → 该行推进到 Expo，离开制作屏：增量里必须是「删除」，不是「再 upsert 一遍」
+        var target = screen.Details.First(row => row.RemainingQty == 1m);
+        var (_, body) = await host.PostAsync(
+            $"/api/Terminal/{terminalId}/Bump",
+            new BumpRequest(target.DetailId, target.Stage, target.RemainingQty, target.Version, null, "tester", null));
+        var bumped = KdsApiTestHost.Parse<BumpResponse>(body);
+        Assert.Equal("OK", bumped.ErrorCode);
+
+        var frame = await client.WaitForInvocationAsync("LineCompleted", TimeSpan.FromSeconds(20));
+        Assert.NotNull(frame);
+
+        using var document = JsonDocument.Parse(frame!);
+        var increment = document.RootElement.GetProperty("arguments")[0]
+            .Deserialize<TerminalIncrementDto>(ApiJson.Options);
+        Assert.NotNull(increment);
+        Assert.Equal(bumped.Revision, increment!.Revision);
+        Assert.Contains(target.DetailId, increment.DeletedDetails);
+        Assert.DoesNotContain(increment.UpsertDetails, row => row.DetailId == target.DetailId);
     }
 
     [Fact]
@@ -358,10 +388,11 @@ public sealed class RealtimeSyncTests
     {
         await using var host = await KdsApiTestHost.StartAsync();
 
-        var error = await Assert.ThrowsAnyAsync<Exception>(
+        // 握手阶段就该 401（不是「连上了再被踢」）：屏端据此提示「重新绑定终端」
+        var error = await Assert.ThrowsAnyAsync<WebSocketException>(
             () => SignalRWebSocketClient.ConnectAsync(host.Client.BaseAddress!, Guid.NewGuid()));
 
-        Assert.NotNull(error);
+        Assert.Contains("401", error.Message, StringComparison.Ordinal);
     }
 
     private static async Task<(Guid TerminalId, ActiveItemsResponse Screen)> ResolveScreenAsync(
