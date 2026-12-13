@@ -2054,5 +2054,607 @@ function watchFlow(){
   requestAnimationFrame(()=>refit());
 })();
 </script>
+<!-- KDS-CLIENT-LAYER:START -->
+<style>
+/* ============================================================================
+   数据接入层的两处新增外观（全局只用 tokens 变量，晨光 / 夜航双主题自动跟随）
+   ----------------------------------------------------------------------------
+   ① .kds-live —— 顶栏「实时」胶囊：显示当前终端 + 行数 / 离线错误码；
+   ② .kds-boot —— 首帧连接占位：拉 /ActiveItems 之前不显示原型演示数据，
+      避免把假单看成真单。
+   ============================================================================ */
+.kds-live{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;
+  border-radius:999px;font-size:var(--fs-xs);line-height:1;white-space:nowrap;
+  border:1px solid var(--border);background:var(--bg-surface-2);color:var(--text-2);cursor:default}
+.kds-live::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--st-done);flex:none}
+.kds-live[data-state="wait"]::before{background:var(--st-warn)}
+.kds-live[data-state="off"]::before{background:var(--st-timeout)}
+.kds-live[data-state="off"]{color:var(--st-timeout);border-color:var(--tint-timeout);background:var(--tint-timeout)}
+.kds-boot{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;
+  background:var(--bg-page);color:var(--text)}
+.kds-boot-card{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:360px;padding:28px 32px;
+  border:1px solid var(--border);border-radius:6px;background:var(--bg-surface);box-shadow:var(--shadow-drag)}
+.kds-boot-card b{font-size:var(--fs-lg)}
+.kds-boot-card span{font-family:var(--mono);font-size:var(--fs-sm);color:var(--text-2);word-break:break-all;text-align:center}
+.kds-boot-card i{font-size:var(--fs-xs);font-style:normal;color:var(--text-3)}
+.kds-boot-card button{margin-top:6px;height:28px;padding:0 14px;border-radius:4px;cursor:pointer;
+  border:1px solid var(--border-strong);background:var(--bg-surface-2);color:var(--text)}
+</style>
+<script>
+/* ============================================================================
+   KDS 数据接入层（作业屏 → 真实 Master API）
+   ----------------------------------------------------------------------------
+   这一块是本卡唯一的新增逻辑，原则是「只接数据，不动外观」：
+
+   ① 读：GET /api/Terminal/{terminalId}/ActiveItems —— 默认种子「大厅综合屏」，
+      启动拉一次、之后每 4s 轮询；
+   ② 写：POST .../Bump（划单，每点一次划 1 份，划完自动推进工序）、
+      POST .../Undo（撤单，按划单返回的 OperationUid）；
+   ③ 投影：把服务端明细行摊成原型本来就在用的三份数据（TABLES / DISH_LINES /
+      SINGLES+COMBOS），再按当前工序写 S.marks —— 渲染层一个字都不用改。
+
+   为什么「摊进老结构」而不是重写渲染：原型 2000 行的视觉与交互是评审过的资产，
+   换数据源只该换数据。行身份仍是「桌号 + 行下标」，服务端行挂在 __kds 上，
+   划单 / 撤单都通过它拿到 DetailId / Version —— 屏上看到的就是库里的那一行。
+   ============================================================================ */
+(function () {
+  'use strict';
+
+  /* ---------- 1. 配置：终端 / 轮询 / 接口前缀（唯一真源，别在别处再写死一次） ---------- */
+  var params = new URLSearchParams(location.search);
+  var LS_TERMINAL = 'kds.v3.app.terminal';
+  var DEFAULT_TERMINAL = '2cc4e7cb-dc62-5a7b-80ee-d6242bca3f9a';  /* 种子「大厅综合屏 SCR-ALL-01」 */
+  var DEFAULT_OPERATOR = '张师傅';
+  var DEFAULT_POLL_MS = 4000;
+
+  var KDS_API = {
+    base: (params.get('api') || '').replace(/\/+$/, ''),          /* 空 = 同源；?api=http://host:5000 可跨机 */
+    terminal: (params.get('terminal') || localStorage.getItem(LS_TERMINAL) || DEFAULT_TERMINAL).trim(),
+    operator: (params.get('operator') || DEFAULT_OPERATOR).trim(),
+    pollMs: Math.max(1500, parseInt(params.get('poll') || String(DEFAULT_POLL_MS), 10) || DEFAULT_POLL_MS)
+  };
+  try { if (params.get('terminal')) localStorage.setItem(LS_TERMINAL, KDS_API.terminal); } catch (e) {}
+
+  /* 顶栏「当前：xx」与请求里的 OperatorName 同一个来源（页面登录换人后以 S.op 为准） */
+  if (KDS_API.operator) { S.op = KDS_API.operator; S.opId = KDS_API.operator; }
+
+  /* ---------- 2. 工序映射：原型四个工序页签 ↔ 服务端 Stage ---------- */
+  var STAGE_VIEW = {
+    '待切配': { api: 'Prep', rank: 1, key: 'prep', st: 'kds_prep', short: '切配' },
+    '待制作': { api: 'Cook', rank: 2, key: 'cook', st: 'kds_cook', short: '制作' },
+    '待传菜': { api: 'Expo', rank: 3, key: 'expo', st: 'kds_expo', short: '传菜' },
+    '已完成': { api: 'Done', rank: 4, key: 'done', st: 'kds_done', short: '完成' }
+  };
+  var API_RANK = { Prep: 1, Cook: 2, Expo: 3, Done: 4 };
+
+  /* ST / STAGE_BY_ST 是原型里「档口名 / 行级切·制·传」两张映射表（可变对象）。
+     接口不下发档口，直接用工序当分组维度：右栏小标仍是 切/制/传，分组标题变成 切配/制作/传菜。 */
+  Object.keys(STAGE_VIEW).forEach(function (label) {
+    var view = STAGE_VIEW[label];
+    ST[view.st] = view.short;
+    STAGE_BY_ST[view.st] = view.key;
+  });
+
+  /* ---------- 3. 状态 ---------- */
+  var rows = [];              /* 最近一次 /ActiveItems 的 Details */
+  var revision = -1;
+  var signature = '';         /* 「数据没变就不重绘」的签名 */
+  var inflight = false;
+  var busy = false;           /* 划单 / 撤单进行中：轮询让路，避免自己打断自己 */
+  var appliedStage = null;    /* 当前 TABLES / marks 是按哪个工序摊出来的 */
+  var lastError = '';
+  var errorNotified = false;
+  var lastOp = {};            /* detailId -> { operationUid, version }：本屏最后一次划单（撤单要用） */
+  var splash = null;
+
+  /* ---------- 4. 小工具 ---------- */
+  function stageView(label) { return STAGE_VIEW[label] || STAGE_VIEW['待切配']; }
+  function apiRank(stage) { return API_RANK[stage] || 0; }
+
+  function stageLabel(apiStage) {
+    var hit = Object.keys(STAGE_VIEW).filter(function (k) { return STAGE_VIEW[k].api === apiStage; })[0];
+    return hit || apiStage || '';
+  }
+
+  function mmss(seconds) {
+    var total = Math.max(0, Math.round(Number(seconds) || 0));
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+  }
+
+  function uuid() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') { return window.crypto.randomUUID(); }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+  }
+
+  function fmtQty(q) {
+    var n = Number(q) || 0;
+    return (Math.round(n * 100) / 100).toString();
+  }
+
+  function mealOfNow() { return new Date().getHours() < 15 ? '午' : '晚'; }
+
+  function opName() { return (S.op || KDS_API.operator || 'KDS').trim(); }
+
+  function terminalPath(suffix) {
+    return '/api/Terminal/' + encodeURIComponent(KDS_API.terminal) + suffix;
+  }
+
+  function fullUrl(path) { return KDS_API.base + path; }
+
+  /* ---------- 5. 服务端行 → 原型行结构 ---------- */
+  function toneOf(row) {
+    if (row.IsTimeout) { return 'timeout'; }
+    if (Number(row.TotalTimeoutSeconds) > 0 && Number(row.WaitSeconds) > Number(row.TotalTimeoutSeconds) * 0.75) { return 'warn'; }
+    return '';
+  }
+
+  function flagOf(row) {
+    if (row.IsRush) { return 'b_urgent'; }
+    if (row.IsRemind) { return 'b_urge'; }
+    if (row.IsHold) { return 'b_hold'; }
+    if (row.IsGift) { return 'b_gift'; }
+    return '';
+  }
+
+  /* 一条行在「本工序」是否还有活要干：
+     工序一致、且剩余份数 > 0。剩余 0 = 这行在本工序已无份数（引擎口径 CompletedQty 累计，
+     划满即推进），必须归到「已X」视角 —— 否则屏上会出现一份都划不动的 0 份行。 */
+  function isPending(row, view) {
+    return apiRank(row.Stage) === view.rank && Number(row.RemainingQty) > 0;
+  }
+
+  function dishOf(row, view, pending) {
+    /* 做法行（tags）：首项写工序，满足「屏上看得见这道菜处在哪道工序」；
+       其余是 POS 下发的规格 / 口味 / 做法，原型把它们显示在菜名下方小字。 */
+    var tags = [view.short, row.Spec, row.Taste, row.Method].filter(function (x) { return !!x; });
+    /* 待处理行显示剩余份数（部分划单后真的会少）；已划行显示整行份数 */
+    return {
+      d: row.DishName,
+      q: pending ? (Number(row.RemainingQty) || 0) : (Number(row.Qty) || 0),
+      u: row.Unit || '份',
+      w: mmss(row.WaitSeconds),
+      tone: toneOf(row),
+      tags: tags,
+      flag: flagOf(row),
+      st: view.st,
+      __kds: row
+    };
+  }
+
+  /* 按「当前工序」把服务端行摊成原型三份数据：
+     本工序行 = 待处理；已推进到后续工序的行 = 本工序的「已划」（进「已切配」视角）。
+     低于当前工序的行压根不出现 —— 那些菜还轮不到这块屏。 */
+  function rebuild() {
+    var view = stageView(S.stage);
+    var visible = rows.filter(function (row) { return apiRank(row.Stage) >= view.rank; });
+
+    TABLES.length = 0;
+    COMBOS.length = 0;
+    SINGLES.length = 0;
+    DISH_LINES.length = 0;
+    S.marks = {};
+
+    var groups = [];
+    var byKey = {};
+    visible.forEach(function (row) {
+      var key = row.OrderId + '|' + row.TableId;
+      if (!byKey[key]) { byKey[key] = { key: key, list: [] }; groups.push(byKey[key]); }
+      byKey[key].list.push(row);
+    });
+
+    var usedNo = {};
+    groups.forEach(function (group, tableIndex) {
+      var list = group.list.slice().sort(function (a, b) {
+        return (a.LineNo - b.LineNo) || String(a.DishName).localeCompare(String(b.DishName));
+      });
+      var first = list[0];
+      var take = !first.TableNo;                                 /* TableId=Guid.Empty / 无桌号 = 外卖 */
+      var no = take ? ('外卖#' + String(first.OrderId).slice(0, 4)) : String(first.TableNo);
+      var dup = 2;
+      while (usedNo[no]) { no = (take ? ('外卖#' + String(first.OrderId).slice(0, 4)) : String(first.TableNo)) + '#' + (dup++); }
+      usedNo[no] = true;
+
+      var dishes = list.map(function (row) { return dishOf(row, view, isPending(row, view)); });
+      var waitMax = list.reduce(function (max, row) { return Math.max(max, Number(row.WaitSeconds) || 0); }, 0);
+      var hasTimeout = list.some(function (row) { return !!row.IsTimeout; });
+      var hasWarn = list.some(function (row) { return toneOf(row) === 'warn'; });
+
+      TABLES.push({
+        no: no, ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
+        wait: mmss(waitMax),
+        tone: hasTimeout ? 'timeout' : (hasWarn ? 'warn' : ''),
+        flags: [], note: '', dishes: dishes
+      });
+
+      dishes.forEach(function (dish, index) {
+        var row = dish.__kds;
+        if (!isPending(row, view)) { S.marks[markKeyAt(S.stage, no, index)] = true; }
+
+        DISH_LINES.push({
+          tb: no, idx: index, type: take ? 'take' : 'dine', sort: tableIndex + 1,
+          d: dish.d, q: dish.q, w: dish.w, tone: dish.tone, tags: dish.tags, flag: dish.flag,
+          spec: row.Spec || '', st: dish.st, flags: row.IsRush ? ['b_rush'] : [],
+          __kds: row
+        });
+
+        /* 单菜 / 综合屏两种形态（深链进入）用同一批行，份数同样是剩余份数 */
+        SINGLES.push({ tb: no, d: dish.d, q: dish.q, tags: dish.tags, w: dish.w, tone: dish.tone, st: dish.st, __kds: row });
+        COMBOS.push({ tb: no, d: dish.d, q: dish.q, st: dish.st, w: dish.w, tone: dish.tone, tags: dish.tags, __kds: row });
+      });
+    });
+
+    appliedStage = S.stage;
+  }
+
+  /* 首次进入挑一个「有菜可划」的工序：大厅综合屏能看三道工序，默认停在空工序上
+     用户会以为系统没数据。带 ?stage=待制作 可固定。
+     口径：取「本工序待处理行数最多」的那道；全空则保持原工序（空态文案会告诉你去哪看）。 */
+  function pickBusiestStage() {
+    var want = params.get('stage');
+    if (want && STAGE_VIEW[want]) { S.stage = want; return; }
+
+    var counts = { Prep: 0, Cook: 0, Expo: 0 };
+    rows.forEach(function (row) { if (counts[row.Stage] !== undefined) { counts[row.Stage]++; } });
+
+    var best = 'Prep';
+    ['Cook', 'Expo'].forEach(function (stage) { if (counts[stage] > counts[best]) { best = stage; } });
+    if (counts[best] > 0) { S.stage = stageLabel(best); }
+  }
+
+  /* ---------- 6. HTTP ---------- */
+  async function getActiveItems() {
+    var response = await fetch(fullUrl(terminalPath('/ActiveItems')), {
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    });
+    var body = await response.json();
+    if (!response.ok || body.ErrorCode !== 'OK') {
+      throw new Error((body && body.ErrorCode ? body.ErrorCode : ('HTTP_' + response.status)) +
+        (body && body.ErrorMessage ? ' ' + body.ErrorMessage : ''));
+    }
+    return body;
+  }
+
+  async function postCommand(path, payload) {
+    var response = await fetch(fullUrl(path), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    var body = null;
+    try { body = await response.json(); } catch (e) { body = null; }
+    return { status: response.status, body: body || {} };
+  }
+
+  async function bumpRow(row, qty) {
+    var want = Number(qty) || 1;
+    var remaining = Number(row.RemainingQty) || 0;
+    var payload = {
+      DetailId: row.DetailId,
+      Stage: row.Stage,
+      Qty: Math.max(1, Math.min(want, Math.max(1, remaining))),
+      Version: row.Version,
+      ClientEventId: uuid(),
+      OperatorName: opName(),
+      OccurredAt: null
+    };
+
+    var out = await postCommand(terminalPath('/Bump'), payload);
+    var body = out.body;
+    if (body.ErrorCode !== 'OK') {
+      return { ok: false, code: body.ErrorCode || ('HTTP_' + out.status), message: body.ErrorMessage || '', detailId: row.DetailId, dishName: row.DishName };
+    }
+
+    return {
+      ok: true,
+      detailId: body.DetailId,
+      dishName: row.DishName,
+      operationUid: body.OperationUid,
+      version: body.Version,
+      qty: Number(body.Qty) || 0,
+      remaining: Number(body.RemainingQty) || 0,
+      advances: !!body.Advances,
+      toStage: body.ToStage
+    };
+  }
+
+  async function undoOperation(operationUid, version) {
+    var out = await postCommand(terminalPath('/Undo'), {
+      OperationUid: operationUid,
+      Version: version,
+      ClientEventId: uuid(),
+      OperatorName: opName(),
+      OccurredAt: null
+    });
+    var body = out.body;
+    if (body.ErrorCode !== 'OK') {
+      return { ok: false, code: body.ErrorCode || ('HTTP_' + out.status), message: body.ErrorMessage || '' };
+    }
+    return { ok: true };
+  }
+
+  /* ---------- 7. 刷新（拉数据 → 摊模型 → 重绘） ---------- */
+  function signatureOf(payload) {
+    var details = payload.Details || [];
+    var parts = details.map(function (row) {
+      return row.DetailId + ':' + row.Version + ':' + row.Stage + ':' + row.RemainingQty;
+    });
+    return payload.Revision + '|' + parts.join(';');
+  }
+
+  async function refresh(options) {
+    var opts = options || {};
+    if (inflight) { return; }
+    inflight = true;
+    try {
+      var payload = await getActiveItems();
+      var nextSignature = signatureOf(payload);
+      var dataChanged = nextSignature !== signature || appliedStage !== S.stage;
+
+      rows = payload.Details || [];
+      revision = payload.Revision;
+      signature = nextSignature;
+      lastError = '';
+      errorNotified = false;
+
+      if (opts.first) { pickBusiestStage(); }
+      rebuild();
+
+      if (S.page === 'board') {
+        if (dataChanged || opts.force) { renderBoard(); } else { paintStatus(); }
+      } else {
+        paintStatus();
+      }
+      hideSplash();
+    } catch (err) {
+      lastError = (err && err.message) ? err.message : 'NETWORK';
+      if (S.page === 'board') { renderBoard(); }
+      if (!rows.length) {
+        paintSplashError();
+      } else if (!errorNotified) {
+        errorNotified = true;
+        showToast('与 Master 断开：' + lastError);
+      }
+      paintStatus();
+    } finally {
+      inflight = false;
+    }
+  }
+
+  /* ---------- 8. 划单 / 撤单 ---------- */
+  function rowOfTable(no, index) {
+    var table = TABLES.filter(function (x) { return x.no === no; })[0];
+    if (!table) { return null; }
+    var dish = table.dishes[index];
+    return dish ? dish.__kds : null;
+  }
+
+  function rowOfLine(lineId) {
+    var line = DISH_LINES.filter(function (x) { return (x.tb + '#' + x.idx) === lineId; })[0];
+    return line ? line.__kds : null;
+  }
+
+  /* mode: 'one' = 每行划 1 份（份数减一份，最后一划自动推进工序）
+             'all' = 每行划完剩余份数（整桌划 / 整卡划 / 选中划） */
+  async function bumpRows(targets, mode) {
+    var list = (targets || []).filter(function (row) { return !!row; });
+    if (!list.length || busy) { return; }
+
+    busy = true;
+    var done = [];
+    var failure = null;
+    try {
+      for (var i = 0; i < list.length; i++) {
+        var outcome = await bumpRow(list[i], mode === 'one' ? 1 : list[i].RemainingQty);
+        if (outcome.ok) {
+          done.push(outcome);
+          lastOp[outcome.detailId] = { operationUid: outcome.operationUid, version: outcome.version };
+        } else {
+          if (!failure) { failure = outcome; }
+          if (outcome.code === 'VERSION_CONFLICT' || outcome.code === 'UNAUTHORIZED' || outcome.code === 'TERMINAL_DISABLED') { break; }
+        }
+      }
+    } catch (err) {
+      failure = { code: (err && err.message) || 'NETWORK', dishName: list[0].DishName };
+    } finally {
+      busy = false;
+    }
+
+    await refresh({ force: true });
+    reportBump(list, done, failure, mode);
+  }
+
+  function reportBump(list, done, failure, mode) {
+    var label = list.length === 1 ? list[0].DishName : (list[0].DishName + ' 等 ' + list.length + ' 道');
+
+    if (done.length && !failure) {
+      var last = done[done.length - 1];
+      var message = mode === 'one'
+        ? (last.advances
+            ? label + ' · 已划完，工序推进到「' + stageLabel(last.toStage) + '」'
+            : label + ' · 已划 1 份，剩 ' + fmtQty(last.remaining) + ' 份')
+        : label + ' · 已划 ' + done.length + ' 道';
+      showToast(message, function () { undoOperations(done); }, 5000);
+      return;
+    }
+
+    if (done.length && failure) {
+      showToast(label + ' · 部分失败（' + failure.code + '），已划 ' + done.length + ' 道', function () { undoOperations(done); }, 5000);
+      return;
+    }
+
+    showToast(label + ' · 划单失败：' + (failure ? failure.code : 'UNKNOWN'));
+    /* 版本冲突 = 别的屏刚划过这一行：立刻重拉，把最新版本显示出来 */
+    if (failure && failure.code === 'VERSION_CONFLICT') { refresh({ force: true }); }
+  }
+
+  async function undoOperations(ops) {
+    if (!ops || !ops.length || busy) { return; }
+    busy = true;
+    var failure = null;
+    try {
+      for (var i = ops.length - 1; i >= 0; i--) {
+        var outcome = await undoOperation(ops[i].operationUid, ops[i].version);
+        if (!outcome.ok && !failure) { failure = outcome; }
+      }
+    } catch (err) {
+      failure = { code: (err && err.message) || 'NETWORK' };
+    } finally {
+      busy = false;
+    }
+
+    await refresh({ force: true });
+    showToast(failure ? ('撤销失败：' + failure.code) : '已撤销划单');
+  }
+
+  /* 「已切配」视角点行 = 撤销：只认本屏最近一次划单拿到的 OperationUid（服务端也只允许撤最后一步） */
+  function undoLatest(row) {
+    if (!row) { return; }
+    var op = lastOp[row.DetailId];
+    if (!op) {
+      showToast(row.DishName + ' · 这一步已不是最后一次操作，无法从这里撤销');
+      return;
+    }
+    undoOperations([{ operationUid: op.operationUid, version: row.Version }]);
+  }
+
+  /* ---------- 9. 拦截原型里的「本地划单」入口，改成真落库 ---------- */
+  document.addEventListener('click', function (event) {
+    var el = event.target.closest ? event.target.closest('[data-act]') : null;
+    if (!el) { return; }
+
+    var act = el.dataset.act;
+    var handled = true;
+
+    if (act === 'mark') {
+      var row = rowOfTable(el.dataset.v, Number(el.dataset.i));
+      if (row) { S.sel = el.dataset.v; S.dpg = 1; bumpRows([row], 'one'); }
+    } else if (act === 'unmark') {
+      undoLatest(rowOfTable(el.dataset.v, Number(el.dataset.i)));
+    } else if (act === 'whole') {
+      var table = TABLES.filter(function (x) { return x.no === el.dataset.v; })[0];
+      var pending = table ? cardRowsOf(table).map(function (cell) { return cell.d.__kds; }) : [];
+      if (pending.length) { S.sel = el.dataset.v; S.cardPg[el.dataset.v] = 1; bumpRows(pending, 'all'); }
+    } else if (act === 'mkick') {
+      bumpRows([rowOfLine(el.dataset.v)], 'all');
+    } else if (act === 'mpickClear') {
+      bumpRows((S.pick || []).map(rowOfLine), 'all');
+    } else if (act === 'mcfYes') {
+      var cardLines = mergeLinesOf(S.sel).map(function (line) { return line.__kds; });
+      S.cf = false;
+      bumpRows(cardLines, 'all');
+    } else {
+      handled = false;
+    }
+
+    if (handled) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    }
+  }, true);
+
+  /* 菜品卡双击 = 整卡划：划掉这张卡在本工序的全部待做明细 */
+  document.addEventListener('dblclick', function (event) {
+    var card = event.target.closest ? event.target.closest('[data-act="mcard"]') : null;
+    if (!card) { return; }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    var group = dishCards().filter(function (x) { return x.key === card.dataset.v; })[0];
+    if (!group) { return; }
+    S.sel = group.key;
+    bumpRows(group.lines.map(function (line) { return line.__kds; }), 'all');
+  }, true);
+
+  /* ---------- 10. 首帧占位 / 顶栏实时状态 ---------- */
+  function paintSplash(message, retry) {
+    if (!splash) {
+      splash = document.createElement('div');
+      splash.className = 'kds-boot';
+      document.body.appendChild(splash);
+    }
+    splash.innerHTML = '<div class="kds-boot-card"><b>KDS 作业屏</b>' +
+      '<span>' + esc(fullUrl(terminalPath('/ActiveItems'))) + '</span>' +
+      '<i>' + esc(message) + '</i></div>';
+
+    if (retry) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '重试';
+      button.onclick = function () { paintSplash('重新连接中…', false); refresh({ force: true }); };
+      splash.firstChild.appendChild(button);
+    }
+  }
+
+  function paintSplashError() {
+    paintSplash('连接失败：' + lastError + '（确认 Master 已在 ' + (KDS_API.base || location.origin) + ' 启动）', true);
+  }
+
+  function hideSplash() {
+    if (splash) { splash.remove(); splash = null; }
+  }
+
+  function paintStatus() {
+    var top = document.querySelector('header.wk-top');
+    if (!top) { return; }
+
+    var chip = top.querySelector('.kds-live');
+    if (!chip) {
+      chip = document.createElement('span');
+      chip.className = 'kds-live';
+      var anchor = top.querySelector('[data-act="detailToggle"]');
+      if (anchor) { top.insertBefore(chip, anchor); } else { top.appendChild(chip); }
+    }
+
+    chip.dataset.state = lastError ? 'off' : (inflight ? 'wait' : 'on');
+    chip.textContent = lastError
+      ? ('离线 · ' + lastError)
+      : ('实时 · ' + KDS_API.terminal.slice(0, 8) + ' · ' + rows.length + ' 行');
+    chip.title = '终端 ' + KDS_API.terminal + ' · 每 ' + KDS_API.pollMs + 'ms 拉一次 /ActiveItems · Revision ' + revision;
+  }
+
+  /* ---------- 11. 挂到渲染出口：换工序时按新工序重摊模型 ---------- */
+  var baseRender = render;
+  render = function () {
+    if (appliedStage !== S.stage) { rebuild(); }
+    baseRender();
+    paintStatus();
+  };
+
+  var baseRenderBoard = renderBoard;
+  renderBoard = function () {
+    if (appliedStage !== S.stage) { rebuild(); }
+    baseRenderBoard();
+    paintStatus();
+  };
+
+  /* ---------- 12. 启动 + 轮询 ---------- */
+  paintSplash('正在拉取本屏菜品…', false);
+  refresh({ first: true, force: true });
+
+  setInterval(function () {
+    if (document.hidden || busy) { return; }
+    refresh({});
+  }, KDS_API.pollMs);
+
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && !busy) { refresh({}); }
+  });
+
+  /* 调试 / 验收探针：控制台可看当前终端、服务端行、手动刷新 */
+  window.KDS_CLIENT = {
+    api: KDS_API,
+    rows: function () { return rows; },
+    revision: function () { return revision; },
+    refresh: refresh,
+    bump: bumpRows,
+    undo: undoOperations
+  };
+})();
+</script>
+<!-- KDS-CLIENT-LAYER:END -->
 </body>
 </html>

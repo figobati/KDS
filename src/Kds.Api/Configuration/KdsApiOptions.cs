@@ -45,6 +45,24 @@ public sealed class KdsApiOptions
     /// <summary>静态文件 / appsettings 的根目录；<see langword="null"/> = 用宿主默认值。</summary>
     public string? ContentRootPath { get; init; }
 
+    /// <summary>
+    /// 作业屏原型（<c>docs/ProtoType</c>）的静态根；<see langword="null"/> / 空 = 自动探测。
+    /// <para>
+    /// 自动探测顺序：本值 → <see cref="ContentRootPath"/> 逐级向上找 <c>docs/ProtoType/app.html</c>
+    /// → <see cref="AppContext.BaseDirectory"/> 同上 → 进程当前目录同上。找不到就不挂静态托管（服务照跑）。
+    /// </para>
+    /// </summary>
+    public string? StaticRootPath { get; init; }
+
+    /// <summary>
+    /// 是否把 <c>docs/ProtoType</c> 挂成静态站点（开发期「浏览器打开就能看到闭环」用）。
+    /// 生产部署可关；关掉后 <c>/app.html</c> 返回 404，API 不受影响。
+    /// </summary>
+    public bool ServeStaticFiles { get; init; } = true;
+
+    /// <summary>是否放开开发期 CORS（任意来源 / 方法 / 头）。生产可按需关闭并由网关收紧。</summary>
+    public bool AllowAnyOriginCors { get; init; } = true;
+
     /// <summary>按配置装配参数（<c>Kds:*</c> + <c>ConnectionStrings:Kds</c>）。</summary>
     /// <param name="configuration">宿主配置。</param>
     /// <param name="baseDirectory">默认库文件的落地目录（通常 <see cref="AppContext.BaseDirectory"/>）。</param>
@@ -67,6 +85,9 @@ public sealed class KdsApiOptions
             Port = int.TryParse(configuration["Kds:Port"], out var port) ? port : DefaultPort,
             UseWindowsService = !bool.TryParse(configuration["Kds:UseWindowsService"], out var windowsService) || windowsService,
             SeedDemoOrders = !bool.TryParse(configuration["Kds:SeedDemoOrders"], out var seedDemo) || seedDemo,
+            ServeStaticFiles = !bool.TryParse(configuration["Kds:ServeStaticFiles"], out var staticFiles) || staticFiles,
+            AllowAnyOriginCors = !bool.TryParse(configuration["Kds:AllowAnyOriginCors"], out var cors) || cors,
+            StaticRootPath = string.IsNullOrWhiteSpace(configuration["Kds:StaticRoot"]) ? null : configuration["Kds:StaticRoot"],
             ContentRootPath = baseDirectory,
         };
     }

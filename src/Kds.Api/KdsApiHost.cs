@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Kds.Api.Configuration;
 using Kds.Api.Contracts;
 using Kds.Api.Endpoints;
+using Kds.Api.Hosting;
 using Kds.Api.Seeding;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
@@ -38,6 +39,9 @@ public static class KdsApiHost
     /// <summary>Windows 服务名（PRD 06 §13.8.1）。</summary>
     public const string ServiceName = "KdsMaster";
 
+    /// <summary>开发期 CORS 策略名（作业屏 / 管理端页面跨域直连 Master）。</summary>
+    public const string DevCorsPolicy = "KdsDevCors";
+
     /// <summary>按参数装配 WebApplication（不启动）。</summary>
     /// <param name="options">宿主参数。</param>
     /// <returns>已注册端点、尚未监听的宿主。</returns>
@@ -66,6 +70,15 @@ public static class KdsApiHost
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddDbContext<KdsDbContext>(db => ConfigureProvider(db, options));
 
+        // 开发期 CORS：浏览器里的作业屏 / 管理端页面可能不在 Master 同源（file:// 或另一端口）。
+        // 只放开「任意来源 / 方法 / 头」，不带凭据（AllowCredentials 与 AllowAnyOrigin 互斥）。
+        if (options.AllowAnyOriginCors)
+        {
+            builder.Services.AddCors(cors => cors.AddPolicy(
+                DevCorsPolicy,
+                policy => policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
+        }
+
         // 内存投影是单例：屏幕查询与划单判定都只读它（红线 1：热路径 0 查库）
         builder.Services.AddSingleton<MasterSnapshot>();
         builder.Services.AddSingleton<DisplayQueryService>();
@@ -88,6 +101,16 @@ public static class KdsApiHost
         var app = builder.Build();
 
         app.Use(MapApiExceptionsAsync);
+
+        // 顺序：CORS 在最外层（预检不被后面任何中间件吃掉）→ 原型静态站点 → API 端点
+        if (options.AllowAnyOriginCors)
+        {
+            app.UseCors(DevCorsPolicy);
+        }
+
+        // 作业屏原型托管（docs/ProtoType）：浏览器 http://localhost:5000/app.html 直接打开
+        app.MapPrototypeSite(options);
+
         app.MapKdsApi();
 
         return app;
