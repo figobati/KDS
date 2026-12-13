@@ -43,3 +43,6 @@ desktop.ini
 # 环境变量
 .env
 .env.local
+
+# 原型重整临时备份
+*.bak-*

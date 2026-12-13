@@ -1,0 +1,115 @@
+/* ==========================================================================
+   KDS 原型 v3 · tokens.css —— 栅格控制台设计系统
+   --------------------------------------------------------------------------
+   主题色沿用 v2（品牌蓝 A #3D8BFF / B #1A6DFF），状态色同源。
+   设计语言：方形硬朗、发丝边、零阴影、零渐变、零发光。
+   秩序靠 1px 边 + 背景层级 + 字重建立，不靠圆角和投影。
+   ========================================================================== */
+
+:root{
+  /* 排版 */
+  --font:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",system-ui,sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,Menlo,monospace;
+  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-base:14px; --fs-lg:16px; --fs-xl:20px; --fs-2xl:26px;
+  /* 间距（4px 基准） */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px; --s10:40px;
+  /* 尺度：微圆角 */
+  --r:2px; --r-sm:2px;
+}
+
+/* ---------- 主题 B · 晨光（浅色，默认） ---------- */
+html[data-theme="b"]{
+  --bg-page:#EEF2F7; --bg-surface:#FFFFFF; --bg-surface-2:#F5F8FC; --bg-elev:#E9EFF7;
+  --border:#D6DFEA; --border-strong:#B7C4D4; --row-line:#E7EDF5;
+  --text:#111820; --text-2:#4E5A67; --text-3:#5C6875;
+  --brand:#1A6DFF; --brand-hi:#4487FF; --brand-ink:#1258CC; --on-brand:#fff;
+  --brand-tint:rgba(26,109,255,.10); --brand-tint-2:rgba(26,109,255,.18);
+  --st-timeout:#D0021B; --st-warn:#A66400; --st-added:#0F766E; --st-done:#237A0F;
+  --tint-timeout:#FDEBEC; --tint-warn:#FFF6E4; --tint-added:#E7F5F2; --tint-hold:#F1F4F8;
+  --ctl-bg:#F1F3F5; --ctl-bg-hover:#E7EBEF;
+  --shadow-drag:0 8px 28px rgba(16,24,40,.16);
+  --grid-line:rgba(16,24,40,.035);
+}
+/* ---------- 主题 A · 夜航（深色） ---------- */
+html[data-theme="a"]{
+  --bg-page:#0C1117; --bg-surface:#161D26; --bg-surface-2:#1D2733; --bg-elev:#232F3D;
+  --border:#2F3D4D; --border-strong:#46586C; --row-line:rgba(255,255,255,.06);
+  --text:#F0F5FB; --text-2:#B3BFCE; --text-3:#8B98A6;
+  --brand:#3D8BFF; --brand-hi:#5C9DFF; --brand-ink:#63A8FF; --on-brand:#fff;
+  --brand-tint:rgba(61,139,255,.20); --brand-tint-2:rgba(61,139,255,.30);
+  --st-timeout:#FF7A7E; --st-warn:#FFC047; --st-added:#77D7C4; --st-done:#5FE08C;
+  --tint-timeout:#1F1416; --tint-warn:#1E1911; --tint-added:#112824; --tint-hold:#171E26;
+  --ctl-bg:rgba(255,255,255,.06); --ctl-bg-hover:rgba(255,255,255,.11);
+  --shadow-drag:0 8px 28px rgba(0,0,0,.5);
+  --grid-line:rgba(255,255,255,.03);
+}
+
+/* ---------- 多语言排版（KDS-09 §11） ----------
+   对外 lang 标签：zh-CN / zh-TW / en / de / ru / ar；ar 唯一 RTL。
+   繁体必须配正体字体栈，兜底不能落回 Microsoft YaHei 等简体字体。
+   --i18n-len / --i18n-fs 由 i18n.js 的 KDSApplyLang() 按语言写入 <html inline style>。 */
+:root{--i18n-len:1;--i18n-fs:1}
+html[data-lang="yue"] body,html:lang(zh-TW) body{
+  font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC","PingFang HK","Noto Sans HK",sans-serif}
+html[data-lang="ar"] body{
+  font-family:"Segoe UI","Tahoma","Noto Naskh Arabic","Noto Sans Arabic","Arial",sans-serif}
+html[data-lang="en"] body,html[data-lang="de"] body,html[data-lang="ru"] body{
+  font-family:"Segoe UI","Noto Sans","Arial","Microsoft YaHei",sans-serif}
+/* 长语种（en/de/ru/ar）的标签类轻微收紧，抵消文本膨胀，不动栅格尺寸 */
+html[data-lang="en"] .setpg-lb,html[data-lang="de"] .setpg-lb,html[data-lang="ru"] .setpg-lb,
+html[data-lang="ar"] .setpg-lb,html[data-lang="en"] .adm-nav-item,html[data-lang="de"] .adm-nav-item,
+html[data-lang="ru"] .adm-nav-item,html[data-lang="ar"] .adm-nav-item{
+  font-size:calc(1em * var(--i18n-fs))}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg-page);color:var(--text);
+  font-family:var(--font);font-size:var(--fs-base);line-height:1.55;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,h4,p{margin:0}
+
+/* ---------- 通用组件 ---------- */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:32px;padding:0 13px;border:1px solid var(--border-strong);border-radius:var(--r);
+  background:transparent;color:var(--text);font-size:var(--fs-md);font-weight:600;
+  transition:background .12s,border-color .12s;white-space:nowrap;
+}
+.btn:hover{background:var(--ctl-bg-hover)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand);font-weight:700}
+.btn.primary:hover{background:var(--brand-hi);border-color:var(--brand-hi)}
+.btn.sm{height:27px;padding:0 10px;font-size:var(--fs-sm)}
+.btn.ghost{border-color:transparent;color:var(--text-2)}
+.btn.ghost:hover{background:var(--ctl-bg);color:var(--text)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+.tag{
+  display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 6px;
+  border:1px solid var(--border-strong);border-radius:var(--r);
+  background:transparent;color:var(--text-2);font-size:var(--fs-xs);font-weight:600;
+  white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+.tag.late{border-color:var(--st-timeout);color:var(--st-timeout)}
+.tag.warn{border-color:var(--st-warn);color:var(--st-warn)}
+.tag.add{border-color:var(--st-added);color:var(--st-added)}
+.tag.done{border-color:var(--st-done);color:var(--st-done)}
+.tag.blue{border-color:var(--brand);color:var(--brand-ink)}
+
+/* 主题/语言切换：方角分段 */
+.seg{display:flex;gap:2px;padding:2px;border:1px solid var(--border);border-radius:var(--r);background:var(--ctl-bg)}
+.seg button{
+  height:25px;padding:0 10px;border:0;border-radius:var(--r);background:transparent;
+  color:var(--text-2);font-size:var(--fs-sm);font-weight:600;
+}
+.seg button:hover{background:var(--ctl-bg-hover);color:var(--text)}
+.seg button.on{background:var(--brand);color:var(--on-brand)}
+
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.sp{flex:1}
