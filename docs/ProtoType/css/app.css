@@ -88,29 +88,14 @@
 .wk-store{padding-inline-start:16px;border-inline-start:1px solid var(--border);font-size:var(--fs-md);color:var(--text-2)}
 .wk-store b{color:var(--text);font-weight:600}
 .wk-clock{font-family:var(--mono);font-size:var(--fs-lg);font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums}
-/* 顶栏右侧：当前操作人 + 换人 / 退出（PRD §3.2）。
-   用 flex + 逻辑属性（gap / border-inline-start），RTL 下整块自动镜像。 */
-.wk-op{flex:none;display:flex;align-items:center;gap:6px;padding-inline-start:10px;
+/* 顶栏右侧：当前操作人（纯身份提示，不可点击）。
+   换人 / 退出只留在左下角导轨的「⏻ 换人 / 登录」，顶栏不再重复这两枚按钮。
+   用 flex + 逻辑属性（border-inline-start），RTL 下整块自动镜像。 */
+.wk-op{flex:none;display:flex;align-items:baseline;gap:6px;padding-inline-start:10px;
   border-inline-start:1px solid var(--border)}
 .wk-op-lb{flex:none;font-size:var(--fs-sm);color:var(--text-2);white-space:nowrap}
 .wk-op-nm{flex:0 1 auto;min-width:0;font-size:var(--fs-md);font-weight:700;color:var(--text);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:7em}
-.wk-op-btn{position:relative;flex:none;height:27px;padding:0 10px;border:1px solid var(--border-strong);
-  border-radius:var(--r);background:var(--bg-surface);color:var(--text-2);
-  font-family:inherit;font-size:var(--fs-sm);font-weight:600;white-space:nowrap;
-  cursor:pointer;touch-action:manipulation;transition:background .12s,color .12s,border-color .12s}
-/* 命中区补到 ~43px（只上下扩，左右不扩，避免两枚按钮在边界互相抢点击） */
-.wk-op-btn::after{content:'';position:absolute;inset:-8px 0}
-.wk-op-btn:hover{color:var(--brand-ink);border-color:var(--brand);background:var(--brand-tint)}
-.wk-op-btn.quit:hover{color:var(--st-timeout);border-color:var(--st-timeout);background:var(--tint-timeout)}
-.wk-op-btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-/* 窄窗口（≤1000px，非验收机尺寸）：顶栏收紧一档 —— 去掉「当前：」标签，只留姓名与两枚按钮，
-   保证 52px 单行不裁切；1440 / 1366 两台验收机不受影响。 */
-@media (max-width:1000px){
-  .wk-op{padding-inline-start:8px;gap:5px}
-  .wk-op-lb{display:none}
-  .wk-op-btn{padding:0 8px}
-}
 /* 顶栏不再放主题标识 / 主题按钮：主题切换统一收进设置页「界面视觉」。 */
 
 /* 左侧工序导轨 */
@@ -145,8 +130,12 @@
   white-space:nowrap;cursor:pointer;touch-action:manipulation}
 .wk-qchip b{margin-inline-start:6px;font-size:var(--fs-sm)}
 
-/* 左侧固定键盘占位：单列大键，按可用高度均分，触控目标远大于旧 3 列小键 */
-.wk-kbdock{flex:none;width:132px;margin-inline-end:12px;display:flex;flex-direction:column;gap:6px;
+/* 左侧固定键盘占位：单列大键，按可用高度均分，触控目标远大于旧 3 列小键。
+   左右留白对称：.wk-flow 自带 18px 内边距，键盘起始外边距补到 28px，
+   结束外边距同为 28px —— 键盘到导轨、键盘到卡片区的距离一致（RTL 自动镜像）。
+   键盘自身宽度 132px 不变，卡片区因此窄 26px；窄屏（≤1280）回落到 18px，
+   否则 1080 竖屏上卡片头会挤爆（实测 20px 起 ka041/ka008 卡头溢出）。 */
+.wk-kbdock{flex:none;width:132px;margin-inline:10px 28px;display:flex;flex-direction:column;gap:6px;
   padding:8px;border:1px solid var(--border);background:var(--bg-surface);min-height:0}
 .wk-kbsearch{display:flex;flex-direction:column;gap:6px}
 .wk-kbsearch .wk-q{width:100%;height:36px;font-size:var(--fs-sm)}
@@ -652,7 +641,7 @@ html[dir="rtl"] .setpg-range::-webkit-slider-runnable-track{background:linear-gr
 @media (max-width:1280px){
   .wk-top{gap:10px;padding:0 12px}
   .wk-toggle-group{gap:4px}
-  .wk-kbdock{width:110px;margin-inline-end:8px;padding:6px;gap:5px}
+  .wk-kbdock{width:110px;margin-inline:0 18px;padding:6px;gap:5px}
   .wk-kbsearch .wk-q{height:32px}
   .wk-kbtab{height:30px}
   .wk-kbkeys{grid-auto-rows:minmax(40px,1fr);gap:4px}

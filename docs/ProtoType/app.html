@@ -23,8 +23,6 @@ Object.assign(KDS_I18N,{
  /* 顶栏「当前操作人」与设置页三组标题 */
  "当前：":{"yue":"目前：","en":"Operator: ","de":"Aktiv: ","ru":"Оператор: ","ar":"المستخدم: "},
  "当前操作人":{"yue":"目前操作人","en":"Current operator","de":"Aktiver Bediener","ru":"Текущий оператор","ar":"المستخدم الحالي"},
- "换人：打开屏账号登录":{"yue":"換人：打開屏帳號登入","en":"Switch user: open screen sign-in","de":"Benutzer wechseln: Bildschirm-Anmeldung","ru":"Сменить пользователя: вход на экран","ar":"تبديل المستخدم: فتح تسجيل دخول الشاشة"},
- "退出：返回屏登录页":{"yue":"登出：返去屏登入頁","en":"Log out: back to the sign-in screen","de":"Abmelden: zurück zur Bildschirm-Anmeldung","ru":"Выйти: вернуться к входу на экран","ar":"تسجيل الخروج: العودة إلى شاشة الدخول"},
  "外观":{"yue":"外觀","en":"Appearance","de":"Darstellung","ru":"Внешний вид","ar":"المظهر"},
  "网格":{"yue":"網格","en":"Grid","de":"Raster","ru":"Сетка","ar":"الشبكة"},
  "声音与叫号":{"yue":"聲音同叫號","en":"Sound & calls","de":"Ton & Aufrufe","ru":"Звук и вызовы","ar":"الصوت والنداء"},
@@ -695,16 +693,13 @@ function v2TopbarHTML(){
     </div>
   </div>`;
 }
-/* 顶栏右侧「当前操作人 + 换人 + 退出」（PRD §3.2）。
-   换人走登录页（与左导轨「⏻ 换人 / 登录」同一个入口，登录页会预填当前工号）；
-   退出＝清掉工号与 PIN 回屏登录页。操作人来自本机状态 S.op，默认「张师傅」。 */
+/* 顶栏右侧「当前操作人」（PRD §3.2）——纯身份提示，不可点击。
+   换人 / 退出统一走左下角导轨的「⏻ 换人 / 登录」，顶栏不再重复放按钮
+   （与导轨入口重复，且顶栏 52px 单行要给工序胶囊让位）。操作人来自本机状态 S.op，
+   默认「张师傅」。 */
 function opbarHTML(){
   return `<div class="wk-op" role="group" aria-label="当前操作人">
     <span class="wk-op-lb">当前：</span><b class="wk-op-nm">${esc(S.op)}</b>
-    <button type="button" class="wk-op-btn" data-act="page" data-v="login"
-      title="换人：打开屏账号登录">换人</button>
-    <button type="button" class="wk-op-btn quit" data-act="logout"
-      title="退出：返回屏登录页">退出</button>
   </div>`;
 }
 function topbar(extra){
