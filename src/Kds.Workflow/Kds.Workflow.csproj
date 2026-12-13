@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- AGENTS.md 工程铁律：Core/Workflow 零警告（警告即错误） -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Kds.Workflow</RootNamespace>
+    <AssemblyName>Kds.Workflow</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 设计 §7 裁决 6：Workflow 唯一的第三方例外，只用 ILogger<T>；
+         不得引用 Infrastructure / EF Core / Dapper / SignalR / ASP.NET / MQTT -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Kds.Core\Kds.Core.csproj" />
+  </ItemGroup>
+
+</Project>
