@@ -88,6 +88,29 @@
 .wk-store{padding-inline-start:16px;border-inline-start:1px solid var(--border);font-size:var(--fs-md);color:var(--text-2)}
 .wk-store b{color:var(--text);font-weight:600}
 .wk-clock{font-family:var(--mono);font-size:var(--fs-lg);font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+/* 顶栏右侧：当前操作人 + 换人 / 退出（PRD §3.2）。
+   用 flex + 逻辑属性（gap / border-inline-start），RTL 下整块自动镜像。 */
+.wk-op{flex:none;display:flex;align-items:center;gap:6px;padding-inline-start:10px;
+  border-inline-start:1px solid var(--border)}
+.wk-op-lb{flex:none;font-size:var(--fs-sm);color:var(--text-2);white-space:nowrap}
+.wk-op-nm{flex:0 1 auto;min-width:0;font-size:var(--fs-md);font-weight:700;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:7em}
+.wk-op-btn{position:relative;flex:none;height:27px;padding:0 10px;border:1px solid var(--border-strong);
+  border-radius:var(--r);background:var(--bg-surface);color:var(--text-2);
+  font-family:inherit;font-size:var(--fs-sm);font-weight:600;white-space:nowrap;
+  cursor:pointer;touch-action:manipulation;transition:background .12s,color .12s,border-color .12s}
+/* 命中区补到 ~43px（只上下扩，左右不扩，避免两枚按钮在边界互相抢点击） */
+.wk-op-btn::after{content:'';position:absolute;inset:-8px 0}
+.wk-op-btn:hover{color:var(--brand-ink);border-color:var(--brand);background:var(--brand-tint)}
+.wk-op-btn.quit:hover{color:var(--st-timeout);border-color:var(--st-timeout);background:var(--tint-timeout)}
+.wk-op-btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+/* 窄窗口（≤1000px，非验收机尺寸）：顶栏收紧一档 —— 去掉「当前：」标签，只留姓名与两枚按钮，
+   保证 52px 单行不裁切；1440 / 1366 两台验收机不受影响。 */
+@media (max-width:1000px){
+  .wk-op{padding-inline-start:8px;gap:5px}
+  .wk-op-lb{display:none}
+  .wk-op-btn{padding:0 8px}
+}
 /* 顶栏不再放主题标识 / 主题按钮：主题切换统一收进设置页「界面视觉」。 */
 
 /* 左侧工序导轨 */
@@ -421,12 +444,11 @@
 .muted{color:var(--text-2)}
 
 /* ==========================================================================
-   设置页 · 对齐 v2 面板「界面视觉」（放大版）
+   设置页 · 三组 × 双列卡片
    --------------------------------------------------------------------------
-   结构仍是 v2 的一屏 8 项：细顶栏 + 居中 760px 单列表单 + 两条发丝线。
-   视觉整体放大一档：标签 12→14px、控件文字 12→15/16px、标题 14→19px、
-   控件高度 25/28→40/42px、行高 32→42px，控件列 144→168px。
-   所有交互件的命中区用透明伪元素补到 ≥44px（只上下扩，不左右扩，避免相邻按钮抢点击）。
+   改动只在排布：分组标题 + 卡片网格，卡片内「标签在左、控件在右」。
+   控件本体（分段 / 数字 / 开关 / 滑块）与命中区规则沿用原样，
+   所以「点一下即时生效」的行为一个字没动。
    ========================================================================== */
 .setpg{min-height:100vh;background:var(--bg-surface);color:var(--text);
   --setpg-lb:var(--text-2);          /* 标签加深一档：放大后仍清晰，对比度更稳 */
@@ -444,21 +466,24 @@ html[data-theme="a"] .setpg{--setpg-line:rgba(255,255,255,.18);--setpg-track:rgb
   background:transparent;color:var(--text-2);font-size:14px;font-weight:600;cursor:pointer;
   transition:background .12s,color .12s,border-color .12s}
 .setpg-back:hover{color:var(--brand-ink);background:var(--brand-tint);border-color:var(--setpg-on-bd)}
-.setpg-body{width:100%;max-width:760px;margin:0 auto;padding:20px 28px 36px;box-sizing:border-box}
-/* 分组标题：19px 粗体 + 左侧品牌色竖条，作为整页唯一的重音 */
-.setpg-title{display:flex;align-items:center;gap:10px;
-  font-size:19px;font-weight:700;line-height:26px;letter-spacing:.01em;margin:0 0 14px}
-.setpg-title::before{content:'';flex:none;width:4px;height:20px;border-radius:3px;background:var(--brand)}
-.setpg-block{display:flex;flex-direction:column}
-.setpg-hr{height:1px;background:var(--setpg-line);margin:14px 0 12px}
+/* 双列要宽：上限 1120px，左右各留 24px，1440 屏上两列卡片各 ~530px */
+.setpg-body{width:100%;max-width:1120px;margin:0 auto;padding:16px 24px 26px;box-sizing:border-box}
+.setpg-group + .setpg-group{margin-top:14px}
+/* 分组标题：16px 粗体 + 左侧品牌色竖条（原 19px 单列大标题收一档，让位给卡片） */
+.setpg-title{display:flex;align-items:center;gap:8px;
+  font-size:16px;font-weight:700;line-height:22px;letter-spacing:.01em;margin:0 0 8px}
+.setpg-title::before{content:'';flex:none;width:4px;height:18px;border-radius:3px;background:var(--brand)}
+/* 卡片网格：宽屏 2 列、≤900px 自动 1 列 */
+.setpg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;align-items:stretch}
+/* 卡片：标签在左、控件在右（RTL 下 flex 自动镜像，标签落到右侧） */
+.setpg-card{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:48px;padding:4px 14px;box-sizing:border-box;
+  border:1px solid var(--setpg-line);border-radius:10px;background:var(--bg-surface)}
+.setpg-ctl{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:8px}
 /* 行标签：14px / 500 / 次级深色；字号缩放的百分比再抬一档做读数重音 */
-.setpg-lb{font-size:14px;line-height:20px;font-weight:500;color:var(--setpg-lb)}
-.setpg-lb b{font-size:16px;font-weight:700;color:var(--text);margin-inline-start:4px;
+.setpg-lb{flex:none;font-size:14px;line-height:20px;font-weight:500;color:var(--setpg-lb)}
+.setpg-lb b{font-size:15px;font-weight:700;color:var(--text);margin-inline-start:4px;
   font-variant-numeric:tabular-nums}
-/* 标签在上、控件在下（对比度 / 显示模式） */
-.setpg-field{display:flex;flex-direction:column;gap:8px;margin:0 0 3px}
-/* 标签在左、控件在右（控件列固定从 168px 起，行高 42） */
-.setpg-line{display:grid;grid-template-columns:168px minmax(0,1fr);align-items:center;min-height:42px}
 /* 分段控件：外框 1px + 中缝，选中格用品牌淡底 + 内描边 */
 .setpg-seg{display:inline-flex;align-items:stretch;border:1px solid var(--setpg-line);
   border-radius:9px;background:var(--setpg-seg-bg);justify-self:start}
@@ -466,8 +491,10 @@ html[data-theme="a"] .setpg{--setpg-line:rgba(255,255,255,.18);--setpg-track:rgb
    圆角改由首/末按钮自己收，选中格淡蓝底同样不会顶出外框。 */
 .setpg-seg .setpg-opt:first-of-type{border-radius:8px 0 0 8px}
 .setpg-seg .setpg-opt:last-of-type{border-radius:0 8px 8px 0}
-.setpg-seg.wide{display:grid;grid-template-columns:1fr 1fr;width:360px}
-.setpg-seg .setpg-opt{position:relative;height:40px;padding:0 18px;
+/* 卡片里分段控件铺满控件列（上限 320px），两列卡片的选中格仍是同一尺寸 */
+.setpg-ctl .setpg-seg{flex:0 1 auto}
+.setpg-ctl .setpg-seg.wide{display:grid;grid-template-columns:1fr 1fr;width:100%;max-width:320px}
+.setpg-seg .setpg-opt{position:relative;height:38px;padding:0 14px;
   border:0;border-inline-start:1px solid var(--setpg-line);
   background:transparent;color:var(--text);font-size:15px;font-weight:600;line-height:1;
   letter-spacing:.01em;cursor:pointer;white-space:nowrap;
@@ -478,9 +505,9 @@ html[data-theme="a"] .setpg{--setpg-line:rgba(255,255,255,.18);--setpg-track:rgb
 .setpg-seg .setpg-opt.on{background:var(--brand-tint);color:var(--brand-ink);font-weight:700;
   box-shadow:inset 0 0 0 1.5px var(--setpg-on-bd)}
 .setpg-seg .setpg-opt:active{background:var(--brand-tint-2)}
-/* 数字方块：2~6 / 1~4，独立小框，选中态加一点浮起感 */
-.setpg-nums{display:flex;gap:7px;flex-wrap:wrap}
-.setpg-nums button{position:relative;width:50px;height:40px;
+/* 数字方块：2~6 / 1~4，独立小框，选中态加一点浮起感；在卡片里靠右排 */
+.setpg-nums{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.setpg-nums button{position:relative;width:44px;height:38px;
   border:1px solid var(--setpg-line);border-radius:9px;
   background:var(--bg-surface);color:var(--text);font-size:16px;font-weight:600;line-height:1;
   font-variant-numeric:tabular-nums;cursor:pointer;
@@ -490,17 +517,17 @@ html[data-theme="a"] .setpg{--setpg-line:rgba(255,255,255,.18);--setpg-track:rgb
 .setpg-nums button.on{background:var(--brand-tint);border-color:var(--setpg-on-bd);
   color:var(--brand-ink);font-weight:700;box-shadow:0 2px 8px rgba(26,109,255,.14)}
 .setpg-nums button:active{transform:scale(.96)}
-/* 开关：52×28 圆头（放大自 34×18），开＝品牌蓝 + 右侧白点 */
+/* 开关：52×28 圆头，开＝品牌蓝 + 白点；取消 justify-self（卡片里是 flex） */
 .setpg-sw{position:relative;flex:none;width:52px;height:28px;padding:0;border:0;border-radius:999px;
-  background:var(--ctl-bg-hover);cursor:pointer;transition:background .16s;justify-self:start}
+  background:var(--ctl-bg-hover);cursor:pointer;transition:background .16s}
 .setpg-sw::after{content:'';position:absolute;inset:-8px -4px;border-radius:999px} /* 命中区 ≥44 */
 .setpg-sw i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;
   background:#fff;box-shadow:0 1px 3px rgba(16,24,40,.28);transition:transform .16s}
 .setpg-sw.on{background:var(--brand)}
 .setpg-sw.on i{transform:translateX(24px)}
-/* 滑块：5px 轨道 + 18px 品牌拇指；input 高 44px 直接充当触摸目标 */
-.setpg-range{-webkit-appearance:none;appearance:none;width:230px;max-width:100%;height:44px;
-  background:transparent;cursor:pointer;justify-self:start}
+/* 滑块：5px 轨道 + 18px 品牌拇指；input 高 40px 充当触摸目标，卡片里铺到控件列 */
+.setpg-range{-webkit-appearance:none;appearance:none;width:100%;max-width:280px;height:40px;
+  background:transparent;cursor:pointer}
 .setpg-range::-webkit-slider-runnable-track{height:5px;border-radius:3px;
   background:linear-gradient(to right,var(--brand) 0 var(--fill,0%),
     var(--setpg-track) var(--fill,0%) 100%)}
@@ -508,42 +535,43 @@ html[data-theme="a"] .setpg{--setpg-line:rgba(255,255,255,.18);--setpg-track:rgb
   margin-top:-6.5px;background:var(--brand);border:3px solid var(--bg-surface);
   box-shadow:0 0 0 1.5px var(--brand)}
 .setpg-range:focus-visible{outline:2px solid var(--brand);outline-offset:3px;border-radius:8px}
-/* 主题在上、对比度在下：两行各自「标签在上 + 控件在下」，不再并排。
-   控件宽度沿用 .setpg-seg.wide 的 360px，两行左对齐成一列。 */
-.setpg-stack{display:flex;flex-direction:column;gap:14px}
-.setpg-stack .setpg-field{margin-bottom:0}
-/* 行列只显示一套：跟着上方「显示模式」走。
-   一行轻提示点明当前在配哪个模式；切显示模式后整页重绘，提示与数字高亮一起跳到另一套。 */
-.setpg-modetip{display:flex;align-items:center;gap:6px;
-  font-size:12px;line-height:16px;color:var(--text-3);margin:0 0 4px 168px}
-.setpg-modetip i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--brand)}
-.setpg-modetip b{font-size:12px;font-weight:700;color:var(--brand-ink)}
+/* RTL：原生 range 的 min 在右端，填充色也得跟着翻面，否则「已选区间」会画在反侧 */
+html[dir="rtl"] .setpg-range::-webkit-slider-runnable-track{background:linear-gradient(to left,
+  var(--brand) 0 var(--fill,0%),var(--setpg-track) var(--fill,0%) 100%)}
+/* 说明条：紧跟它说明的那几张卡，占一个卡片位（奇数组的末尾正好补齐空位） */
+.setpg-note{display:flex;align-items:center;flex-wrap:wrap;gap:6px;align-self:center;
+  padding-inline:2px;font-size:12px;line-height:16px;color:var(--text-3)}
+.setpg-note i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--brand)}
+.setpg-note b{font-size:12px;font-weight:700;color:var(--brand-ink)}
+.setpg-note .warn{color:var(--st-warn);font-weight:700}
+.setpg-note .ok{color:var(--st-done)}
 /* 界面语言：6 选 1 短名按钮 + 当前语言 / 文本膨胀提示。
    按钮本体带 data-i18n-skip，语言名不会被翻译层改成当前语种自称。 */
 .setpg-seg.wide.setpg-lang{grid-template-columns:repeat(6,minmax(0,1fr))}
 .setpg-seg.wide.setpg-lang .setpg-opt{padding:0 4px;font-size:13px}
-.setpg-stack .setpg-langtip{margin-inline-start:0}
-.setpg-modetip .warn{color:var(--st-warn);font-weight:700}
-.setpg-modetip .ok{color:var(--st-done)}
 /* 矮窗口（1080×560 这类）：只收留白与顶栏，字号一律不缩，保证「大气」不回退 */
 @media (max-height:660px){
   .setpg-hd{height:46px}
-  .setpg-body{padding-top:10px;padding-bottom:14px}
-  .setpg-title{margin-bottom:8px}
-  .setpg-field{gap:6px;margin-bottom:2px}
-  .setpg-stack{gap:8px}
-  .setpg-hr{margin:9px 0 8px}
-  .setpg-line{min-height:40px}
-  .setpg-modetip{margin-bottom:2px}
+  .setpg-body{padding-top:10px;padding-bottom:12px}
+  .setpg-group + .setpg-group{margin-top:10px}
+  .setpg-title{margin-bottom:6px}
+  .setpg-card{min-height:44px;padding:2px 12px}
 }
-/* 极窄屏兜底：标签与控件改为上下排，控件仍左对齐，不挤压文字 */
+/* 窄屏：卡片网格落成一列（标签仍与控件同行） */
+@media (max-width:900px){
+  .setpg-grid{grid-template-columns:minmax(0,1fr)}
+}
+/* 极窄屏兜底：卡内改上下排，控件仍左对齐，不挤压文字 */
 @media (max-width:620px){
-  .setpg-body{padding-inline:16px}
-  .setpg-line{grid-template-columns:1fr;gap:4px;min-height:0;padding-block:5px}
-  .setpg-seg.wide{width:100%}
-  .setpg-range{width:100%}
-  .setpg-modetip{margin-inline-start:0}
+  .setpg-body{padding-inline:14px}
+  .setpg-card{flex-direction:column;align-items:stretch;gap:6px;min-height:0;padding:8px 12px}
+  .setpg-ctl{justify-content:flex-start;flex-wrap:wrap}
+  .setpg-ctl .setpg-seg.wide{max-width:100%}
+  .setpg-ctl .setpg-range{max-width:100%}
+  .setpg-nums{justify-content:flex-start}
 }
+/* 登录页底部的「返回作业屏」：只在从作业屏点「换人」进来时出现（退出登录不给） */
+.lg-back{margin-inline-start:auto;height:30px;padding:0 10px;border-radius:6px}
 /* 保存反馈：纯色实底 + 2px 微圆角，无渐变 / 发光 / 阴影 */
 /* 轻提示：对齐 v2 的 #iterationToast —— 顶部居中、贴着顶栏下沿的浅色浮条
    （surface 底 + 深色文字 + 大阴影），右侧一枚描边「撤回 (5)」按钮。
