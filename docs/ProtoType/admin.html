@@ -280,7 +280,13 @@ const effTimeout=it=>{
   const ty=typeById(it.type);if(ty&&ty.timeout!=null)return{m:ty.timeout,src:'cat'};
   return{m:Math.round(DATA.store.timeout/60),src:'store'};
 };
-const stageText=s=>s.map(x=>STAGE[x]||x).join(' → ');
+/* 工序路径：服务端未下发（Admin/dishes 无工序字段）时显式显示「—」，不冒充成空路径 */
+const stageText=s=>(Array.isArray(s)&&s.length)?s.map(x=>STAGE[x]||x).join(' → '):'—';
+/* 接口下发的品项档案字段（编码 / 单位 / 售卖方式 / 沽清） */
+const SALE_MODE={ByPiece:'按份',ByWeight:'称重'};
+const dishMeta=it=>[it.unit?`单位 ${it.unit}`:null,
+  it.saleMode?(SALE_MODE[it.saleMode]||it.saleMode):null,
+  it.soldOut?'已沽清':null].filter(Boolean).map(x=>` <span class="muted">· ${esc(x)}</span>`).join('');
 
 /* 导航四组：概览（默认首页，B-03 看板留位）/ 配置 / 运营 / 运维（本期只放自检快捷入口）。
    新增页面时往对应组的 items 里加一条即可，不用改渲染逻辑。 */
@@ -408,7 +414,7 @@ function drawerTerm(){
     <button class="adm-x" data-act="drawer:close" aria-label="关闭">×</button></div>
   <div class="adm-drawer-bd">
     <div class="drawer-sec"><span class="sec-lbl">DeviceKey</span>
-      <div class="scope-row"><span class="mono">${esc(t.deviceKey||'未分配')}</span>
+      <div class="scope-row"><span class="mono">${esc(t.deviceKey||'—')}</span>
         <button class="btn sm" data-act="term:gen" data-id="${t.id}">${t.deviceKey?'重置':'生成'}</button></div></div>
     <div class="drawer-sec"><span class="sec-lbl">类型</span>
       <div class="scope-row"><span class="chip on">${t.type==='Composite'?'综合屏':'工序屏'}</span>
@@ -466,7 +472,7 @@ function scopeDrawer(){
       return `<label class="picker-item ${on?'on':''} ${tb.enabled?'':'is-off'} ${areaOn?'is-locked':''}">
         <input type="checkbox" data-scope="table" value="${tb.id}" ${on?'checked':''} ${(!limited||areaOn)?'disabled':''}>
         <span class="mono"><b>${esc(tb.code)}</b></span><span>${esc(tb.name)}</span>
-        <span class="muted">${tb.seats?tb.seats+' 座':'座位待补录'}</span>
+        <span class="muted">${tb.seats==null?'座位未下发':(tb.seats?tb.seats+' 座':'座位待补录')}</span>
         ${tb.isAuto?'<span class="tag warn">待补录</span>':''}
         ${tb.enabled?'':'<span class="tag">停用</span>'}</label>`}).join('')}</div>`;
   }).join('');
@@ -607,11 +613,15 @@ function hd(title,sub,acts){
     <div class="acts">${acts||''}</div></div>`;
 }
 function statBar(){
+  /* 「在线终端」「今日完成」都没有查询端点（服务端只下发配置项）：
+     拿到接口数据后显示「—」，不把原型静态数当成实时值 */
+  const onlineKnown=DATA.terminals.some(t=>t.online!=null);
+  const online=DATA.terminals.filter(t=>t.online===true).length;
   return `<div class="adm-stats">
-    <div class="adm-stat"><div class="k">在线终端</div><div class="v ok">${DATA.terminals.filter(t=>t.online).length}</div></div>
+    <div class="adm-stat"><div class="k">在线终端</div><div class="v ok">${onlineKnown?online:'<span title="接口未下发在线状态">—</span>'}</div></div>
     <div class="adm-stat"><div class="k">启用终端</div><div class="v">${DATA.terminals.filter(t=>t.enabled).length}</div></div>
     <div class="adm-stat"><div class="k">路由待处理</div><div class="v late">${badCount()}</div></div>
-    <div class="adm-stat"><div class="k">今日完成</div><div class="v">${DATA.completed.length}</div></div>
+    <div class="adm-stat"><div class="k">今日完成</div><div class="v">${liveSource()?'<span title="无对应接口">—</span>':DATA.completed.length}</div></div>
   </div>`;
 }
 /* 卡片上的 chip 一律是真按钮，与「编辑」抽屉共用同一套事件；点击即改数据 + 给反馈 */
@@ -687,11 +697,12 @@ function viewOverview(){
 function termMeta(t){
   const bound=(t.stations||[]).length;
   return [ROLE_NAME[t.role]||'—',bound?`${bound} 个档口`:'未绑档口',
-    (t.tableIds||[]).length?`${t.tableIds.length} 张桌台`:'不限桌台'];
+    /* 范围 = 区域 ∪ 桌台，两列都空才是不限（07 §9.7）：只数 tableIds 会把「整区」屏误标成不限 */
+    scopeEmpty(t)?'不限桌台':scopeSummary(t)];
 }
 function termDetail(t){
   const bound=t.stations||[];
-  const tblRange=!t.tableIds||!t.tableIds.length?'不限桌台':`${t.tableIds.length} 张桌台`;
+  const tblRange=scopeEmpty(t)?'不限桌台':scopeSummary(t);
   const merge=`<div class="merge-list">${
     ALL_STAGES.map(st=>{
       const m=(t.merge&&t.merge[st])||{topping:false,custom:false,rules:MERGE_GLOBAL};
@@ -713,14 +724,14 @@ function termDetail(t){
                    :chipBtn('无 · 创建屏账号',false,'acc:create',`data-id="${t.id}"`)}
         ${chipBtn(t.pin?'PIN 已设':'PIN 未设',!!t.pin,'term:pin',`data-id="${t.id}"`)}
       </div>
-      <div class="adm-key"><span class="lbl">DeviceKey</span><span class="val">${esc(t.deviceKey||'未分配')}</span>
+      <div class="adm-key"><span class="lbl">DeviceKey</span><span class="val">${esc(t.deviceKey||'—')}</span>
         <span class="sp"></span><button class="btn sm ghost" data-act="term:gen" data-id="${t.id}">${t.deviceKey?'重置':'生成'}</button></div></section>
     <section class="term-sec"><div class="sec-hd"><span class="sec-no">3</span><span class="sec-lbl">绑定档口</span></div>
       <div class="adm-chips">${DATA.stations.filter(x=>x.enabled).map(x=>
         chipBtn(x.name,bound.includes(x.id),'term:station',`data-id="${t.id}" data-v="${x.id}"`)).join('')}</div></section>
     <section class="term-sec"><div class="sec-hd"><span class="sec-no">4</span><span class="sec-lbl">桌台范围</span></div>
       <div class="adm-chips">
-        ${chipBtn(tblRange,!!(t.tableIds||[]).length,'term:scope',`data-id="${t.id}"`)}
+        ${chipBtn(tblRange,!scopeEmpty(t),'term:scope',`data-id="${t.id}"`)}
         <button class="btn sm ghost" data-act="nav" data-v="tables">去桌台管理</button>
       </div></section>
     <section class="term-sec"><div class="sec-hd"><span class="sec-no">5</span><span class="sec-lbl">每工序合菜 / 配菜</span></div>
@@ -739,7 +750,7 @@ function viewTerminals(){
       <div class="adm-term-hd">
         <div class="term-id"><span class="nm">${esc(t.name)}</span><span class="code">${esc(t.code)}</span></div>
         <span class="sp"></span>
-        <span class="tag ${t.online?'done':''}">${t.online?'在线':'离线'}</span>
+        <span class="tag ${t.online?'done':''}">${t.online==null?'未上报':(t.online?'在线':'离线')}</span>
         <span class="tag ${t.enabled?'blue':''}">${t.enabled?'启用':'停用'}</span>
       </div>
       <div class="adm-term-meta"><span>${esc(role)}</span><span class="dot-sep">·</span>
@@ -770,7 +781,7 @@ function viewStations(){
       return `<tr><td><b>${esc(s.name)}</b></td><td class="mono sub">${esc(s.code)}</td>
         <td class="num">${s.sort}</td><td>${chips(inc.length?inc:['—'])}</td>
         <td>${chips(exc.length?exc:['—'])}</td><td>${chips(wht.length?wht:['—'])}</td>
-        <td>${s.voice?'<span class="tag done">开</span>':'<span class="tag">关</span>'}</td>
+        <td>${s.voice==null?'<span class="tag" title="接口未下发">—</span>':(s.voice?'<span class="tag done">开</span>':'<span class="tag">关</span>')}</td>
         <td><span class="tag ${s.enabled?'done':''}">${s.enabled?'启用':'停用'}</span></td>
         <td><button class="btn sm ghost" data-act="st:edit" data-id="${s.id}">编辑</button></td></tr>`;
     }).join('')}</tbody></table></div></div>`;
@@ -779,6 +790,14 @@ function viewStations(){
 /* ---------- 3. 桌台管理（v2：12 张桌台 + 范围选择 + 覆盖提示 + 抽屉） ---------- */
 function coveredScreens(tb){return DATA.terminals.filter(t=>t.enabled&&tableInScope(t,tb))}
 function viewTables(){
+  /* 服务端返回 0 块屏时 tr 会取不到（选择屏 / 范围面板都依赖它），给一张只读档案表兜底，避免白屏 */
+  if(!DATA.terminals.length){
+    return hd('桌台管理','POS 同步的桌台档案。当前服务端没有屏配置，桌台范围无处挂靠。','')+
+      `<div class="adm-panel"><div class="adm-panel-hd"><h2>桌台档案</h2><span class="hint">共 ${DATA.tables.length} 张</span></div>
+      <div class="adm-panel-bd"><table class="adm-table"><thead><tr><th>编码</th><th>桌名</th><th>区域</th><th class="num">排序</th><th>状态</th></tr></thead><tbody>
+      ${DATA.tables.map(tb=>`<tr><td class="mono"><b>${esc(tb.code)}</b></td><td>${esc(tb.name)}</td><td class="muted">${esc(tb.area)}</td><td class="num">${tb.sort}</td><td><span class="tag ${tb.enabled?'done':''}">${tb.enabled?'启用':'停用'}</span></td></tr>`).join('')||'<tr><td colspan="5"><div class="empty">没有桌台</div></td></tr>'}
+      </tbody></table></div></div>`;
+  }
   const kw=S.tbl.kw.trim().toLowerCase();
   const rows=DATA.tables.filter(tb=>(!S.tbl.area||tb.area===S.tbl.area)&&
     (!kw||(tb.code+' '+tb.name+' '+tb.area).toLowerCase().includes(kw)))
@@ -801,7 +820,7 @@ function viewTables(){
       return `<label class="picker-item ${on?'on':''} ${tb.enabled?'':'is-off'} ${areaOn?'is-locked':''}">
         <input type="checkbox" ${on?'checked':''} ${(!limited||areaOn)?'disabled':''} data-pick="tbl" value="${tb.id}">
         <span class="mono"><b>${esc(tb.code)}</b></span><span>${esc(tb.name)}</span>
-        <span class="muted">${tb.seats?tb.seats+' 座':'座位待补录'}</span>
+        <span class="muted">${tb.seats==null?'座位未下发':(tb.seats?tb.seats+' 座':'座位待补录')}</span>
         ${tb.isAuto?'<span class="tag warn">待补录</span>':''}
         ${tb.enabled?'':'<span class="tag">停用</span>'}</label>`}).join('')}</div>`}).join('');
   return hd('桌台管理','POS 同步的桌台档案，可补录座位/区域。<b>桌台编码是 POS 对齐键，保存后不可改</b>；桌台范围决定每块屏显示哪些桌。',
@@ -837,16 +856,21 @@ function viewTables(){
       <th class="num">排序</th><th>状态</th><th>覆盖屏</th><th>档案</th><th></th></tr></thead><tbody>
     ${rows.map(tb=>{const cov=coveredScreens(tb);
       return `<tr class="${tb.enabled?'':'off'}"><td class="mono"><b>${esc(tb.code)}</b></td><td>${esc(tb.name)}</td>
-        <td class="muted">${esc(tb.area)}</td><td class="num">${tb.seats||'—'}</td><td class="num">${tb.sort}</td>
+        <td class="muted">${esc(tb.area)}</td><td class="num">${tb.seats==null?'—':(tb.seats||'—')}</td><td class="num">${tb.sort}</td>
         <td><span class="tag ${tb.enabled?'done':''}">${tb.enabled?'启用':'停用'}</span></td>
         <td><span class="tag ${cov.length?'done':'late'}">${cov.length||'无'}</span></td>
-        <td>${tb.isAuto?'<span class="tag warn">待补录</span>':'<span class="tag">完整</span>'}</td>
+        <td>${tb.isAuto==null?'<span class="tag" title="接口未下发">—</span>':(tb.isAuto?'<span class="tag warn">待补录</span>':'<span class="tag">完整</span>')}</td>
         <td><button class="btn sm ghost" data-act="tbl:edit" data-id="${tb.id}">编辑</button></td></tr>`}).join('')}
     </tbody></table></div></div>`;
 }
 
 /* ---------- 4. 菜品管理（v2：5 品类 / 10 品项 · 流程 + 超时双页签） ---------- */
 function viewDishes(){
+  /* 服务端返回 0 品项时给空态，不让 render 抛异常变白屏 */
+  if(!DATA.types.length){
+    return hd('菜品管理','服务端未下发任何品项','')+
+      '<div class="adm-panel"><div class="adm-panel-bd"><div class="empty">没有品项数据</div></div></div>';
+  }
   const cat=typeById(S.dish.cat)||DATA.types[0];
   const list=S.dishEdit.filter(it=>it.type===cat.id&&
     (!S.dish.kw||it.name.toLowerCase().includes(S.dish.kw.trim().toLowerCase())));
@@ -855,10 +879,12 @@ function viewDishes(){
   if(S.dish.tab==='flow'){
     pane=`<div class="cat-editor"><div class="cat-editor-hd"><strong>${esc(cat.name)} · 默认工序路径（可点改）</strong></div>
       <div class="adm-chips">${ALL_STAGES.map(s=>`<button class="chip ${cat.stages.includes(s)?'on':''}" data-act="dish:catStage" data-v="${s}">${STAGE[s]}</button>`).join('')}</div>
+      ${cat.stages.length?'':'<div class="note">工序路径未由接口下发（<span class="mono">GET /api/Admin/dishes</span> 只含品项档案字段），本节只展示服务端的类别归属与品项档案；工序路径编辑等后续卡。</div>'}
       ${customAll.length?`<div class="adm-bar warn"><span>${customAll.length} 个品项有单品覆盖，不跟随类别默认</span></div>`:''}</div>
       <div class="dish-list">${list.map(it=>`<div class="dish-row">
-        <div class="dish-name"><b>${esc(it.name)}</b>${it.stagesCustom?'<span class="tag warn">单品覆盖</span>':'<span class="tag">继承类别</span>'}</div>
-        <div class="dish-path">${stageText(it.stages)}</div>
+        <div class="dish-name"><b>${esc(it.name)}</b>${it.code?`<span class="tag mono">${esc(it.code)}</span>`:''}
+          ${it.stages.length?(it.stagesCustom?'<span class="tag warn">单品覆盖</span>':'<span class="tag">继承类别</span>'):'<span class="tag" title="接口未下发工序路径">阶段未下发</span>'}</div>
+        <div class="dish-path">${stageText(it.stages)}${dishMeta(it)}</div>
         <div class="adm-chips">${ALL_STAGES.map(s=>`<button class="chip ${it.stages.includes(s)?'on':''}" data-act="dish:stage" data-id="${it.id}" data-v="${s}">${STAGE[s]}</button>`).join('')}</div>
         ${it.stagesCustom?`<button class="btn sm ghost" data-act="dish:recover" data-id="${it.id}">恢复继承</button>`:'<span></span>'}
       </div>`).join('')||'<div class="empty">没有匹配的品项</div>'}</div>`;
@@ -867,7 +893,7 @@ function viewDishes(){
     pane=`<div class="cat-editor"><div class="cat-editor-hd"><strong>${esc(cat.name)} · 类别超时</strong></div>
       <div class="scope-row"><input class="adm-inp" type="number" min="1" value="${cat.timeout||''}" placeholder="继承门店 20" data-num="catTimeout">
         <span class="unit">分钟</span><span class="muted">预警 ${cat.timeout?warnMin(cat.timeout):warnMin(Math.round(DATA.store.timeout/60))} 分钟（${ratio}%）</span></div>
-      <div class="note">留空继承门店默认 ${Math.round(DATA.store.timeout/60)} 分钟</div></div>
+      <div class="note">留空继承门店默认 ${Math.round(DATA.store.timeout/60)} 分钟${liveSource()?' · 类别默认超时接口未下发（只有单品 TotalTimeoutSeconds）':''}</div></div>
       <div class="dish-list">${list.map(it=>{const eff=effTimeout(it);
         return `<div class="dish-row"><div class="dish-name"><b>${esc(it.name)}</b>
           ${eff.src==='custom'?'<span class="tag warn">单品超时</span>':eff.src==='cat'?`<span class="tag">继承类别 ${eff.m}</span>`:`<span class="tag">继承门店 ${eff.m}</span>`}</div>
@@ -1142,7 +1168,7 @@ function render(){
           data-act="nav" data-v="${n.id}"><span>${esc(n.label)}</span>${
           n.id==='routing'&&!n.shortcut?`<span class="c bad">${bad}</span>`:(n.shortcut?'<span class="arrow">↗</span>':'')}</button>`).join('')}
       </div>`).join('')}</nav>
-      <main class="adm-canvas"><div class="adm-wrap">${(VIEWS[S.view]||viewOverview)()}</div></main>
+      <main class="adm-canvas"><div class="adm-wrap">${ADM_BANNER()}${(VIEWS[S.view]||viewOverview)()}</div></main>
     </div>
   </div>`+overlayHTML();
   /* 每次重建 DOM 后统一落语言：文案翻译 + <html lang/dir/data-lang> + 字体栈元数据 */
@@ -1489,6 +1515,8 @@ function act(a,ds,el){
       csvDownload('KDS_已完成查询.csv',rows);toast(`已导出 ${rows.length-1} 条记录`,'ok');return;
     }
     case 'comp:page': S.comp.page=Math.max(1,Number(v)||1);render();return;
+    /* ---- 数据接入层：重新拉取 Master 配置（只读） ---- */
+    case 'adm:reload': admReload();return;
     case 'noop': return;
   }
 }
@@ -1569,6 +1597,139 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&(S.confirm||S.modal||S.termEdit||S.stEdit||S.tbl.drawer||S.scopeDraft))closeOverlays();
 });
 
+/* ============================================================================
+   数据接入层（卡 t_d3050920 · 管理端接 API · 只读查询展示）
+   端点：GET /api/Admin/{terminals|stations|tables|dishes}（Kds.Api 内存投影，0 查库）
+   原则：
+   1. 只把 DATA 的**读取来源**换成服务端；不新增写入路径（管理端 CRUD 在后续卡）；
+   2. 接口没下发的字段一律留 null，界面显示「—」，不拿原型静态数冒充服务端结果；
+   3. 拉取失败时保留原型骨架 + 提示条，页面不白屏。
+   ============================================================================ */
+const ADM_API=(function(){
+  /* 同源优先（页面由 Master 静态托管时即 http://localhost:5000）；
+     file:// 直接打开时回落到本机 5000；换机时用 ?api=http://host:port 显式指定 */
+  const q=new URLSearchParams(location.search),explicit=q.get('api');
+  if(explicit)return String(explicit).replace(/\/+$/,'');
+  return (location.protocol==='http:'||location.protocol==='https:')?location.origin:'http://localhost:5000';
+})();
+const ADM_SOURCE={base:ADM_API,state:'loading',loaded:false,at:'',error:'',
+  counts:{terminals:0,stations:0,tables:0,dishes:0}};
+function liveSource(){return ADM_SOURCE.state==='ok'}
+
+function admFetchJson(path){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);
+  return fetch(ADM_API+path,{signal:ctl.signal,cache:'no-store',headers:{Accept:'application/json'}})
+    .then(r=>{if(!r.ok)throw new Error(path+' → HTTP '+r.status);return r.json()})
+    .then(body=>{
+      if(body&&body.ErrorCode&&body.ErrorCode!=='OK')throw new Error(path+' → '+body.ErrorCode);
+      return body;
+    })
+    .finally(()=>clearTimeout(timer));
+}
+
+/* ---------- 接口 DTO → 原型内部结构 ---------- */
+function admMapTerminals(res){
+  return (res.Items||[]).map(t=>({
+    id:t.Uid,code:t.TerminalCode,name:t.TerminalName,
+    type:t.TerminalType,role:t.Role||'',
+    stations:(t.StationIds||[]).slice(),
+    stages:(t.VisibleStages||[]).slice(),
+    operate:!!t.EnableOperate,enabled:!!t.IsEnabled,
+    /* 接口未下发：DeviceKey / 屏账号 / PIN / 在线状态 */
+    deviceKey:'',account:'',pin:'',online:null,
+    cfgVer:t.ConfigVersion,
+    tableIds:(t.TableIds||[]).slice(),tableAreaIds:(t.TableAreaIds||[]).slice(),
+    merge:defaultMerge()
+  }));
+}
+function admMapStations(res){
+  return (res.Items||[]).map(s=>({
+    id:s.Uid,code:s.StationCode,name:s.Name,sort:s.SortOrder,
+    enabled:!!s.IsEnabled,voice:null,                      /* 语音开关接口未下发 */
+    includeTypes:(s.IncludeTypeIds||[]).slice(),
+    excludeItems:(s.ExcludeItemIds||[]).slice(),
+    includeItems:(s.IncludeItemIds||[]).slice()
+  }));
+}
+function admMapTables(res){
+  return (res.Items||[]).map(t=>({
+    id:t.Uid,code:t.TableCode,name:t.TableName,area:t.AreaName||'',
+    seats:null,isAuto:null,                                /* 座位 / 自动建标记接口未下发 */
+    sort:t.SortOrder,enabled:!!t.IsEnabled
+  }));
+}
+/* 品类：接口只给 DishTypeId（GUID），没有类型名端点 → 按出现顺序编 品类1..N，GUID 留在 title */
+function admMapDishes(res){
+  const items=[],types=[],byId={};
+  (res.Items||[]).forEach(d=>{
+    const tid=d.DishTypeId||'';
+    if(!byId[tid]){
+      byId[tid]={id:tid,name:tid?'品类'+(types.length+1):'未分类',guid:tid,
+        stages:[],timeout:null};                           /* 工序路径 / 类别超时接口未下发 */
+      types.push(byId[tid]);
+    }
+    items.push({
+      id:d.Uid,code:d.ItemCode,name:d.Name,type:tid,
+      stages:[],stagesCustom:false,
+      timeout:d.TotalTimeoutSeconds==null?null:Math.round(d.TotalTimeoutSeconds/60),
+      saleMode:d.SaleMode,qtyStep:d.QtyStep,unit:d.Unit,
+      enabled:!!d.IsEnabled,soldOut:!!d.IsSoldOut
+    });
+  });
+  types.sort((a,b)=>(a.id?0:1)-(b.id?0:1));                /* 「未分类」排最后 */
+  return {items,types};
+}
+
+/* ---------- 提示条：数据来源 / 失败原因 ---------- */
+function ADM_BANNER(){
+  if(ADM_SOURCE.state==='error'){
+    return `<div class="adm-bar bad"><span>${ADM_SOURCE.loaded
+      ?`刷新失败：${esc(ADM_SOURCE.error)} —— 下方仍是 ${esc(ADM_SOURCE.at)} 拉到的数据`
+      :`连不上服务端 ${esc(ADM_SOURCE.base)}（${esc(ADM_SOURCE.error)}）。当前显示的是<b>原型示例数据</b>，只用来看布局 —— 请先启动 Kds.Api，再点「重试」。`}</span>
+      <span class="sp"></span><button class="btn sm" data-act="adm:reload">重试</button></div>`;
+  }
+  if(ADM_SOURCE.state==='loading'){
+    return `<div class="adm-bar"><span>正在从 <span class="mono">${esc(ADM_SOURCE.base)}</span> 拉取配置…</span></div>`;
+  }
+  const c=ADM_SOURCE.counts;
+  return `<div class="adm-bar ok"><span>数据来源：<span class="mono">Kds.Api</span> 实时查询（<span class="mono">GET /api/Admin/*</span>）· 终端 ${c.terminals} · 档口 ${c.stations} · 桌台 ${c.tables} · 菜品 ${c.dishes} · ${esc(ADM_SOURCE.at)}</span>
+    <span class="sp"></span><span class="muted">只读展示：写入端点未实现；门店信息 / 账号 / 已完成记录暂无端点，仍是原型样例</span>
+    <button class="btn sm ghost" data-act="adm:reload">刷新</button></div>`;
+}
+
+/* ---------- 拉取 + 落地 ---------- */
+async function admLoad(){
+  ADM_SOURCE.state='loading';ADM_SOURCE.error='';
+  render();
+  try{
+    const [termRes,stationRes,tableRes,dishRes]=await Promise.all([
+      admFetchJson('/api/Admin/terminals'),
+      admFetchJson('/api/Admin/stations'),
+      admFetchJson('/api/Admin/tables'),
+      admFetchJson('/api/Admin/dishes')]);
+    const mapped=admMapDishes(dishRes);
+    DATA.terminals=admMapTerminals(termRes);
+    DATA.stations=admMapStations(stationRes);
+    DATA.tables=admMapTables(tableRes);
+    DATA.types=mapped.types;
+    S.dishEdit=mapped.items;
+    if(!DATA.types.some(ty=>ty.id===S.dish.cat))S.dish.cat=(DATA.types[0]||{}).id||'';
+    if(!DATA.terminals.some(t=>t.id===S.tbl.screen))S.tbl.screen=(DATA.terminals[0]||{}).id||'';
+    /* 抽屉 / 展开态按旧 id 存过，换数据后一律收起，避免指到不存在的记录 */
+    S.termOpen={};S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.scopeDraft=null;S.modal=null;S.confirm=null;
+    ADM_SOURCE.counts={terminals:DATA.terminals.length,stations:DATA.stations.length,
+      tables:DATA.tables.length,dishes:S.dishEdit.length};
+    ADM_SOURCE.at=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+    ADM_SOURCE.loaded=true;ADM_SOURCE.state='ok';
+  }catch(err){
+    ADM_SOURCE.state='error';
+    ADM_SOURCE.error=(err&&err.message)||String(err);
+  }
+  /* 不再额外弹 toast：提示条本身就是反馈，弹层会盖住提示条 */
+  render();
+}
+function admReload(){admLoad()}
+
 (function(){
   const q=new URLSearchParams(location.search);
   try{const saved=localStorage.getItem('kds.v3.admin.lang');if(saved&&LANG_TAG[saved])S.lang=saved}catch(e){}
@@ -1582,6 +1743,7 @@ document.addEventListener('keydown',e=>{
   else if(v&&VIEWS[v]){S.view=v;S.authed=true}
   else {S.view='overview';S.authed=true}
   render();
+  admLoad();   /* 首屏先按原型骨架渲染，再拉服务端真实配置覆盖；失败只加提示条，不白屏 */
 })();
 </script>
 </body>
