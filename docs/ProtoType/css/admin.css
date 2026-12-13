@@ -1,5 +1,8 @@
 /* ==========================================================================
-   KDS v3 · admin.css —— 管理端「水平导航 + 内容画布」布局
+   KDS v3 · admin.css —— 管理端「顶栏 + 分组侧栏 + 内容画布」布局
+   --------------------------------------------------------------------------
+   层次靠三件事建立：字号字重分三级（页标题 > 分节标题 > 字段标签）、
+   间距分组（面板之间 22px、面板内 16px）、主动作实底 / 次动作描边 / 弱动作 ghost。
    ========================================================================== */
 
 .adm{display:flex;flex-direction:column;min-height:100vh}
@@ -15,41 +18,60 @@
   background:var(--bg-surface);color:var(--text-2);font-size:var(--fs-sm);font-weight:600;cursor:pointer}
 .adm-lang:focus{outline:none;border-color:var(--brand)}
 
-/* 水平主导航（第二行） */
-.adm-nav{display:flex;align-items:stretch;gap:2px;padding:0 26px;background:var(--bg-surface);
-  border-bottom:1px solid var(--border);overflow:auto}
-.adm-nav-item{height:44px;padding:0 16px;border:0;border-bottom:2px solid transparent;background:transparent;
-  color:var(--text-2);font-size:var(--fs-md);font-weight:600;white-space:nowrap;position:relative}
-.adm-nav-item:hover{color:var(--text);background:var(--ctl-bg)}
-.adm-nav-item.on{color:var(--brand-ink);border-bottom-color:var(--brand);font-weight:700}
-.adm-nav-item .c{margin-inline-start:7px;font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;
+/* 主体：左分组导航 + 右内容画布 */
+.adm-body{display:flex;align-items:flex-start;flex:1;min-height:0}
+.adm-side{position:sticky;top:0;align-self:flex-start;flex:none;width:212px;max-height:100vh;overflow:auto;
+  min-height:calc(100vh - 54px);padding:18px 12px 32px;background:var(--bg-surface);border-inline-end:1px solid var(--border)}
+.adm-grp + .adm-grp{margin-top:20px}
+.adm-grp-hd{padding:0 10px 8px;font-size:var(--fs-xs);font-weight:800;letter-spacing:.14em;
+  color:var(--text-3);text-transform:uppercase}
+.adm-nav-item{display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 10px;
+  border:0;border-inline-start:2px solid transparent;background:transparent;color:var(--text-2);
+  font-size:var(--fs-md);font-weight:600;text-align:start;white-space:nowrap}
+.adm-nav-item:hover{background:var(--ctl-bg);color:var(--text)}
+.adm-nav-item.on{color:var(--brand-ink);font-weight:700;background:var(--brand-tint);
+  border-inline-start-color:var(--brand)}
+.adm-nav-item .c{margin-inline-start:auto;font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;
   padding:1px 5px;border:1px solid var(--border);border-radius:var(--r)}
 .adm-nav-item .c.bad{border-color:var(--st-timeout);color:var(--st-timeout)}
+.adm-nav-item.is-shortcut{height:31px;color:var(--text-3);font-weight:600}
+.adm-nav-item .arrow{margin-inline-start:auto;font-size:var(--fs-xs);color:var(--text-3)}
 
 /* 内容画布 */
-.adm-canvas{flex:1;padding:26px 30px 48px;background:var(--bg-page)}
+.adm-canvas{flex:1;min-width:0;padding:28px 32px 56px;background:var(--bg-page)}
 .adm-wrap{max-width:1240px;margin:0 auto}
 
-/* 页头 */
-.adm-hd{display:flex;align-items:flex-end;gap:16px;padding-bottom:14px;margin-bottom:20px;border-bottom:1px solid var(--border)}
-.adm-hd h1{font-size:var(--fs-2xl);font-weight:800;letter-spacing:.01em}
-.adm-hd .sub{margin-top:5px;font-size:var(--fs-md);color:var(--text-2);max-width:92ch}
+/* 页头（第 1 级标题） */
+.adm-hd{display:flex;align-items:flex-end;gap:16px;padding-bottom:15px;margin-bottom:22px;border-bottom:1px solid var(--border)}
+.adm-hd h1{font-size:var(--fs-2xl);font-weight:800;letter-spacing:.01em;line-height:1.25}
+.adm-hd .sub{margin-top:6px;font-size:var(--fs-md);color:var(--text-2);max-width:92ch;line-height:1.65}
 .adm-hd .sub b{color:var(--text);font-weight:700}
-.adm-hd .acts{margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap}
+.adm-hd .acts{margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 /* 数据概览条 */
-.adm-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.adm-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}
 .adm-stat{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px}
 .adm-stat .k{font-size:var(--fs-xs);color:var(--text-2);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .adm-stat .v{font-family:var(--mono);font-size:var(--fs-2xl);font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
 .adm-stat .v.late{color:var(--st-timeout)}.adm-stat .v.warn{color:var(--st-warn)}.adm-stat .v.ok{color:var(--st-done)}
 
-/* 面板 */
-.adm-panel{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r);margin-bottom:18px}
-.adm-panel-hd{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--row-line);background:var(--bg-surface-2)}
-.adm-panel-hd h2{font-size:var(--fs-md);font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+/* 面板（第 2 级标题） */
+.adm-panel{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r);margin-bottom:22px}
+.adm-panel-hd{display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid var(--row-line);background:var(--bg-surface-2)}
+.adm-panel-hd h2{font-size:var(--fs-base);font-weight:800;letter-spacing:.02em}
 .adm-panel-hd .hint{font-size:var(--fs-sm);color:var(--text-2)}
 .adm-panel-bd{padding:16px}
+
+/* 概览页：快捷入口 + 看板空位 */
+.adm-quick{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:12px}
+.quick-card{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:13px 14px;
+  border:1px solid var(--border);border-radius:var(--r);background:var(--bg-surface);
+  text-align:start;font-family:inherit;transition:border-color .12s,background .12s}
+.quick-card:hover{border-color:var(--brand);background:var(--brand-tint)}
+.quick-card b{font-size:var(--fs-md);font-weight:700;color:var(--text)}
+.quick-card span{font-size:var(--fs-sm);color:var(--text-2)}
+.adm-placeholder{padding:16px 18px;border:1px solid var(--border);background:var(--bg-surface-2);
+  color:var(--text-2);font-size:var(--fs-md);line-height:1.75}
 
 /* 表格 */
 .adm-table{width:100%;border-collapse:collapse;font-size:var(--fs-md)}
@@ -62,13 +84,19 @@
 .adm-table .sub{font-size:var(--fs-sm);color:var(--text-3);font-family:var(--mono)}
 .adm-table td.num{text-align:center;font-family:var(--mono);font-variant-numeric:tabular-nums}
 
-/* 终端卡网格 */
-.adm-terms{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:14px;align-items:start}
+/* 终端卡：头部三层（屏名+编码 / 状态标签 / 摘要行），细节默认收起 */
+.adm-terms{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:16px;align-items:start}
 .adm-term{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r)}
-.adm-term-hd{display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--row-line)}
-.adm-term-hd .nm{font-size:var(--fs-lg);font-weight:800}
-.adm-term-hd .code{font-family:var(--mono);font-size:var(--fs-sm);color:var(--text-2)}
-.adm-term-bd{padding:13px 15px;display:flex;flex-direction:column;gap:12px}
+.adm-term.is-off{opacity:.72}
+.adm-term-hd{display:flex;align-items:center;gap:8px;padding:14px 16px 0}
+.adm-term-hd .term-id{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;min-width:0}
+.adm-term-hd .nm{font-size:var(--fs-lg);font-weight:800;letter-spacing:.01em}
+.adm-term-hd .code{font-family:var(--mono);font-size:var(--fs-sm);color:var(--text-3)}
+.adm-term-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:6px 16px 14px;
+  font-size:var(--fs-sm);color:var(--text-2)}
+.adm-term-meta .dot-sep{color:var(--border-strong)}
+.adm-term-bd{padding:16px;display:flex;flex-direction:column;gap:18px;
+  border-top:1px solid var(--row-line);background:var(--bg-surface-2)}
 .adm-key{display:flex;align-items:center;gap:10px;padding:9px 0 9px 12px;border-block:1px solid var(--row-line);position:relative}
 .adm-key::before{content:"";position:absolute;inset-inline-start:0;inset-block:7px;width:2px;background:var(--brand)}
 .adm-key .lbl{font-size:var(--fs-xs);font-weight:700;letter-spacing:.08em;color:var(--text-2);text-transform:uppercase}
@@ -77,7 +105,7 @@
 .chip{display:inline-flex;align-items:center;height:25px;padding:0 9px;border:1px solid var(--border-strong);border-radius:var(--r);
   background:transparent;color:var(--text-2);font-size:var(--fs-sm);font-weight:600}
 .chip.on{border-color:var(--brand);color:var(--brand-ink);background:var(--brand-tint)}
-.adm-term-ft{display:flex;align-items:center;gap:8px;padding:10px 15px;border-top:1px solid var(--row-line)}
+.adm-term-ft{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--row-line)}
 .adm-term-ft .lbl{font-size:var(--fs-xs);color:var(--text-2);font-weight:700}
 
 /* 自检条 */
@@ -101,18 +129,36 @@
 .adm-pager{display:flex;align-items:center;gap:10px;padding:11px 16px;border-top:1px solid var(--row-line);font-size:var(--fs-sm);color:var(--text-2)}
 
 @media (max-width:1080px){ .adm-stats{grid-template-columns:repeat(2,1fr)} .adm-terms{grid-template-columns:1fr} }
+/* 窄屏：侧栏折成横向分组条，内容画布占满宽度（分组标题仍保留，层次不散） */
+@media (max-width:900px){
+  .adm-body{flex-direction:column}
+  .adm-side{position:static;width:100%;max-height:none;min-height:0;display:flex;flex-wrap:wrap;gap:12px 18px;
+    padding:10px 16px;border-inline-end:0;border-bottom:1px solid var(--border)}
+  .adm-grp{display:flex;align-items:center;gap:2px}
+  .adm-grp + .adm-grp{margin-top:0}
+  .adm-grp-hd{padding:0 6px 0 0}
+  .adm-nav-item{width:auto;height:32px;padding:0 8px;border-inline-start:0;
+    border-bottom:2px solid transparent}
+  .adm-nav-item.on{border-bottom-color:var(--brand);background:transparent}
+  .adm-nav-item .c,.adm-nav-item .arrow{margin-inline-start:6px}
+  .adm-canvas{padding:20px 16px 40px}
+}
 
 /* ==========================================================================
    内容对齐 v2 补充层 —— 桌台管理 / 菜品管理 / 路由矩阵 / 登录 / 向导
    保持栅格控制台语言：2px 微圆角、零阴影、零渐变、发丝边
    ========================================================================== */
-.nav-grp{font-size:var(--fs-xs);font-weight:800;letter-spacing:.1em;color:var(--text-3);
-  text-transform:uppercase;padding:0 12px 0 4px;align-self:center}
-.term-sec{margin-top:2px}
-.sec-lbl{display:block;font-size:var(--fs-xs);font-weight:800;letter-spacing:.08em;
-  color:var(--text-2);text-transform:uppercase;margin-bottom:6px}
-.adm-term.muted{opacity:.6}
-.merge-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:var(--fs-sm);padding:3px 0;color:var(--text-2)}
+/* 卡片内分区：编号 + 字段名（第 3 级标签，比面板标题弱、比正文强） */
+.term-sec{display:flex;flex-direction:column;gap:9px}
+.sec-hd{display:flex;align-items:center;gap:8px}
+.sec-no{display:grid;place-items:center;flex:none;width:18px;height:18px;border:1px solid var(--border-strong);
+  font-family:var(--mono);font-size:10px;font-weight:700;color:var(--text-2);line-height:1}
+.sec-lbl{display:block;font-size:var(--fs-xs);font-weight:800;letter-spacing:.1em;
+  color:var(--text-3);text-transform:uppercase;margin-bottom:6px}
+.sec-hd .sec-lbl{margin-bottom:0}
+.merge-list{display:flex;flex-direction:column;gap:2px;padding:4px 10px;
+  border:1px solid var(--border);background:var(--bg-surface)}
+.merge-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:var(--fs-sm);padding:5px 0;color:var(--text-2)}
 .merge-row b{min-width:52px;color:var(--text)}
 .merge-row .off{color:var(--brand-ink);font-weight:700}
 .adm-bar{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:16px;
