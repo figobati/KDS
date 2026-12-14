@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/app.css">
 <script src="js/i18n.js"></script>
+<!-- SignalR 客户端（npm @microsoft/signalr 11.0.0 的 dist/browser/signalr.min.js 原文件，本地托管保证离线） -->
+<script src="js/signalr.min.js"></script>
 <script>
 /* v7.11 · 本页新增词条：不进 js/i18n.js（本卡红线只允许改 app.html / admin.html / css）。
    中文原文仍是 key；DOM 翻译层整段精确匹配，此块在首次 render 之前就把词条补进 KDS_I18N。 */
@@ -2070,6 +2072,7 @@ function watchFlow(){
 .kds-live[data-state="wait"]::before{background:var(--st-warn)}
 .kds-live[data-state="off"]::before{background:var(--st-timeout)}
 .kds-live[data-state="off"]{color:var(--st-timeout);border-color:var(--tint-timeout);background:var(--tint-timeout)}
+.kds-live[data-state="poll"]::before{background:var(--st-warn)}
 .kds-boot{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;
   background:var(--bg-page);color:var(--text)}
 .kds-boot-card{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:360px;padding:28px 32px;
@@ -2087,7 +2090,7 @@ function watchFlow(){
    这一块是本卡唯一的新增逻辑，原则是「只接数据，不动外观」：
 
    ① 读：GET /api/Terminal/{terminalId}/ActiveItems —— 默认种子「大厅综合屏」，
-      启动拉一次、之后每 4s 轮询；
+      启动拉一次；之后「SignalR Hub 推送优先 + Poll 增量轮询兜底」（见 §11.5 / §12）；
    ② 写：POST .../Bump（划单，每点一次划 1 份，划完自动推进工序）、
       POST .../Undo（撤单，按划单返回的 OperationUid）；
    ③ 投影：把服务端明细行摊成原型本来就在用的三份数据（TABLES / DISH_LINES /
@@ -2105,12 +2108,13 @@ function watchFlow(){
   var LS_TERMINAL = 'kds.v3.app.terminal';
   var DEFAULT_TERMINAL = '2cc4e7cb-dc62-5a7b-80ee-d6242bca3f9a';  /* 种子「大厅综合屏 SCR-ALL-01」 */
   var DEFAULT_OPERATOR = '张师傅';
-  var DEFAULT_POLL_MS = 4000;
+  var DEFAULT_POLL_MS = 8000;   /* 推送正常时轮询只是保险丝：间隔放宽，别和推送抢带宽 */
 
   var KDS_API = {
     base: (params.get('api') || '').replace(/\/+$/, ''),          /* 空 = 同源；?api=http://host:5000 可跨机 */
     terminal: (params.get('terminal') || localStorage.getItem(LS_TERMINAL) || DEFAULT_TERMINAL).trim(),
     operator: (params.get('operator') || DEFAULT_OPERATOR).trim(),
+    deviceKey: (params.get('deviceKey') || '').trim(),            /* 该屏配置了 DeviceKey 时必须带，不落 localStorage */
     pollMs: Math.max(1500, parseInt(params.get('poll') || String(DEFAULT_POLL_MS), 10) || DEFAULT_POLL_MS)
   };
   try { if (params.get('terminal')) localStorage.setItem(LS_TERMINAL, KDS_API.terminal); } catch (e) {}
@@ -2410,15 +2414,7 @@ function watchFlow(){
       }
       hideSplash();
     } catch (err) {
-      lastError = (err && err.message) ? err.message : 'NETWORK';
-      if (S.page === 'board') { renderBoard(); }
-      if (!rows.length) {
-        paintSplashError();
-      } else if (!errorNotified) {
-        errorNotified = true;
-        showToast('与 Master 断开：' + lastError);
-      }
-      paintStatus();
+      handleFetchError(err);
     } finally {
       inflight = false;
     }
@@ -2609,11 +2605,15 @@ function watchFlow(){
       if (anchor) { top.insertBefore(chip, anchor); } else { top.appendChild(chip); }
     }
 
-    chip.dataset.state = lastError ? 'off' : (inflight ? 'wait' : 'on');
+    /* 三态：绿 = 推送已连接；琥珀 = 重连中 / 已断开（轮询兜底还活着）；红 = 连 Master 都断了 */
+    chip.dataset.state = lastError ? 'off' : ((hubLibrary() && hub.state === 'on') ? 'on' : 'poll');
     chip.textContent = lastError
       ? ('离线 · ' + lastError)
-      : ('实时 · ' + KDS_API.terminal.slice(0, 8) + ' · ' + rows.length + ' 行');
-    chip.title = '终端 ' + KDS_API.terminal + ' · 每 ' + KDS_API.pollMs + 'ms 拉一次 /ActiveItems · Revision ' + revision;
+      : (hubText() + ' · ' + KDS_API.terminal.slice(0, 8) + ' · ' + rows.length + ' 行');
+    chip.title = '终端 ' + KDS_API.terminal
+      + ' · ' + hubText() + (hub.error ? ('（' + hub.error + '）') : '')
+      + ' · 增量已应用 ' + hub.applied + ' 次（推送/轮询，最近 ' + (hub.lastAt ? new Date(hub.lastAt).toLocaleTimeString() : '—') + '）'
+      + ' · 轮询兜底每 ' + KDS_API.pollMs + 'ms 拉一次 /Poll · Revision ' + revision;
   }
 
   /* ---------- 11. 挂到渲染出口：换工序时按新工序重摊模型 ---------- */
@@ -2631,18 +2631,224 @@ function watchFlow(){
     paintStatus();
   };
 
-  /* ---------- 12. 启动 + 轮询 ---------- */
+  /* ---------- 11.5 实时推送（SignalR Hub）+ 增量轮询兜底 ----------
+     PRD 08 §10.5 / 02 §2.10：推送是正常路径，Poll 是兜底 —— 只靠推送会静默漏单。
+
+     服务端真契约（Kds.Api 的 AddJsonProtocol 强制 PascalCase；卡面写的 upserts / deleted /
+     latestRevision 是简写，字段名一律以服务端代码为准）：
+       Hub    /hub/KdsHub?terminalId=<guid>[&deviceKey=...]，服务器方法名 LineCompleted / LineReverted
+       推送   { Revision, ServerNow, UpsertDetails[], DeletedDetails[] }
+       Poll   GET /api/Terminal/{id}/Poll?sinceRevision=N
+              → { ErrorCode, RevChanged, ServerRevision, ServerNow, RequiredFullSync,
+                  UpsertDetails[], DeletedDetails[], PollIntervalSeconds }
+
+     应用口径：upserts 是「权威当前态」，按 DetailId 幂等 upsert；deleted 按 DetailId 移行。
+     两条通道吃同一份增量结构，所以 push / poll 共用 mergeIncrement + applyIncrement ——
+     客户端只写一套应用逻辑，不会因为换通道出现两种行为。 */
+
+  var hub = { conn: null, state: 'off', error: '', applied: 0, lastAt: 0, restartTimer: null };
+
+  var HUB_TEXT = {
+    on: 'Hub 已连接',
+    wait: 'Hub 重连中',
+    off: 'Hub 已断开 · 轮询兜底',
+    none: '推送不可用 · 轮询兜底'
+  };
+
+  function hubLibrary() { return (typeof window.signalR === 'object' && window.signalR) ? window.signalR : null; }
+
+  function hubText() {
+    if (!hubLibrary()) { return HUB_TEXT.none; }
+    return HUB_TEXT[hub.state] || HUB_TEXT.off;
+  }
+
+  function setHubState(state, error) {
+    hub.state = state;
+    hub.error = error || '';
+    paintStatus();
+  }
+
+  function idKey(value) { return String(value || '').toLowerCase(); }
+
+  function normalizeIncrement(inc) {
+    if (!inc || typeof inc !== 'object') { return null; }
+    var upserts = inc.UpsertDetails || inc.upserts || [];
+    var deleted = inc.DeletedDetails || inc.deleted || [];
+    var rev = Number(inc.Revision);
+    return {
+      revision: isFinite(rev) && rev > 0 ? rev : -1,
+      upserts: Array.isArray(upserts) ? upserts : [],
+      deleted: Array.isArray(deleted) ? deleted : []
+    };
+  }
+
+  /* 按 DetailId 幂等合并：upsert 覆盖、deleted 移除、其余保持原序（屏上桌卡不跳位） */
+  function mergeIncrement(carry) {
+    var gone = {};
+    carry.deleted.forEach(function (id) { if (id) { gone[idKey(id)] = true; } });
+
+    var fresh = {};
+    carry.upserts.forEach(function (row) {
+      if (row && row.DetailId) { fresh[idKey(row.DetailId)] = row; }
+    });
+
+    var merged = [];
+    var used = {};
+    rows.forEach(function (row) {
+      var key = idKey(row && row.DetailId);
+      if (gone[key]) { return; }
+      if (fresh[key]) { merged.push(fresh[key]); used[key] = true; return; }
+      merged.push(row);
+    });
+
+    /* 新冒出来的行（原本对本屏不可见）追加末尾，rebuild 会按桌台 + LineNo 重排 */
+    carry.upserts.forEach(function (row) {
+      if (!row || !row.DetailId) { return; }
+      var key = idKey(row.DetailId);
+      if (used[key] || gone[key]) { return; }
+      merged.push(row);
+    });
+
+    rows = merged;
+  }
+
+  function repaintAfterIncrement() {
+    signature = signatureOf({ Revision: revision, Details: rows });
+    rebuild();
+    if (S.page === 'board') { renderBoard(); }
+    paintStatus();
+  }
+
+  /* 应用一份增量；返回 true = 屏上数据真的变了（验收探针 / 日志用） */
+  function applyIncrement(inc) {
+    var carry = normalizeIncrement(inc);
+    if (!carry) { return false; }
+
+    /* Revision 门店级单调：比本地已应用的小 = 旧消息（乱序到达的推送），直接丢 */
+    if (carry.revision >= 0 && revision >= 0 && carry.revision < revision) { return false; }
+    if (carry.revision >= 0) { revision = Math.max(revision, carry.revision); }
+
+    if (!carry.upserts.length && !carry.deleted.length) { paintStatus(); return false; }
+
+    mergeIncrement(carry);
+    hub.applied++;
+    hub.lastAt = Date.now();
+    lastError = '';
+    errorNotified = false;
+    hideSplash();
+    repaintAfterIncrement();
+    return true;
+  }
+
+  /* 拉数据失败的统一处理（refresh 与 pollOnce 共用，避免两处文案漂移） */
+  function handleFetchError(err) {
+    lastError = (err && err.message) ? err.message : 'NETWORK';
+    if (S.page === 'board') { renderBoard(); }
+    if (!rows.length) {
+      paintSplashError();
+    } else if (!errorNotified) {
+      errorNotified = true;
+      showToast('与 Master 断开：' + lastError);
+    }
+    paintStatus();
+  }
+
+  /* 轮询兜底：只拉 sinceRevision 之后的增量；窗口外（RequiredFullSync）才整页全量 */
+  async function pollOnce() {
+    if (busy) { return; }
+    if (revision < 0) { await refresh({}); return; }   /* 首帧还没拿到 Revision：退回全量 */
+
+    try {
+      var response = await fetch(fullUrl(terminalPath('/Poll?sinceRevision=' + encodeURIComponent(String(revision)))), {
+        headers: { 'Accept': 'application/json' },
+        cache: 'no-store'
+      });
+      var body = await response.json();
+      if (!response.ok || body.ErrorCode !== 'OK') {
+        throw new Error((body && body.ErrorCode ? body.ErrorCode : ('HTTP_' + response.status)));
+      }
+
+      if (body.RequiredFullSync) { await refresh({ force: true }); return; }
+
+      if (!body.RevChanged) {
+        lastError = '';
+        errorNotified = false;
+        paintStatus();
+        return;
+      }
+
+      lastError = '';
+      applyIncrement({
+        Revision: Number(body.ServerRevision),
+        UpsertDetails: body.UpsertDetails,
+        DeletedDetails: body.DeletedDetails
+      });
+    } catch (err) {
+      handleFetchError(err);
+    }
+  }
+
+  function scheduleHubRestart(delayMs) {
+    if (hub.restartTimer) { return; }
+    hub.restartTimer = setTimeout(function () { hub.restartTimer = null; startHub(); }, delayMs || 15000);
+  }
+
+  /* 连 Hub：一屏一组（服务端按 terminalId 分组成员关系），传输由 SignalR 自协商（WebSocket 优先） */
+  function startHub() {
+    if (hub.conn) { return; }
+    var lib = hubLibrary();
+    if (!lib) { setHubState('off', 'signalr.min.js 未加载'); return; }
+
+    var url = fullUrl('/hub/KdsHub?terminalId=' + encodeURIComponent(KDS_API.terminal)
+      + (KDS_API.deviceKey ? ('&deviceKey=' + encodeURIComponent(KDS_API.deviceKey)) : ''));
+
+    var conn = new lib.HubConnectionBuilder()
+      .withUrl(url)
+      .withAutomaticReconnect()
+      .configureLogging(lib.LogLevel.Warning)
+      .build();
+
+    conn.on('LineCompleted', applyIncrement);      /* 划单 */
+    conn.on('LineReverted', applyIncrement);       /* 撤销 */
+
+    conn.onreconnecting(function () { setHubState('wait'); });
+    conn.onreconnected(function () {
+      setHubState('on');
+      pollOnce();      /* 断线期间漏的增量靠轮询补：Revision 还是本地最后应用的那个号 */
+    });
+    conn.onclose(function () {
+      hub.conn = null;
+      setHubState('off');
+      /* withAutomaticReconnect 用尽重试后走这里：屏不能一直降级，自己再起一轮 */
+      scheduleHubRestart(15000);
+    });
+
+    hub.conn = conn;
+    setHubState('wait');
+
+    conn.start().then(function () {
+      setHubState('on');
+    }).catch(function (err) {
+      hub.conn = null;
+      setHubState('off', (err && err.message) ? err.message : 'Hub 连接失败');
+      scheduleHubRestart(30000);
+    });
+  }
+
+  /* ---------- 12. 启动：推送优先 + 轮询兜底 ---------- */
   paintSplash('正在拉取本屏菜品…', false);
   refresh({ first: true, force: true });
 
   setInterval(function () {
     if (document.hidden || busy) { return; }
-    refresh({});
+    pollOnce();
   }, KDS_API.pollMs);
 
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && !busy) { refresh({}); }
+    if (!document.hidden && !busy) { pollOnce(); }
   });
+
+  startHub();
 
   /* 调试 / 验收探针：控制台可看当前终端、服务端行、手动刷新 */
   window.KDS_CLIENT = {
@@ -2651,7 +2857,10 @@ function watchFlow(){
     revision: function () { return revision; },
     refresh: refresh,
     bump: bumpRows,
-    undo: undoOperations
+    undo: undoOperations,
+    poll: pollOnce,
+    connectHub: startHub,
+    hub: function () { return { state: hub.state, error: hub.error, applied: hub.applied, lastAt: hub.lastAt }; }
   };
 })();
 </script>
