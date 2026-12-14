@@ -956,6 +956,7 @@ function detailRows(){
   }
   if(S.view==='table'){
     const t=TABLES.find(x=>x.no===S.sel)||TABLES[0];
+    if(!t)return [];
     return t.dishes.map(d=>({st:d.st||stOf(d.d),d:d.d,
       sub:[...(d.tags||[]).map(x=>TAG[x]||x),d.flag?FLAG[d.flag]:''].filter(Boolean).join(' · ')||'—',
       q:d.q,w:d.w,tone:d.tone}));
@@ -981,6 +982,7 @@ function detailHead(){
   }
   if(S.view==='table'){
     const t=TABLES.find(x=>x.no===S.sel)||TABLES[0];
+    if(!t)return '<div class="cap">当前桌台</div><div class="no">—</div>';
     return `<div class="cap">当前桌台</div><div class="no">${esc(t.no)}</div><div class="meta">
       <span class="tag">${t.meals.join(' / ')}</span><span class="tag">${t.cnt} 道</span>
       <span class="tag ${t.tone==='timeout'?'late':t.tone==='warn'?'warn':''}">最长 ${esc(t.wait)}</span></div>`;
@@ -993,6 +995,7 @@ function detailHead(){
       <span class="tag ${g.tone==='timeout'?'late':g.tone==='warn'?'warn':''}">${esc(g.w)}</span></div>`;
   }
   const x=source().find(y=>y.tb===S.sel)||source()[0];
+  if(!x)return '<div class="cap">当前品项</div><div class="no">—</div>';
   return `<div class="cap">当前品项</div><div class="no">${esc(DISH[x.d]||x.d)}</div>
     <div class="meta"><span class="tag">${esc(x.tb||'')}</span><span class="tag">×${x.q}</span>
     <span class="tag ${x.tone==='timeout'?'late':''}">${esc(x.w||'')}</span></div>`;
