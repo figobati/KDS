@@ -8,6 +8,10 @@ namespace Kds.Api.Contracts;
 public sealed record AdminListResponse<T>(string ErrorCode, int Total, IReadOnlyList<T> Items);
 
 /// <summary>屏配置条目（终端管理端查询）。</summary>
+/// <remarks>
+/// <c>IsOnline</c> 是**运行态**而非配置（不落库、不进 <c>ConfigVersion</c>）：
+/// 只说「此刻有没有 SignalR 连接」，来自 <c>TerminalPresenceService</c> 内存计数。
+/// </remarks>
 public sealed record AdminTerminalDto(
     Guid Uid,
     string TerminalCode,
@@ -20,7 +24,8 @@ public sealed record AdminTerminalDto(
     IReadOnlyList<string> TableAreaIds,
     bool EnableOperate,
     bool IsEnabled,
-    int ConfigVersion);
+    int ConfigVersion,
+    bool IsOnline);
 
 /// <summary>档口条目（含反选规则三列，D1 口径）。</summary>
 public sealed record AdminStationDto(

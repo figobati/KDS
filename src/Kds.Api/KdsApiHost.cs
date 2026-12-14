@@ -91,6 +91,9 @@ public static class KdsApiHost
         builder.Services.AddSingleton(_ => new RevisionJournal(options.RevisionWindowSize));
         builder.Services.AddSingleton<TerminalSyncService>();
 
+        // 终端在线状态（只来自 SignalR 连接，内存计数；Hub 写、AdminQueryService 读，故必须单例）
+        builder.Services.AddSingleton<TerminalPresenceService>();
+
         builder.Services.AddSignalR().AddJsonProtocol(json =>
         {
             // PRD 06 §10：JSON 序列化强制 PascalCase（默认 camelCase 会让屏端字段名与 REST 不一致）

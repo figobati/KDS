@@ -25,8 +25,16 @@ using Microsoft.Extensions.Logging;
 /// 未配置 <c>DeviceKey</c> 的屏放行（与现有 REST 端点同口径：本卡不改已有鉴权语义，
 /// 全量 deviceKey 强校验留给鉴权专项卡）。
 /// </para>
+/// <para>全程吃内存投影，0 次 DB 查询（红线 1）。</para>
+/// <para>
+/// <b>在线状态</b>：连接建立成功后登记进 <see cref="TerminalPresenceService"/>，断开时注销；
+/// 管理端 <c>GET /api/Admin/terminals</c> 的 <c>IsOnline</c> 就来自这里（只认 SignalR 连接，不另设心跳）。
+/// </para>
 /// </remarks>
-public sealed class KdsHub(MasterSnapshot snapshot, ILogger<KdsHub> logger) : Hub
+public sealed class KdsHub(
+    MasterSnapshot snapshot,
+    TerminalPresenceService presence,
+    ILogger<KdsHub> logger) : Hub
 {
     /// <summary>Hub 路径（PRD 08 §10.5）。</summary>
     public const string Path = "/hub/KdsHub";
@@ -69,6 +77,10 @@ public sealed class KdsHub(MasterSnapshot snapshot, ILogger<KdsHub> logger) : Hu
         }
 
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(terminalId)).ConfigureAwait(false);
+
+        // 在线口径 = 连接存在（本卡红线）：登记在入组成功之后，避免「入组失败但仍算在线」
+        presence.Register(Context.ConnectionId, terminalId);
+
         logger.LogInformation(
             "KdsHub 已连接：terminalId={TerminalId} connectionId={ConnectionId}",
             terminalId,
@@ -80,6 +92,9 @@ public sealed class KdsHub(MasterSnapshot snapshot, ILogger<KdsHub> logger) : Hu
     /// <inheritdoc />
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
+        // 计数 -1；归零即该屏离线。未登记过的连接（握手被拒 / Abort）在这里是 no-op
+        presence.Unregister(Context.ConnectionId);
+
         logger.LogInformation(
             "KdsHub 已断开：connectionId={ConnectionId} reason={Reason}",
             Context.ConnectionId,
