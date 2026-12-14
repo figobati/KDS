@@ -2,6 +2,8 @@ namespace Kds.Api.Services;
 
 using System.Text.Json;
 using Kds.Api.Contracts;
+using Kds.Api.Outbox;
+using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
 using Kds.Core;
 using Kds.Core.Domain;
@@ -11,23 +13,30 @@ using Kds.Core.Reference;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// 划单 / 撤单命令服务：**判定（Core 策略，0 查库）→ 七步写路径的落库部分 → 更新内存投影**。
+/// 划单 / 撤单命令服务：**判定（Core 策略，0 查库）→ 七步写路径的落库部分 → 更新内存投影 → 推送 + 回执**。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 判定一律交给 <see cref="BumpPolicy"/> / <see cref="UndoPolicy"/>：本类不重算任何业务口径，
-/// 只负责「判定结果 → 单条条件 UPDATE（乐观锁）→ 审计行 → 投影替换」。
+/// 只负责「判定结果 → 单条条件 UPDATE（乐观锁）→ 审计行 → Outbox 回执 → 投影替换 → 推送」。
 /// </para>
 /// <para>
 /// 写路径按设计 §5.6 的 ②–④：<c>OrderDetail</c> 单条 <c>ExecuteUpdate</c>（<c>Version</c> 守卫）、
-/// <c>OrderDetailStageLog</c>（阶段完成时 1 行）、<c>OperationLog</c>（1 行，含 <c>ClientEventId</c> 幂等键）。
-/// 回执（<c>OutboxMessage</c>）与推送（SignalR）不在本卡范围。
+/// <c>OrderDetailStageLog</c>（阶段完成时 1 行）、<c>OperationLog</c>（1 行，含 <c>ClientEventId</c> 幂等键）、
+/// <c>OutboxMessage</c>（POS 回执，与业务写**同一事务**，PRD 08 §10.4 可靠性要求①）。
+/// 推送（SignalR）在提交之后走内存投影，失败不影响已提交的业务（连不上的屏靠 <c>Poll</c> 兜底）。
 /// </para>
 /// <para>所有业务失败都返回错误码（E3），不抛异常；只有真正的程序错误才冒泡到端点的兜底。</para>
 /// </remarks>
-public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
+public sealed class LineCommandService(
+    MasterSnapshot snapshot,
+    KdsDbContext db,
+    RevisionJournal journal,
+    TerminalSyncService sync,
+    ILogger<LineCommandService> logger)
 {
     private const string ActionStageComplete = "StageComplete";
     private const string ActionStageUndo = "StageUndo";
@@ -147,10 +156,16 @@ public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
             return ApiOutcome<BumpResponse>.Fail(writeOutcome);
         }
 
-        // 提交后更新内存投影（设计 §5.6 第 ⑦ 步；推送不在本卡范围）
+        // 提交后更新内存投影（设计 §5.6 第 ⑦ 步）：先入 Revision 环缓冲再推送，
+        // 两条通道（推送 / Poll）拿到的增量来自同一份变更记录
         var updatedLine = ApplyBumpToSnapshot(line, plan, now);
-        snapshot.UpdateLine(updatedLine);
+        var revision = journal.Record(line, updatedLine, KdsHub.ActionLineCompleted, now, snapshot.UpdateLine);
         snapshot.MarkProcessed(clientEventId);
+
+        await PublishAsync(
+                new RevisionEntry(revision, RevisionChangeKind.Upsert, line, updatedLine, KdsHub.ActionLineCompleted, now),
+                now)
+            .ConfigureAwait(false);
 
         return ApiOutcome<BumpResponse>.Ok(new BumpResponse(
             ErrorCode.Ok.ToWireName(),
@@ -165,7 +180,7 @@ public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
             plan.IsFullComplete,
             plan.Advances,
             plan.NextStage?.ToString(),
-            snapshot.Revision,
+            revision,
             now));
     }
 
@@ -235,7 +250,12 @@ public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
         }
 
         var updatedLine = ApplyUndoToSnapshot(line, operation, now);
-        snapshot.UpdateLine(updatedLine);
+        var revision = journal.Record(line, updatedLine, KdsHub.ActionLineReverted, now, snapshot.UpdateLine);
+
+        await PublishAsync(
+                new RevisionEntry(revision, RevisionChangeKind.Upsert, line, updatedLine, KdsHub.ActionLineReverted, now),
+                now)
+            .ConfigureAwait(false);
 
         return ApiOutcome<UndoResponse>.Ok(new UndoResponse(
             ErrorCode.Ok.ToWireName(),
@@ -246,8 +266,25 @@ public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
             updatedLine.Line.CompletedQty,
             updatedLine.Line.RemainingQty,
             updatedLine.Line.Version,
-            snapshot.Revision,
+            revision,
             now));
+    }
+
+    /// <summary>推送增量到能看到这一行的屏；推送失败只记日志，**不影响已提交的写操作**。</summary>
+    private async Task PublishAsync(RevisionEntry entry, DateTimeOffset now)
+    {
+        try
+        {
+            await sync.PublishAsync(entry, now).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception,
+                "增量推送失败（该屏将靠 Poll 兜底）：revision={Revision} detailId={DetailId}",
+                entry.Revision,
+                entry.DetailId);
+        }
     }
 
     private async Task<ApiError?> ApplyBumpAsync(
@@ -325,6 +362,23 @@ public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
         {
             await AppendStageLogAsync(line, writtenAt, request.OperatorName, cancellationToken).ConfigureAwait(false);
         }
+
+        // POS 回执与业务写同事务落 Outbox（PRD 08 §10.4 ①：先落库再发送，保证不丢）
+        db.OutboxMessages.Add(PosReceipts.ItemComplete(
+            snapshot.Store.StoreId,
+            terminalId,
+            line.Line,
+            await ResolvePosOrderNoAsync(line.Line.OrderId, cancellationToken).ConfigureAwait(false),
+            fromStage.ToString(),
+            plan.Qty,
+            plan.RemainingQtyAfter,
+            plan.IsFullComplete,
+            plan.Advances ? nextStationId : line.Line.CurrentStationId,
+            occurredAt,
+            stageElapsedSeconds,
+            plan.WritesSkippedStages ? [.. plan.SkippedStages.Select(stage => stage.ToString())] : [],
+            operationUid,
+            writtenAt));
 
         db.OperationLogs.Add(new OperationLog
         {
@@ -417,6 +471,18 @@ public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
                     .SetProperty(log => log.IsUndoable, _ => false),
                 cancellationToken)
             .ConfigureAwait(false);
+
+        // 撤销回执（Item.Undo）同事务落 Outbox：POS 要把这道菜的出餐状态退回一格（PRD 08 §10.4）
+        db.OutboxMessages.Add(PosReceipts.ItemUndo(
+            snapshot.Store.StoreId,
+            line.Line,
+            await ResolvePosOrderNoAsync(line.Line.OrderId, cancellationToken).ConfigureAwait(false),
+            (operation.ToStage ?? operation.Stage ?? restoredStage).ToString(),
+            restoredStage.ToString(),
+            qty,
+            request.OperationUid,
+            TruncateToSeconds(request.OccurredAt ?? now),
+            writtenAt));
 
         // 撤销也是一条操作记录（审计完整：谁在什么时候撤了哪一条）
         db.OperationLogs.Add(new OperationLog
@@ -535,6 +601,32 @@ public sealed class LineCommandService(MasterSnapshot snapshot, KdsDbContext db)
     {
         /// <inheritdoc />
         public bool IsServed(Guid stationId, Stage stage) => snapshot.IsServed(stationId, stage);
+    }
+
+    /// <summary>
+    /// 取 POS 订单号（回执 <c>PosOrderNo</c> 是 schema required 字段）。
+    /// </summary>
+    /// <remarks>
+    /// 这是写路径上**唯一**为回执补的一列，按主键取 1 行、与业务写在同一个事务里：
+    /// 不满足「零反查」的是循环里逐行拼展示字段（铁律 7/8），这里是单次主键查找、不进循环。
+    /// 真的查不到（历史脏数据）返回空串，宁可回执缺号也不阻断划单。
+    /// </remarks>
+    private async Task<string> ResolvePosOrderNoAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        var posOrderNo = await db.OrderHeaders
+            .AsNoTracking()
+            .Where(order => order.OrderId == orderId)
+            .Select(order => order.PosOrderNo)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (string.IsNullOrWhiteSpace(posOrderNo))
+        {
+            logger.LogWarning("回执缺 PosOrderNo：orderId={OrderId} 在 OrderHeader 里取不到 POS 订单号", orderId);
+            return string.Empty;
+        }
+
+        return posOrderNo;
     }
 
     /// <summary>阶段完成时补一行 <c>OrderDetailStageLog</c>（(DetailId, Stage) 唯一，重复跳过）。</summary>

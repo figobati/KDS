@@ -139,8 +139,81 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
         return null;
     }
 
+    /// <summary>
+    /// 单行是否落在该屏三维范围内（增量推送 / <c>Poll</c> 判定「这一屏该不该看到这一行」）。
+    /// </summary>
+    /// <remarks>
+    /// 复用组装 pipeline 的**同一条过滤规则**（<c>RowVisibility</c> 三维：工序 × 档口 × 桌台/区域），
+    /// 不另写一份判定——两份判定迟早会分歧，那正是「全量能看见、增量看不见」这类幽灵 bug 的来源。
+    /// </remarks>
+    /// <param name="terminal">屏配置。</param>
+    /// <param name="line">行投影（当前或变更前）。</param>
+    /// <param name="singlePortion">屏端「拆成单份」开关。</param>
+    public bool IsVisibleTo(TerminalState terminal, LineState line, bool singlePortion)
+        => TryAssembleSingle(terminal, line, singlePortion, out _);
+
+    /// <summary>
+    /// 把单行组装成 <see cref="DetailRowDto"/>（不可见则返回 <see langword="false"/>，<paramref name="row"/> 为 <see langword="null"/>）。
+    /// </summary>
+    /// <param name="terminal">屏配置。</param>
+    /// <param name="line">行投影（**当前**状态，增量里不带历史快照）。</param>
+    /// <param name="view">视图（缺省 = 本屏缺省视图）。</param>
+    /// <param name="singlePortion">屏端「拆成单份」开关。</param>
+    /// <param name="now">ServerNow（等待时长基准）。</param>
+    /// <param name="row">组装结果。</param>
+    public bool TryBuildDetailRow(
+        TerminalState terminal,
+        LineState line,
+        DisplayViewMode view,
+        bool singlePortion,
+        DateTimeOffset now,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DetailRowDto? row)
+    {
+        row = null;
+        if (!TryAssembleSingle(terminal, line, singlePortion, out var assembled, view))
+        {
+            return false;
+        }
+
+        row = ToDto(assembled, line, now);
+        return true;
+    }
+
+    private static bool TryAssembleSingle(
+        TerminalState terminal,
+        LineState line,
+        bool singlePortion,
+        out AssembledRow assembled,
+        DisplayViewMode? view = null)
+    {
+        assembled = default;
+        if (!line.TryGetStage(out var stage))
+        {
+            // 终态行（Done / Cancelled / Closed）不作业视图，也不推增量
+            return false;
+        }
+
+        var assembly = DisplayAssembler.Assemble(new DisplayAssemblyRequest(
+            terminal.Screen,
+            view ?? terminal.DefaultView,
+            [line.ToDisplayRow(stage, singlePortion)])
+        {
+            BaseRule = terminal.MergeRule,
+            StageOverrides = terminal.StageOverrides,
+            SinglePortion = singlePortion,
+        });
+
+        if (assembly.Rows.Count == 0)
+        {
+            return false;
+        }
+
+        assembled = assembly.Rows[0];
+        return true;
+    }
+
     /// <summary>解析 <c>?view=</c>。</summary>
-    private static ApiError? ResolveView(string? view, DisplayViewMode fallback, out DisplayViewMode mode)
+    internal static ApiError? ResolveView(string? view, DisplayViewMode fallback, out DisplayViewMode mode)
     {
         mode = fallback;
         if (string.IsNullOrWhiteSpace(view))

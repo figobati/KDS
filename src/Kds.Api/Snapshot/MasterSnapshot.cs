@@ -95,7 +95,8 @@ public sealed class MasterSnapshot : IServedStageProbe
 
     /// <summary>行级变更：替换一行并推进 <see cref="Revision"/>。</summary>
     /// <param name="line">变更后的行投影。</param>
-    public void UpdateLine(LineState line)
+    /// <returns>本次变更后的门店 <c>Revision</c>（增量环缓冲要用同一个号，不能让调用方再读一次猜）。</returns>
+    public long UpdateLine(LineState line)
     {
         ArgumentNullException.ThrowIfNull(line);
 
@@ -104,7 +105,7 @@ public sealed class MasterSnapshot : IServedStageProbe
             var current = Volatile.Read(ref _data);
             var lines = new Dictionary<Guid, LineState>(current.Lines) { [line.DetailId] = line };
             Volatile.Write(ref _data, current with { Lines = lines });
-            Interlocked.Increment(ref _revision);
+            return Interlocked.Increment(ref _revision);
         }
     }
 
