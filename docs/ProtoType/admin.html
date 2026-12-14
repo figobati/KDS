@@ -1635,8 +1635,10 @@ function admMapTerminals(res){
     stations:(t.StationIds||[]).slice(),
     stages:(t.VisibleStages||[]).slice(),
     operate:!!t.EnableOperate,enabled:!!t.IsEnabled,
-    /* 接口未下发：DeviceKey / 屏账号 / PIN / 在线状态 */
-    deviceKey:'',account:'',pin:'',online:null,
+    /* 接口未下发：DeviceKey / 屏账号 / PIN */
+    deviceKey:'',account:'',pin:'',
+    /* 在线状态：只来自服务端 IsOnline（SignalR 连接存在即在线），渲染层照旧吃 t.online === true */
+    online:!!t.IsOnline,
     cfgVer:t.ConfigVersion,
     tableIds:(t.TableIds||[]).slice(),tableAreaIds:(t.TableAreaIds||[]).slice(),
     merge:defaultMerge()

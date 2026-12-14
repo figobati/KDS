@@ -1,15 +1,16 @@
 namespace Kds.Api.Services;
 
 using Kds.Api.Contracts;
+using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 
 /// <summary>
 /// 管理端配置查询（<c>GET /api/Admin/{terminals|stations|tables|dishes}</c>）：一律读内存投影，**0 查库**。
 /// </summary>
-public sealed class AdminQueryService(MasterSnapshot snapshot)
+public sealed class AdminQueryService(MasterSnapshot snapshot, TerminalPresenceService presence)
 {
-    /// <summary>屏配置列表。</summary>
+    /// <summary>屏配置列表（<c>IsOnline</c> 取自在线状态服务，是运行态而非配置）。</summary>
     public AdminListResponse<AdminTerminalDto> GetTerminals()
     {
         var items = new List<AdminTerminalDto>();
@@ -27,7 +28,8 @@ public sealed class AdminQueryService(MasterSnapshot snapshot)
                 terminal.TableAreaIds.OrderBy(area => area, StringComparer.Ordinal).ToArray(),
                 terminal.EnableOperate,
                 terminal.IsEnabled,
-                terminal.ConfigVersion));
+                terminal.ConfigVersion,
+                presence.IsOnline(terminal.Uid)));
         }
 
         return new AdminListResponse<AdminTerminalDto>(ErrorCode.Ok.ToWireName(), items.Count, items);
