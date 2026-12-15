@@ -22,7 +22,7 @@ using Microsoft.Extensions.Logging;
 /// <remarks>
 /// <para>
 /// 承接 <c>Order.Create</c> / <c>Order.Update</c> / <c>Order.Cancel</c> / <c>Item.Remove</c> / <c>Item.Rename</c> /
-/// <c>Order.Remind</c> / <c>Order.Rush</c> / <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c>
+/// <c>Order.Remind</c> / <c>Order.Rush</c> / <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c> / <c>Order.Split</c>
 /// （PRD 08 §10.3），按信封 <c>EventType</c> 分发：一行 = 一个 POS <c>LineNo</c>（D13，不合并同品项多行）；
 /// 新明细初始 <c>WorkflowStage = Prep</c>、<c>RemainingQty = Qty</c>（<c>CompletedQty</c> / <c>CancelledQty</c> 恒从 0 起）。
 /// </para>
@@ -52,6 +52,12 @@ using Microsoft.Extensions.Logging;
 /// 未知序号忽略 + 告警（<c>UNKNOWN_NOTIFY_STATE</c> 记入 <c>EventLog.ErrorCode</c> 与告警日志）而不拒收整单。
 /// </para>
 /// <para>
+/// <c>Order.Split</c>（拆单 / 并台 / 换桌，PRD 08 §10.3）：以 <c>Tables</c> 为全量真值重建源单 <c>OrderTableRel</c>
+/// （集合外旧关联置 <c>Closed</c>、集合内复用/重开 <c>Active</c> 并刷快照、新增的开新关联），明细改挂并刷新
+/// <c>TableNo</c> / <c>TableSortOrder</c>；带 <c>Moves</c>（<c>LineNo → ToTableId</c>）时为拆单：被列出的明细迁到
+/// 派生新单（<c>PosOrderNo = {源单号}-S{n}</c>，新 <c>OrderId</c>），新单桌台关联 = <c>Moves[].ToTableId</c> 去重。
+/// </para>
+/// <para>
 /// 幂等口径：<c>EventLog.EventId</c> 唯一索引 + 处理前查重；重复投递返回首次结果（存于
 /// <c>OperationLog.AfterState</c>，<c>ClientEventId</c> = <c>EventId</c>），不重复创建订单。
 /// </para>
@@ -77,6 +83,7 @@ public sealed class PosEventService(
     private const string ActionOrderHold = "OrderHold";
     private const string ActionOrderRelease = "OrderRelease";
     private const string ActionItemNotify = "ItemNotify";
+    private const string ActionOrderSplit = "OrderSplit";
     private const string ActionLineAdded = "LineCreated";
     private const string ActionLineUpdated = "LineUpdated";
     private const string ActionLineRenamed = "LineRenamed";
@@ -86,6 +93,8 @@ public sealed class PosEventService(
     private const string ActionLineHeld = "LineHeld";
     private const string ActionLineReleased = "LineReleased";
     private const string ActionLineNotified = "LineNotified";
+    private const string ActionLineMoved = "LineMoved";
+    private const string ActionLineSplit = "LineSplit";
     private const string WarningUnknownNotifyState = "UNKNOWN_NOTIFY_STATE";
     private const string ProcessStatusProcessed = "Processed";
     private const string ProcessStatusFailed = "Failed";
@@ -137,6 +146,7 @@ public sealed class PosEventService(
                 InboundSchemaValidator.OrderHold => schemaValidator.ValidateOrderHold(root),
                 InboundSchemaValidator.OrderRelease => schemaValidator.ValidateOrderRelease(root),
                 InboundSchemaValidator.ItemNotify => schemaValidator.ValidateItemNotify(root),
+                InboundSchemaValidator.OrderSplit => schemaValidator.ValidateOrderSplit(root),
                 _ => null,
             };
 
@@ -163,6 +173,7 @@ public sealed class PosEventService(
                 InboundSchemaValidator.OrderHold => await ProcessHoldAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.OrderRelease => await ProcessReleaseAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.ItemNotify => await ProcessItemNotifyAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.OrderSplit => await ProcessSplitAsync(root, now, cancellationToken).ConfigureAwait(false),
                 _ => await ProcessCreateAsync(root, now, cancellationToken).ConfigureAwait(false),
             };
         }
@@ -2346,6 +2357,466 @@ public sealed class PosEventService(
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
 
+    /// <summary><c>Order.Split</c>：拆单 / 并台 / 换桌（桌台归属变更，PRD 08 §10.3）。</summary>
+    /// <remarks>
+    /// 无 <c>Moves</c> = 换桌 / 并台 / 拆台：以 <c>Tables</c> 为全量真值重建源单桌台关联并改挂明细；
+    /// 有 <c>Moves</c> = 拆单：<c>Moves</c> 列出的明细迁到派生新单（<c>PosOrderNo = {源单号}-S{n}</c>），其余明细留在源单。
+    /// </remarks>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessSplitAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        // 幂等：同 EventId 重复投递返回首次结果（与 Order.Create 同模式）。
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionOrderSplit, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var tables = ParseTables(payload.GetProperty("Tables"));
+        var moves = payload.TryGetProperty("Moves", out var movesElement) && movesElement.ValueKind == JsonValueKind.Array
+            ? ParseMoves(movesElement)
+            : [];
+
+        var header = await FindActiveOrderAsync(posOrderNo, cancellationToken).ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        // ---- Tables：去重 + 快照补齐（payload 优先，缺省回落内存桌台投影）----
+        var resolvedTables = new List<ResolvedTable>(tables.Count);
+        var tableById = new Dictionary<Guid, ResolvedTable>(tables.Count);
+        foreach (var table in tables)
+        {
+            if (tableById.ContainsKey(table.TableId))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "DuplicateTableId:" + table.TableId.ToString("D")));
+            }
+
+            var tableState = table.TableId != Guid.Empty && snapshot.TryGetTable(table.TableId, out var foundTable)
+                ? foundTable
+                : null;
+            var resolved = new ResolvedTable(
+                table.TableId,
+                table.TableCode,
+                table.SortOrder ?? tableState?.SortOrder,
+                table.AreaName ?? tableState?.AreaName);
+            resolvedTables.Add(resolved);
+            tableById[table.TableId] = resolved;
+        }
+
+        // ---- 订单明细 + 全部桌台关联一次取全量（铁律 7：循环体内不发 SQL）----
+        var details = await db.OrderDetails
+            .Where(detail => detail.OrderId == header.OrderId && !detail.IsDeleted)
+            .OrderBy(detail => detail.LineNo)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var detailByLineNo = new Dictionary<int, OrderDetail>(details.Count);
+        foreach (var detail in details)
+        {
+            detailByLineNo[detail.LineNo] = detail;
+        }
+
+        // 关联行含历史 Closed / 软删行一并载入：UX_OrderTableRel_Order_Table 覆盖全部行，只能复用不能重插。
+        var allRelations = await db.OrderTableRels
+            .Where(relation => relation.OrderId == header.OrderId)
+            .OrderBy(relation => relation.Uid)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var relationByTableId = new Dictionary<Guid, OrderTableRel>(allRelations.Count);
+        foreach (var relation in allRelations)
+        {
+            relationByTableId[relation.TableId] = relation;
+        }
+
+        // ---- Moves 校验：行必须属于本单、目标桌台必须可解析、不得把全部明细迁走 ----
+        var moveByLineNo = new Dictionary<int, Guid>(moves.Count);
+        var moveTargetIds = new HashSet<Guid>();
+        foreach (var move in moves)
+        {
+            if (!moveByLineNo.TryAdd(move.LineNo, move.ToTableId))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "DuplicateMoveLineNo:" + move.LineNo));
+            }
+
+            if (!detailByLineNo.ContainsKey(move.LineNo))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, $"UnknownMoveLineNo:{move.LineNo}"));
+            }
+
+            moveTargetIds.Add(move.ToTableId);
+        }
+
+        if (moveByLineNo.Count > 0 && moveByLineNo.Count >= details.Count)
+        {
+            // 拆单是「部分明细」迁移：整单迁出留给 POS 改单号 / Order.Create，避免留下空壳源单。
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.ValidationFailed, "MovesCoversAllLines"));
+        }
+
+        if (moveTargetIds.Contains(Guid.Empty) && !tableById.ContainsKey(Guid.Empty))
+        {
+            tableById[Guid.Empty] = new ResolvedTable(Guid.Empty, string.Empty, null, null);
+        }
+
+        var unresolved = moveTargetIds.Where(id => id != Guid.Empty && !tableById.ContainsKey(id)).ToList();
+        if (unresolved.Count > 0)
+        {
+            foreach (var tableId in unresolved)
+            {
+                if (snapshot.TryGetTable(tableId, out var tableState))
+                {
+                    tableById[tableId] = new ResolvedTable(tableId, tableState.TableCode, tableState.SortOrder, tableState.AreaName);
+                }
+            }
+
+            var stillMissing = unresolved.Where(id => !tableById.ContainsKey(id)).ToList();
+            if (stillMissing.Count > 0)
+            {
+                var foundTables = await db.DiningTables
+                    .AsNoTracking()
+                    .Where(table => stillMissing.Contains(table.Uid) && !table.IsDeleted)
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                foreach (var table in foundTables)
+                {
+                    tableById[table.Uid] = new ResolvedTable(table.Uid, table.TableCode, table.SortOrder, table.AreaName);
+                }
+            }
+        }
+
+        foreach (var move in moves)
+        {
+            if (!tableById.ContainsKey(move.ToTableId))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, $"UnknownMoveTable:LineNo:{move.LineNo}"));
+            }
+        }
+
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Order.Split";
+        var businessDate = header.BusinessDate;
+        var orderCreateTime = header.OrderCreateTime;
+
+        // ---- 拆单：派生新单 + 新单桌台关联（Tables 为源单变更后的桌台集合，新单桌台取 Moves[].ToTableId 去重）----
+        var isSplit = moveByLineNo.Count > 0;
+        OrderHeader? splitHeader = null;
+        var splitOrderId = Guid.Empty;
+        var splitRelationByTableId = new Dictionary<Guid, OrderTableRel>(moveTargetIds.Count);
+        if (isSplit)
+        {
+            var derivedPosOrderNo = await NextSplitPosOrderNoAsync(header.StoreId, posOrderNo, cancellationToken).ConfigureAwait(false);
+            splitOrderId = Guid.NewGuid();
+            var splitRealTableIds = moveTargetIds.Where(id => id != Guid.Empty).Select(id => id.ToString("D")).ToList();
+            splitHeader = new OrderHeader
+            {
+                OrderId = splitOrderId,
+                StoreId = header.StoreId,
+                PosOrderNo = derivedPosOrderNo,
+                OrderType = header.OrderType,
+                GuestCount = null,
+                TableUids = splitRealTableIds.Count == 0 ? null : string.Join(',', splitRealTableIds),
+                PosSource = posSource,
+                IsSharedTable = header.IsSharedTable,
+                IsHeld = false,
+                OrderCreateTime = orderCreateTime,
+                ReceivedAt = writtenAt,
+                CompletedAt = null,
+                BusinessDate = businessDate,
+                MealPeriod = header.MealPeriod,
+                Remark = header.Remark,
+                OrderStatus = OrderStatus.Normal,
+                Version = 1,
+                CreatedAt = writtenAt,
+                CreatedBy = updatedBy,
+                UpdatedAt = writtenAt,
+                UpdatedBy = updatedBy,
+                IsDeleted = false,
+            };
+            foreach (var tableId in moveTargetIds)
+            {
+                var target = tableById[tableId];
+                splitRelationByTableId[tableId] = new OrderTableRel
+                {
+                    Uid = Guid.NewGuid(),
+                    OrderId = splitOrderId,
+                    TableId = tableId,
+                    TableCodeSnapshot = target.TableCode.Length == 0 ? null : target.TableCode,
+                    SortOrderSnapshot = target.SortOrder,
+                    AreaNameSnapshot = target.AreaName,
+                    Status = "Active",
+                    OpenedAt = writtenAt,
+                    CreatedAt = writtenAt,
+                    CreatedBy = updatedBy,
+                    UpdatedAt = writtenAt,
+                    UpdatedBy = updatedBy,
+                    IsDeleted = false,
+                };
+            }
+        }
+
+        // ---- 源单桌台关联重建：集合外旧关联关（Closed），集合内复用 / 重开（Active）刷快照，新增的开新关联 ----
+        foreach (var relation in allRelations)
+        {
+            if (relation.IsDeleted
+                || tableById.ContainsKey(relation.TableId)
+                || string.Equals(relation.Status, "Closed", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            relation.Status = "Closed";
+            relation.UpdatedAt = writtenAt;
+            relation.UpdatedBy = updatedBy;
+        }
+
+        foreach (var table in resolvedTables)
+        {
+            if (relationByTableId.TryGetValue(table.TableId, out var relation))
+            {
+                if (!string.Equals(relation.Status, "Active", StringComparison.Ordinal) || relation.IsDeleted)
+                {
+                    relation.OpenedAt = writtenAt;
+                }
+
+                relation.Status = "Active";
+                relation.IsDeleted = false;
+                relation.TableCodeSnapshot = table.TableCode.Length == 0 ? null : table.TableCode;
+                relation.SortOrderSnapshot = table.SortOrder;
+                relation.AreaNameSnapshot = table.AreaName;
+                relation.OpenedAt ??= writtenAt;
+                relation.UpdatedAt = writtenAt;
+                relation.UpdatedBy = updatedBy;
+                continue;
+            }
+
+            relation = new OrderTableRel
+            {
+                Uid = Guid.NewGuid(),
+                OrderId = header.OrderId,
+                TableId = table.TableId,
+                TableCodeSnapshot = table.TableCode.Length == 0 ? null : table.TableCode,
+                SortOrderSnapshot = table.SortOrder,
+                AreaNameSnapshot = table.AreaName,
+                Status = "Active",
+                OpenedAt = writtenAt,
+                CreatedAt = writtenAt,
+                CreatedBy = updatedBy,
+                UpdatedAt = writtenAt,
+                UpdatedBy = updatedBy,
+                IsDeleted = false,
+            };
+            relationByTableId[table.TableId] = relation;
+            db.OrderTableRels.Add(relation);
+        }
+
+        var sourceTableIds = resolvedTables.Where(table => table.TableId != Guid.Empty).Select(table => table.TableId.ToString("D")).ToList();
+        header.TableUids = sourceTableIds.Count == 0 ? null : string.Join(',', sourceTableIds);
+        header.Version += 1;
+        header.UpdatedAt = writtenAt;
+        header.UpdatedBy = updatedBy;
+
+        // 品项字典一次取全量（投影站口匹配用；缺品项照常投影）。
+        var dishIds = details.Where(detail => detail.DishItemId is not null).Select(detail => detail.DishItemId!.Value).Distinct().ToList();
+        var dishItems = dishIds.Count == 0
+            ? []
+            : await db.DishItems.AsNoTracking().Where(item => dishIds.Contains(item.Uid)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var dishById = new Dictionary<Guid, DishItem>(dishItems.Count);
+        foreach (var dishItem in dishItems)
+        {
+            dishById[dishItem.Uid] = dishItem;
+        }
+
+        // ---- 明细改挂：Moves 行迁到新单 + ToTableId；其余行跟随源单新桌台集合 ----
+        var pendingChanges = new List<PendingLineChange>(details.Count);
+        var affectedDetailIds = new List<Guid>(details.Count);
+        foreach (var detail in details)
+        {
+            LineState? beforeLine = snapshot.TryGetLine(detail.DetailId, out var currentLine) ? currentLine : null;
+            DishItem? dish = detail.DishItemId is { } dishId && dishById.TryGetValue(dishId, out var foundDish) ? foundDish : null;
+
+            if (moveByLineNo.TryGetValue(detail.LineNo, out var toTableId))
+            {
+                var target = tableById[toTableId];
+                detail.OrderId = splitOrderId;
+                detail.TableId = toTableId;
+                detail.TableNo = target.TableCode.Length == 0 ? null : target.TableCode;
+                detail.TableSortOrder = target.SortOrder;
+                detail.Version += 1;
+                detail.UpdatedAt = writtenAt;
+                detail.UpdatedBy = updatedBy;
+                splitRelationByTableId.TryGetValue(toTableId, out var splitRelation);
+                pendingChanges.Add(new PendingLineChange(detail, dish, splitRelation, beforeLine, IsNew: false));
+                affectedDetailIds.Add(detail.DetailId);
+                continue;
+            }
+
+            var keptTable = tableById.TryGetValue(detail.TableId, out var resolvedKept) ? resolvedKept : resolvedTables[0];
+            var targetCode = keptTable.TableCode.Length == 0 ? null : keptTable.TableCode;
+            var tableChanged = detail.TableId != keptTable.TableId
+                || detail.TableSortOrder != keptTable.SortOrder
+                || (targetCode is not null && !string.Equals(detail.TableNo, targetCode, StringComparison.Ordinal));
+            if (!tableChanged)
+            {
+                continue;
+            }
+
+            detail.TableId = keptTable.TableId;
+            detail.TableNo = targetCode;
+            detail.TableSortOrder = keptTable.SortOrder;
+            detail.Version += 1;
+            detail.UpdatedAt = writtenAt;
+            detail.UpdatedBy = updatedBy;
+            relationByTableId.TryGetValue(detail.TableId, out var relation);
+            pendingChanges.Add(new PendingLineChange(detail, dish, relation, beforeLine, IsNew: false));
+            affectedDetailIds.Add(detail.DetailId);
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            affectedDetailIds,
+            affectedDetailIds.Count,
+            writtenAt);
+
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionOrderSplit,
+            OrderId = header.OrderId,
+            DetailId = null,
+            Qty = affectedDetailIds.Count,
+            VersionAt = header.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = businessDate,
+            OccurredAt = TruncateToSeconds(sourceTimestamp),
+            CreatedAt = writtenAt,
+        };
+
+        if (splitHeader is not null)
+        {
+            db.OrderHeaders.Add(splitHeader);
+            db.OrderTableRels.AddRange(splitRelationByTableId.Values);
+        }
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                ActionOrderSplit,
+                "Order.Split",
+                posOrderNo,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        // 提交后进内存投影：改挂明细按新 OrderId / TableId / 关联快照重算行投影 → ActiveItems 与 Poll 增量可见（红线 1）。
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        var storeState = snapshot.Store;
+        foreach (var pending in pendingChanges)
+        {
+            var movedToSplitOrder = splitHeader is not null && pending.Detail.OrderId == splitOrderId;
+            if (pending.Before is null && !WorkflowStageRules.TryGetStage(pending.Detail.WorkflowStage, out _))
+            {
+                continue;
+            }
+
+            var lineState = BuildLineState(
+                pending.Detail,
+                pending.Dish,
+                pending.Relation,
+                header.OrderType,
+                orderCreateTime,
+                storeState,
+                stationRules,
+                now);
+            var action = movedToSplitOrder ? ActionLineSplit : ActionLineMoved;
+            journal.Record(pending.Before, lineState, action, writtenAt, snapshot.UpdateLine);
+        }
+
+        logger.LogInformation(
+            "Order.Split 已受理：eventId={EventId} posOrderNo={PosOrderNo} orderId={OrderId} tables={Tables} moves={Moves} affected={Affected}",
+            eventId,
+            posOrderNo,
+            header.OrderId,
+            resolvedTables.Count,
+            moveByLineNo.Count,
+            affectedDetailIds.Count);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary>派生拆单新单号：<c>{源 PosOrderNo}-S{n}</c>（n 从 1 起取同店已存在最大序号 + 1，含归档/软删行避开唯一索引）。</summary>
+    private async Task<string> NextSplitPosOrderNoAsync(Guid storeId, string posOrderNo, CancellationToken cancellationToken)
+    {
+        const int maxPosOrderNoLength = 64;
+        const string suffix = "-S";
+        var baseNo = posOrderNo.Length > maxPosOrderNoLength - suffix.Length - 4
+            ? posOrderNo[..(maxPosOrderNoLength - suffix.Length - 4)]
+            : posOrderNo;
+        var prefix = baseNo + suffix;
+
+        var candidates = await db.OrderHeaders
+            .AsNoTracking()
+            .Where(order => order.StoreId == storeId && order.PosOrderNo.StartsWith(prefix))
+            .Select(order => order.PosOrderNo)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var maxSeq = 0;
+        foreach (var candidate in candidates)
+        {
+            if (candidate.Length > prefix.Length
+                && candidate.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(candidate.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var seq)
+                && seq > maxSeq)
+            {
+                maxSeq = seq;
+            }
+        }
+
+        return prefix + (maxSeq + 1).ToString(CultureInfo.InvariantCulture);
+    }
+
     /// <summary>按单号一次取全量明细 + 桌台关联 + 品项字典（铁律 7：循环体内不发 SQL）。</summary>
     private async Task<(List<OrderDetail> Details, Dictionary<Guid, OrderTableRel> Relations, Dictionary<Guid, DishItem> Dishes)>
         LoadOrderDetailsAsync(OrderHeader header, CancellationToken cancellationToken)
@@ -2839,6 +3310,19 @@ public sealed class PosEventService(
         return tables;
     }
 
+    private static List<PosMove> ParseMoves(JsonElement movesElement)
+    {
+        var moves = new List<PosMove>(movesElement.GetArrayLength());
+        foreach (var item in movesElement.EnumerateArray())
+        {
+            moves.Add(new PosMove(
+                item.GetProperty("LineNo").GetInt32(),
+                item.GetProperty("ToTableId").GetGuid()));
+        }
+
+        return moves;
+    }
+
     private static List<PosLine> ParseLines(JsonElement linesElement)
     {
         var lines = new List<PosLine>(linesElement.GetArrayLength());
@@ -2934,6 +3418,8 @@ public sealed class PosEventService(
     }
 
     private sealed record PosTable(Guid TableId, string TableCode, int? SortOrder, string? AreaName);
+
+    private sealed record PosMove(int LineNo, Guid ToTableId);
 
     private sealed record PosLine(
         int LineNo,
