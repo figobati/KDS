@@ -364,11 +364,12 @@ public sealed class LineCommandService(
         }
 
         // POS 回执与业务写同事务落 Outbox（PRD 08 §10.4 ①：先落库再发送，保证不丢）
+        var posOrderNo = await ResolvePosOrderNoAsync(line.Line.OrderId, cancellationToken).ConfigureAwait(false);
         db.OutboxMessages.Add(PosReceipts.ItemComplete(
             snapshot.Store.StoreId,
             terminalId,
             line.Line,
-            await ResolvePosOrderNoAsync(line.Line.OrderId, cancellationToken).ConfigureAwait(false),
+            posOrderNo,
             fromStage.ToString(),
             plan.Qty,
             plan.RemainingQtyAfter,
@@ -379,6 +380,10 @@ public sealed class LineCommandService(
             plan.WritesSkippedStages ? [.. plan.SkippedStages.Select(stage => stage.ToString())] : [],
             operationUid,
             writtenAt));
+
+        // 整单完成回执（Order.Done）：本行落到终态且是该订单最后一条非终态明细时同事务入队
+        await EnqueueOrderDoneAsync(line, plan, posOrderNo, occurredAt, writtenAt, cancellationToken)
+            .ConfigureAwait(false);
 
         db.OperationLogs.Add(new OperationLog
         {
@@ -601,6 +606,73 @@ public sealed class LineCommandService(
     {
         /// <inheritdoc />
         public bool IsServed(Guid stationId, Stage stage) => snapshot.IsServed(stationId, stage);
+    }
+
+    /// <summary>
+    /// 整单完成回执（<c>Order.Done</c>）：**最后一笔非终态明细**落到 <c>Done</c> 时入队（PRD 08 §10.4）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 只在「本行本次划单把整单走完」时判：本行按 <c>plan.SendsOrderDone</c>（Core 口径：三态下最后一次落 Done），
+    /// 同订单其余明细的状态取内存投影（<see cref="MasterSnapshot.QueryLines"/>，热路径不逐行查库），
+    /// 仍有非终态明细就不发（部分完成不发）。
+    /// </para>
+    /// <para>
+    /// 幂等键固定 <c>Order.Done:{OrderId}</c>（<see cref="PosReceipts.OrderDoneIdempotencyKey"/>）：
+    /// 入队前先查同键（撤销后再划完也不重发），表上的 <c>UX_Outbox_IdempotencyKey</c> 唯一索引兜底。
+    /// </para>
+    /// </remarks>
+    private async Task EnqueueOrderDoneAsync(
+        LineState line,
+        LineTransitionPlan plan,
+        string posOrderNo,
+        DateTimeOffset occurredAt,
+        DateTimeOffset writtenAt,
+        CancellationToken cancellationToken)
+    {
+        if (!plan.SendsOrderDone)
+        {
+            return;
+        }
+
+        var orderId = line.Line.OrderId;
+        foreach (var other in snapshot.QueryLines())
+        {
+            if (other.Line.OrderId == orderId
+                && other.DetailId != line.DetailId
+                && !WorkflowStageRules.IsTerminal(other.Line.WorkflowStage))
+            {
+                return;
+            }
+        }
+
+        var idempotencyKey = PosReceipts.OrderDoneIdempotencyKey(orderId);
+        var alreadyQueued = await db.OutboxMessages
+            .AsNoTracking()
+            .AnyAsync(message => message.IdempotencyKey == idempotencyKey, cancellationToken)
+            .ConfigureAwait(false);
+        if (alreadyQueued)
+        {
+            return;
+        }
+
+        var detailCount = await db.OrderDetails
+            .AsNoTracking()
+            .CountAsync(detail => detail.OrderId == orderId && !detail.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        var completedAt = TruncateToSeconds(occurredAt);
+        var totalElapsedSeconds = (int)Math.Max(
+            0,
+            Math.Round((completedAt - line.OrderCreateTime).TotalSeconds, MidpointRounding.AwayFromZero));
+
+        db.OutboxMessages.Add(PosReceipts.OrderDone(
+            snapshot.Store.StoreId,
+            orderId,
+            posOrderNo,
+            completedAt,
+            detailCount,
+            totalElapsedSeconds,
+            writtenAt));
     }
 
     /// <summary>
