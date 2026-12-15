@@ -3,7 +3,7 @@ namespace Kds.Api.Validation;
 using System.Text.Json;
 
 /// <summary>
-/// 入站事件 schema 校验器：按 <c>docs/Prd/schema/inbound.schema.json</c> 的 <c>Order.Create</c> 变体严格校验。
+/// 入站事件 schema 校验器：按 <c>docs/Prd/schema/inbound.schema.json</c> 的 <c>Order.Create</c> / <c>Order.Update</c> 变体严格校验。
 /// </summary>
 /// <remarks>
 /// schema 文件唯一真源在 <c>docs/Prd/schema/</c>：构建时复制到输出 <c>schema/</c> 目录，
@@ -15,15 +15,20 @@ public sealed class InboundSchemaValidator
     /// <summary>本端点当前承接的入站事件类型。</summary>
     public const string OrderCreate = "Order.Create";
 
+    /// <summary>改单事件类型（加菜 / 改数量 / 改备注 / 改规格）。</summary>
+    public const string OrderUpdate = "Order.Update";
+
     private const string InboundDocument = "inbound.schema.json";
 
     private readonly JsonSchemaSet _schemas;
     private readonly JsonElement _orderCreateSchema;
+    private readonly JsonElement _orderUpdateSchema;
 
     private InboundSchemaValidator(JsonSchemaSet schemas)
     {
         _schemas = schemas;
         _orderCreateSchema = schemas.ResolveRef(InboundDocument, "#/$defs/OrderCreate");
+        _orderUpdateSchema = schemas.ResolveRef(InboundDocument, "#/$defs/OrderUpdate");
     }
 
     /// <summary>加载 schema（自动探测 schema 目录）。</summary>
@@ -39,6 +44,12 @@ public sealed class InboundSchemaValidator
     /// <returns>全部违规项（空 = 通过）。</returns>
     public IReadOnlyList<SchemaViolation> ValidateOrderCreate(JsonElement root)
         => _schemas.Validate(root, _orderCreateSchema, InboundDocument);
+
+    /// <summary>按 <c>Order.Update</c> 变体校验整份事件（信封 + const EventType + Payload，严格口径同 Order.Create）。</summary>
+    /// <param name="root">事件根 JSON。</param>
+    /// <returns>全部违规项（空 = 通过）。</returns>
+    public IReadOnlyList<SchemaViolation> ValidateOrderUpdate(JsonElement root)
+        => _schemas.Validate(root, _orderUpdateSchema, InboundDocument);
 
     /// <summary>把违规项压成写给 POS 看的简短原因（首条 + 计数）。</summary>
     /// <param name="violations">违规项。</param>

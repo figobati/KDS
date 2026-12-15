@@ -21,8 +21,15 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 本卡实现 <c>Order.Create</c>（PRD 08 §10.3）：一行 = 一个 POS <c>LineNo</c>（D13，不合并同品项多行）；
-/// 新明细初始 <c>WorkflowStage = Prep</c>、<c>RemainingQty = Qty</c>（<c>CompletedQty</c> / <c>CancelledQty</c> 恒从 0 起）。
+/// 承接 <c>Order.Create</c> 与 <c>Order.Update</c>（PRD 08 §10.3），按信封 <c>EventType</c> 分发：
+/// 一行 = 一个 POS <c>LineNo</c>（D13，不合并同品项多行）；新明细初始 <c>WorkflowStage = Prep</c>、
+/// <c>RemainingQty = Qty</c>（<c>CompletedQty</c> / <c>CancelledQty</c> 恒从 0 起）。
+/// </para>
+/// <para>
+/// <c>Order.Update</c>（改单）：明细按 <c>LineNo</c> 匹配——存在则行全量覆盖（改数量 / 改备注 / 改规格），
+/// 不存在则新增行（加菜，新行 <c>IsAdded = true</c>）；改数量不得低于 <c>CompletedQty + CancelledQty</c>（否则
+/// <c>VALIDATION_FAILED</c>，Reason <c>QtyBelowCompleted</c>）；<c>PosOrderNo</c> 定位不到未归档订单 →
+/// <c>ORDER_NOT_FOUND</c>（404）。
 /// </para>
 /// <para>
 /// 幂等口径：<c>EventLog.EventId</c> 唯一索引 + 处理前查重；重复投递返回首次结果（存于
@@ -41,7 +48,9 @@ public sealed class PosEventService(
     ILogger<PosEventService> logger)
 {
     private const string ActionOrderCreate = "OrderCreate";
+    private const string ActionOrderUpdate = "OrderUpdate";
     private const string ActionLineAdded = "LineCreated";
+    private const string ActionLineUpdated = "LineUpdated";
     private const string ProcessStatusProcessed = "Processed";
     private const string ProcessStatusFailed = "Failed";
     private const string ResultSuccess = "Success";
@@ -74,18 +83,52 @@ public sealed class PosEventService(
 
         using (document)
         {
-            var violations = schemaValidator.ValidateOrderCreate(document.RootElement);
+            var root = document.RootElement;
+            if (!TryReadEventType(root, out var eventType))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.ValidationFailed, "$.EventType: missing"));
+            }
+
+            IReadOnlyList<SchemaViolation>? violations = eventType switch
+            {
+                InboundSchemaValidator.OrderCreate => schemaValidator.ValidateOrderCreate(root),
+                InboundSchemaValidator.OrderUpdate => schemaValidator.ValidateOrderUpdate(root),
+                _ => null,
+            };
+
+            if (violations is null)
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "UnsupportedEventType:" + eventType));
+            }
+
             if (violations.Count > 0)
             {
                 return ApiOutcome<PosEventResponse>.Fail(
                     ApiError.From(ErrorCode.ValidationFailed, InboundSchemaValidator.FormatReason(violations)));
             }
 
-            return await ProcessAsync(document.RootElement, now, cancellationToken).ConfigureAwait(false);
+            return eventType == InboundSchemaValidator.OrderUpdate
+                ? await ProcessUpdateAsync(root, now, cancellationToken).ConfigureAwait(false)
+                : await ProcessCreateAsync(root, now, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private async Task<ApiOutcome<PosEventResponse>> ProcessAsync(
+    private static bool TryReadEventType(JsonElement root, out string eventType)
+    {
+        eventType = string.Empty;
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("EventType", out var element)
+            || element.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        eventType = element.GetString()!;
+        return true;
+    }
+
+    private async Task<ApiOutcome<PosEventResponse>> ProcessCreateAsync(
         JsonElement root,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -107,7 +150,7 @@ public sealed class PosEventService(
         if (existingLog is not null
             && !string.Equals(existingLog.ProcessStatus, ProcessStatusFailed, StringComparison.OrdinalIgnoreCase))
         {
-            var first = await ReadFirstResultAsync(eventId, cancellationToken).ConfigureAwait(false);
+            var first = await ReadFirstResultAsync(eventId, ActionOrderCreate, cancellationToken).ConfigureAwait(false);
             if (first is not null)
             {
                 return ApiOutcome<PosEventResponse>.Ok(first);
@@ -304,104 +347,21 @@ public sealed class PosEventService(
         var builtDetails = new List<BuiltLine>(preparedLines.Count);
         foreach (var prepared in preparedLines)
         {
-            var line = prepared.Line;
-
-            DishItem? dish = null;
-            if (!string.IsNullOrWhiteSpace(line.ItemCode))
-            {
-                dishByCode.TryGetValue(line.ItemCode, out dish);
-            }
-
-            if (dish is null && line.DishItemId is { } dishId)
-            {
-                dishById.TryGetValue(dishId, out dish);
-            }
-
-            var qtyStep = line.QtyStep ?? (dish is { QtyStep: > 0m } ? dish.QtyStep : 1m);
-            var unit = line.Unit ?? (string.IsNullOrWhiteSpace(dish?.Unit) ? DefaultUnit : dish.Unit);
-            DishType? dishType = null;
-            if (dish?.DishTypeId is { } typeId)
-            {
-                typeById.TryGetValue(typeId, out dishType);
-            }
-
-            var stagePath = StagePathParser.Normalize(dishType?.DefaultStagePath ?? DefaultStagePath);
-            var stageStandardSeconds = string.IsNullOrWhiteSpace(dish?.StageStandardSeconds)
-                ? dishType?.DefaultStageStandardSeconds
-                : dish.StageStandardSeconds;
-            var totalTimeoutSeconds = dish?.TotalTimeoutSeconds is > 0
-                ? dish.TotalTimeoutSeconds.Value
-                : defaultTimeoutSeconds;
-            var timeoutSource = dish?.TotalTimeoutSeconds is > 0 ? TimeoutSource.Item : TimeoutSource.Store;
-
-            // 一行 = 一个 POS LineNo（D13）：明细归属桌台取 SourceTableId，缺省回落订单首桌。
-            var lineTableId = line.SourceTableId is { } sourceTable && sourceTable != Guid.Empty
-                ? sourceTable
-                : resolvedTables[0].TableId;
-            var lineTable = resolvedTables.FirstOrDefault(table => table.TableId == lineTableId) ?? resolvedTables[0];
-            relationByTableId.TryGetValue(lineTable.TableId, out var relation);
-
-            var isGift = prepared.GiftQty > 0m;
-            var detail = new OrderDetail
-            {
-                DetailId = Guid.NewGuid(),
-                OrderId = orderId,
-                TableId = lineTableId,
-                LineNo = line.LineNo,
-                DishItemId = dish?.Uid ?? line.DishItemId,
-                DishName = line.DishName,
-                Spec = line.Spec,
-                Taste = line.Taste,
-                Method = line.Method,
-                Qty = line.Qty,
-                CompletedQty = 0m,
-                CancelledQty = 0m,
-                QtyStepSnapshot = qtyStep,
-                Unit = unit,
-                TableNo = lineTable.TableCode,
-                TableSortOrder = lineTable.SortOrder,
-                IsGift = isGift,
-                GiftQty = prepared.GiftQty,
-                IsCancel = false,
-                IsRush = line.IsRush,
-                IsRemind = false,
-                IsAdded = false,
-                IsHold = false,
-                IsFire = false,
-                SpecialFlags = line.SpecialFlags is { Count: > 0 } ? JsonSerializer.Serialize(line.SpecialFlags) : null,
-                IsComboItem = line.IsComboItem,
-                ComboNo = line.ComboNo,
-                ComboName = line.ComboName,
-                ComboSeq = line.ComboSeq,
-                ComboItemTotal = line.ComboItemTotal,
-                WaiterName = line.WaiterName,
-                UnitPrice = line.UnitPrice,
-                Amount = line.Amount,
-                VoidQty = 0m,
-                WorkflowStage = WorkflowStage.Prep,
-                StageStatus = StageStatus.Waiting,
-                StagePathSnapshot = stagePath.ToString(),
-                StageStandardSeconds = stageStandardSeconds,
-                StageBeginTime = orderCreateTime,
-                StageCompleteTime = null,
-                StatusUpdatedAt = writtenAt,
-                NotifyState = (int)NotifyState.Placed,
-                NotifyFlags = 0,
-                FirstFireAt = orderCreateTime,
-                LastFireAt = orderCreateTime,
-                TotalWaitBeginTime = orderCreateTime,
-                TotalTimeoutSeconds = totalTimeoutSeconds,
-                TotalTimeoutSource = timeoutSource,
-                BusinessDate = businessDate,
-                Version = 1,
-                CreatedAt = writtenAt,
-                CreatedBy = createdBy,
-                UpdatedAt = writtenAt,
-                UpdatedBy = createdBy,
-                IsDeleted = false,
-            };
-
-            builtDetails.Add(new BuiltLine(detail, dish, relation));
+            builtDetails.Add(BuildNewDetail(
+                prepared.Line,
+                prepared.GiftQty,
+                orderId,
+                fireAt: orderCreateTime,
+                writtenAt,
+                businessDate,
+                isAdded: false,
+                createdBy,
+                resolvedTables,
+                relationByTableId,
+                dishByCode,
+                dishById,
+                typeById,
+                defaultTimeoutSeconds));
         }
 
         var detailIds = builtDetails.Select(built => built.Detail.DetailId).ToList();
@@ -483,7 +443,7 @@ public sealed class PosEventService(
             if (winner is not null
                 && !string.Equals(winner.ProcessStatus, ProcessStatusFailed, StringComparison.OrdinalIgnoreCase))
             {
-                var first = await ReadFirstResultAsync(eventId, cancellationToken).ConfigureAwait(false);
+                var first = await ReadFirstResultAsync(eventId, ActionOrderCreate, cancellationToken).ConfigureAwait(false);
                 if (first is not null)
                 {
                     return ApiOutcome<PosEventResponse>.Ok(first);
@@ -517,12 +477,521 @@ public sealed class PosEventService(
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
 
-    private async Task<PosEventResponse?> ReadFirstResultAsync(Guid eventId, CancellationToken cancellationToken)
+    private async Task<ApiOutcome<PosEventResponse>> ProcessUpdateAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        // 幂等：同 EventId 重复投递返回首次结果（与 Order.Create 同模式）。
+        var existingLog = await db.EventLogs
+            .FirstOrDefaultAsync(log => log.EventId == eventId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (existingLog is not null
+            && !string.Equals(existingLog.ProcessStatus, ProcessStatusFailed, StringComparison.OrdinalIgnoreCase))
+        {
+            var first = await ReadFirstResultAsync(eventId, ActionOrderUpdate, cancellationToken).ConfigureAwait(false);
+            if (first is not null)
+            {
+                return ApiOutcome<PosEventResponse>.Ok(first);
+            }
+
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.DuplicateEvent, "FirstResultMissing"));
+        }
+
+        var storeConfig = await db.StoreConfigs
+            .AsNoTracking()
+            .OrderBy(config => config.Uid)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var mainLang = string.IsNullOrWhiteSpace(storeConfig?.MainLang) ? "zh-CN" : storeConfig.MainLang;
+        var defaultTimeoutSeconds = storeConfig?.DefaultTotalTimeoutSeconds ?? 0;
+
+        // ---- Payload 解析（Order.Update 变体已严格校验）----
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var hasGuestCount = payload.TryGetProperty("GuestCount", out var guestElement);
+        var guestCount = hasGuestCount ? guestElement.GetInt32() : (int?)null;
+        var hasRemark = payload.TryGetProperty("Remark", out var remarkElement);
+        var remark = hasRemark ? ResolveLocalized(remarkElement, mainLang) : null;
+        var lines = ParseLines(payload.GetProperty("Lines"));
+
+        // 改单对象：同 PosOrderNo 且未归档；找不到 → ORDER_NOT_FOUND（404）。
+        // 注意：SQLite provider 不支持 DateTimeOffset 的 ORDER BY（见 journal 坑），排序键只用 Guid / int。
+        var header = await db.OrderHeaders
+            .Where(order => !order.IsDeleted
+                && order.PosOrderNo == posOrderNo
+                && order.OrderStatus != OrderStatus.Archived)
+            .OrderBy(order => order.OrderId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(
+                ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        var details = await db.OrderDetails
+            .Where(detail => detail.OrderId == header.OrderId && !detail.IsDeleted)
+            .OrderBy(detail => detail.LineNo)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var detailByLineNo = new Dictionary<int, OrderDetail>(details.Count);
+        foreach (var detail in details)
+        {
+            detailByLineNo[detail.LineNo] = detail;
+        }
+
+        var relations = await db.OrderTableRels
+            .AsNoTracking()
+            .Where(relation => relation.OrderId == header.OrderId && !relation.IsDeleted)
+            .OrderBy(relation => relation.Uid)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var relationByTableId = new Dictionary<Guid, OrderTableRel>(relations.Count);
+        var resolvedTables = new List<ResolvedTable>(relations.Count);
+        foreach (var relation in relations)
+        {
+            relationByTableId[relation.TableId] = relation;
+            resolvedTables.Add(new ResolvedTable(
+                relation.TableId,
+                relation.TableCodeSnapshot ?? string.Empty,
+                relation.SortOrderSnapshot,
+                relation.AreaNameSnapshot));
+        }
+
+        if (resolvedTables.Count == 0)
+        {
+            // Order.Create 至少写一条关联；理论上不会走到这里，兜底成无桌台。
+            resolvedTables.Add(new ResolvedTable(Guid.Empty, string.Empty, null, null));
+        }
+
+        // 参考数据：循环前一次取全量 → 内存字典（铁律 7：循环体内不发 SQL）。
+        var dishItems = await db.DishItems
+            .AsNoTracking()
+            .Where(item => !item.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var dishTypes = await db.DishTypes
+            .AsNoTracking()
+            .Where(type => !type.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var dishByCode = new Dictionary<string, DishItem>(StringComparer.OrdinalIgnoreCase);
+        var dishById = new Dictionary<Guid, DishItem>();
+        foreach (var dishItem in dishItems)
+        {
+            dishById[dishItem.Uid] = dishItem;
+            if (!string.IsNullOrWhiteSpace(dishItem.ItemCode))
+            {
+                dishByCode.TryAdd(dishItem.ItemCode, dishItem);
+            }
+        }
+
+        var typeById = new Dictionary<Guid, DishType>(dishTypes.Count);
+        foreach (var dishType in dishTypes)
+        {
+            typeById[dishType.Uid] = dishType;
+        }
+
+        // ---- 逐行匹配：LineNo 存在 → 行全量覆盖；不存在 → 新增（加菜）----
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Order.Update";
+        var businessDate = header.BusinessDate;
+        var orderCreateTime = header.OrderCreateTime;
+
+        var pendingChanges = new List<PendingLineChange>(lines.Count);
+        var affectedDetailIds = new List<Guid>(lines.Count);
+        var seenLineNos = new HashSet<int>();
+
+        foreach (var line in lines)
+        {
+            if (!seenLineNos.Add(line.LineNo))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "DuplicateLineNo:" + line.LineNo));
+            }
+
+            // 赠菜口径同 Order.Create：GiftQty 缺省时 IsGift=true → GiftQty=Qty，否则 0；IsGift 为派生位。
+            var giftQty = line.GiftQty ?? (line.IsGift ? line.Qty : 0m);
+            if (giftQty > line.Qty)
+            {
+                return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.GiftQtyExceedsQty, "LineNo:" + line.LineNo));
+            }
+
+            if (detailByLineNo.TryGetValue(line.LineNo, out var existingDetail))
+            {
+                var floorQty = existingDetail.CompletedQty + existingDetail.CancelledQty;
+                if (line.Qty < floorQty)
+                {
+                    // 改数量不得低于已完成 + 已取消：明确 4xx 拒收，不改库、不记 EventLog。
+                    return ApiOutcome<PosEventResponse>.Fail(ApiError.From(
+                        ErrorCode.ValidationFailed,
+                        $"QtyBelowCompleted:LineNo:{line.LineNo}:Qty={line.Qty}:Completed={existingDetail.CompletedQty}:Cancelled={existingDetail.CancelledQty}"));
+                }
+
+                LineState? beforeLine = snapshot.TryGetLine(existingDetail.DetailId, out var currentLine)
+                    ? currentLine
+                    : null;
+
+                var dish = ResolveDish(line, dishByCode, dishById);
+                if (dish is null
+                    && existingDetail.DishItemId is { } existingDishId
+                    && dishById.TryGetValue(existingDishId, out var existingDish))
+                {
+                    // POS 改单省略品项标识时保留原品项关联（否则投影站口匹配会丢，行从作业屏消失）。
+                    dish = existingDish;
+                }
+
+                ApplyLineToExisting(existingDetail, line, giftQty, dish, writtenAt, updatedBy);
+                relationByTableId.TryGetValue(existingDetail.TableId, out var relation);
+                pendingChanges.Add(new PendingLineChange(existingDetail, dish, relation, beforeLine, IsNew: false));
+                affectedDetailIds.Add(existingDetail.DetailId);
+            }
+            else
+            {
+                if (line.SourceTableId is { } sourceTableId
+                    && sourceTableId != Guid.Empty
+                    && !relationByTableId.ContainsKey(sourceTableId))
+                {
+                    return ApiOutcome<PosEventResponse>.Fail(
+                        ApiError.From(ErrorCode.ValidationFailed, $"UnknownSourceTable:LineNo:{line.LineNo}"));
+                }
+
+                var built = BuildNewDetail(
+                    line,
+                    giftQty,
+                    header.OrderId,
+                    fireAt: writtenAt,
+                    writtenAt,
+                    businessDate,
+                    isAdded: true,
+                    updatedBy,
+                    resolvedTables,
+                    relationByTableId,
+                    dishByCode,
+                    dishById,
+                    typeById,
+                    defaultTimeoutSeconds);
+                pendingChanges.Add(new PendingLineChange(built.Detail, built.Dish, built.Relation, Before: null, IsNew: true));
+                affectedDetailIds.Add(built.Detail.DetailId);
+            }
+        }
+
+        // ---- 订单头：GuestCount / Remark 仅当报文携带时覆盖 ----
+        if (hasGuestCount)
+        {
+            header.GuestCount = guestCount;
+        }
+
+        if (hasRemark)
+        {
+            header.Remark = remark;
+        }
+
+        header.Version += 1;
+        header.UpdatedAt = writtenAt;
+        header.UpdatedBy = updatedBy;
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            affectedDetailIds,
+            affectedDetailIds.Count,
+            writtenAt);
+
+        var eventLog = existingLog ?? new EventLog
+        {
+            Uid = Guid.NewGuid(),
+            EventId = eventId,
+            CreatedAt = writtenAt,
+        };
+        eventLog.StoreId = storeId;
+        eventLog.EventType = eventType;
+        eventLog.PosSource = posSource;
+        eventLog.Payload = payloadRaw;
+        eventLog.ProtocolVersion = protocolVersion;
+        eventLog.SourceTimestamp = sourceTimestamp;
+        eventLog.ProcessStatus = ProcessStatusProcessed;
+        eventLog.ErrorCode = null;
+        eventLog.ErrorMessage = null;
+        eventLog.ReceivedAt = writtenAt;
+        eventLog.ProcessedAt = writtenAt;
+
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionOrderUpdate,
+            OrderId = header.OrderId,
+            DetailId = null,
+            Qty = affectedDetailIds.Count,
+            VersionAt = header.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = businessDate,
+            OccurredAt = TruncateToSeconds(sourceTimestamp),
+            CreatedAt = writtenAt,
+        };
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (existingLog is null)
+            {
+                db.EventLogs.Add(eventLog);
+            }
+
+            foreach (var pending in pendingChanges)
+            {
+                if (pending.IsNew)
+                {
+                    db.OrderDetails.Add(pending.Detail);
+                }
+            }
+
+            db.OperationLogs.Add(operationLog);
+
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException exception)
+        {
+            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
+
+            // 并发重复投递：唯一索引兜底，后到者改走幂等返回首次结果。
+            var winner = await db.EventLogs
+                .AsNoTracking()
+                .FirstOrDefaultAsync(log => log.EventId == eventId, cancellationToken)
+                .ConfigureAwait(false);
+            if (winner is not null
+                && !string.Equals(winner.ProcessStatus, ProcessStatusFailed, StringComparison.OrdinalIgnoreCase))
+            {
+                var first = await ReadFirstResultAsync(eventId, ActionOrderUpdate, cancellationToken).ConfigureAwait(false);
+                if (first is not null)
+                {
+                    return ApiOutcome<PosEventResponse>.Ok(first);
+                }
+            }
+
+            logger.LogError(
+                exception,
+                "Order.Update 落库失败：eventId={EventId} posOrderNo={PosOrderNo}",
+                eventId,
+                posOrderNo);
+            throw;
+        }
+
+        // 提交后进内存投影：新增 / 变更行对 ActiveItems 与 Poll 增量立即可见（红线 1：屏端 0 查库）。
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        var storeState = snapshot.Store;
+        foreach (var pending in pendingChanges)
+        {
+            var lineState = BuildLineState(
+                new BuiltLine(pending.Detail, pending.Dish, pending.Relation),
+                header.OrderType,
+                orderCreateTime,
+                storeState,
+                stationRules,
+                now);
+            var action = pending.IsNew ? ActionLineAdded : ActionLineUpdated;
+            journal.Record(pending.Before, lineState, action, writtenAt, snapshot.UpdateLine);
+        }
+
+        logger.LogInformation(
+            "Order.Update 已受理：eventId={EventId} posOrderNo={PosOrderNo} orderId={OrderId} lines={Lines}",
+            eventId,
+            posOrderNo,
+            header.OrderId,
+            affectedDetailIds.Count);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    private static DishItem? ResolveDish(
+        PosLine line,
+        IReadOnlyDictionary<string, DishItem> dishByCode,
+        IReadOnlyDictionary<Guid, DishItem> dishById)
+    {
+        DishItem? dish = null;
+        if (!string.IsNullOrWhiteSpace(line.ItemCode))
+        {
+            dishByCode.TryGetValue(line.ItemCode, out dish);
+        }
+
+        if (dish is null && line.DishItemId is { } dishId)
+        {
+            dishById.TryGetValue(dishId, out dish);
+        }
+
+        return dish;
+    }
+
+    private static void ApplyLineToExisting(
+        OrderDetail detail,
+        PosLine line,
+        decimal giftQty,
+        DishItem? dish,
+        DateTimeOffset writtenAt,
+        string updatedBy)
+    {
+        detail.DishItemId = dish?.Uid ?? line.DishItemId ?? detail.DishItemId;
+        detail.DishName = line.DishName;
+        detail.Spec = line.Spec;
+        detail.Taste = line.Taste;
+        detail.Method = line.Method;
+        detail.Qty = line.Qty;
+        detail.Unit = line.Unit ?? (string.IsNullOrWhiteSpace(dish?.Unit) ? DefaultUnit : dish.Unit);
+        detail.QtyStepSnapshot = line.QtyStep
+            ?? (dish is { QtyStep: > 0m } ? dish.QtyStep : detail.QtyStepSnapshot);
+        detail.IsGift = giftQty > 0m;
+        detail.GiftQty = giftQty;
+        detail.IsRush = line.IsRush;
+        detail.SpecialFlags = line.SpecialFlags is { Count: > 0 } ? JsonSerializer.Serialize(line.SpecialFlags) : null;
+        detail.IsComboItem = line.IsComboItem;
+        detail.ComboNo = line.ComboNo;
+        detail.ComboName = line.ComboName;
+        detail.ComboSeq = line.ComboSeq;
+        detail.ComboItemTotal = line.ComboItemTotal;
+        detail.WaiterName = line.WaiterName;
+        detail.UnitPrice = line.UnitPrice;
+        detail.Amount = line.Amount;
+        detail.Version += 1;
+        detail.UpdatedAt = writtenAt;
+        detail.UpdatedBy = updatedBy;
+    }
+
+    private static BuiltLine BuildNewDetail(
+        PosLine line,
+        decimal giftQty,
+        Guid orderId,
+        DateTimeOffset fireAt,
+        DateTimeOffset writtenAt,
+        DateOnly businessDate,
+        bool isAdded,
+        string createdBy,
+        IReadOnlyList<ResolvedTable> resolvedTables,
+        IReadOnlyDictionary<Guid, OrderTableRel> relationByTableId,
+        IReadOnlyDictionary<string, DishItem> dishByCode,
+        IReadOnlyDictionary<Guid, DishItem> dishById,
+        IReadOnlyDictionary<Guid, DishType> typeById,
+        int defaultTimeoutSeconds)
+    {
+        var dish = ResolveDish(line, dishByCode, dishById);
+        var qtyStep = line.QtyStep ?? (dish is { QtyStep: > 0m } ? dish.QtyStep : 1m);
+        var unit = line.Unit ?? (string.IsNullOrWhiteSpace(dish?.Unit) ? DefaultUnit : dish.Unit);
+        DishType? dishType = null;
+        if (dish?.DishTypeId is { } typeId)
+        {
+            typeById.TryGetValue(typeId, out dishType);
+        }
+
+        var stagePath = StagePathParser.Normalize(dishType?.DefaultStagePath ?? DefaultStagePath);
+        var stageStandardSeconds = string.IsNullOrWhiteSpace(dish?.StageStandardSeconds)
+            ? dishType?.DefaultStageStandardSeconds
+            : dish.StageStandardSeconds;
+        var totalTimeoutSeconds = dish?.TotalTimeoutSeconds is > 0
+            ? dish.TotalTimeoutSeconds.Value
+            : defaultTimeoutSeconds;
+        var timeoutSource = dish?.TotalTimeoutSeconds is > 0 ? TimeoutSource.Item : TimeoutSource.Store;
+
+        // 一行 = 一个 POS LineNo（D13）：明细归属桌台取 SourceTableId，缺省回落订单首桌。
+        var lineTableId = line.SourceTableId is { } sourceTable && sourceTable != Guid.Empty
+            ? sourceTable
+            : resolvedTables[0].TableId;
+        var lineTable = resolvedTables.FirstOrDefault(table => table.TableId == lineTableId) ?? resolvedTables[0];
+        relationByTableId.TryGetValue(lineTable.TableId, out var relation);
+
+        var detail = new OrderDetail
+        {
+            DetailId = Guid.NewGuid(),
+            OrderId = orderId,
+            TableId = lineTableId,
+            LineNo = line.LineNo,
+            DishItemId = dish?.Uid ?? line.DishItemId,
+            DishName = line.DishName,
+            Spec = line.Spec,
+            Taste = line.Taste,
+            Method = line.Method,
+            Qty = line.Qty,
+            CompletedQty = 0m,
+            CancelledQty = 0m,
+            QtyStepSnapshot = qtyStep,
+            Unit = unit,
+            TableNo = lineTable.TableCode,
+            TableSortOrder = lineTable.SortOrder,
+            IsGift = giftQty > 0m,
+            GiftQty = giftQty,
+            IsCancel = false,
+            IsRush = line.IsRush,
+            IsRemind = false,
+            IsAdded = isAdded,
+            IsHold = false,
+            IsFire = false,
+            SpecialFlags = line.SpecialFlags is { Count: > 0 } ? JsonSerializer.Serialize(line.SpecialFlags) : null,
+            IsComboItem = line.IsComboItem,
+            ComboNo = line.ComboNo,
+            ComboName = line.ComboName,
+            ComboSeq = line.ComboSeq,
+            ComboItemTotal = line.ComboItemTotal,
+            WaiterName = line.WaiterName,
+            UnitPrice = line.UnitPrice,
+            Amount = line.Amount,
+            VoidQty = 0m,
+            WorkflowStage = WorkflowStage.Prep,
+            StageStatus = StageStatus.Waiting,
+            StagePathSnapshot = stagePath.ToString(),
+            StageStandardSeconds = stageStandardSeconds,
+            StageBeginTime = fireAt,
+            StageCompleteTime = null,
+            StatusUpdatedAt = writtenAt,
+            NotifyState = (int)NotifyState.Placed,
+            NotifyFlags = 0,
+            FirstFireAt = fireAt,
+            LastFireAt = fireAt,
+            TotalWaitBeginTime = fireAt,
+            TotalTimeoutSeconds = totalTimeoutSeconds,
+            TotalTimeoutSource = timeoutSource,
+            BusinessDate = businessDate,
+            Version = 1,
+            CreatedAt = writtenAt,
+            CreatedBy = createdBy,
+            UpdatedAt = writtenAt,
+            UpdatedBy = createdBy,
+            IsDeleted = false,
+        };
+
+        return new BuiltLine(detail, dish, relation);
+    }
+
+    private async Task<PosEventResponse?> ReadFirstResultAsync(
+        Guid eventId,
+        string action,
+        CancellationToken cancellationToken)
     {
         var operation = await db.OperationLogs
             .AsNoTracking()
             .FirstOrDefaultAsync(
-                log => log.ClientEventId == eventId && log.Action == ActionOrderCreate && log.Result == ResultSuccess,
+                log => log.ClientEventId == eventId && log.Action == action && log.Result == ResultSuccess,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -774,4 +1243,11 @@ public sealed class PosEventService(
     private sealed record ResolvedTable(Guid TableId, string TableCode, int? SortOrder, string? AreaName);
 
     private sealed record BuiltLine(OrderDetail Detail, DishItem? Dish, OrderTableRel? Relation);
+
+    private sealed record PendingLineChange(
+        OrderDetail Detail,
+        DishItem? Dish,
+        OrderTableRel? Relation,
+        LineState? Before,
+        bool IsNew);
 }
