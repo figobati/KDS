@@ -284,7 +284,9 @@ public sealed class RealtimeSyncTests
             $"/api/Terminal/{terminalId}/Bump",
             new BumpRequest(target.DetailId, target.Stage, 1m, target.Version, null, "tester", null));
 
-        await using var provider = BuildPumpProvider(host.Options, new AlwaysFailingTransport());
+        // 固定时钟：退避窗口断言（NextRetryAt > now）不能依赖真实时钟是否跨秒
+        var clock = new FixedTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        await using var provider = BuildPumpProvider(host.Options, new AlwaysFailingTransport(), clock);
         var pump = provider.GetRequiredService<OutboxPump>();
 
         var first = await pump.DeliverPendingAsync();
@@ -407,17 +409,26 @@ public sealed class RealtimeSyncTests
         return (terminal.Uid, screen);
     }
 
-    private static ServiceProvider BuildPumpProvider(KdsApiOptions options, IOutboxTransport? transport = null)
+    private static ServiceProvider BuildPumpProvider(
+        KdsApiOptions options,
+        IOutboxTransport? transport = null,
+        TimeProvider? clock = null)
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Warning));
         services.AddSingleton(options);
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(clock ?? TimeProvider.System);
         services.AddSingleton(transport ?? new LoggedOutboxTransport(NullLogger<LoggedOutboxTransport>.Instance));
         services.AddDbContext<KdsDbContext>(db => db.UseSqlite(options.ConnectionString));
         services.AddSingleton<OutboxPump>();
 
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>固定时刻时钟（测试项目未引 Microsoft.Extensions.TimeProvider.Testing，手写极简实现）。</summary>
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     /// <summary>永远失败的投递通道（验证退避 → 死信闭环）。</summary>
