@@ -102,7 +102,8 @@ public static class KdsApiHost
             json.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
         });
 
-        builder.Services.AddSingleton<IOutboxTransport, LoggedOutboxTransport>();
+        // 配了 PosReceipts:EndpointUrl 走真实 HTTP 投递，否则回退日志占位（装配逻辑见 Outbox/OutboxServiceCollectionExtensions.cs）
+        builder.Services.AddOutboxDelivery(builder.Configuration);
         builder.Services.AddSingleton<OutboxPump>();
         if (options.RunOutboxPump)
         {
