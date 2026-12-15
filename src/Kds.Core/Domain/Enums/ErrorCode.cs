@@ -116,6 +116,9 @@ public enum ErrorCode
 
     /// <summary>撤销的不是自己 / 本终端的操作（设计 §7 待裁决 5 新增码）。</summary>
     UndoNotOwnAction,
+
+    /// <summary>报损份数超过已完成份数（PRD 03 §2.17.4：VoidQty ≤ CompletedQty − 已报损）。</summary>
+    VoidExceedsCompleted,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>

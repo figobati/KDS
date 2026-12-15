@@ -25,7 +25,8 @@ using Microsoft.Extensions.Logging;
 /// <para>
 /// 承接 <c>Order.Create</c> / <c>Order.Update</c> / <c>Order.Cancel</c> / <c>Item.Remove</c> / <c>Item.Rename</c> /
 /// <c>Order.Remind</c> / <c>Order.Rush</c> / <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c> / <c>Order.Split</c> /
-/// <c>Menu.Sync</c> / <c>DiningTable.Sync</c> / <c>Station.Sync</c> / <c>Staff.Sync</c>
+/// <c>Menu.Sync</c> / <c>DiningTable.Sync</c> / <c>Station.Sync</c> / <c>Staff.Sync</c> /
+/// <c>Item.Void</c> / <c>Item.SoldOut</c>
 /// （PRD 08 §10.3），按信封 <c>EventType</c> 分发：一行 = 一个 POS <c>LineNo</c>（D13，不合并同品项多行）；
 /// 新明细初始 <c>WorkflowStage = Prep</c>、<c>RemainingQty = Qty</c>（<c>CompletedQty</c> / <c>CancelledQty</c> 恒从 0 起）。
 /// </para>
@@ -91,6 +92,8 @@ public sealed class PosEventService(
     private const string ActionDiningTableSync = "DiningTableSync";
     private const string ActionStationSync = "StationSync";
     private const string ActionStaffSync = "StaffSync";
+    private const string ActionItemVoid = "ItemVoid";
+    private const string ActionItemSoldOut = "ItemSoldOut";
     private const string ActionLineAdded = "LineCreated";
     private const string ActionLineUpdated = "LineUpdated";
     private const string ActionLineRenamed = "LineRenamed";
@@ -102,7 +105,10 @@ public sealed class PosEventService(
     private const string ActionLineNotified = "LineNotified";
     private const string ActionLineMoved = "LineMoved";
     private const string ActionLineSplit = "LineSplit";
+    private const string ActionLineVoided = "LineVoided";
     private const string WarningUnknownNotifyState = "UNKNOWN_NOTIFY_STATE";
+    private const string WarningUnknownVoidReason = "UNKNOWN_VOID_REASON";
+    private const string WarningUnknownSoldOutReason = "UNKNOWN_SOLDOUT_REASON";
     private const string ProcessStatusProcessed = "Processed";
     private const string ProcessStatusFailed = "Failed";
     private const string ResultSuccess = "Success";
@@ -164,6 +170,8 @@ public sealed class PosEventService(
                 InboundSchemaValidator.DiningTableSync => schemaValidator.ValidateDiningTableSync(root),
                 InboundSchemaValidator.StationSync => schemaValidator.ValidateStationSync(root),
                 InboundSchemaValidator.StaffSync => schemaValidator.ValidateStaffSync(root),
+                InboundSchemaValidator.ItemVoid => schemaValidator.ValidateItemVoid(root),
+                InboundSchemaValidator.ItemSoldOut => schemaValidator.ValidateItemSoldOut(root),
                 _ => null,
             };
 
@@ -195,6 +203,8 @@ public sealed class PosEventService(
                 InboundSchemaValidator.DiningTableSync => await ProcessDiningTableSyncAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.StationSync => await ProcessStationSyncAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.StaffSync => await ProcessStaffSyncAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.ItemVoid => await ProcessVoidAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.ItemSoldOut => await ProcessSoldOutAsync(root, now, cancellationToken).ConfigureAwait(false),
                 _ => await ProcessCreateAsync(root, now, cancellationToken).ConfigureAwait(false),
             };
         }
@@ -3621,6 +3631,698 @@ public sealed class PosEventService(
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
 
+    /// <summary><c>Item.Void</c>：报损（已出品后作废；PRD 03 §2.17.4）。</summary>
+    /// <remarks>
+    /// 不变量：<c>VoidQty ≤ CompletedQty − 已报损份数</c>（只能报损已划单 / 已出品的份），越界 → 409
+    /// <c>VOID_EXCEEDS_COMPLETED</c>（不落库）。<c>VoidReasonCode</c> 可缺省（KDS 操作人补填）；填了合法序号直接采用；
+    /// 未知序号归 <c>99 其他</c> + <c>EventLog.ErrorCode = UNKNOWN_VOID_REASON</c>（不拒收）。
+    /// 全量报损（整行除已退外全部报完）→ <c>WorkflowStage = Void</c> 终态、<c>NotifyState = Voided(60)</c>，行从作业屏消失；
+    /// 部分报损 → 行仍在屏上（剩余待制作份不变）。
+    /// </remarks>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessVoidAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionItemVoid, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var lineNo = payload.GetProperty("LineNo").GetInt32();
+        var voidQty = payload.GetProperty("VoidQty").GetDecimal();
+        var voidRemark = OptionalString(payload, "VoidRemark");
+        var occurredAt = TruncateToSeconds(ParseTimestamp(payload.GetProperty("OccurredAt").GetString()!));
+
+        var header = await FindActiveOrderAsync(posOrderNo, cancellationToken).ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        var detail = await db.OrderDetails
+            .FirstOrDefaultAsync(
+                item => item.OrderId == header.OrderId && item.LineNo == lineNo && !item.IsDeleted,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (detail is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(
+                ApiError.From(ErrorCode.DetailNotFound, $"PosOrderNo:{posOrderNo}:LineNo:{lineNo}"));
+        }
+
+        if (detail.WorkflowStage == WorkflowStage.Closed)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.DetailClosed, $"LineNo:{lineNo}"));
+        }
+
+        if (detail.WorkflowStage == WorkflowStage.Cancelled)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.DetailCancelled, $"LineNo:{lineNo}"));
+        }
+
+        // 业务层不变量（PRD 03 §2.17.4）：VoidQty ≤ CompletedQty − 已报损份数；CompletedQty = 当前阶段已划份数
+        // （Done 行即整行已出品份数 = Qty − CancelledQty）。Pending（CompletedQty = 0）不可报损。
+        var voidable = QtyMath.Normalize(detail.CompletedQty - detail.VoidQty);
+        if (!QtyMath.IsPositive(voidable) || voidQty > voidable + QtyMath.Tolerance)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(
+                ErrorCode.VoidExceedsCompleted,
+                $"LineNo:{lineNo}:VoidQty={voidQty}:Voidable={voidable}"));
+        }
+
+        var dish = await FindDishAsync(detail.DishItemId, cancellationToken).ConfigureAwait(false);
+        var relation = await db.OrderTableRels
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                item => item.OrderId == header.OrderId && item.TableId == detail.TableId && !item.IsDeleted,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        LineState? beforeLine = snapshot.TryGetLine(detail.DetailId, out var currentLine) ? currentLine : null;
+
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Item.Void";
+        var warningCode = (string?)null;
+        var warningMessage = (string?)null;
+
+        if (payload.TryGetProperty("VoidReasonCode", out var reasonElement))
+        {
+            var rawReason = reasonElement.GetInt32();
+            if (Enum.IsDefined(typeof(VoidReasonCode), rawReason))
+            {
+                detail.VoidReasonCode = rawReason;
+            }
+            else
+            {
+                detail.VoidReasonCode = (int)VoidReasonCode.Other;
+                warningCode = WarningUnknownVoidReason;
+                warningMessage = $"UnknownVoidReasonCode:{rawReason}";
+                logger.LogWarning(
+                    "{WarningCode}：posOrderNo={PosOrderNo} lineNo={LineNo} voidReasonCode={ReasonCode}",
+                    WarningUnknownVoidReason,
+                    posOrderNo,
+                    lineNo,
+                    rawReason);
+            }
+        }
+
+        detail.VoidQty = QtyMath.Normalize(detail.VoidQty + voidQty);
+        if (voidRemark is not null)
+        {
+            detail.VoidRemark = voidRemark;
+        }
+
+        detail.VoidAt = occurredAt;
+        detail.VoidBy = updatedBy;
+
+        // 全量报损：整行（除已退外）已全部报完 → 转 Void 终态（作业屏移除）；部分报损保持当前工序。
+        var isFullVoid = QtyMath.IsZero(detail.Qty - detail.CancelledQty - detail.VoidQty);
+        if (isFullVoid)
+        {
+            detail.WorkflowStage = WorkflowStage.Void;
+            detail.StageStatus = StageStatus.Completed;
+            detail.NotifyState = (int)NotifyState.Voided;
+            detail.StatusUpdatedAt = writtenAt;
+        }
+
+        detail.Version += 1;
+        detail.UpdatedAt = writtenAt;
+        detail.UpdatedBy = updatedBy;
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            [detail.DetailId],
+            1,
+            writtenAt);
+
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        eventLog.ErrorCode = warningCode;
+        eventLog.ErrorMessage = warningMessage;
+
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionItemVoid,
+            OrderId = header.OrderId,
+            DetailId = detail.DetailId,
+            Qty = voidQty,
+            VersionAt = detail.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = header.BusinessDate,
+            OccurredAt = occurredAt,
+            CreatedAt = writtenAt,
+        };
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                ActionItemVoid,
+                "Item.Void",
+                posOrderNo,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        // 提交后进内存投影：全量报损 → 终态行对作业屏不可见（增量落 DeletedDetails）；部分报损 → 行 upsert。
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        var updatedLine = BuildLineState(
+            detail,
+            dish,
+            relation,
+            header.OrderType,
+            header.OrderCreateTime,
+            snapshot.Store,
+            stationRules,
+            now);
+        journal.Record(beforeLine, updatedLine, ActionLineVoided, writtenAt, snapshot.UpdateLine);
+
+        logger.LogInformation(
+            "Item.Void 已受理：eventId={EventId} posOrderNo={PosOrderNo} lineNo={LineNo} voidQty={VoidQty} totalVoid={TotalVoid} fullVoid={FullVoid}",
+            eventId,
+            posOrderNo,
+            lineNo,
+            voidQty,
+            detail.VoidQty,
+            isFullVoid);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>Item.SoldOut</c>：沽清状态结果（POS → KDS；PRD 03 §2.18）。</summary>
+    /// <remarks>
+    /// 菜单动作不是订单动作（<c>PosOrderNo</c> 可缺省）；<c>Items[]</c> 批量，目标支持品项 / 品类
+    /// （<c>DishItemId</c> / <c>ItemCode</c> / <c>DishTypeId</c> / <c>TypeCode</c>）。
+    /// 状态机 <c>Requested → Active → Ended</c>、<c>Requested</c> 被否决 → <c>Rejected</c>：
+    /// 写 <c>SoldOutLog</c>（一次沽清 = 一行；批复 <c>Requested</c> 复用原行）+ 更新 <c>DishItem.IsSoldOut</c>
+    /// （存在 Active 记录即为 true）+ 重载内存投影（作业屏行 <c>IsSoldOut</c> 标记立即可见）。
+    /// </remarks>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessSoldOutAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionItemSoldOut, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Item.SoldOut";
+        var remark = OptionalString(payload, "Remark");
+        var requestedFromExplicit = OptionalString(payload, "RequestedFrom");
+        var approvedBy = OptionalString(payload, "ApprovedBy");
+        var posOrderNo = OptionalString(payload, "PosOrderNo") ?? string.Empty;
+
+        int? payloadReasonCode = null;
+        if (payload.TryGetProperty("ReasonCode", out var reasonElement))
+        {
+            var rawReason = reasonElement.GetInt32();
+            if (rawReason is 0 or 10 or 20 or 30 or 40 or 50 or 99)
+            {
+                payloadReasonCode = rawReason;
+            }
+            else
+            {
+                payloadReasonCode = 99;
+                logger.LogWarning(
+                    "{WarningCode}：reasonCode={ReasonCode}",
+                    WarningUnknownSoldOutReason,
+                    rawReason);
+            }
+        }
+
+        // 一次取全量（铁律 7：循环体内不发 SQL）：品项（可写）+ 品类（只读）+ 门店配置（营业日 / 主语言）。
+        var dishes = await db.DishItems
+            .Where(item => !item.IsDeleted && item.StoreId == storeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var dishTypes = await db.DishTypes
+            .AsNoTracking()
+            .Where(item => !item.IsDeleted && item.StoreId == storeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var storeConfig = await db.StoreConfigs
+            .AsNoTracking()
+            .OrderBy(config => config.Uid)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var businessDayStartHour = storeConfig?.BusinessDayStartHour ?? 6;
+        var mainLang = storeConfig?.MainLang ?? snapshot.Store.MainLang;
+        var businessDate = BusinessDateOf(writtenAt, businessDayStartHour);
+
+        var dishById = new Dictionary<Guid, DishItem>(dishes.Count);
+        var dishByCode = new Dictionary<string, DishItem>(StringComparer.Ordinal);
+        foreach (var dish in dishes)
+        {
+            dishById[dish.Uid] = dish;
+            if (!string.IsNullOrWhiteSpace(dish.ItemCode))
+            {
+                dishByCode.TryAdd(dish.ItemCode, dish);
+            }
+        }
+
+        var typeIdByCode = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        foreach (var type in dishTypes)
+        {
+            if (!string.IsNullOrWhiteSpace(type.TypeCode))
+            {
+                typeIdByCode.TryAdd(type.TypeCode, type.Uid);
+            }
+        }
+
+        // ① 先整体解析 + 校验（任何一项非法整单拒收，不产生部分落库）
+        var steps = new List<SoldOutStep>();
+        var itemsElement = payload.GetProperty("Items");
+        foreach (var item in itemsElement.EnumerateArray())
+        {
+            var status = item.GetProperty("Status").GetString()!;
+            if (status is not ("Active" or "Rejected" or "Ended"))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "UnsupportedStatus:" + status));
+            }
+
+            var soldOutType = OptionalString(item, "SoldOutType") ?? "UntilManual";
+            if (soldOutType is not ("UntilManual" or "UntilTime" or "LimitedQty"))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "SoldOutType:" + soldOutType));
+            }
+
+            var endReason = OptionalString(item, "EndReason");
+            if (endReason is not null && endReason is not ("Manual" or "AutoTime" or "LimitReached" or "CrossDay"))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "EndReason:" + endReason));
+            }
+
+            var limitQty = item.TryGetProperty("LimitQty", out var limitElement) ? limitElement.GetDecimal() : (decimal?)null;
+            var soldQty = item.TryGetProperty("SoldQty", out var soldElement) ? soldElement.GetDecimal() : (decimal?)null;
+            var startAt = item.TryGetProperty("StartAt", out var startElement)
+                ? TruncateToSeconds(ParseTimestamp(startElement.GetString()!))
+                : (DateTimeOffset?)null;
+            var endAt = item.TryGetProperty("EndAt", out var endElement)
+                ? TruncateToSeconds(ParseTimestamp(endElement.GetString()!))
+                : (DateTimeOffset?)null;
+
+            var target = item.GetProperty("Target");
+            var resolved = new List<DishItem>();
+            if (target.TryGetProperty("DishItemId", out var dishIdElement))
+            {
+                var targetDishId = dishIdElement.GetGuid();
+                if (!dishById.TryGetValue(targetDishId, out var byId))
+                {
+                    return ApiOutcome<PosEventResponse>.Fail(
+                        ApiError.From(ErrorCode.ValidationFailed, "TargetNotFound:DishItemId=" + targetDishId));
+                }
+
+                resolved.Add(byId);
+            }
+            else if (target.TryGetProperty("ItemCode", out var codeElement) && codeElement.GetString() is { Length: > 0 } itemCode)
+            {
+                if (!dishByCode.TryGetValue(itemCode, out var byCode))
+                {
+                    return ApiOutcome<PosEventResponse>.Fail(
+                        ApiError.From(ErrorCode.ValidationFailed, "TargetNotFound:ItemCode=" + itemCode));
+                }
+
+                resolved.Add(byCode);
+            }
+            else if (target.TryGetProperty("DishTypeId", out var typeIdElement))
+            {
+                var targetTypeId = typeIdElement.GetGuid();
+                resolved.AddRange(dishes.Where(dish => dish.DishTypeId == targetTypeId));
+                if (resolved.Count == 0)
+                {
+                    return ApiOutcome<PosEventResponse>.Fail(
+                        ApiError.From(ErrorCode.ValidationFailed, "TargetNotFound:DishTypeId=" + targetTypeId));
+                }
+            }
+            else if (target.TryGetProperty("TypeCode", out var typeCodeElement) && typeCodeElement.GetString() is { Length: > 0 } typeCode)
+            {
+                if (!typeIdByCode.TryGetValue(typeCode, out var typeId))
+                {
+                    return ApiOutcome<PosEventResponse>.Fail(
+                        ApiError.From(ErrorCode.ValidationFailed, "TargetNotFound:TypeCode=" + typeCode));
+                }
+
+                resolved.AddRange(dishes.Where(dish => dish.DishTypeId == typeId));
+                if (resolved.Count == 0)
+                {
+                    return ApiOutcome<PosEventResponse>.Fail(
+                        ApiError.From(ErrorCode.ValidationFailed, "TargetNotFound:TypeCode=" + typeCode));
+                }
+            }
+            else
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.ValidationFailed, "Target:empty"));
+            }
+
+            foreach (var dish in resolved.DistinctBy(dish => dish.Uid))
+            {
+                steps.Add(new SoldOutStep(dish, status, soldOutType, limitQty, soldQty, startAt, endAt, endReason));
+            }
+        }
+
+        // ② 一次取该批品项的全部未结束沽清记录（Requested / Active），循环内纯内存维护
+        var affectedDishIds = steps.Select(step => step.Dish.Uid).Distinct().ToList();
+        var openLogs = await db.SoldOutLogs
+            .Where(log => !log.IsDeleted
+                && log.StoreId == storeId
+                && affectedDishIds.Contains(log.DishItemId)
+                && (log.Status == "Requested" || log.Status == "Active"))
+            .OrderBy(log => log.Uid)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var openByDishId = new Dictionary<Guid, List<SoldOutLog>>();
+        foreach (var log in openLogs)
+        {
+            if (!openByDishId.TryGetValue(log.DishItemId, out var list))
+            {
+                list = [];
+                openByDishId[log.DishItemId] = list;
+            }
+
+            list.Add(log);
+        }
+
+        var affectedIds = new List<Guid>();
+        var changedDishIds = new HashSet<Guid>();
+        foreach (var step in steps)
+        {
+            var dish = step.Dish;
+            if (!affectedIds.Contains(dish.Uid))
+            {
+                affectedIds.Add(dish.Uid);
+            }
+
+            if (!openByDishId.TryGetValue(dish.Uid, out var open))
+            {
+                open = [];
+                openByDishId[dish.Uid] = open;
+            }
+
+            switch (step.Status)
+            {
+                case "Active":
+                {
+                    var log = open.FirstOrDefault(item => item.Status == "Requested")
+                        ?? open.FirstOrDefault(item => item.Status == "Active");
+                    if (log is null)
+                    {
+                        log = new SoldOutLog
+                        {
+                            Uid = Guid.NewGuid(),
+                            StoreId = storeId,
+                            DishItemId = dish.Uid,
+                            DishTypeId = dish.DishTypeId,
+                            DishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang),
+                            SoldOutType = step.SoldOutType,
+                            LimitQty = step.LimitQty,
+                            SoldQty = step.SoldQty ?? 0m,
+                            ReasonCode = payloadReasonCode ?? 0,
+                            Remark = remark,
+                            StartAt = step.StartAt ?? writtenAt,
+                            EndAt = step.EndAt,
+                            EndReason = step.EndReason,
+                            Status = "Active",
+                            RequestedBy = null,
+                            RequestedFrom = requestedFromExplicit ?? "Pos",
+                            ApprovedBy = approvedBy,
+                            ApprovedAt = writtenAt,
+                            BusinessDate = businessDate,
+                            CreatedAt = writtenAt,
+                            UpdatedAt = writtenAt,
+                            IsDeleted = false,
+                        };
+                        db.SoldOutLogs.Add(log);
+                        open.Add(log);
+                    }
+                    else
+                    {
+                        log.Status = "Active";
+                        log.SoldOutType = step.SoldOutType;
+                        if (step.LimitQty is not null)
+                        {
+                            log.LimitQty = step.LimitQty;
+                        }
+
+                        if (step.SoldQty is not null)
+                        {
+                            log.SoldQty = step.SoldQty.Value;
+                        }
+
+                        if (step.StartAt is not null)
+                        {
+                            log.StartAt = step.StartAt.Value;
+                        }
+
+                        if (step.EndAt is not null)
+                        {
+                            log.EndAt = step.EndAt;
+                        }
+
+                        if (step.EndReason is not null)
+                        {
+                            log.EndReason = step.EndReason;
+                        }
+
+                        if (payloadReasonCode is not null)
+                        {
+                            log.ReasonCode = payloadReasonCode.Value;
+                        }
+
+                        if (remark is not null)
+                        {
+                            log.Remark = remark;
+                        }
+
+                        if (requestedFromExplicit is not null)
+                        {
+                            log.RequestedFrom = requestedFromExplicit;
+                        }
+
+                        if (approvedBy is not null)
+                        {
+                            log.ApprovedBy = approvedBy;
+                        }
+
+                        log.ApprovedAt = writtenAt;
+                        log.UpdatedAt = writtenAt;
+                    }
+
+                    break;
+                }
+
+                case "Rejected":
+                {
+                    var log = open.FirstOrDefault(item => item.Status == "Requested") ?? open.FirstOrDefault();
+                    if (log is null)
+                    {
+                        db.SoldOutLogs.Add(new SoldOutLog
+                        {
+                            Uid = Guid.NewGuid(),
+                            StoreId = storeId,
+                            DishItemId = dish.Uid,
+                            DishTypeId = dish.DishTypeId,
+                            DishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang),
+                            SoldOutType = step.SoldOutType,
+                            LimitQty = step.LimitQty,
+                            SoldQty = step.SoldQty ?? 0m,
+                            ReasonCode = payloadReasonCode ?? 0,
+                            Remark = remark,
+                            StartAt = step.StartAt ?? writtenAt,
+                            EndAt = step.EndAt ?? writtenAt,
+                            EndReason = step.EndReason,
+                            Status = "Rejected",
+                            RequestedBy = null,
+                            RequestedFrom = requestedFromExplicit ?? "Pos",
+                            ApprovedBy = null,
+                            ApprovedAt = null,
+                            BusinessDate = businessDate,
+                            CreatedAt = writtenAt,
+                            UpdatedAt = writtenAt,
+                            IsDeleted = false,
+                        });
+                    }
+                    else
+                    {
+                        log.Status = "Rejected";
+                        log.EndAt = step.EndAt ?? writtenAt;
+                        if (step.EndReason is not null)
+                        {
+                            log.EndReason = step.EndReason;
+                        }
+
+                        if (payloadReasonCode is not null)
+                        {
+                            log.ReasonCode = payloadReasonCode.Value;
+                        }
+
+                        if (remark is not null)
+                        {
+                            log.Remark = remark;
+                        }
+
+                        if (requestedFromExplicit is not null)
+                        {
+                            log.RequestedFrom = requestedFromExplicit;
+                        }
+
+                        log.UpdatedAt = writtenAt;
+                        open.Remove(log);
+                    }
+
+                    break;
+                }
+
+                default:
+                {
+                    // Ended：未结束记录（Requested / Active）全部收口；无记录 = 幂等空操作（仍确保 IsSoldOut=false）。
+                    foreach (var log in open.ToList())
+                    {
+                        log.Status = "Ended";
+                        log.EndAt = step.EndAt ?? writtenAt;
+                        log.EndReason = step.EndReason ?? "Manual";
+                        if (payloadReasonCode is not null)
+                        {
+                            log.ReasonCode = payloadReasonCode.Value;
+                        }
+
+                        if (remark is not null)
+                        {
+                            log.Remark = remark;
+                        }
+
+                        log.UpdatedAt = writtenAt;
+                        open.Remove(log);
+                    }
+
+                    break;
+                }
+            }
+
+            var shouldBeSoldOut = open.Any(log => log.Status == "Active");
+            if (dish.IsSoldOut != shouldBeSoldOut)
+            {
+                dish.IsSoldOut = shouldBeSoldOut;
+                dish.UpdatedAt = writtenAt;
+                dish.UpdatedBy = updatedBy;
+                changedDishIds.Add(dish.Uid);
+            }
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            Guid.Empty,
+            posOrderNo,
+            affectedIds,
+            affectedIds.Count,
+            writtenAt);
+
+        var writeOutcome = await FinalizeSyncAsync(
+                existingLog,
+                eventId,
+                eventType,
+                ActionItemSoldOut,
+                posSource,
+                payloadRaw,
+                protocolVersion,
+                storeId,
+                sourceTimestamp,
+                now,
+                response,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        logger.LogInformation(
+            "Item.SoldOut 已受理：eventId={EventId} items={Count} changedDishes={Changed}",
+            eventId,
+            affectedIds.Count,
+            changedDishIds.Count);
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary>品项名快照（LocalizedText JSON → 主语言单串；非法 / 空回退原文，截断至 200，不抛异常）。</summary>
+    private static string? ResolveDishNameSnapshot(string? itemName, string mainLang)
+    {
+        if (string.IsNullOrWhiteSpace(itemName))
+        {
+            return itemName;
+        }
+
+        var name = itemName;
+        try
+        {
+            using var document = JsonDocument.Parse(itemName);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && ResolveLocalized(document.RootElement, mainLang) is { Length: > 0 } localized)
+            {
+                name = localized;
+            }
+        }
+        catch (JsonException)
+        {
+            // 非 JSON（历史纯文本品名）：原样截断
+        }
+
+        return name.Length <= 200 ? name : name[..200];
+    }
+
     /// <summary>基础资料同步事件的统一收尾：同事务写 <c>EventLog</c> + <c>OperationLog</c> → 重载内存投影 → 重置增量基线。</summary>
     private async Task<ApiOutcome<PosEventResponse>?> FinalizeSyncAsync(
         EventLog? existingLog,
@@ -4444,6 +5146,16 @@ public sealed class PosEventService(
     private sealed record PendingCancelledLine(OrderDetail Detail, DishItem? Dish, OrderTableRel? Relation);
 
     private sealed record PendingMarkedLine(OrderDetail Detail, DishItem? Dish, OrderTableRel? Relation);
+
+    private sealed record SoldOutStep(
+        DishItem Dish,
+        string Status,
+        string SoldOutType,
+        decimal? LimitQty,
+        decimal? SoldQty,
+        DateTimeOffset? StartAt,
+        DateTimeOffset? EndAt,
+        string? EndReason);
 
     private sealed record PendingLineChange(
         OrderDetail Detail,
