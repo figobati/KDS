@@ -733,8 +733,8 @@ Kds.Infrastructure/
 | `Taste` | nvarchar(200) | 是 | — | 口味 |
 | `Method` | nvarchar(200) | 是 | — | 做法 |
 | `Qty` | decimal(18,3) | 否 | 1 | 份数（支持小数，如 0.5 份），**一个 POS `LineNo` 一行，不合并**（§4.6.1） |
-| `CompletedQty` | decimal(18,3) | 否 | 0 | **已划单份数**（部分划单，§4.6.2） |
-| `CancelledQty` | decimal(18,3) | 否 | 0 | **已退份数**（部分退菜，§4.7）；`RemainingQty = Qty - CancelledQty - CompletedQty` |
+| `CompletedQty` | decimal(18,3) | 否 | 0 | **当前阶段已划单份数**（本阶段进度；部分划单，§4.6.2；推进下一阶段归零，`Done` 定格为 `Qty − CancelledQty`，v7.13） |
+| `CancelledQty` | decimal(18,3) | 否 | 0 | **已退份数**（部分退菜，§4.7；跨阶段累计）；`RemainingQty = Qty − CancelledQty − CompletedQty`（当前阶段待划份数） |
 | `QtyStepSnapshot` | decimal(18,3) | 否 | 1 | 下单时的数量步长快照（1 / 0.5 / 0.1），用于分份校验与份格展示 |
 | `Unit` | nvarchar(16) | 否 | `份` | **计量单位**（份 / 例 / 只 / 斤…），POS 可传；打印与屏幕均显示（§16.4.1 票样的"单位"列） |
 | `TableNo` | nvarchar(64) | 是 | — | 桌号**渲染快照**（由 `OrderTableRel.TableCodeSnapshot` 带下）；**不参与分组**，仅省一次 join |
@@ -1627,7 +1627,7 @@ StationIndex（单例，配置变更时重建）：
 | `TotalQty` | decimal(18,3) | 否 | 总份数 |
 | `CancelledCount` | int | 否 | 退菜明细数（**条数**） |
 | **`CancelledQty`** | decimal(18,3) | 否 | **退菜份数合计**（报表 KPI 用"份"，§13.6.7） |
-| **`OutputQty`** | decimal(18,3) | 否 | **已出品份数**（`CompletedQty` 合计）——"热销菜品""出品数"用它，**不是下单份数** |
+| **`OutputQty`** | decimal(18,3) | 否 | **已出品份数**（按划单事件累计：`OperationLog` 中 `Action=StageComplete` 的 `Qty` 合计，或按 `OrderDetailStageLog` 已完成阶段统计；**不得直接 SUM `OrderDetail.CompletedQty` 当累计产量**——它只是当前阶段进度，v7.13）——"热销菜品""出品数"用它，**不是下单份数** |
 | **`CancelledAmount`** | decimal(18,4) | 否 | **退菜金额合计**（依赖 POS 推送 `Amount`，缺失时为 0） |
 | **`RemindCount`** | int | 否 | **催单明细数**（条） |
 | **`RemindQty`** | decimal(18,3) | 否 | **催单份数合计** |

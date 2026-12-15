@@ -282,7 +282,7 @@
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `CompletedQty` | decimal(18,3) | **已划单份数**（默认 0）。`RemainingQty = Qty - CompletedQty` |
+| `CompletedQty` | decimal(18,3) | **当前阶段已划单份数**（默认 0；本阶段进度；推进下一阶段归零，`Done` 定格为 `Qty − CancelledQty`）。`RemainingQty = Qty − CancelledQty − CompletedQty` |
 | `QtyStepSnapshot` | decimal(18,3) | 下单时的数量步长快照（1 / 0.5 / 0.1），用于分份校验与 UI 分格 |
 
 **派生状态（不新增字段，按 `CompletedQty` 与 `Qty` 比较得出）**：
@@ -291,7 +291,7 @@
 |----------|------|----------|
 | 未做 | `CompletedQty = 0` | 正常待制作 |
 | **部分完成** | `0 < CompletedQty < Qty` | **进度 `2/3`**，剩余份数高亮，仍计入待制作与超时 |
-| 本阶段完成 | `CompletedQty = Qty` | 进入 `StageStatus = Completed`，后续按 §2.6.4 推进 |
+| 本阶段完成 | `CompletedQty = Qty − CancelledQty`（即 `RemainingQty = 0`） | 进入 `StageStatus = Completed`，后续按 §2.6.4 推进；推进下一阶段后新阶段 `CompletedQty` 归零 |
 
 **划单请求（`ReportAction` / `POST Action`）**
 
@@ -330,6 +330,8 @@
 | **端上交互** | 菜品模式 · 拆成单份形态显示份格，已完成置灰；桌台模式显示 `2/3` 进度徽标 + "划 1 份 / 划全部"快捷动作 |
 | **操作日志** | `OperationLog` 记录 `Qty`（本次份数）与操作后 `CompletedQty` / `CancelledQty`，便于事后核对"谁划了几份、谁退了几份" |
 
+> **份数口径（v7.13）**：`CompletedQty` 记的是**当前阶段**进度，阶段推进即归零（详见 02 §2.6.4 口径注）。
+
 #### 4.6.4 跨桌合并卡的部分划分配顺序（**最久等待优先**，v7.3 新增）
 
 > **场景**：菜品模式 · 合并形态把 `A01`、`A02` 两桌的同名菜合并成一张卡（各 2 份，共 4 份）。师傅只想先出 3 份——**这 3 份划给谁？**
@@ -363,12 +365,12 @@ A01 等 18 分钟（2 份）   A02 等 9 分钟（2 份）   本次划 3 份
 
 ```
 Qty           整行份数（POS 下单量，不可变，除"改数量"事件）
-CancelledQty  已退份数（累计）
-CompletedQty  已划单（已出品）份数（累计）
+CancelledQty  已退份数（跨阶段累计）
+CompletedQty  当前阶段已划单份数（本阶段进度；推进下一阶段归零，Done 定格为 Qty − CancelledQty）
 
 恒等式（必须始终成立）：
     0 ≤ CompletedQty + CancelledQty ≤ Qty
-RemainingQty = Qty - CancelledQty - CompletedQty     ← 待制作份数
+RemainingQty = Qty - CancelledQty - CompletedQty     ← 当前阶段待制作份数
 ```
 
 | 派生状态 | 条件 | 含义 |

@@ -60,7 +60,7 @@
 | `DiningTable.Sync` | 桌台基础资料同步（**必须携带桌台 `Uid`**） | 按 `Uid` upsert；同步 `TableCode` / `SortOrder` / `AreaName` / 启停状态；同时刷新关联 `OrderTableRel` 的快照字段；**改桌号不触发明细重投影**（关联 UID 未变）。**v7.9 补匹配顺序**：`ExternalTableId` →（未命中则按 `TableCode` **认领**本地补录 / 自动创建的行，回填 `ExternalTableId`，`Uid` 保持不变）→ 都不命中才新建；**禁止先删后插**（否则 `TerminalConfig.TableIds` 全成死 GUID、屏静默变空，07 §9.7 关键约定 4） |
 | `Station.Sync` | 档口基础资料同步 | 按 `StationCode` upsert |
 | **`Item.Notify`** | **通知单状态**（单菜级，`NotifyState` 序号）——⚠️ **方向是 POS → KDS**：POS 用它告诉 KDS"这道菜已下单 / 已起菜 / 等叫 / 已出品"，**不是 KDS 告诉 POS** | 幂等键 `EventId`；按 `OccurredAt` 后到者生效；**未知序号忽略 + 告警，不拒收**（§2.16.6）。POS 不支持（`SupportsNotify=false`）时 KDS 按"`Order.Create` 即起菜"处理（`NotifyState` 恒 `20`），见 §10.9 |
-| **`Item.Void`** | **报损**（POS 发起，如客人退已出品菜） | `VoidQty ≤ CompletedQty − 已报损`，超出返回 `VOID_EXCEEDS_COMPLETED`；原因序号未知归 `99` |
+| **`Item.Void`** | **报损**（POS 发起，如客人退已出品菜） | `VoidQty ≤ CompletedQty − 已报损`（`CompletedQty` = 当前阶段已划份数，`Done` 行即整行已出品份数；v7.13），超出返回 `VOID_EXCEEDS_COMPLETED`；原因序号未知归 `99` |
 | **`Staff.Sync`** | **员工同步**（POS → KDS） | 按 `ExternalId`/工号 upsert；**只同步身份，绝不同步密码**；POS 删人 → 停用 + **撤销会话**（§13.11.11） |
 | **`Item.SoldOut`** | **沽清状态结果**（POS → KDS） | 菜单动作非订单动作，**`PosOrderNo` 可缺省**；`Items[]` 批量；每项 `Status`：`Active`（生效）/ `Rejected`（POS 否决）/ `Ended`（已恢复）；KDS 据此清掉"申请中"或"已沽清"标记（§2.18.3） |
 
@@ -136,7 +136,7 @@
 
 | `EventType` | 触发时机 | Payload 要点 |
 |-------------|----------|--------------|
-| `Item.Complete` | 某明细某阶段划单完成（含**部分完成**） | `PosOrderNo` / `LineNo` / `Stage` / **`CompletedQty`（本次份数）** / **`Qty`（整行份数）** / **`RemainingQty`** / **`IsFullComplete`** / `TerminalId` / **`StationId`（当前阶段主档口，§2.2.1）** / `CompletedAt` / `StageElapsedSeconds` / **`GiftQty`（整行赠菜份数，可选透出）** / **`IsGift`（派生，= `GiftQty > 0`，可选透出）** / **`ToppingId`（v7.5 可选：配菜单独划时携带，见下方说明）** |
+| `Item.Complete` | 某明细某阶段划单完成（含**部分完成**） | `PosOrderNo` / `LineNo` / `Stage` / **`CompletedQty`（本次份数）** / **`Qty`（整行份数）** / **`RemainingQty`**（本阶段剩余；推进那一笔恒为 0） / **`IsFullComplete`** / `TerminalId` / **`StationId`（当前阶段主档口，§2.2.1）** / `CompletedAt` / `StageElapsedSeconds` / **`GiftQty`（整行赠菜份数，可选透出）** / **`IsGift`（派生，= `GiftQty > 0`，可选透出）** / **`ToppingId`（v7.5 可选：配菜单独划时携带，见下方说明）** |
 | **`Item.Cancelled`** | **仅 KDS 主动取消**（跨日清理等）；**POS 发起的退菜不回执**（v6.99） | `PosOrderNo` / `LineNo` / **`CancelledQty`（本次退数）** / **`Qty`** / **`RemainingQty`** / **`IsFullCancel`** / `Reason` / `CancelledAt` / **`GiftQty`（整行赠菜份数快照，可选透出）** / **`IsGift`（派生，可选透出）** |
 | `Order.Done` | 整单全部明细到达终态 | `PosOrderNo` / `CompletedAt` / `TotalElapsedSeconds` |
 | `Item.Void` | 报损 | `PosOrderNo` / `LineNo` / `Reason` |
@@ -397,7 +397,7 @@
 | `LineNo` | int | 是 | | |
 | `DishName` | string | 是 | 按屏 `CurrentLang` **已解析为单串** | |
 | `Spec` / `Taste` / `Method` / `DishNote` | string? | 否 | 规格 / 口味 / 做法 / 菜品备注 | |
-| `Qty` / `CompletedQty` / `CancelledQty` / `RemainingQty` | decimal | 是 | 份数四件套 | |
+| `Qty` / `CompletedQty` / `CancelledQty` / `RemainingQty` | decimal | 是 | 份数四件套（`CompletedQty` = 当前阶段已划份数；`RemainingQty` = 当前阶段待划份数 = `Qty − CancelledQty − CompletedQty`，v7.13） | |
 | `QtyStep` / `Unit` | decimal / string | 是 | 步长与单位（部分划校验、显示） | |
 | `WorkflowStage` | Enum | 是 | 8 态 | |
 | `StagePath` | string | 是 | 快照（判断"是不是最后一站"） | |

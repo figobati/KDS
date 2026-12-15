@@ -557,6 +557,8 @@ BusinessMonth = 营业日所属的年月
 | 混合（出一部分 + 退一部分） | 两者都 > 0 且 `RemainingQty = 0` | 行结束 |
 | 整行退 | `CancelledQty = Qty` | 红删除线，`WorkflowStage = Cancelled`，**行在「已完成」视图**（§4.7.2） |
 
+> **份数口径（v7.13）**：`CompletedQty` 为**当前阶段**已划份数（推进下一阶段归零；`Done` 定格为 `Qty − CancelledQty`），`CancelledQty` 跨阶段保留；表中「未做 / 部分完成」均按当前阶段判断。
+
 #### 2.15.5 标记位（布尔，不是状态机）
 
 | 字段 | 中文 | 影响 |
@@ -831,7 +833,7 @@ ProducedSeconds = ProducedAt - LastFireAt      ← 只算最后一次起菜之�
 
 | 规则 | 说明 |
 |------|------|
-| `VoidQty` 上限 | `≤ CompletedQty - 已报损份数`（**只能报损已出品的份**） |
+| `VoidQty` 上限 | `≤ CompletedQty − 已报损份数`（`CompletedQty` = **当前阶段**已划份数；`Done` 行即整行已出品份数 = `Qty − CancelledQty`。**只能报损已划单/已出品的份**，未划份不可报损；v7.13） |
 | 原因必填？ | **可空**（`0 未指定`），但报表会把未归类单独列出，倒逼门店填写 |
 | 多语言 | 同 §2.16.5：**只传序号**，展示走语言包 |
 | 未知序号 | 忽略并归为 `99 其他` + 记 `Warning`（不丢数据） |
@@ -1010,7 +1012,7 @@ ProducedSeconds = ProducedAt - LastFireAt      ← 只算最后一次起菜之�
 | `StageCompleteTime` / `StageElapsedSeconds` | **清空**（该阶段从未完成） |
 | `OrderDetailStageLog` 对应行 | `ExitAt` 置空、`ElapsedSeconds` 置空、标 `Reverted`，或删除该行（推荐标记，保留审计） |
 | **`ProducedAt` / `ProducedSeconds` / `IsTimeout` / `TimeoutSeconds`** | 若撤销的是"制作完成"，**全部清空**——否则超时统计会留一条幽灵记录 |
-| `CompletedQty` | 若操作是划单完成份数，**回扣**（`CompletedQty -= 本次份数`） |
+| `CompletedQty` | 被撤操作是**整段完成**（`ToStatus=Completed`，含推进下一阶段与落 `Done`）→ 回滚为 `Qty − CancelledQty − 本次份数`；**部分划单**（`ToStatus=Doing`）→ `CompletedQty − 本次份数`（下限 0）。⚠️ 不得写成 `Qty − CancelledQty`：推进前已有部分划单时会把剩余量抹成 0，该行再次无法划单（v7.13） |
 | `SkippedStages` | 若撤销越级操作，清空对应记录 |
 | `NotifyState` / `NotifyFlags` | 回退到操作前的值（如 `40 已出品` → `20 已起菜`） |
 | `SiblingCart`（屏幕缓存） | 推 `LineReverted` 让所有屏恢复显示该行 |

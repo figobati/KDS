@@ -407,16 +407,18 @@ MergeBaseName = LocalizedText 中 StoreConfig.MainLang（默认 zh-CN）的值
 |----------------------|--------------------|------|----------|------|--------|
 | `Pending` | `Waiting` | `Order.Create`（引擎进入首阶段） | StagePath 非空 | 进入第一有效阶段，`StageStatus=Waiting`，`StageBeginTime=now`，**重算 `CurrentStationId`** | 落库、广播推送（命中档口的所有同角色屏）、`OperationLog` |
 | 任意阶段 | `Waiting` | 师傅首次操作（打开 / 勾选 / 双击划单） | — | `StageStatus=Doing` | 无推送 |
-| 任意阶段 | `Waiting`/`Doing` | `StageComplete`（本次划 `Q < RemainingQty`） | `EnableOperate=true` 且 `Q` 符合步长 | `CompletedQty += Q`；**状态仍为 `Doing`，不推进阶段** | 回执 POS（`Item.Complete` 带 `IsFullComplete=false`）、打印（数量=本次份数）、`OperationLog` |
-| 任意阶段 | `Waiting`/`Doing` | `StageComplete`（本次划完 `RemainingQty`） | `EnableOperate=true` | `CompletedQty = Qty`；`StageStatus=Completed`，记录完成时间与耗时 | 回执 POS（`IsFullComplete=true`）、广播 `LineCompleted`、**异步生成打印任务（§16）**、`OperationLog` |
+| 任意阶段 | `Waiting`/`Doing` | `StageComplete`（本次划 `Q < RemainingQty`） | `EnableOperate=true` 且 `Q` 符合步长 | `CompletedQty += Q`（本阶段进度）；**状态仍为 `Doing`，不推进阶段** | 回执 POS（`Item.Complete` 带 `IsFullComplete=false`）、打印（数量=本次份数）、`OperationLog` |
+| 任意阶段 | `Waiting`/`Doing` | `StageComplete`（本次划完 `RemainingQty`） | `EnableOperate=true` | `CompletedQty = Qty − CancelledQty`（本阶段划满）；`StageStatus=Completed`，记录完成时间与耗时 | 回执 POS（`IsFullComplete=true`）、广播 `LineCompleted`、**异步生成打印任务（§16）**、`OperationLog` |
 | 任意阶段 | `Waiting`/`Doing` | `StageComplete`（并发，已被他人完成） | `Version` 不匹配 | **拒绝**，返回 `VERSION_CONFLICT`（该行已划单则返回 `DETAIL_ALREADY_COMPLETED`） | 强制刷新该行 |
-| 任意阶段 | `Completed` | 引擎推进 | 还有下一阶段 | **推进 `WorkflowStage` 到下一阶段**：`StageStatus=Waiting`、`StageBeginTime=now`；**必须按新阶段重算 `CurrentStationId`（§2.2.1）** | 推下一阶段屏；**上游屏移除该行**（§2.7.1） |
+| 任意阶段 | `Completed` | 引擎推进 | 还有下一阶段 | **推进 `WorkflowStage` 到下一阶段**：`StageStatus=Waiting`、`StageBeginTime=now`；**必须按新阶段重算 `CurrentStationId`（§2.2.1）**、**`CompletedQty` 归零（新阶段进度从 0 开始；上一阶段完成份数见 `OperationLog` / `OrderDetailStageLog`）** | 推下一阶段屏；**上游屏移除该行**（§2.7.1） |
 | 任意阶段（含下游代办） | 非 `Done` | `StageComplete`（**越级完成**，**仅手动模式，V2 实现**） | 操作屏为下游阶段 | **目标状态由操作屏决定**（§2.7.1 ②）：切配屏→`B`、制作屏→`C`、传菜屏→`Done`；记 `SkippedStages`，**不产生产量/时长给中间阶段** | 回执 POS（**只发当前阶段完成，不补发前态**）、按目标状态推屏 / 完成时三屏移除、`OperationLog` 标 `DirectDone` |
-| 任意阶段 | `Completed` | 引擎推进 | 无下一阶段 | `WorkflowStage=Done` | 回执 POS（`Order.Done`）、推屏 |
+| 任意阶段 | `Completed` | 引擎推进 | 无下一阶段 | `WorkflowStage=Done`，`CompletedQty` 定格为 `Qty − CancelledQty`（不再归零） | 回执 POS（`Order.Done`）、推屏 |
 | 任意非终态 | 任意 | `Item.Remove`（退菜） | 品项**未划单归档** | `WorkflowStage=Cancelled`（**直达终态，绕过 Prep/Cook/Expo**） | **移出待处理区、进「已完成」视图**（标红删除线 + 退菜原因/时间/人，不可撤销，§2.15.1 / §4.7）、`OperationLog` |
 | 任意非终态 | 任意 | `Item.Remove`（退菜） | 品项**已划单归档** | 状态不变，仅标记 | **仅日志记录**（不回退状态），见 §4.3 |
-| `Completed`（本阶段） | — | `StageUndo`（撤销） | **四项全部满足**（§2.19.2）：① 在撤销时间窗内；② **该明细当前状态 == 本操作的 `ToStage`**（未被推进）；③ 该操作记录未被撤销过；④ `Version` 未变（无他人操作） | **回退一格**到本操作的 `FromStage` + `StageStatus=Waiting`；清空该阶段完成时间/耗时；若撤销的是制作完成则**清空 `ProducedAt`/`ProducedSeconds`/`IsTimeout`**；`StageLog` 该行标 `Reverted` | 回执 POS `Item.Undo`（若已报完成）；推屏恢复；`OperationLog` 记 `Reverted` |
+| `Completed`（本阶段） | — | `StageUndo`（撤销） | **四项全部满足**（§2.19.2）：① 在撤销时间窗内；② **该明细当前状态 == 本操作的 `ToStage`**（未被推进）；③ 该操作记录未被撤销过；④ `Version` 未变（无他人操作） | **回退一格**到本操作的 `FromStage` + `StageStatus=Waiting`；清空该阶段完成时间/耗时；若撤销的是制作完成则**清空 `ProducedAt`/`ProducedSeconds`/`IsTimeout`**；`StageLog` 该行标 `Reverted`；`CompletedQty` 回滚为被撤操作之前的本阶段进度：整段完成（`ToStatus=Completed`）→ `Qty − CancelledQty − 本次份数`，部分划单（`ToStatus=Doing`）→ `CompletedQty − 本次份数`（下限 0） | 回执 POS `Item.Undo`（若已报完成）；推屏恢复；`OperationLog` 记 `Reverted` |
 | 任意非终态 | 任意 | `Item.Void`（报损） | 有权限（管理端） | `WorkflowStage=Void` | 推所有屏移除、`OperationLog` |
+
+> **`CompletedQty` 口径（v7.13 裁决 A）**：`CompletedQty` = **当前阶段**已划单份数（本阶段进度）；`CancelledQty` 跨阶段保留；`RemainingQty = Qty − CancelledQty − CompletedQty` = 当前阶段待划份数。推进到下一阶段时 `CompletedQty` **归零**；最后一站或二态落 `Done` 时定格为 `Qty − CancelledQty`。恒等式 `0 ≤ CompletedQty + CancelledQty ≤ Qty` 仍成立。
 
 **非法转移统一处理**：一律**拒绝并返回错误码**，不静默成功、不部分落库，错误码见 §10.6。
 
@@ -501,7 +503,8 @@ MergeBaseName = LocalizedText 中 StoreConfig.MainLang（默认 zh-CN）的值
 
 | 数据 | 阶段完成时 | 手动模式越级完成时 |
 |------|-----------|--------------------|
-| `CompletedQty` / `StageCompleteTime` / `StageElapsedSeconds`（已完成阶段） | **定稿，不再变** | **定稿，不再变** |
+| 已完成阶段的份数 / 时刻 / 耗时 | **定稿**：逐阶段留档在 `OperationLog`（`Stage`/`Qty`/`FromStage`/`ToStage`）与 `OrderDetailStageLog` | **定稿**（同左） |
+| `OrderDetail.CompletedQty`（明细列） | **当前阶段进度**：推进下一阶段归零；`Done` 定格为 `Qty − CancelledQty`（不承载历史阶段累计，v7.13 裁决 A） | **同左** |
 | 已完成阶段的档口产量 / 超时统计 / 打印记录 | **定稿** | **定稿** |
 | 未发生阶段（被跳过的 B / C） | — | **不产生产量、不产生时长**，记 `SkippedStage`（见 ⑤） |
 | `WorkflowStage` | 推进到下一阶段 / `Done` | 直接 `Done`（越级） |
