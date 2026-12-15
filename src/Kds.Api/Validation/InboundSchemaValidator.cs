@@ -5,7 +5,8 @@ using System.Text.Json;
 /// <summary>
 /// 入站事件 schema 校验器：按 <c>docs/Prd/schema/inbound.schema.json</c> 的 <c>Order.Create</c> / <c>Order.Update</c> /
 /// <c>Item.Remove</c> / <c>Item.Rename</c> / <c>Order.Cancel</c> / <c>Order.Remind</c> / <c>Order.Rush</c> /
-/// <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c> / <c>Order.Split</c> 变体严格校验。
+/// <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c> / <c>Order.Split</c> /
+/// <c>Menu.Sync</c> / <c>DiningTable.Sync</c> / <c>Station.Sync</c> / <c>Staff.Sync</c> 变体严格校验。
 /// </summary>
 /// <remarks>
 /// schema 文件唯一真源在 <c>docs/Prd/schema/</c>：构建时复制到输出 <c>schema/</c> 目录，
@@ -47,6 +48,18 @@ public sealed class InboundSchemaValidator
     /// <summary>拆单 / 并台 / 换桌事件类型（桌台归属变更）。</summary>
     public const string OrderSplit = "Order.Split";
 
+    /// <summary>品项基础资料同步事件类型（按 ItemCode upsert）。</summary>
+    public const string MenuSync = "Menu.Sync";
+
+    /// <summary>桌台基础资料同步事件类型（按 ExternalTableId / Uid / TableCode upsert）。</summary>
+    public const string DiningTableSync = "DiningTable.Sync";
+
+    /// <summary>档口基础资料同步事件类型（按 StationCode upsert）。</summary>
+    public const string StationSync = "Station.Sync";
+
+    /// <summary>员工基础资料同步事件类型（按 ExternalId / 工号 upsert）。</summary>
+    public const string StaffSync = "Staff.Sync";
+
     private const string InboundDocument = "inbound.schema.json";
 
     private readonly JsonSchemaSet _schemas;
@@ -61,6 +74,10 @@ public sealed class InboundSchemaValidator
     private readonly JsonElement _orderReleaseSchema;
     private readonly JsonElement _itemNotifySchema;
     private readonly JsonElement _orderSplitSchema;
+    private readonly JsonElement _menuSyncSchema;
+    private readonly JsonElement _diningTableSyncSchema;
+    private readonly JsonElement _stationSyncSchema;
+    private readonly JsonElement _staffSyncSchema;
 
     private InboundSchemaValidator(JsonSchemaSet schemas)
     {
@@ -76,6 +93,10 @@ public sealed class InboundSchemaValidator
         _orderReleaseSchema = schemas.ResolveRef(InboundDocument, "#/$defs/OrderRelease");
         _itemNotifySchema = schemas.ResolveRef(InboundDocument, "#/$defs/ItemNotify");
         _orderSplitSchema = schemas.ResolveRef(InboundDocument, "#/$defs/OrderSplit");
+        _menuSyncSchema = schemas.ResolveRef(InboundDocument, "#/$defs/MenuSync");
+        _diningTableSyncSchema = schemas.ResolveRef(InboundDocument, "#/$defs/DiningTableSync");
+        _stationSyncSchema = schemas.ResolveRef(InboundDocument, "#/$defs/StationSync");
+        _staffSyncSchema = schemas.ResolveRef(InboundDocument, "#/$defs/StaffSync");
     }
 
     /// <summary>加载 schema（自动探测 schema 目录）。</summary>
@@ -151,6 +172,30 @@ public sealed class InboundSchemaValidator
     /// <returns>全部违规项（空 = 通过）。</returns>
     public IReadOnlyList<SchemaViolation> ValidateOrderSplit(JsonElement root)
         => _schemas.Validate(root, _orderSplitSchema, InboundDocument);
+
+    /// <summary>按 <c>Menu.Sync</c> 变体校验整份事件（信封 + const EventType + Payload，严格口径同 Order.Create）。</summary>
+    /// <param name="root">事件根 JSON。</param>
+    /// <returns>全部违规项（空 = 通过）。</returns>
+    public IReadOnlyList<SchemaViolation> ValidateMenuSync(JsonElement root)
+        => _schemas.Validate(root, _menuSyncSchema, InboundDocument);
+
+    /// <summary>按 <c>DiningTable.Sync</c> 变体校验整份事件（信封 + const EventType + Payload，严格口径同 Order.Create）。</summary>
+    /// <param name="root">事件根 JSON。</param>
+    /// <returns>全部违规项（空 = 通过）。</returns>
+    public IReadOnlyList<SchemaViolation> ValidateDiningTableSync(JsonElement root)
+        => _schemas.Validate(root, _diningTableSyncSchema, InboundDocument);
+
+    /// <summary>按 <c>Station.Sync</c> 变体校验整份事件（信封 + const EventType + Payload，严格口径同 Order.Create）。</summary>
+    /// <param name="root">事件根 JSON。</param>
+    /// <returns>全部违规项（空 = 通过）。</returns>
+    public IReadOnlyList<SchemaViolation> ValidateStationSync(JsonElement root)
+        => _schemas.Validate(root, _stationSyncSchema, InboundDocument);
+
+    /// <summary>按 <c>Staff.Sync</c> 变体校验整份事件（信封 + const EventType + Payload，严格口径同 Order.Create）。</summary>
+    /// <param name="root">事件根 JSON。</param>
+    /// <returns>全部违规项（空 = 通过）。</returns>
+    public IReadOnlyList<SchemaViolation> ValidateStaffSync(JsonElement root)
+        => _schemas.Validate(root, _staffSyncSchema, InboundDocument);
 
     /// <summary>把违规项压成写给 POS 看的简短原因（首条 + 计数）。</summary>
     /// <param name="violations">违规项。</param>

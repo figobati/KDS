@@ -1,7 +1,9 @@
 namespace Kds.Api.Services;
 
 using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 using Kds.Api.Contracts;
 using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
@@ -22,7 +24,8 @@ using Microsoft.Extensions.Logging;
 /// <remarks>
 /// <para>
 /// 承接 <c>Order.Create</c> / <c>Order.Update</c> / <c>Order.Cancel</c> / <c>Item.Remove</c> / <c>Item.Rename</c> /
-/// <c>Order.Remind</c> / <c>Order.Rush</c> / <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c> / <c>Order.Split</c>
+/// <c>Order.Remind</c> / <c>Order.Rush</c> / <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c> / <c>Order.Split</c> /
+/// <c>Menu.Sync</c> / <c>DiningTable.Sync</c> / <c>Station.Sync</c> / <c>Staff.Sync</c>
 /// （PRD 08 §10.3），按信封 <c>EventType</c> 分发：一行 = 一个 POS <c>LineNo</c>（D13，不合并同品项多行）；
 /// 新明细初始 <c>WorkflowStage = Prep</c>、<c>RemainingQty = Qty</c>（<c>CompletedQty</c> / <c>CancelledQty</c> 恒从 0 起）。
 /// </para>
@@ -84,6 +87,10 @@ public sealed class PosEventService(
     private const string ActionOrderRelease = "OrderRelease";
     private const string ActionItemNotify = "ItemNotify";
     private const string ActionOrderSplit = "OrderSplit";
+    private const string ActionMenuSync = "MenuSync";
+    private const string ActionDiningTableSync = "DiningTableSync";
+    private const string ActionStationSync = "StationSync";
+    private const string ActionStaffSync = "StaffSync";
     private const string ActionLineAdded = "LineCreated";
     private const string ActionLineUpdated = "LineUpdated";
     private const string ActionLineRenamed = "LineRenamed";
@@ -101,6 +108,12 @@ public sealed class PosEventService(
     private const string ResultSuccess = "Success";
     private const string DefaultStagePath = "Prep,Cook,Expo";
     private const string DefaultUnit = "份";
+
+    /// <summary>LocalizedText 落库序列化口径：中文原样 UTF-8（不做 \u 转义，PRD 07 §9.16 / SeedData 同口径）。</summary>
+    private static readonly JsonSerializerOptions LocalizedTextWriteOptions = new()
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+    };
 
     /// <summary>受理一条入站事件报文（原始 JSON 文本）。</summary>
     /// <param name="requestBody">请求体原文。</param>
@@ -147,6 +160,10 @@ public sealed class PosEventService(
                 InboundSchemaValidator.OrderRelease => schemaValidator.ValidateOrderRelease(root),
                 InboundSchemaValidator.ItemNotify => schemaValidator.ValidateItemNotify(root),
                 InboundSchemaValidator.OrderSplit => schemaValidator.ValidateOrderSplit(root),
+                InboundSchemaValidator.MenuSync => schemaValidator.ValidateMenuSync(root),
+                InboundSchemaValidator.DiningTableSync => schemaValidator.ValidateDiningTableSync(root),
+                InboundSchemaValidator.StationSync => schemaValidator.ValidateStationSync(root),
+                InboundSchemaValidator.StaffSync => schemaValidator.ValidateStaffSync(root),
                 _ => null,
             };
 
@@ -174,6 +191,10 @@ public sealed class PosEventService(
                 InboundSchemaValidator.OrderRelease => await ProcessReleaseAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.ItemNotify => await ProcessItemNotifyAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.OrderSplit => await ProcessSplitAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.MenuSync => await ProcessMenuSyncAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.DiningTableSync => await ProcessDiningTableSyncAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.StationSync => await ProcessStationSyncAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.StaffSync => await ProcessStaffSyncAsync(root, now, cancellationToken).ConfigureAwait(false),
                 _ => await ProcessCreateAsync(root, now, cancellationToken).ConfigureAwait(false),
             };
         }
@@ -2785,6 +2806,968 @@ public sealed class PosEventService(
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
 
+    /// <summary><c>Menu.Sync</c>：品项基础资料同步（按 <c>ItemCode</c> upsert <c>DishItem</c>，<c>TypeCode</c> 缺失则建 <c>DishType</c>，<c>StagePath</c> 写 <c>Workflow(Scope=Item)</c>）。</summary>
+    /// <remarks>不改进行中订单的快照明细（红线：快照字段以订单明细现成值为准）；提交后整体重载内存投影。</remarks>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessMenuSyncAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionMenuSync, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var items = payload.GetProperty("Items");
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Menu.Sync";
+
+        // 先一次取全量（铁律 7：循环体内不发 SQL）
+        var allDishes = await db.DishItems
+            .Where(item => item.StoreId == storeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var allTypes = await db.DishTypes
+            .Where(item => item.StoreId == storeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var allWorkflows = await db.Workflows
+            .Where(item => item.StoreId == storeId && item.Scope == "Item")
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var dishByCode = new Dictionary<string, DishItem>(StringComparer.Ordinal);
+        var dishById = new Dictionary<Guid, DishItem>();
+        foreach (var dish in allDishes)
+        {
+            dishByCode[dish.ItemCode] = dish;
+            dishById[dish.Uid] = dish;
+        }
+
+        var typeByCode = new Dictionary<string, DishType>(StringComparer.Ordinal);
+        foreach (var type in allTypes)
+        {
+            typeByCode[type.TypeCode] = type;
+        }
+
+        var workflowByScopeId = new Dictionary<Guid, Workflow>();
+        foreach (var workflow in allWorkflows)
+        {
+            workflowByScopeId[workflow.ScopeId] = workflow;
+        }
+
+        var affectedIds = new List<Guid>(items.GetArrayLength());
+        foreach (var item in items.EnumerateArray())
+        {
+            var itemCode = item.GetProperty("ItemCode").GetString()!;
+            var itemName = LocalizedTextRaw(item.GetProperty("ItemName"));
+            var providedId = item.TryGetProperty("DishItemId", out var dishIdElement) ? dishIdElement.GetGuid() : (Guid?)null;
+
+            DishItem? dish = null;
+            if (!dishByCode.TryGetValue(itemCode, out dish) && providedId is { } lookupId && lookupId != Guid.Empty)
+            {
+                dishById.TryGetValue(lookupId, out dish);
+            }
+
+            if (dish is null)
+            {
+                var uid = providedId is { } newId && newId != Guid.Empty && !dishById.ContainsKey(newId)
+                    ? newId
+                    : Guid.NewGuid();
+                dish = new DishItem
+                {
+                    Uid = uid,
+                    StoreId = storeId,
+                    ItemCode = itemCode,
+                    ItemName = itemName,
+                    SaleMode = SaleMode.ByPiece,
+                    QtyStep = 1m,
+                    IsEnabled = true,
+                    SortOrder = 0,
+                    CreatedAt = writtenAt,
+                    CreatedBy = updatedBy,
+                    UpdatedAt = writtenAt,
+                    UpdatedBy = updatedBy,
+                };
+                db.DishItems.Add(dish);
+            }
+            else
+            {
+                dish.IsDeleted = false;
+            }
+
+            dish.ItemCode = itemCode;
+            dish.ItemName = itemName;
+            dish.UpdatedAt = writtenAt;
+            dish.UpdatedBy = updatedBy;
+            dishByCode[itemCode] = dish;
+            dishById[dish.Uid] = dish;
+
+            if (OptionalString(item, "TypeCode") is { Length: > 0 } typeCode)
+            {
+                if (!typeByCode.TryGetValue(typeCode, out var dishType))
+                {
+                    dishType = new DishType
+                    {
+                        Uid = Guid.NewGuid(),
+                        StoreId = storeId,
+                        TypeCode = typeCode,
+                        TypeName = itemName,
+                        SortOrder = 0,
+                        CreatedAt = writtenAt,
+                        CreatedBy = updatedBy,
+                        UpdatedAt = writtenAt,
+                        UpdatedBy = updatedBy,
+                    };
+                    db.DishTypes.Add(dishType);
+                    typeByCode[typeCode] = dishType;
+                }
+
+                dish.DishTypeId = dishType.Uid;
+            }
+
+            if (item.TryGetProperty("SaleMode", out var saleModeElement)
+                && Enum.TryParse<SaleMode>(saleModeElement.GetString(), ignoreCase: false, out var saleMode))
+            {
+                dish.SaleMode = saleMode;
+            }
+
+            if (item.TryGetProperty("QtyStep", out var qtyStepElement))
+            {
+                dish.QtyStep = qtyStepElement.GetDecimal();
+            }
+
+            if (item.TryGetProperty("Unit", out var unitElement))
+            {
+                dish.Unit = unitElement.GetString();
+            }
+
+            if (item.TryGetProperty("TotalTimeoutSeconds", out var timeoutElement))
+            {
+                dish.TotalTimeoutSeconds = timeoutElement.GetInt32();
+            }
+
+            if (item.TryGetProperty("StageStandardSeconds", out var standardElement))
+            {
+                dish.StageStandardSeconds = standardElement.GetString();
+            }
+
+            if (item.TryGetProperty("IsEnabled", out var enabledElement))
+            {
+                dish.IsEnabled = enabledElement.GetBoolean();
+            }
+
+            if (item.TryGetProperty("SortOrder", out var sortElement))
+            {
+                dish.SortOrder = sortElement.GetInt32();
+            }
+
+            if (OptionalString(item, "StagePath") is { Length: > 0 } stagePath)
+            {
+                if (workflowByScopeId.TryGetValue(dish.Uid, out var workflow))
+                {
+                    workflow.StagePath = stagePath;
+                    workflow.IsEnabled = true;
+                    workflow.IsDeleted = false;
+                    workflow.UpdatedAt = writtenAt;
+                    workflow.UpdatedBy = updatedBy;
+                }
+                else
+                {
+                    workflow = new Workflow
+                    {
+                        Uid = Guid.NewGuid(),
+                        StoreId = storeId,
+                        Scope = "Item",
+                        ScopeId = dish.Uid,
+                        StagePath = stagePath,
+                        IsEnabled = true,
+                        CreatedAt = writtenAt,
+                        CreatedBy = updatedBy,
+                        UpdatedAt = writtenAt,
+                        UpdatedBy = updatedBy,
+                    };
+                    db.Workflows.Add(workflow);
+                    workflowByScopeId[dish.Uid] = workflow;
+                }
+            }
+
+            if (!affectedIds.Contains(dish.Uid))
+            {
+                affectedIds.Add(dish.Uid);
+            }
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            Guid.Empty,
+            string.Empty,
+            affectedIds,
+            affectedIds.Count,
+            writtenAt);
+
+        var writeOutcome = await FinalizeSyncAsync(
+                existingLog,
+                eventId,
+                eventType,
+                ActionMenuSync,
+                posSource,
+                payloadRaw,
+                protocolVersion,
+                storeId,
+                sourceTimestamp,
+                now,
+                response,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        logger.LogInformation("Menu.Sync 已受理：eventId={EventId} items={Count}", eventId, affectedIds.Count);
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>DiningTable.Sync</c>：桌台基础资料同步（按 <c>ExternalTableId</c> → <c>Uid</c> → <c>TableCode</c> 认领 / upsert）。</summary>
+    /// <remarks>
+    /// 匹配顺序：<c>ExternalTableId</c> → <c>TableId</c>（Uid）→ <c>TableCode</c>（认领本地补录 / 自动创建行，回填
+    /// <c>ExternalTableId</c>，Uid 不变）→ 新建（Uid = <c>TableId</c>）；禁止先删后插。
+    /// 同步后刷新关联 <c>OrderTableRel</c> 的快照字段；改桌号不改挂明细（关联 UID 未变，PRD 08 §10.3）。
+    /// </remarks>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessDiningTableSyncAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionDiningTableSync, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var tables = payload.GetProperty("Tables");
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:DiningTable.Sync";
+
+        // 先一次取全量（铁律 7：循环体内不发 SQL）
+        var allTables = await db.DiningTables
+            .Where(table => table.StoreId == storeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var tableByUid = new Dictionary<Guid, DiningTable>();
+        var tableByCode = new Dictionary<string, DiningTable>(StringComparer.Ordinal);
+        var tableByExternal = new Dictionary<string, DiningTable>(StringComparer.Ordinal);
+        foreach (var existing in allTables)
+        {
+            tableByUid[existing.Uid] = existing;
+            tableByCode[existing.TableCode] = existing;
+            if (!string.IsNullOrWhiteSpace(existing.ExternalTableId))
+            {
+                tableByExternal[existing.ExternalTableId] = existing;
+            }
+        }
+
+        var affectedIds = new List<Guid>(tables.GetArrayLength());
+        var touchedTables = new Dictionary<Guid, DiningTable>();
+        foreach (var item in tables.EnumerateArray())
+        {
+            var tableId = item.GetProperty("TableId").GetGuid();
+            var tableCode = item.GetProperty("TableCode").GetString()!;
+            var externalId = OptionalString(item, "ExternalTableId");
+
+            DiningTable? table = null;
+            if (!string.IsNullOrWhiteSpace(externalId))
+            {
+                tableByExternal.TryGetValue(externalId, out table);
+            }
+
+            if (table is null && tableId != Guid.Empty)
+            {
+                tableByUid.TryGetValue(tableId, out table);
+            }
+
+            if (table is null)
+            {
+                tableByCode.TryGetValue(tableCode, out table);
+            }
+
+            if (table is null)
+            {
+                table = new DiningTable
+                {
+                    Uid = tableId != Guid.Empty && !tableByUid.ContainsKey(tableId) ? tableId : Guid.NewGuid(),
+                    StoreId = storeId,
+                    TableCode = tableCode,
+                    SortOrder = 0,
+                    IsEnabled = true,
+                    IsAutoCreated = false,
+                    CreatedAt = writtenAt,
+                    CreatedBy = updatedBy,
+                    UpdatedAt = writtenAt,
+                    UpdatedBy = updatedBy,
+                };
+                db.DiningTables.Add(table);
+            }
+            else
+            {
+                table.IsDeleted = false;
+            }
+
+            var oldCode = table.TableCode;
+            var oldExternal = table.ExternalTableId;
+            table.TableCode = tableCode;
+            if (externalId is not null)
+            {
+                table.ExternalTableId = externalId;
+            }
+
+            if (item.TryGetProperty("TableName", out var tableNameElement))
+            {
+                table.TableName = LocalizedTextRaw(tableNameElement);
+            }
+
+            if (item.TryGetProperty("AreaName", out var areaNameElement))
+            {
+                table.AreaName = areaNameElement.GetString();
+            }
+
+            if (item.TryGetProperty("SeatCount", out var seatCountElement))
+            {
+                table.SeatCount = seatCountElement.GetInt32();
+            }
+
+            if (item.TryGetProperty("SortOrder", out var sortOrderElement))
+            {
+                table.SortOrder = sortOrderElement.GetInt32();
+            }
+
+            if (item.TryGetProperty("IsEnabled", out var enabledElement))
+            {
+                table.IsEnabled = enabledElement.GetBoolean();
+            }
+
+            table.UpdatedAt = writtenAt;
+            table.UpdatedBy = updatedBy;
+
+            tableByUid[table.Uid] = table;
+            if (oldCode is not null && !string.Equals(oldCode, table.TableCode, StringComparison.Ordinal))
+            {
+                tableByCode.Remove(oldCode);
+            }
+
+            tableByCode[table.TableCode] = table;
+            if (!string.IsNullOrWhiteSpace(oldExternal)
+                && !string.Equals(oldExternal, table.ExternalTableId, StringComparison.Ordinal))
+            {
+                tableByExternal.Remove(oldExternal);
+            }
+
+            if (!string.IsNullOrWhiteSpace(table.ExternalTableId))
+            {
+                tableByExternal[table.ExternalTableId] = table;
+            }
+
+            touchedTables[table.Uid] = table;
+            if (!affectedIds.Contains(table.Uid))
+            {
+                affectedIds.Add(table.Uid);
+            }
+        }
+
+        // 刷新关联快照字段（不改明细：关联 UID 未变，不触发明细重投影）
+        if (touchedTables.Count > 0)
+        {
+            var touchedIds = touchedTables.Keys.ToList();
+            var relations = await db.OrderTableRels
+                .Where(relation => !relation.IsDeleted && touchedIds.Contains(relation.TableId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var relation in relations)
+            {
+                if (!touchedTables.TryGetValue(relation.TableId, out var table))
+                {
+                    continue;
+                }
+
+                relation.TableCodeSnapshot = table.TableCode;
+                relation.SortOrderSnapshot = table.SortOrder;
+                relation.AreaNameSnapshot = table.AreaName;
+                relation.UpdatedAt = writtenAt;
+                relation.UpdatedBy = updatedBy;
+            }
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            Guid.Empty,
+            string.Empty,
+            affectedIds,
+            affectedIds.Count,
+            writtenAt);
+
+        var writeOutcome = await FinalizeSyncAsync(
+                existingLog,
+                eventId,
+                eventType,
+                ActionDiningTableSync,
+                posSource,
+                payloadRaw,
+                protocolVersion,
+                storeId,
+                sourceTimestamp,
+                now,
+                response,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        logger.LogInformation("DiningTable.Sync 已受理：eventId={EventId} tables={Count}", eventId, affectedIds.Count);
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>Station.Sync</c>：档口基础资料同步（按 <c>StationCode</c> upsert）。</summary>
+    /// <remarks>
+    /// <c>Role</c> 是 schema 必填但 <c>Station</c> 表自 v7.13 已删该列（角色只属于屏幕 <c>TerminalConfig.Role</c> / <c>VisibleStages</c>），
+    /// 此处只校验不落库。反选三字段按逗号分隔 GUID 规范格式 <c>,g1,g2,</c> 原样落库（投影时解析成 HashSet）。
+    /// </remarks>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessStationSyncAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionStationSync, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var stations = payload.GetProperty("Stations");
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Station.Sync";
+
+        // 先一次取全量（铁律 7：循环体内不发 SQL）
+        var allStations = await db.Stations
+            .Where(station => station.StoreId == storeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var stationByCode = new Dictionary<string, Station>(StringComparer.Ordinal);
+        foreach (var existing in allStations)
+        {
+            stationByCode[existing.StationCode] = existing;
+        }
+
+        var affectedIds = new List<Guid>(stations.GetArrayLength());
+        foreach (var item in stations.EnumerateArray())
+        {
+            var stationCode = item.GetProperty("StationCode").GetString()!;
+            var name = LocalizedTextRaw(item.GetProperty("Name"));
+
+            if (!stationByCode.TryGetValue(stationCode, out var station))
+            {
+                station = new Station
+                {
+                    Uid = Guid.NewGuid(),
+                    StoreId = storeId,
+                    StationCode = stationCode,
+                    Name = name,
+                    SortOrder = 0,
+                    IsEnabled = true,
+                    EnableVoice = true,
+                    CreatedAt = writtenAt,
+                    CreatedBy = updatedBy,
+                    UpdatedAt = writtenAt,
+                    UpdatedBy = updatedBy,
+                };
+                db.Stations.Add(station);
+                stationByCode[stationCode] = station;
+            }
+            else
+            {
+                station.IsDeleted = false;
+                station.Name = name;
+                station.UpdatedAt = writtenAt;
+                station.UpdatedBy = updatedBy;
+            }
+
+            if (item.TryGetProperty("SortOrder", out var sortOrderElement))
+            {
+                station.SortOrder = sortOrderElement.GetInt32();
+            }
+
+            if (item.TryGetProperty("IncludeTypeIds", out var includeTypesElement))
+            {
+                station.IncludeTypeIds = includeTypesElement.GetString();
+            }
+
+            if (item.TryGetProperty("ExcludeItemIds", out var excludeItemsElement))
+            {
+                station.ExcludeItemIds = excludeItemsElement.GetString();
+            }
+
+            if (item.TryGetProperty("IncludeItemIds", out var includeItemsElement))
+            {
+                station.IncludeItemIds = includeItemsElement.GetString();
+            }
+
+            if (item.TryGetProperty("IsEnabled", out var enabledElement))
+            {
+                station.IsEnabled = enabledElement.GetBoolean();
+            }
+
+            if (!affectedIds.Contains(station.Uid))
+            {
+                affectedIds.Add(station.Uid);
+            }
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            Guid.Empty,
+            string.Empty,
+            affectedIds,
+            affectedIds.Count,
+            writtenAt);
+
+        var writeOutcome = await FinalizeSyncAsync(
+                existingLog,
+                eventId,
+                eventType,
+                ActionStationSync,
+                posSource,
+                payloadRaw,
+                protocolVersion,
+                storeId,
+                sourceTimestamp,
+                now,
+                response,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        logger.LogInformation("Station.Sync 已受理：eventId={EventId} stations={Count}", eventId, affectedIds.Count);
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>Staff.Sync</c>：员工同步（POS → KDS，只同步身份与角色映射，绝不同步密码，PRD 10 §13.11.11）。</summary>
+    /// <remarks>
+    /// 匹配键：<c>ExternalId</c> 优先，回退工号（<c>StaffNo</c> → <c>UserName</c>）；都不匹配则新建（<c>Source = Pos</c>、
+    /// <c>MustChangePassword = true</c>）。<c>PosRole</c> 经 <c>StoreConfig.PosRoleMapJson</c> 映射，未映射的角色跳过该人
+    /// （宁缺勿错）。<c>RoleOverriddenByAdmin = true</c> 时不覆盖角色。POS 停用 / 全量缺失 → <c>IsEnabled = false</c> +
+    /// 撤销该账号全部未撤销会话（不物理删除）。密码 / PIN / <c>IsRosterVisible</c> 永不被覆盖。
+    /// </remarks>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessStaffSyncAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionStaffSync, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var syncMode = payload.GetProperty("SyncMode").GetString()!;
+        var staff = payload.GetProperty("Staff");
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Staff.Sync";
+
+        var storeConfig = await db.StoreConfigs
+            .OrderBy(config => config.Uid)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var roleMap = ParsePosRoleMap(storeConfig?.PosRoleMapJson);
+
+        // 先一次取全量（铁律 7：循环体内不发 SQL）
+        var allAccounts = await db.UserAccounts
+            .Where(account => account.StoreId == storeId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var accountByExternal = new Dictionary<string, UserAccount>(StringComparer.Ordinal);
+        var accountByUserName = new Dictionary<string, UserAccount>(StringComparer.OrdinalIgnoreCase);
+        foreach (var account in allAccounts)
+        {
+            if (!string.IsNullOrWhiteSpace(account.ExternalId))
+            {
+                accountByExternal[account.ExternalId] = account;
+            }
+
+            accountByUserName[account.UserName] = account;
+        }
+
+        var affectedIds = new List<Guid>();
+        var seenExternals = new HashSet<string>(StringComparer.Ordinal);
+        var accountsToRevoke = new Dictionary<Guid, UserAccount>();
+        var skipped = 0;
+
+        foreach (var member in staff.EnumerateArray())
+        {
+            var externalId = member.GetProperty("ExternalId").GetString()!;
+            var staffNo = OptionalString(member, "StaffNo");
+            var displayName = member.GetProperty("Name").GetString()!;
+            var posRole = member.GetProperty("PosRole").GetString()!;
+            var position = OptionalString(member, "Position");
+            var phone = OptionalString(member, "Phone");
+            var isActive = member.GetProperty("IsActive").GetBoolean();
+            seenExternals.Add(externalId);
+
+            if (!TryMapPosRole(roleMap, posRole, out var accountType, out var role))
+            {
+                skipped++;
+                continue;
+            }
+
+            var userName = string.IsNullOrWhiteSpace(staffNo) ? externalId : staffNo;
+            UserAccount? account = null;
+            if (!string.IsNullOrWhiteSpace(externalId))
+            {
+                accountByExternal.TryGetValue(externalId, out account);
+            }
+
+            if (account is null)
+            {
+                accountByUserName.TryGetValue(userName, out account);
+            }
+
+            if (account is null)
+            {
+                account = new UserAccount
+                {
+                    Uid = Guid.NewGuid(),
+                    StoreId = storeId,
+                    UserName = userName,
+                    DisplayName = displayName,
+                    AccountType = accountType,
+                    Role = role,
+                    MustChangePassword = true,
+                    IsEnabled = isActive,
+                    IsRosterVisible = true,
+                    FailedLoginCount = 0,
+                    Source = "Pos",
+                    ExternalId = externalId,
+                    SyncedAt = writtenAt,
+                    RoleOverriddenByAdmin = false,
+                    CreatedAt = writtenAt,
+                    CreatedBy = updatedBy,
+                    UpdatedAt = writtenAt,
+                    UpdatedBy = updatedBy,
+                };
+                db.UserAccounts.Add(account);
+            }
+            else
+            {
+                account.UserName = userName;
+                account.Source = "Pos";
+                account.ExternalId = externalId;
+                account.SyncedAt = writtenAt;
+                account.IsDeleted = false;
+                if (!account.RoleOverriddenByAdmin)
+                {
+                    account.AccountType = accountType;
+                    account.Role = role;
+                }
+            }
+
+            account.DisplayName = displayName;
+            if (position is not null)
+            {
+                account.Position = position;
+            }
+
+            if (phone is not null)
+            {
+                account.Phone = phone;
+            }
+
+            account.IsEnabled = isActive;
+            account.UpdatedAt = writtenAt;
+            account.UpdatedBy = updatedBy;
+            accountByExternal[externalId] = account;
+            accountByUserName[account.UserName] = account;
+
+            if (!affectedIds.Contains(account.Uid))
+            {
+                affectedIds.Add(account.Uid);
+            }
+
+            if (!isActive)
+            {
+                accountsToRevoke[account.Uid] = account;
+            }
+        }
+
+        // Full 模式：POS 侧已删除的 Pos 来源账号 → 停用（本地 Local 账号不动，不物理删除）
+        if (string.Equals(syncMode, "Full", StringComparison.Ordinal))
+        {
+            foreach (var account in allAccounts)
+            {
+                if (string.Equals(account.Source, "Pos", StringComparison.Ordinal)
+                    && account.IsEnabled
+                    && (string.IsNullOrWhiteSpace(account.ExternalId) || !seenExternals.Contains(account.ExternalId)))
+                {
+                    account.IsEnabled = false;
+                    account.UpdatedAt = writtenAt;
+                    account.UpdatedBy = updatedBy;
+                    accountsToRevoke[account.Uid] = account;
+                    if (!affectedIds.Contains(account.Uid))
+                    {
+                        affectedIds.Add(account.Uid);
+                    }
+                }
+            }
+        }
+
+        // 停用账号撤销全部未撤销会话（一次查询，铁律 7）
+        if (accountsToRevoke.Count > 0)
+        {
+            var userIds = accountsToRevoke.Keys.ToList();
+            var sessions = await db.UserSessions
+                .Where(session => session.StoreId == storeId
+                    && userIds.Contains(session.UserId)
+                    && session.RevokedAt == null)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var session in sessions)
+            {
+                session.RevokedAt = writtenAt;
+                session.RevokedReason = "StaffSync:Inactive";
+            }
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            Guid.Empty,
+            string.Empty,
+            affectedIds,
+            affectedIds.Count,
+            writtenAt);
+
+        var writeOutcome = await FinalizeSyncAsync(
+                existingLog,
+                eventId,
+                eventType,
+                ActionStaffSync,
+                posSource,
+                payloadRaw,
+                protocolVersion,
+                storeId,
+                sourceTimestamp,
+                now,
+                response,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        logger.LogInformation(
+            "Staff.Sync 已受理：eventId={EventId} syncMode={SyncMode} staff={Count} skippedUnmapped={Skipped}",
+            eventId,
+            syncMode,
+            affectedIds.Count,
+            skipped);
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary>基础资料同步事件的统一收尾：同事务写 <c>EventLog</c> + <c>OperationLog</c> → 重载内存投影 → 重置增量基线。</summary>
+    private async Task<ApiOutcome<PosEventResponse>?> FinalizeSyncAsync(
+        EventLog? existingLog,
+        Guid eventId,
+        string eventType,
+        string action,
+        string posSource,
+        string payloadRaw,
+        string protocolVersion,
+        Guid storeId,
+        DateTimeOffset sourceTimestamp,
+        DateTimeOffset now,
+        PosEventResponse response,
+        CancellationToken cancellationToken)
+    {
+        var writtenAt = response.ProcessedAt;
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = action,
+            OrderId = null,
+            DetailId = null,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = eventType,
+            BusinessDate = null,
+            OccurredAt = TruncateToSeconds(sourceTimestamp),
+            CreatedAt = writtenAt,
+        };
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                action,
+                eventType,
+                string.Empty,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        // 同步后整体重载投影（品项 / 档口 / 桌台 / 屏配置 / 行），并重置 Revision 环缓冲基线
+        // —— 早于此刻的 sinceRevision 一律全量，屏端 / 管理端立即看到新资料。
+        var data = await SnapshotLoader.LoadAsync(db, now, cancellationToken).ConfigureAwait(false);
+        snapshot.Load(data);
+        journal.Reset(snapshot.Revision);
+        return null;
+    }
+
+    /// <summary>解析 <c>StoreConfig.PosRoleMapJson</c>（POS 角色 → KDS 角色）；非法 / 空 JSON 视为无映射。</summary>
+    private static Dictionary<string, string> ParsePosRoleMap(string? json)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return map;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return map;
+            }
+
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (property.Value.ValueKind == JsonValueKind.String
+                    && property.Value.GetString() is { Length: > 0 } value)
+                {
+                    map[property.Name] = value;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        return map;
+    }
+
+    /// <summary>POS 角色 → KDS（AccountType, Role）；未映射 / 未知角色返回 <see langword="false"/>（不同步该人）。</summary>
+    private static bool TryMapPosRole(
+        IReadOnlyDictionary<string, string> roleMap,
+        string posRole,
+        out string accountType,
+        out string? role)
+    {
+        accountType = "Operator";
+        role = null;
+        if (!roleMap.TryGetValue(posRole, out var mapped) || string.IsNullOrWhiteSpace(mapped))
+        {
+            return false;
+        }
+
+        if (string.Equals(mapped, "Owner", StringComparison.OrdinalIgnoreCase))
+        {
+            accountType = "Admin";
+            role = "Owner";
+            return true;
+        }
+
+        if (string.Equals(mapped, "Manager", StringComparison.OrdinalIgnoreCase))
+        {
+            accountType = "Admin";
+            role = "Manager";
+            return true;
+        }
+
+        if (string.Equals(mapped, "Viewer", StringComparison.OrdinalIgnoreCase))
+        {
+            accountType = "Admin";
+            role = "Viewer";
+            return true;
+        }
+
+        if (string.Equals(mapped, "Operator", StringComparison.OrdinalIgnoreCase))
+        {
+            accountType = "Operator";
+            role = null;
+            return true;
+        }
+
+        return false;
+    }
+
     /// <summary>派生拆单新单号：<c>{源 PosOrderNo}-S{n}</c>（n 从 1 起取同店已存在最大序号 + 1，含归档/软删行避开唯一索引）。</summary>
     private async Task<string> NextSplitPosOrderNoAsync(Guid storeId, string posOrderNo, CancellationToken cancellationToken)
     {
@@ -3374,6 +4357,12 @@ public sealed class PosEventService(
         => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    /// <summary>LocalizedText 落库文本：按主语言原样 UTF-8 序列化（不转义中文，PRD 07 §9.16），空对象回落原文。</summary>
+    private static string LocalizedTextRaw(JsonElement localized)
+        => localized.ValueKind == JsonValueKind.Object
+            ? JsonSerializer.Serialize(localized, LocalizedTextWriteOptions)
+            : localized.GetRawText();
 
     private static string? ResolveLocalized(JsonElement localized, string mainLang)
     {
