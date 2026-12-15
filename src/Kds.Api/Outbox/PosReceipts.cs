@@ -1,8 +1,11 @@
 namespace Kds.Api.Outbox;
 
+using System.Security.Cryptography;
+using System.Text;
 using Kds.Api.Contracts;
 using Kds.Core;
 using Kds.Core.Domain;
+using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence.Entities;
 
 /// <summary>
@@ -20,12 +23,19 @@ using Kds.Infrastructure.Persistence.Entities;
 /// <c>Item.Undo</c> 要 <c>PosOrderNo/LineNo/UndoStage/RestoredStage/OccurredAt</c>，
 /// <c>Order.Done</c> 要 <c>PosOrderNo/CompletedAt</c>（schema 另给可选 <c>TotalElapsedSeconds</c>），
 /// <c>Item.Cancelled</c> 要 <c>PosOrderNo/LineNo/CancelledQty/Qty/RemainingQty/IsFullCancel/CancelledAt</c>
-/// （schema 另给可选 <c>DetailId/GiftQty/IsGift/Reason/Source</c>）。
+/// （schema 另给可选 <c>DetailId/GiftQty/IsGift/Reason/Source</c>），
+/// <c>Item.Void</c> 要 <c>PosOrderNo/LineNo/VoidQty/VoidedAt</c>（schema 另给可选
+/// <c>DetailId/VoidReasonCode/VoidRemark/VoidedBy</c>），
+/// <c>Item.UnableToCook</c> 要 <c>PosOrderNo/LineNo/Reason/RequestedAt</c>（schema 另给可选
+/// <c>DetailId/RequestedBy</c>），
+/// <c>Item.SoldOutRequest</c> 要 <c>Mode/Items[]</c>（<c>Items[]</c> 每项要 <c>Target</c>；schema 另给可选
+/// <c>SoldOutType/LimitQty/EndAt</c> 与顶层 <c>ReasonCode/Remark/RequestedBy/RequestedAt/PosOrderNo</c>）。
 /// </para>
 /// <para>
 /// <c>IdempotencyKey</c> 按 PRD「<c>DetailId + Stage</c>」口径再带一次操作 <c>Uid</c>：
 /// 唯一索引在表上（<c>UX_Outbox_IdempotencyKey</c>），而同一明细同一工序可以合法地多次部分划单，
-/// 只拼 <c>DetailId + Stage</c> 会把第二次写成唯一键冲突。
+/// 只拼 <c>DetailId + Stage</c> 会把第二次写成唯一键冲突。报损 / 做不了 / 沽清申请同理：
+/// 明细动作带 <c>DetailId + operationUid</c>，菜单动作带 <c>ItemCode（或目标 Uid）+ operationUid</c>。
 /// </para>
 /// </remarks>
 public static class PosReceipts
@@ -44,6 +54,30 @@ public static class PosReceipts
 
     /// <summary>出站事件：退菜回执（仅 KDS 主动取消，PRD §10.4 / D14）。</summary>
     public const string EventItemCancelled = "Item.Cancelled";
+
+    /// <summary>出站事件：报损回执（KDS 管理端发起作废，PRD 03 §2.17.4）。</summary>
+    public const string EventItemVoid = "Item.Void";
+
+    /// <summary>出站事件：做不了 / 沽清申请（厨房做不了，请 POS 决定是否退菜，PRD 08 §10.4）。</summary>
+    public const string EventItemUnableToCook = "Item.UnableToCook";
+
+    /// <summary>出站事件：沽清申请 / 沽清通知（菜单动作非订单动作，PRD 03 §2.18.3）。</summary>
+    public const string EventItemSoldOutRequest = "Item.SoldOutRequest";
+
+    /// <summary>沽清模式：请 POS 确认后生效（对应 <c>SoldOutMode=PosConfirm</c>）。</summary>
+    public const string SoldOutModeRequest = "Request";
+
+    /// <summary>沽清模式：KDS 已本地生效，请 POS 同步菜单（对应 <c>SoldOutMode=KdsDirect</c>）。</summary>
+    public const string SoldOutModeNotify = "Notify";
+
+    /// <summary>沽清时效：一直沽清直到人工恢复（默认）。</summary>
+    public const string SoldOutTypeUntilManual = "UntilManual";
+
+    /// <summary>沽清时效：到 <c>EndAt</c> 自动恢复。</summary>
+    public const string SoldOutTypeUntilTime = "UntilTime";
+
+    /// <summary>沽清时效：限量 <c>LimitQty</c> 份，售完自动沽清。</summary>
+    public const string SoldOutTypeLimitedQty = "LimitedQty";
 
     /// <summary>退菜来源：POS（schema <c>Source</c> 枚举）。</summary>
     public const string CancelSourcePos = "Pos";
@@ -293,6 +327,365 @@ public static class PosReceipts
             payload,
             ItemCancelledIdempotencyKey(line.DetailId, operationUid),
             createdAt);
+    }
+
+    /// <summary>
+    /// 报损回执的幂等键（<c>Item.Void:{DetailId}:{operationUid}</c>）：同一次报损操作只入队一次，
+    /// <c>UX_Outbox_IdempotencyKey</c> 唯一索引兜底；同一明细可合法地分多次报损，故必须带操作 <c>Uid</c>。
+    /// </summary>
+    /// <param name="detailId">明细 <c>Uid</c>。</param>
+    /// <param name="operationUid">本次报损操作记录 <c>Uid</c>。</param>
+    public static string ItemVoidIdempotencyKey(Guid detailId, Guid operationUid)
+        => $"{EventItemVoid}:{detailId}:{operationUid}";
+
+    /// <summary>报损回执（<c>Item.Void</c>，KDS 管理端发起作废）。</summary>
+    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="line">行快照（报损前；取 <c>DetailId</c> / <c>LineNo</c>）。</param>
+    /// <param name="posOrderNo">POS 订单号。</param>
+    /// <param name="voidQty"><b>本次</b>报损份数（必须 &gt; 0，schema <c>PositiveQty</c>）。</param>
+    /// <param name="voidReasonCode">报损原因序号（KDS 号段 <see cref="VoidReasonCode"/>，按整数写入 payload）。</param>
+    /// <param name="voidRemark">报损备注（可选，schema maxLength 200）；<see langword="null"/> 不写入 payload。</param>
+    /// <param name="voidedBy">操作人（可选，标注用不做权限判断，schema maxLength 64）；<see langword="null"/> 不写入 payload。</param>
+    /// <param name="operationUid">本次报损操作记录 <c>Uid</c>（幂等键的一部分）。</param>
+    /// <param name="voidedAt">报损时刻（Master 时钟）。</param>
+    /// <param name="createdAt">入队时刻。</param>
+    /// <remarks>
+    /// <para>
+    /// schema <c>required</c> 为 <c>PosOrderNo / LineNo / VoidQty / VoidedAt</c>；<c>DetailId</c> 为宽松透出字段。
+    /// schema 的字段名是 <c>VoidedAt</c>（PRD 03 §2.17.4 示例写 <c>OccurredAt</c>），以 schema 为准。
+    /// </para>
+    /// <para>
+    /// <b>TODO（触发点）</b>：管理端报损端点尚未实现（PRD 08 §10.5 管理端清单未列该路径）。接线时须满足 PRD 03 §2.17.4：
+    /// <c>VoidQty ≤ CompletedQty − 已报损份数</c>（超出返 <c>VOID_EXCEEDS_COMPLETED</c>），报损写 <c>OrderDetail.VoidQty /
+    /// VoidReasonCode</c> 与本回执在**同一事务**入队；原因由操作人填（<c>VoidReasonByKds=true</c>）。
+    /// </para>
+    /// </remarks>
+    public static OutboxMessage ItemVoid(
+        Guid storeId,
+        in LineSnapshot line,
+        string posOrderNo,
+        decimal voidQty,
+        VoidReasonCode voidReasonCode,
+        string? voidRemark,
+        string? voidedBy,
+        Guid operationUid,
+        DateTimeOffset voidedAt,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(posOrderNo);
+        if (!QtyMath.IsPositive(voidQty))
+        {
+            throw new ArgumentOutOfRangeException(nameof(voidQty), voidQty, "报损份数必须为正数（schema PositiveQty）。");
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["PosOrderNo"] = posOrderNo,
+            ["LineNo"] = line.LineNo,
+            ["DetailId"] = line.DetailId,
+            ["VoidQty"] = voidQty,
+            ["VoidReasonCode"] = (int)voidReasonCode,
+            ["VoidedAt"] = voidedAt,
+        };
+
+        if (voidRemark is not null)
+        {
+            payload["VoidRemark"] = voidRemark;
+        }
+
+        if (voidedBy is not null)
+        {
+            payload["VoidedBy"] = voidedBy;
+        }
+
+        return Create(
+            storeId,
+            EventItemVoid,
+            payload,
+            ItemVoidIdempotencyKey(line.DetailId, operationUid),
+            createdAt);
+    }
+
+    /// <summary>
+    /// 做不了回执的幂等键（<c>Item.UnableToCook:{DetailId}:{operationUid}</c>）：同一次「做不了」只入队一次，
+    /// <c>UX_Outbox_IdempotencyKey</c> 唯一索引兜底；同一明细可在不同时点再次点「做不了」，故必须带操作 <c>Uid</c>。
+    /// </summary>
+    /// <param name="detailId">明细 <c>Uid</c>。</param>
+    /// <param name="operationUid">本次操作记录 <c>Uid</c>。</param>
+    public static string ItemUnableToCookIdempotencyKey(Guid detailId, Guid operationUid)
+        => $"{EventItemUnableToCook}:{detailId}:{operationUid}";
+
+    /// <summary>做不了 / 沽清申请回执（<c>Item.UnableToCook</c>：厨房做不了，请 POS 决定是否退菜）。</summary>
+    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="line">行快照（取 <c>DetailId</c> / <c>LineNo</c>）。</param>
+    /// <param name="posOrderNo">POS 订单号。</param>
+    /// <param name="reason">原因自由文本（必填，如「鲈鱼已售完」，schema maxLength 200）。</param>
+    /// <param name="requestedBy">发起人（可选，屏账号；<see langword="null"/> 不写入 payload）。</param>
+    /// <param name="operationUid">本次操作记录 <c>Uid</c>（幂等键的一部分）。</param>
+    /// <param name="requestedAt">发起时刻（Master 时钟）。</param>
+    /// <param name="createdAt">入队时刻。</param>
+    /// <remarks>
+    /// <para>
+    /// schema <c>required</c> 为 <c>PosOrderNo / LineNo / Reason / RequestedAt</c>；<c>DetailId</c> 为宽松透出字段。
+    /// 与报损 / 退菜不同：<c>Item.UnableToCook</c> **绝不让 KDS 自行改数量**（PRD 08 §10.4 / §4.7.2），
+    /// 只把「做不了」的事实告诉 POS，由服务员决定是否退菜。
+    /// </para>
+    /// <para>
+    /// <b>TODO（触发点）</b>：屏上「做不了」按钮（管理端报损端点 / 沽清端点均尚未实现）→ 入队。接线时须先看
+    /// <c>SupportsUnableToCook</c> 能力位：POS 不支持时**隐藏按钮**，不产生本回执（PRD 08 §10.9）。
+    /// </para>
+    /// </remarks>
+    public static OutboxMessage ItemUnableToCook(
+        Guid storeId,
+        in LineSnapshot line,
+        string posOrderNo,
+        string reason,
+        string? requestedBy,
+        Guid operationUid,
+        DateTimeOffset requestedAt,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(posOrderNo);
+        ArgumentNullException.ThrowIfNull(reason);
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["PosOrderNo"] = posOrderNo,
+            ["LineNo"] = line.LineNo,
+            ["DetailId"] = line.DetailId,
+            ["Reason"] = reason,
+            ["RequestedAt"] = requestedAt,
+        };
+
+        if (requestedBy is not null)
+        {
+            payload["RequestedBy"] = requestedBy;
+        }
+
+        return Create(
+            storeId,
+            EventItemUnableToCook,
+            payload,
+            ItemUnableToCookIdempotencyKey(line.DetailId, operationUid),
+            createdAt);
+    }
+
+    /// <summary>
+    /// 沽清申请 / 通知的幂等键（单条 <c>Item.SoldOutRequest:{ItemCode|目标Uid}:{operationUid}</c>；
+    /// 批量 <c>Item.SoldOutRequest:Batch{n}:{目标指纹}:{operationUid}</c>）：同一次操作只入队一次，
+    /// <c>UX_Outbox_IdempotencyKey</c> 唯一索引兜底。
+    /// </summary>
+    /// <param name="items">沽清目标列表（至少 1 项）。</param>
+    /// <param name="operationUid">本次沽清操作记录 <c>Uid</c>。</param>
+    /// <remarks>
+    /// <para>
+    /// 单条按卡上「<c>ItemCode</c> + <c>operationUid</c>」口径：优先 <c>ItemCode</c>，无编码时回落
+    /// <c>DishItemId</c> / <c>DishTypeId</c> / <c>TypeCode</c>（最长 121 字符，在 <c>nvarchar(128)</c> 内）。
+    /// </para>
+    /// <para>
+    /// 批量请求可能一次带多个品项，且 <c>ItemCode</c> 最长 64 —— 逐个拼上必超 128 字符上限。故批量取
+    /// 「目标键按序排序后的 SHA-256 前 16 位十六进制」作指纹：长度有界、同批同键、异批异键。
+    /// </para>
+    /// </remarks>
+    public static string ItemSoldOutRequestIdempotencyKey(IReadOnlyList<SoldOutRequestItem> items, Guid operationUid)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0)
+        {
+            throw new ArgumentException("沽清申请至少需要一个品项目标（schema minItems: 1）。", nameof(items));
+        }
+
+        if (items.Count == 1)
+        {
+            return $"{EventItemSoldOutRequest}:{SoldOutItemKey(items[0])}:{operationUid}";
+        }
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', items.Select(SoldOutItemKey).OrderBy(key => key, StringComparer.Ordinal))));
+        return $"{EventItemSoldOutRequest}:Batch{items.Count}:{Convert.ToHexString(hash.AsSpan(0, 8))}:{operationUid}";
+    }
+
+    /// <summary>沽清申请 / 沽清通知回执（<c>Item.SoldOutRequest</c>；菜单动作，非订单动作）。</summary>
+    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="mode">模式：<see cref="SoldOutModeRequest"/>（PosConfirm 请 POS 确认）/
+    /// <see cref="SoldOutModeNotify"/>（KdsDirect 已本地生效，请 POS 同步菜单）。</param>
+    /// <param name="items">沽清目标列表（批量；至少 1 项，每项 <c>Target</c> 至少给一个目标字段）。</param>
+    /// <param name="posOrderNo">可选关联订单号（通常缺省；schema 允许缺省，与其余事件不同）。</param>
+    /// <param name="reasonCode">沽清原因序号（PRD 03 §2.18.6：0/10/20/30/40/50/99；可选）。</param>
+    /// <param name="remark">备注（可选，schema maxLength 200）。</param>
+    /// <param name="requestedBy">发起人（可选，屏账号或管理端账号，schema maxLength 64）。</param>
+    /// <param name="requestedAt">发起时刻（Master 时钟）。</param>
+    /// <param name="operationUid">本次沽清操作记录 <c>Uid</c>（幂等键的一部分）。</param>
+    /// <param name="createdAt">入队时刻。</param>
+    /// <remarks>
+    /// <para>
+    /// schema <c>required</c> 为 <c>Mode / Items</c>；每项 <c>Items[]</c> 的 <c>required</c> 为 <c>Target</c>，
+    /// 可选 <c>SoldOutType / LimitQty / EndAt</c>；顶层可选 <c>ReasonCode / Remark / RequestedBy / RequestedAt / PosOrderNo</c>。
+    /// 可选字段为 <see langword="null"/> 时一律不写入 payload（写 <c>null</c> 会违反 schema 的具体类型约束）。
+    /// </para>
+    /// <para>
+    /// <b>TODO（触发点）</b>：`POST /api/Admin/SoldOuts`（PRD 08 §10.8.4）尚未实现。接线时按 <c>SoldOutMode</c> 分流：
+    /// <c>PosConfirm</c> → <see cref="SoldOutModeRequest"/> 并入队；<c>KdsDirect</c> → 本地立即生效 + 以
+    /// <see cref="SoldOutModeNotify"/> 入队；<c>PosOnly</c> → 拒绝（<c>SOLD_OUT_POS_ONLY</c>）；<c>SupportsSoldOut=false</c>
+    /// 时 KdsDirect 不可用（PRD 08 §10.9）。本回执与 <c>SoldOutLog</c> 写入同一事务。
+    /// </para>
+    /// </remarks>
+    public static OutboxMessage ItemSoldOutRequest(
+        Guid storeId,
+        string mode,
+        IReadOnlyList<SoldOutRequestItem> items,
+        string? posOrderNo,
+        int? reasonCode,
+        string? remark,
+        string? requestedBy,
+        DateTimeOffset requestedAt,
+        Guid operationUid,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(mode);
+        ArgumentNullException.ThrowIfNull(items);
+
+        if (mode is not (SoldOutModeRequest or SoldOutModeNotify))
+        {
+            throw new ArgumentException(
+                $"沽清模式只能是 {SoldOutModeRequest}（请 POS 确认）或 {SoldOutModeNotify}（已本地生效请同步菜单）。",
+                nameof(mode));
+        }
+
+        if (items.Count == 0)
+        {
+            throw new ArgumentException("沽清申请至少需要一个品项目标（schema minItems: 1）。", nameof(items));
+        }
+
+        if (reasonCode is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(reasonCode), reasonCode, "沽清原因序号不能为负（schema minimum: 0）。");
+        }
+
+        var itemsPayload = new List<Dictionary<string, object?>>(items.Count);
+        foreach (var item in items)
+        {
+            ArgumentNullException.ThrowIfNull(item);
+
+            var target = new Dictionary<string, object?>();
+            if (item.DishItemId is { } dishItemId)
+            {
+                target["DishItemId"] = dishItemId;
+            }
+
+            if (!string.IsNullOrEmpty(item.ItemCode))
+            {
+                target["ItemCode"] = item.ItemCode;
+            }
+
+            if (item.DishTypeId is { } dishTypeId)
+            {
+                target["DishTypeId"] = dishTypeId;
+            }
+
+            if (!string.IsNullOrEmpty(item.TypeCode))
+            {
+                target["TypeCode"] = item.TypeCode;
+            }
+
+            if (target.Count == 0)
+            {
+                throw new ArgumentException(
+                    "沽清目标至少提供 DishItemId / ItemCode / DishTypeId / TypeCode 之一（schema Target minProperties: 1）。",
+                    nameof(items));
+            }
+
+            var entry = new Dictionary<string, object?> { ["Target"] = target };
+            if (item.SoldOutType is not null)
+            {
+                if (item.SoldOutType is not (SoldOutTypeUntilManual or SoldOutTypeUntilTime or SoldOutTypeLimitedQty))
+                {
+                    throw new ArgumentException(
+                        $"未知沽清时效类型：{item.SoldOutType}（只允许 {SoldOutTypeUntilManual} / {SoldOutTypeUntilTime} / {SoldOutTypeLimitedQty}）。",
+                        nameof(items));
+                }
+
+                entry["SoldOutType"] = item.SoldOutType;
+            }
+
+            if (item.LimitQty is { } limitQty)
+            {
+                if (!QtyMath.IsPositive(limitQty))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(items), limitQty, "限量份数必须为正数（schema Qty + 业务口径「限量 N 份」）。");
+                }
+
+                entry["LimitQty"] = limitQty;
+            }
+
+            if (item.EndAt is { } endAt)
+            {
+                entry["EndAt"] = endAt;
+            }
+
+            itemsPayload.Add(entry);
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["Mode"] = mode,
+            ["Items"] = itemsPayload,
+            ["RequestedAt"] = requestedAt,
+        };
+
+        if (reasonCode is { } code)
+        {
+            payload["ReasonCode"] = code;
+        }
+
+        if (remark is not null)
+        {
+            payload["Remark"] = remark;
+        }
+
+        if (requestedBy is not null)
+        {
+            payload["RequestedBy"] = requestedBy;
+        }
+
+        if (posOrderNo is not null)
+        {
+            payload["PosOrderNo"] = posOrderNo;
+        }
+
+        return Create(
+            storeId,
+            EventItemSoldOutRequest,
+            payload,
+            ItemSoldOutRequestIdempotencyKey(items, operationUid),
+            createdAt);
+    }
+
+    /// <summary>沽清目标的幂等键片段：优先 <c>ItemCode</c>，否则按 <c>DishItemId</c> / <c>DishTypeId</c> / <c>TypeCode</c> 回落。</summary>
+    private static string SoldOutItemKey(SoldOutRequestItem item)
+    {
+        if (!string.IsNullOrEmpty(item.ItemCode))
+        {
+            return item.ItemCode;
+        }
+
+        if (item.DishItemId is { } dishItemId)
+        {
+            return dishItemId.ToString();
+        }
+
+        if (item.DishTypeId is { } dishTypeId)
+        {
+            return dishTypeId.ToString();
+        }
+
+        if (!string.IsNullOrEmpty(item.TypeCode))
+        {
+            return item.TypeCode;
+        }
+
+        throw new ArgumentException(
+            "沽清目标至少提供 DishItemId / ItemCode / DishTypeId / TypeCode 之一（schema Target minProperties: 1）。",
+            nameof(item));
     }
 
     private static OutboxMessage Create<T>(
