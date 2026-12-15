@@ -111,6 +111,8 @@ public static class KdsApiHost
         }
 
         builder.Services.AddScoped<LineCommandService>();
+        builder.Services.AddScoped<PosEventService>();
+        builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         // 载荷格式错也要走 §10.6 错误信封：让 RequestDelegateFactory 抛 BadHttpRequestException，
         // 由 MapApiExceptionsAsync 统一翻成 VALIDATION_FAILED（否则 Kestrel 只回 400 空体，客户端拿不到错误码）
