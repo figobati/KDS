@@ -299,7 +299,8 @@ public sealed class LineCommandService(
         CancellationToken cancellationToken)
     {
         var expectedVersion = request.Version;
-        var completedQty = QtyMath.Normalize(line.Line.CompletedQty + plan.Qty);
+        // 口径 A：CompletedQty = 当前阶段已划单份数（推进下一阶段归零）
+        var completedQty = CompletedQtyAfterBump(line.Line, plan);
         var writtenAt = TruncateToSeconds(now);
         var toStage = plan.ToStage;
         var toStatus = plan.ToStatus;
@@ -429,7 +430,7 @@ public sealed class LineCommandService(
         var qty = operation.Qty ?? 0m;
         var restoredStage = operation.FromStage ?? line.Line.WorkflowStage;
         var restoredStatus = ParseStatus(operation.FromStatus) ?? StageStatus.Waiting;
-        var completedQty = QtyMath.Normalize(line.Line.CompletedQty - qty);
+        var completedQty = CompletedQtyAfterUndo(line.Line, operation);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -521,7 +522,7 @@ public sealed class LineCommandService(
     {
         var updated = line.Line with
         {
-            CompletedQty = QtyMath.Normalize(line.Line.CompletedQty + plan.Qty),
+            CompletedQty = CompletedQtyAfterBump(line.Line, plan),
             WorkflowStage = plan.ToStage,
             StageStatus = plan.ToStatus,
             Version = line.Line.Version + 1,
@@ -536,13 +537,12 @@ public sealed class LineCommandService(
     /// <summary>提交后的投影更新：撤销回原阶段，并清空超时定格（B19）。</summary>
     private LineState ApplyUndoToSnapshot(LineState line, OperationLog operation, DateTimeOffset now)
     {
-        var qty = operation.Qty ?? 0m;
         var restoredStage = operation.FromStage ?? line.Line.WorkflowStage;
         var restoredStatus = ParseStatus(operation.FromStatus) ?? StageStatus.Waiting;
 
         var updated = line.Line with
         {
-            CompletedQty = QtyMath.Normalize(line.Line.CompletedQty - qty),
+            CompletedQty = CompletedQtyAfterUndo(line.Line, operation),
             WorkflowStage = restoredStage,
             StageStatus = restoredStatus,
             Version = line.Line.Version + 1,
@@ -550,6 +550,42 @@ public sealed class LineCommandService(
         };
 
         return RefreshTimeout(line with { Line = updated }, now);
+    }
+
+    /// <summary>
+    /// 口径 A：划单后的 <c>CompletedQty</c>（= 当前阶段已划单份数）。
+    /// </summary>
+    /// <remarks>
+    /// 推进到下一阶段归零（新阶段进度从 0 起）；未推进的三种情形都累加——部分划单、
+    /// 三态最后一站落 <c>Done</c>、二态落 <c>Done</c>（此时 <c>CompletedQty + Qty = Qty - CancelledQty</c>，终态定格）。
+    /// DB 写路径与快照写路径共用本函数，两处绝不分叉。
+    /// </remarks>
+    private static decimal CompletedQtyAfterBump(LineSnapshot line, LineTransitionPlan plan) =>
+        plan.Advances
+            ? 0m
+            : QtyMath.Normalize(line.CompletedQty + plan.Qty);
+
+    /// <summary>
+    /// 口径 A：撤销后的 <c>CompletedQty</c>（= 当前阶段已划单份数）。
+    /// </summary>
+    /// <remarks>
+    /// 「整段完成」那笔被撤（推进到下一阶段 <c>ToStage != FromStage</c> / 落 <c>Done</c> / 二态 Done）：
+    /// 恢复为 <c>Qty - CancelledQty - 本次份数</c>，保留推进前的部分进度；
+    /// 部分划单那笔被撤：回扣本次份数。结果下限 0。DB 写路径与快照写路径共用本函数。
+    /// </remarks>
+    private static decimal CompletedQtyAfterUndo(LineSnapshot line, OperationLog operation)
+    {
+        var qty = operation.Qty ?? 0m;
+
+        // 推进那一笔的 ToStatus 是 Waiting（HasTarget=true），落 Done 才是 Completed：
+        // 「整段完成」必须同时认「阶段发生了推进」与「ToStatus == Completed」两种形态。
+        var wasFullComplete = ParseStatus(operation.ToStatus) == StageStatus.Completed
+            || operation.ToStage != operation.FromStage;
+        var restored = wasFullComplete
+            ? line.Qty - line.CancelledQty - qty
+            : line.CompletedQty - qty;
+
+        return Math.Max(0m, QtyMath.Normalize(restored));
     }
 
     /// <summary>

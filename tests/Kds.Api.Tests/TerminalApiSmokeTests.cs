@@ -237,7 +237,8 @@ public sealed class TerminalApiSmokeTests
             var persisted = await db.OrderDetails.AsNoTracking().SingleAsync(row => row.DetailId == target.DetailId);
             Assert.Equal(WorkflowStage.Expo, persisted.WorkflowStage);
             Assert.Equal(StageStatus.Waiting, persisted.StageStatus);
-            Assert.Equal(target.Qty, persisted.CompletedQty);
+            // 口径 A：推进下一阶段 CompletedQty 归零（CompletedQty = 当前阶段已划单份数）
+            Assert.Equal(0m, persisted.CompletedQty);
             Assert.True(persisted.StageCompleteTime.HasValue, "整段划完必须写 StageCompleteTime");
             Assert.True(persisted.StageBeginTime.HasValue, "进入下一站必须重写 StageBeginTime");
             Assert.True(
