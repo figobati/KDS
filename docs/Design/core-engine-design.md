@@ -91,7 +91,7 @@ public static class QtyMath
 |---|---|---|---|
 | 标识 | `DetailId` / `OrderId` / `TableId` / `LineNo` | `Guid`,`Guid`,`Guid`,`int` | `(OrderId, LineNo)` 唯一；`TableId` 是分组键成分（D10） |
 | 品项快照 | `DishItemId?` / `DishName` / `Spec` / `Taste` / `Method` / `Unit` | `Guid?`,`string`,… | 下单快照；改名不追溯（02 §2.3.5） |
-| 数量 | `Qty` / `CompletedQty` / `CancelledQty` / `QtyStepSnapshot` | `decimal` | **`RemainingQty` 不落库**（派生，见 1.4） |
+| 数量 | `Qty` / `CompletedQty` / `CancelledQty` / `QtyStepSnapshot` | `decimal` | **`RemainingQty` 不落库**（派生，见 1.4）；`CompletedQty` = 当前阶段已划份数（推进下一阶段归零，`Done` 定格 `Qty − CancelledQty`，v7.13 口径 A） |
 | 主状态 | `WorkflowStage` / `StageStatus` / `StagePathSnapshot` | `WorkflowStage`,`StageStatus`,`string` | 8 态 + 4 态（§2.1） |
 | 阶段计时 | `StageBeginTime?` / `StageCompleteTime?` / `StageElapsedSeconds?` / `StageStandardSeconds?` | `DateTimeOffset?`,`int?` | 阶段时长**只记录不判定**（05 §4.4.1） |
 | 档口 | `CurrentStationId?` | `Guid?` | **随阶段重算**（02 §2.2.1）；多档口看 `MatchedStationIds`（不落库） |
@@ -160,7 +160,7 @@ public static class QtyMath
 
 | 派生量 | 计算 | 谁算 |
 |---|---|---|
-| `RemainingQty` | `QtyMath.Remaining(Qty, CancelledQty, CompletedQty)` | Core（`LineSnapshot` 属性） |
+| `RemainingQty` | `QtyMath.Remaining(Qty, CancelledQty, CompletedQty)`（当前阶段待划份数） | Core（`LineSnapshot` 属性） |
 | `IsStageComplete` | `QtyMath.IsZero(RemainingQty)` | Core（阶段推进守卫，D13） |
 | `MatchedStationIds` | 反选结果集合（可多值，排序稳定） | Core（`StationMatcher`） |
 | `EffectiveVisibleStages` | `VisibleStages` 非空取之；空则按 `Role` 推导；`Composite` 默认全集 | Core（`EffectiveStages`） |
@@ -292,7 +292,7 @@ public enum OrderStatus { Normal, PartlyCancelled, AllCancelled, Archived }
 脚注（每条都要有用例）：
 - ① `StagePathSnapshot` 的**第一个有效阶段**（可为 `Cook`/`Expo`，不是恒为 `Prep`，02 §2.4）；该阶段无屏承接时继续跳到下一个有屏承接的阶段，全部无屏承接 → 直接 `Done` 并记 `ROLE_NO_SCREEN`（02 §2.5）。
 - ② `PosCancel`（`Item.Remove` 且 `CancelledQty` 达到 `Qty`）→ **直达** `Cancelled`，绕过中间阶段；部分退**不改** `WorkflowStage`（05 §4.7.2）。
-- ③ `Void` 的守卫是**数量上限**：`VoidQty ≤ CompletedQty − 已报损份数`（03 §2.17.4）→ `Pending`（`CompletedQty=0`）**不可报损**；`Prep/Cook/Expo/Done` 仅在已有已完成份时可报损；`Cancelled/Closed` 不可报损（**待 PM 裁决 4**）。
+- ③ `Void` 的守卫是**数量上限**：`VoidQty ≤ CompletedQty − 已报损份数`（`CompletedQty` = 当前阶段已划份数；`Done` 行即整行已出品份数）（03 §2.17.4）→ `Pending`（`CompletedQty=0`）**不可报损**；`Prep/Cook/Expo/Done` 仅在已有已完成份时可报损；`Cancelled/Closed` 不可报损（**待 PM 裁决 4**）。
 - ④ `CrossDayClose`：`BusinessDate < 当前营业日` 且非终态（03 §2.14.1）。
 - ⑤ `Bump` 且 `Path.Next(cur)` 命中该阶段且该阶段有屏承接。
 - ⑥ `Bump` 且 `Path` 中没有下一阶段的服务目标（如 `[Prep, Expo]`）→ 直接跳 `Expo`，`Cook` 记 `Skipped`。
@@ -406,7 +406,7 @@ public sealed record LineTransitionPlan
     public required WorkflowStage ToStage { get; init; }
     public required StageStatus FromStatus { get; init; }
     public required StageStatus ToStatus { get; init; }
-    public decimal CompletedQtyDelta { get; init; }           // 划单 +N；撤销 -N
+    public decimal CompletedQtyDelta { get; init; }           // 本次划单份数（回执/打印用）；推进下一阶段时明细列 CompletedQty 归零，不由此增量表达
     public decimal CancelledQtyDelta { get; init; }
     public Guid? CurrentStationId { get; init; }              // 推进后重算值（推进时才非空）
     public DateTimeOffset? StageBeginTime { get; init; }      // 推进时 = now
@@ -469,7 +469,7 @@ public sealed record OperationSnapshot(
 | S2 | `Prep` 划完，`Path=[Prep,Expo]` | `Prep→Expo`，`SkippedStages=[Cook]` | 合法 |
 | S3 | `Cook` 划完，`Path=[Prep,Cook,Expo]`，`Expo` 无屏承接 | `Cook→Done`，`SkippedStages=[Expo]`，`Order.Done` 回执 | 合法（**不是**停在 Expo） |
 | S4 | 部分划：`Qty=3`，`RemainingQty=2`，本次划 2 | `CompletedQty=2`，`StageStatus=Doing`（**不推进**） | 合法 |
-| S5 | 部分划 + 退份：`Qty=3`，`CancelledQty=1`，本次划 2 → `RemainingQty=0` | `CompletedQty=2`，`StageStatus=Completed`，推进 | 合法（**守卫是 `RemainingQty==0`，不是 `CompletedQty==Qty`**） |
+| S5 | 部分划 + 退份：`Qty=3`，`CancelledQty=1`，本次划 2 → `RemainingQty=0` | `CompletedQty=2`（本阶段），`StageStatus=Completed`，推进到下一阶段后 `CompletedQty` 归零 | 合法（**守卫是 `RemainingQty==0`，不是 `CompletedQty==Qty`**） |
 | S6 | `Expo` 划完（最后一站） | `WorkflowStage=Done`，`StageStatus=Completed` | 合法 |
 | S7 | `Done` 再发 `StageComplete` | `DETAIL_ALREADY_COMPLETED` | 非法 |
 | S8 | `Cancelled` 发 `StageComplete` | `DETAIL_CANCELLED` | 非法 |
@@ -480,6 +480,7 @@ public sealed record OperationSnapshot(
 | S13 | 二态模式 + 不带 `Stage` 的划单（`Stage=null`） | 行直接 `Done`，`StageStatus=Completed` | 合法（**待 PM 裁决 3**） |
 | S14 | `Cancelled` 行发起撤销 | `UNDO_STATE_ADVANCED`（`Reason=Terminal`） | 非法（D14：永不可撤销） |
 | S15 | `FlowMode=Manual`（配置异常） | 引擎按 `Auto` 运行 + `Warning: FLOW_MODE_FALLBACK` | 合法（不中断出餐） |
+| S16 | `Cook` 推进到 `Expo` 后（`CompletedQty=0`）在 `Expo` 划 `1/2` | `CompletedQty=1`、`Doing`、不推进；再划 1 → `Done`、`CompletedQty=2` | 合法（口径 A 回归：新阶段 `RemainingQty = Qty − CancelledQty`） |
 
 ---
 
@@ -842,10 +843,10 @@ public static class BumpPolicy
 
 | 情形 | ToStage | ToStatus | Qty 副作用 | 回执 | 推送 | 打印 |
 |---|---|---|---|---|---|---|
-| `Qty < RemainingQty`（部分） | 不变 | `Doing` | `CompletedQty += Qty` | `Item.Complete`（`IsFullComplete=false`，`CompletedQty=本次`、`RemainingQty`） | 无（仅本屏自更新） | 数量 = 本次 |
-| `Qty == RemainingQty`，有下一站 | 下一站 | `Waiting` | `CompletedQty += Qty`；`StageCompleteTime=now`、`StageElapsedSeconds`；`StageBeginTime=now`（新阶段）；`CurrentStationId` 重算 | `Item.Complete`（`IsFullComplete=true`） | `LineCompleted`（上游屏移除）+ `StageAdvanced`（下游） | 数量 = 本次 |
-| `Qty == RemainingQty`，最后一站 | `Done` | `Completed` | 同上 + `Order.Done` 回执 | `Item.Complete` + `Order.Done` | `LineCompleted` / 整单完成事件 | 数量 = 本次 |
-| 二态模式 | `Done` | `Completed` | `CompletedQty += Qty` | `Item.Complete`（`IsFullComplete = RemainingQty==0`） | `LineCompleted` | 数量 = 本次 |
+| `Qty < RemainingQty`（部分） | 不变 | `Doing` | `CompletedQty += Qty`（本阶段进度） | `Item.Complete`（`IsFullComplete=false`，`CompletedQty=本次`、`RemainingQty`） | 无（仅本屏自更新） | 数量 = 本次 |
+| `Qty == RemainingQty`，有下一站 | 下一站 | `Waiting` | **`CompletedQty = 0`**（新阶段进度归零）；`StageCompleteTime=now`、`StageElapsedSeconds`；`StageBeginTime=now`（新阶段）；`CurrentStationId` 重算 | `Item.Complete`（`IsFullComplete=true`） | `LineCompleted`（上游屏移除）+ `StageAdvanced`（下游） | 数量 = 本次 |
+| `Qty == RemainingQty`，最后一站 | `Done` | `Completed` | `CompletedQty += Qty`（= `Qty − CancelledQty`，定格）；`StageCompleteTime=now`、`StageElapsedSeconds`；+ `Order.Done` 回执 | `Item.Complete` + `Order.Done` | `LineCompleted` / 整单完成事件 | 数量 = 本次 |
+| 二态模式 | `Done` | `Completed` | `CompletedQty += Qty`（单阶段即累计，定格 `Qty − CancelledQty`） | `Item.Complete`（`IsFullComplete = RemainingQty==0`） | `LineCompleted` | 数量 = 本次 |
 
 **`ProducedAt` 写入时点（最容易错）**：`ProducedAt` = **进入待传菜那一刻**（05 §4.4.1），即"本阶段完成且 `ToStage == Expo`（含越级直接 Done）"时写入；若 `Path` 不含 `Expo`（如 `[Prep]`）→ 完成即 `Done`，同样写 `ProducedAt`。**不得**在每次部分划单时写。写作规则：
 
@@ -861,7 +862,8 @@ public static class BumpPolicy
 | 概念 | 定义 | 禁止 |
 |---|---|---|
 | 行粒度 | 一行 = 一个 POS `LineNo`；加菜必须新 `LineNo`（KDS 不合并同品项多行） | 按品项合并明细行 |
-| 划单粒度 | `DetailId + 本次份数`；`CompletedQty` 记进度 | "整行全有或全无" |
+| 划单粒度 | `DetailId + 本次份数`；`CompletedQty` 记**本阶段**进度（推进归零） | "整行全有或全无" |
+| 跨阶段 | `CompletedQty` 推进下一阶段归零、`CancelledQty` 保留；`Done` 定格 `Qty − CancelledQty`（历史阶段产量看 `OperationLog` / `OrderDetailStageLog`） | 把 `CompletedQty` 跨阶段累加（新阶段 `RemainingQty` 恒为 0、第二站起无法划单） |
 | 推进守卫 | `RemainingQty == 0`（= `CompletedQty + CancelledQty == Qty`） | `CompletedQty == Qty`（退份后永远不成立） |
 | 恒等式 | `0 ≤ CompletedQty + CancelledQty ≤ Qty` | 超划、负值 |
 | 合并卡份数 | 卡上"待出" = `Σ RemainingQty`；来源明细弹窗每条显示 `RemainingQty` | 用 `Qty` 当待出 |
@@ -914,12 +916,14 @@ public readonly record struct BatchItemResult(Guid DetailId, decimal Qty, bool S
 | `StageCompleteTime` / `StageElapsedSeconds` | `null` |
 | `OrderDetailStageLog` | `ExitAt=null`、`ElapsedSeconds=null`、`IsReverted=1` |
 | `ProducedAt` / `ProducedSeconds` / `IsTimeout` / `TimeoutSeconds` | 若 `line.ProducedAt >= op.OccurredAt` → `ClearProducedSnapshot=true` |
-| `CompletedQty` | `-= min(op.Qty, line.CompletedQty)` |
+| `CompletedQty` | 被撤操作为**整段完成**（`ToStatus=Completed`）→ `Qty − CancelledQty − op.Qty`；部分划单（`ToStatus=Doing`）→ `CompletedQty − op.Qty`；下限 0。⚠️ 不是 `Qty − CancelledQty`（会抹掉推进前部分进度，令 `RemainingQty=0` 再次卡死；v7.13） |
 | `SkippedStages` | 撤销越级操作时清空 |
 | `NotifyState` / `NotifyFlags` | 回退到 `op.BeforeState` 中的值（如 `40→20`） |
 | POS 回执 | `Item.Undo`（`UndoStage=op.ToStage`、`RestoredStage=op.FromStage`；中间跳过阶段不发） |
 | 打印 | 已打印：`PrintJob.Status=Cancelled` + 可选"作废单"；未打印：任务作废 |
 | 推送 | `LineReverted`（单行）/ `BatchReverted`（整批） |
+
+> `UndoPlanPolicy.RevertedQty`（Core 判定层，当前生产撤销路径 `UndoAsync` 未消费）仍按旧式 `min(op.Qty, line.CompletedQty)`，待撤销编排/批量撤销接入时随本口径改为 `RestoredCompletedQty`。
 
 **整批撤销是原子的**：批次内任一行不满足 → `BATCH_UNDO_PARTIAL_BLOCKED`，整体拒绝（08 §10.5.4）。
 

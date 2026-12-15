@@ -207,6 +207,8 @@ Content-Encoding: gzip
 
 > **明细上报只传 `MergeBaseName` 而不传多语言对象**：云端报表统计只需一个稳定名称，传 `LocalizedText` 会成倍放大体积（§11.4 语言无关原则）。
 
+> **`Details.CompletedQty`（v7.13）** = 当前阶段已划份数；归档/上报发生在 `Done` 之后，故 `Done` 行即整行已出品份数（`Qty − CancelledQty`）。
+
 **响应体（云端 → KDS）**
 
 ```json
