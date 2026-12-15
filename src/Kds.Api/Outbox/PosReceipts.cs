@@ -29,7 +29,9 @@ using Kds.Infrastructure.Persistence.Entities;
 /// <c>Item.UnableToCook</c> 要 <c>PosOrderNo/LineNo/Reason/RequestedAt</c>（schema 另给可选
 /// <c>DetailId/RequestedBy</c>），
 /// <c>Item.SoldOutRequest</c> 要 <c>Mode/Items[]</c>（<c>Items[]</c> 每项要 <c>Target</c>；schema 另给可选
-/// <c>SoldOutType/LimitQty/EndAt</c> 与顶层 <c>ReasonCode/Remark/RequestedBy/RequestedAt/PosOrderNo</c>）。
+/// <c>SoldOutType/LimitQty/EndAt</c> 与顶层 <c>ReasonCode/Remark/RequestedBy/RequestedAt/PosOrderNo</c>），
+/// <c>Heartbeat</c> 要 <c>StoreId/SentAt</c>（schema 另给可选 <c>PendingOutboxCount/OldestPendingSeconds/DbHealthy</c>），
+/// <c>Error</c> 要 <c>ErrorCode/ErrorMessage</c>（schema 另给可选 <c>EventId/TraceId</c>）。
 /// </para>
 /// <para>
 /// <c>IdempotencyKey</c> 按 PRD「<c>DetailId + Stage</c>」口径再带一次操作 <c>Uid</c>：
@@ -87,6 +89,39 @@ public static class PosReceipts
 
     /// <summary>退菜来源：跨营业日清理（PRD §2.14；恒 <c>IsFullCancel=true</c>）。</summary>
     public const string CancelSourceCrossDayAutoClose = "CrossDayAutoClose";
+
+    /// <summary>出站事件：定时心跳（供 POS 监控 KDS 存活与积压，PRD §10.4）。</summary>
+    public const string EventHeartbeat = "Heartbeat";
+
+    /// <summary>出站事件：事件处理失败通知（入站事件校验失败 / 业务拒绝，PRD §10.4）。</summary>
+    public const string EventError = "Error";
+
+    /// <summary><c>common.schema.json#/$defs/ErrorCode</c> 闭集（出站 <c>Error</c> 允许的线上错误码）。</summary>
+    private static readonly HashSet<string> OutboundErrorCodes = new(StringComparer.Ordinal)
+    {
+        "VALIDATION_FAILED",
+        "DUPLICATE_EVENT",
+        "ORDER_NOT_FOUND",
+        "DETAIL_NOT_FOUND",
+        "DETAIL_CANCELLED",
+        "DETAIL_CLOSED",
+        "CANCEL_EXCEEDS_REMAINING",
+        "VOID_EXCEEDS_COMPLETED",
+        "VERSION_CONFLICT",
+        "STAGE_INVALID",
+        "ITEM_SOLDOUT",
+        "POS_CLOCK_SKEW",
+        "UNKNOWN_NOTIFY_STATE",
+        "POS_ROLE_UNMAPPED",
+        "UNDO_WINDOW_EXPIRED",
+        "UNDO_STATE_ADVANCED",
+        "UNDO_ALREADY_REVERTED",
+        "UNDO_CONFLICT",
+        "AUTH_REQUIRED",
+        "AUTH_FAILED",
+        "FORBIDDEN",
+        "INTERNAL_ERROR",
+    };
 
     /// <summary>消息状态：待发送。</summary>
     public const string StatusPending = OutboxStatuses.Pending;
@@ -686,6 +721,170 @@ public static class PosReceipts
         throw new ArgumentException(
             "沽清目标至少提供 DishItemId / ItemCode / DishTypeId / TypeCode 之一（schema Target minProperties: 1）。",
             nameof(item));
+    }
+
+    /// <summary>心跳回执的幂等键（<c>Heartbeat:{sentAt 秒级}:{operationUid}</c>）：每次心跳是一次独立发送，必须唯一。</summary>
+    /// <param name="sentAt">心跳发送时刻。</param>
+    /// <param name="operationUid">本次心跳操作 <c>Uid</c>。</param>
+    public static string HeartbeatIdempotencyKey(DateTimeOffset sentAt, Guid operationUid)
+        => $"{EventHeartbeat}:{sentAt.ToUnixTimeSeconds()}:{operationUid:N}";
+
+    /// <summary>定时心跳回执（<c>Heartbeat</c>：供 POS 侧监控 KDS 存活与积压）。</summary>
+    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="sentAt">心跳发送时刻（Master 时钟）。</param>
+    /// <param name="pendingOutboxCount">待发表积压数（可选，schema <c>minimum: 0</c>；<see langword="null"/> 不写入 payload）。</param>
+    /// <param name="oldestPendingSeconds">最老待发表滞留时长秒（可选，schema <c>minimum: 0</c>；<see langword="null"/> 不写入 payload）。</param>
+    /// <param name="dbHealthy">数据库是否健康（可选；<see langword="null"/> 不写入 payload）。</param>
+    /// <param name="operationUid">本次心跳操作 <c>Uid</c>（幂等键的一部分）。</param>
+    /// <param name="createdAt">入队时刻。</param>
+    /// <remarks>
+    /// <para>
+    /// schema <c>required</c> 为 <c>StoreId / SentAt</c>；可选 <c>PendingOutboxCount / OldestPendingSeconds / DbHealthy</c>，
+    /// 可选字段为 <see langword="null"/> 时不写入 payload（写 <c>null</c> 会违反 schema 的具体类型约束）。
+    /// </para>
+    /// <para>
+    /// <b>TODO（触发点）</b>：定时心跳调度器尚未实现（需随宿主后台服务周期性统计 Outbox 积压并入队）；
+    /// 本卡只落工厂 + 单测，接线时按管理端配置的心跳周期触发，并复用 <see cref="EventHeartbeat"/>。
+    /// </para>
+    /// </remarks>
+    public static OutboxMessage Heartbeat(
+        Guid storeId,
+        DateTimeOffset sentAt,
+        int? pendingOutboxCount,
+        int? oldestPendingSeconds,
+        bool? dbHealthy,
+        Guid operationUid,
+        DateTimeOffset createdAt)
+    {
+        if (pendingOutboxCount is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pendingOutboxCount), pendingOutboxCount, "待发表积压数不能为负（schema minimum: 0）。");
+        }
+
+        if (oldestPendingSeconds is < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(oldestPendingSeconds), oldestPendingSeconds, "最老待发表滞留时长不能为负（schema minimum: 0）。");
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["StoreId"] = storeId,
+            ["SentAt"] = sentAt,
+        };
+
+        if (pendingOutboxCount is { } count)
+        {
+            payload["PendingOutboxCount"] = count;
+        }
+
+        if (oldestPendingSeconds is { } seconds)
+        {
+            payload["OldestPendingSeconds"] = seconds;
+        }
+
+        if (dbHealthy is { } healthy)
+        {
+            payload["DbHealthy"] = healthy;
+        }
+
+        return Create(
+            storeId,
+            EventHeartbeat,
+            payload,
+            HeartbeatIdempotencyKey(sentAt, operationUid),
+            createdAt);
+    }
+
+    /// <summary>出站错误回执的 <c>ErrorMessage</c> 最大长度（schema maxLength: 500）。</summary>
+    public const int ErrorMessageMaxLength = 500;
+
+    /// <summary>出站错误回执的 <c>TraceId</c> 最大长度（schema maxLength: 64）。</summary>
+    public const int ErrorTraceIdMaxLength = 64;
+
+    /// <summary>
+    /// 错误回执的幂等键（<c>Error:{eventId:N|'-'}:{errorCode}:{operationUid}</c>）：同一次失败处理只入队一次，
+    /// <c>UX_Outbox_IdempotencyKey</c> 唯一索引兜底；同一入站事件可因不同原因 / 不同次处理产生多条，故带操作 <c>Uid</c>。
+    /// </summary>
+    /// <param name="eventId">出错的入站事件 <c>EventId</c>（缺省用 <c>-</c>）。</param>
+    /// <param name="errorCode">线上错误码（UPPER_SNAKE，须在 <c>common.schema.json#/$defs/ErrorCode</c> 闭集内）。</param>
+    /// <param name="operationUid">本次失败处理操作 <c>Uid</c>。</param>
+    public static string ErrorIdempotencyKey(Guid? eventId, string errorCode, Guid operationUid)
+        => $"{EventError}:{eventId?.ToString("N") ?? "-"}:{errorCode}:{operationUid:N}";
+
+    /// <summary>事件处理失败回执（<c>Error</c>：入站事件校验失败 / 业务拒绝时回执 POS）。</summary>
+    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="eventId">出错的入站事件 <c>EventId</c>（可选；<see langword="null"/> 不写入 payload，用于信封本身不可解析的场景）。</param>
+    /// <param name="errorCode">线上错误码（UPPER_SNAKE，须在 <c>common.schema.json#/$defs/ErrorCode</c> 闭集内）。</param>
+    /// <param name="errorMessage">面向人的简短说明（必填，schema maxLength 500）。</param>
+    /// <param name="traceId">链路追踪号（可选，schema maxLength 64；<see langword="null"/> 不写入 payload）。</param>
+    /// <param name="operationUid">本次失败处理操作 <c>Uid</c>（幂等键的一部分）。</param>
+    /// <param name="createdAt">入队时刻。</param>
+    /// <remarks>
+    /// <para>
+    /// schema <c>required</c> 为 <c>ErrorCode / ErrorMessage</c>；可选 <c>EventId / TraceId</c>。错误码闭集见
+    /// <c>common.schema.json#/$defs/ErrorCode</c>（22 个线上码，只增不改）。
+    /// </para>
+    /// <para>
+    /// <b>TODO（触发点）</b>：<c>PosEventService</c> 处理入站事件失败（校验失败 / 业务拒绝）时尚未入队 Error 回执
+    /// （本卡红线只改 Outbox/）。接线时注意：<c>DUPLICATE_EVENT</c> 是幂等命中不是失败，不回执 Error；
+    /// 失败回执与事件日志落库同一事务，<c>ErrorMessage</c> 超长时截断到 500 字符。
+    /// </para>
+    /// </remarks>
+    public static OutboxMessage Error(
+        Guid storeId,
+        Guid? eventId,
+        string errorCode,
+        string errorMessage,
+        string? traceId,
+        Guid operationUid,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(errorCode);
+        ArgumentNullException.ThrowIfNull(errorMessage);
+
+        if (!OutboundErrorCodes.Contains(errorCode))
+        {
+            throw new ArgumentException(
+                $"未知出站错误码：{errorCode}（须在 common.schema.json#/$defs/ErrorCode 闭集内，UPPER_SNAKE）。",
+                nameof(errorCode));
+        }
+
+        if (errorMessage.Length > ErrorMessageMaxLength)
+        {
+            throw new ArgumentException(
+                $"错误说明长度 {errorMessage.Length} 超过 schema maxLength {ErrorMessageMaxLength}。",
+                nameof(errorMessage));
+        }
+
+        if (traceId is not null && traceId.Length > ErrorTraceIdMaxLength)
+        {
+            throw new ArgumentException(
+                $"TraceId 长度 {traceId.Length} 超过 schema maxLength {ErrorTraceIdMaxLength}，请先截断。",
+                nameof(traceId));
+        }
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["ErrorCode"] = errorCode,
+            ["ErrorMessage"] = errorMessage,
+        };
+
+        if (eventId is { } id)
+        {
+            payload["EventId"] = id;
+        }
+
+        if (traceId is not null)
+        {
+            payload["TraceId"] = traceId;
+        }
+
+        return Create(
+            storeId,
+            EventError,
+            payload,
+            ErrorIdempotencyKey(eventId, errorCode, operationUid),
+            createdAt);
     }
 
     private static OutboxMessage Create<T>(
