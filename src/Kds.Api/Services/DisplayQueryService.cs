@@ -250,9 +250,11 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
         }
 
         string? unit = null;
+        var isSoldOut = false;
         if (line.DishItemId is { } dishItemId && snapshot.TryGetDish(dishItemId, out var dish))
         {
             unit = dish.Unit;
+            isSoldOut = dish.IsSoldOut;
         }
 
         return new DetailRowDto(
@@ -284,7 +286,8 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             row.Row.Merge.IsTimeoutNow,
             snapshotLine.TotalTimeoutSeconds,
             waitSeconds,
-            row.CurrentKey.Value);
+            row.CurrentKey.Value,
+            isSoldOut);
     }
 
     private static CardSummaryDto ToDto(DisplayCard card)

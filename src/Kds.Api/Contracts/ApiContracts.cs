@@ -89,6 +89,7 @@ public static class ErrorCodeText
         ErrorCode.InternalError => "服务内部错误",
         ErrorCode.UndoDisabled => "门店未启用撤销",
         ErrorCode.UndoNotOwnAction => "该操作不是本终端 / 本操作人做的",
+        ErrorCode.VoidExceedsCompleted => "报损份数超过已完成份数",
         _ => code.ToString(),
     };
 }
