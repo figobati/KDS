@@ -24,4 +24,10 @@
     <ProjectReference Include="..\Kds.Infrastructure\Kds.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 入站事件契约 schema 唯一真源在 docs/Prd/schema：构建时复制进输出目录，校验器运行时直接读，不抄字段清单 -->
+    <Content Include="..\..\docs\Prd\schema\inbound.schema.json" Link="schema\inbound.schema.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\docs\Prd\schema\common.schema.json" Link="schema\common.schema.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
