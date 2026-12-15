@@ -16,7 +16,8 @@ using Kds.Infrastructure.Persistence.Entities;
 /// <c>Payload</c> 存的是 PRD 08 §10.4 的 payload 对象（PascalCase），字段按
 /// <c>docs/Prd/schema/outbound.schema.json</c> 的 required 集合给全：
 /// <c>Item.Complete</c> 要 <c>PosOrderNo/LineNo/Stage/CompletedQty/Qty/RemainingQty/IsFullComplete/CompletedAt</c>，
-/// <c>Item.Undo</c> 要 <c>PosOrderNo/LineNo/UndoStage/RestoredStage/OccurredAt</c>。
+/// <c>Item.Undo</c> 要 <c>PosOrderNo/LineNo/UndoStage/RestoredStage/OccurredAt</c>，
+/// <c>Order.Done</c> 要 <c>PosOrderNo/CompletedAt</c>（schema 另给可选 <c>TotalElapsedSeconds</c>）。
 /// </para>
 /// <para>
 /// <c>IdempotencyKey</c> 按 PRD「<c>DetailId + Stage</c>」口径再带一次操作 <c>Uid</c>：
@@ -35,8 +36,18 @@ public static class PosReceipts
     /// <summary>出站事件：撤销划单。</summary>
     public const string EventItemUndo = "Item.Undo";
 
+    /// <summary>出站事件：整单全部明细到达终态。</summary>
+    public const string EventOrderDone = "Order.Done";
+
     /// <summary>消息状态：待发送。</summary>
     public const string StatusPending = OutboxStatuses.Pending;
+
+    /// <summary>
+    /// 整单完成回执的幂等键（<c>Order.Done:{OrderId}</c>）：一张单只入队一次，
+    /// 撤销后再划完也不重发；<c>UX_Outbox_IdempotencyKey</c> 唯一索引兜底。
+    /// </summary>
+    /// <param name="orderId">订单 <c>Uid</c>。</param>
+    public static string OrderDoneIdempotencyKey(Guid orderId) => $"{EventOrderDone}:{orderId}";
 
     /// <summary>划单回执（<c>Item.Complete</c>）。</summary>
     /// <param name="storeId">门店 <c>Uid</c>。</param>
@@ -91,7 +102,12 @@ public static class PosReceipts
             SkippedStages = skippedStages,
         };
 
-        return Create(storeId, EventItemComplete, payload, line.DetailId, stage, operationUid, createdAt);
+        return Create(
+            storeId,
+            EventItemComplete,
+            payload,
+            $"{EventItemComplete}:{line.DetailId:N}:{stage}:{operationUid:N}",
+            createdAt);
     }
 
     /// <summary>撤销回执（<c>Item.Undo</c>）。</summary>
@@ -130,16 +146,55 @@ public static class PosReceipts
             OccurredAt = occurredAt,
         };
 
-        return Create(storeId, EventItemUndo, payload, line.DetailId, undoStage, operationUid, createdAt);
+        return Create(
+            storeId,
+            EventItemUndo,
+            payload,
+            $"{EventItemUndo}:{line.DetailId:N}:{undoStage}:{operationUid:N}",
+            createdAt);
+    }
+
+    /// <summary>整单完成回执（<c>Order.Done</c>）：整单全部明细到达终态时发一次。</summary>
+    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="orderId">订单 <c>Uid</c>。</param>
+    /// <param name="posOrderNo">POS 订单号。</param>
+    /// <param name="completedAt">整单完成时刻（Master 时钟）。</param>
+    /// <param name="detailCount">订单明细行数（<c>OrderDetail</c> 行数）。</param>
+    /// <param name="totalElapsedSeconds">整单总耗时（下单 → 完成），无法计算时为 <see langword="null"/>。</param>
+    /// <param name="createdAt">入队时刻。</param>
+    /// <remarks>
+    /// schema 的 <c>required</c> 是 <c>PosOrderNo</c> / <c>CompletedAt</c>，另给可选 <c>TotalElapsedSeconds</c>；
+    /// <c>OrderId</c> / <c>DetailCount</c> 是出站宽松（<c>additionalProperties: true</c>）下的透出字段。
+    /// 幂等键固定 <c>Order.Done:{OrderId}</c>（见 <see cref="OrderDoneIdempotencyKey"/>）。
+    /// </remarks>
+    public static OutboxMessage OrderDone(
+        Guid storeId,
+        Guid orderId,
+        string posOrderNo,
+        DateTimeOffset completedAt,
+        int detailCount,
+        int? totalElapsedSeconds,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(posOrderNo);
+
+        var payload = new
+        {
+            PosOrderNo = posOrderNo,
+            OrderId = orderId,
+            CompletedAt = completedAt,
+            TotalElapsedSeconds = totalElapsedSeconds,
+            DetailCount = detailCount,
+        };
+
+        return Create(storeId, EventOrderDone, payload, OrderDoneIdempotencyKey(orderId), createdAt);
     }
 
     private static OutboxMessage Create<T>(
         Guid storeId,
         string eventType,
         T payload,
-        Guid detailId,
-        string stage,
-        Guid operationUid,
+        string idempotencyKey,
         DateTimeOffset createdAt) => new()
         {
             Uid = Guid.NewGuid(),
@@ -147,7 +202,7 @@ public static class PosReceipts
             TargetKind = TargetPos,
             EventType = eventType,
             Payload = WireJson.Serialize(payload),
-            IdempotencyKey = $"{eventType}:{detailId:N}:{stage}:{operationUid:N}",
+            IdempotencyKey = idempotencyKey,
             Status = StatusPending,
             RetryCount = 0,
             NextRetryAt = null,
