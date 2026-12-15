@@ -233,8 +233,13 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
     private DetailRowDto ToDto(AssembledRow row, LineState line, DateTimeOffset now)
     {
         var snapshotLine = line.Line;
-        var start = snapshotLine.LastFireAt ?? snapshotLine.ProducedAt ?? now;
-        var waitSeconds = (int)Math.Max(0, Math.Round((now - start).TotalSeconds, MidpointRounding.AwayFromZero));
+        var waitSeconds = snapshotLine.IsHold
+            ? 0
+            : (int)Math.Max(
+                0,
+                Math.Round(
+                    (now - (snapshotLine.LastFireAt ?? snapshotLine.ProducedAt ?? now)).TotalSeconds,
+                    MidpointRounding.AwayFromZero));
 
         string? tableNo = line.TableNo;
         string? tableName = line.TableName;

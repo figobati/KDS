@@ -21,7 +21,8 @@ using Microsoft.Extensions.Logging;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 承接 <c>Order.Create</c> / <c>Order.Update</c> / <c>Order.Cancel</c> / <c>Item.Remove</c> / <c>Item.Rename</c>
+/// 承接 <c>Order.Create</c> / <c>Order.Update</c> / <c>Order.Cancel</c> / <c>Item.Remove</c> / <c>Item.Rename</c> /
+/// <c>Order.Remind</c> / <c>Order.Rush</c> / <c>Order.Hold</c> / <c>Order.Release</c> / <c>Item.Notify</c>
 /// （PRD 08 §10.3），按信封 <c>EventType</c> 分发：一行 = 一个 POS <c>LineNo</c>（D13，不合并同品项多行）；
 /// 新明细初始 <c>WorkflowStage = Prep</c>、<c>RemainingQty = Qty</c>（<c>CompletedQty</c> / <c>CancelledQty</c> 恒从 0 起）。
 /// </para>
@@ -41,6 +42,14 @@ using Microsoft.Extensions.Logging;
 /// <c>Item.Rename</c>（临时菜改名）：只改进行中明细的 <c>DishName</c>；终态行拒收（<c>DetailNotActive</c>）。
 /// <c>Order.Cancel</c>（整单取消）：非终态明细全部置 <c>Cancelled</c>、未出品份计入 <c>CancelledQty</c>（<c>RemainingQty</c> 归零）、
 /// 订单头 <c>OrderStatus = AllCancelled</c>，桌台关联置 <c>Closed</c>；已归档明细仅记日志。
+/// </para>
+/// <para>
+/// 状态标记类事件（PRD 03 §2.16 / PRD 08 §10.3）：<c>Order.Remind</c> 置 <c>IsRemind</c> 并累加 <c>RemindCount</c>；
+/// <c>Order.Rush</c> 置 <c>IsRush</c>；<c>Order.Hold</c> / <c>Order.Release</c> 扇出到全部非终态明细
+/// （<c>NotifyState=30/20</c>、<c>HoldCount</c>、<c>LastFireAt=OccurredAt</c>、已用时长归 0 / 从 0 重新计时）；
+/// 两者都到达时按 <c>OccurredAt</c> 后到者生效，<c>HoldCount</c> 只在「从非等叫进入等叫」时 +1。
+/// <c>Item.Notify</c>（单菜级）按号段更新 <c>NotifyState</c>（单调递增，唯一例外 <c>Held(30) → Fired(20)</c>），
+/// 未知序号忽略 + 告警（<c>UNKNOWN_NOTIFY_STATE</c> 记入 <c>EventLog.ErrorCode</c> 与告警日志）而不拒收整单。
 /// </para>
 /// <para>
 /// 幂等口径：<c>EventLog.EventId</c> 唯一索引 + 处理前查重；重复投递返回首次结果（存于
@@ -63,10 +72,21 @@ public sealed class PosEventService(
     private const string ActionOrderCancel = "OrderCancel";
     private const string ActionItemRemove = "ItemRemove";
     private const string ActionItemRename = "ItemRename";
+    private const string ActionOrderRemind = "OrderRemind";
+    private const string ActionOrderRush = "OrderRush";
+    private const string ActionOrderHold = "OrderHold";
+    private const string ActionOrderRelease = "OrderRelease";
+    private const string ActionItemNotify = "ItemNotify";
     private const string ActionLineAdded = "LineCreated";
     private const string ActionLineUpdated = "LineUpdated";
     private const string ActionLineRenamed = "LineRenamed";
     private const string ActionLineCancelled = "LineCancelled";
+    private const string ActionLineReminded = "LineReminded";
+    private const string ActionLineRushed = "LineRushed";
+    private const string ActionLineHeld = "LineHeld";
+    private const string ActionLineReleased = "LineReleased";
+    private const string ActionLineNotified = "LineNotified";
+    private const string WarningUnknownNotifyState = "UNKNOWN_NOTIFY_STATE";
     private const string ProcessStatusProcessed = "Processed";
     private const string ProcessStatusFailed = "Failed";
     private const string ResultSuccess = "Success";
@@ -112,6 +132,11 @@ public sealed class PosEventService(
                 InboundSchemaValidator.ItemRemove => schemaValidator.ValidateItemRemove(root),
                 InboundSchemaValidator.ItemRename => schemaValidator.ValidateItemRename(root),
                 InboundSchemaValidator.OrderCancel => schemaValidator.ValidateOrderCancel(root),
+                InboundSchemaValidator.OrderRemind => schemaValidator.ValidateOrderRemind(root),
+                InboundSchemaValidator.OrderRush => schemaValidator.ValidateOrderRush(root),
+                InboundSchemaValidator.OrderHold => schemaValidator.ValidateOrderHold(root),
+                InboundSchemaValidator.OrderRelease => schemaValidator.ValidateOrderRelease(root),
+                InboundSchemaValidator.ItemNotify => schemaValidator.ValidateItemNotify(root),
                 _ => null,
             };
 
@@ -133,6 +158,11 @@ public sealed class PosEventService(
                 InboundSchemaValidator.ItemRemove => await ProcessRemoveAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.ItemRename => await ProcessRenameAsync(root, now, cancellationToken).ConfigureAwait(false),
                 InboundSchemaValidator.OrderCancel => await ProcessCancelAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.OrderRemind => await ProcessRemindAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.OrderRush => await ProcessRushAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.OrderHold => await ProcessHoldAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.OrderRelease => await ProcessReleaseAsync(root, now, cancellationToken).ConfigureAwait(false),
+                InboundSchemaValidator.ItemNotify => await ProcessItemNotifyAsync(root, now, cancellationToken).ConfigureAwait(false),
                 _ => await ProcessCreateAsync(root, now, cancellationToken).ConfigureAwait(false),
             };
         }
@@ -1408,6 +1438,986 @@ public sealed class PosEventService(
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
 
+    /// <summary><c>Order.Remind</c>：催菜（整单或按 <c>LineNo</c> 单行；<c>Count</c> 默认 1，累加 <c>RemindCount</c>）。</summary>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessRemindAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionOrderRemind, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var hasLineNo = payload.TryGetProperty("LineNo", out var lineElement);
+        var lineNo = hasLineNo ? lineElement.GetInt32() : (int?)null;
+        var count = payload.TryGetProperty("Count", out var countElement) ? countElement.GetInt32() : 1;
+
+        var header = await FindActiveOrderAsync(posOrderNo, cancellationToken).ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        var (details, relationByTableId, dishById) = await LoadOrderDetailsAsync(header, cancellationToken).ConfigureAwait(false);
+
+        List<OrderDetail> targets;
+        if (lineNo is { } targetLineNo)
+        {
+            var target = details.FirstOrDefault(detail => detail.LineNo == targetLineNo);
+            if (target is null)
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.DetailNotFound, $"PosOrderNo:{posOrderNo}:LineNo:{targetLineNo}"));
+            }
+
+            if (!WorkflowStageRules.TryGetStage(target.WorkflowStage, out _))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(ApiError.From(
+                    ErrorCode.ValidationFailed,
+                    $"DetailNotActive:LineNo:{targetLineNo}:Stage={target.WorkflowStage}"));
+            }
+
+            targets = [target];
+        }
+        else
+        {
+            targets = details
+                .Where(detail => WorkflowStageRules.TryGetStage(detail.WorkflowStage, out _))
+                .ToList();
+        }
+
+        var writtenAt = TruncateToSeconds(now);
+        var occurredAt = TruncateToSeconds(sourceTimestamp);
+        const string updatedBy = "PosEvent:Order.Remind";
+        var beforeLines = new Dictionary<Guid, LineState?>(targets.Count);
+        var affectedDetailIds = new List<Guid>(targets.Count);
+        foreach (var detail in targets)
+        {
+            beforeLines[detail.DetailId] = snapshot.TryGetLine(detail.DetailId, out var currentLine) ? currentLine : null;
+            detail.IsRemind = true;
+            detail.RemindCount += count;
+            detail.RemindAt = occurredAt;
+            detail.RemindBy = updatedBy;
+            detail.NotifyFlags |= (int)NotifyFlags.Remind;
+            detail.Version += 1;
+            detail.UpdatedAt = writtenAt;
+            detail.UpdatedBy = updatedBy;
+            affectedDetailIds.Add(detail.DetailId);
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            affectedDetailIds,
+            affectedDetailIds.Count,
+            writtenAt);
+
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        var singleTarget = lineNo is not null && targets.Count == 1;
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionOrderRemind,
+            OrderId = header.OrderId,
+            DetailId = singleTarget ? targets[0].DetailId : null,
+            Qty = singleTarget ? count : affectedDetailIds.Count,
+            VersionAt = singleTarget ? targets[0].Version : header.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = header.BusinessDate,
+            OccurredAt = occurredAt,
+            CreatedAt = writtenAt,
+        };
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                ActionOrderRemind,
+                "Order.Remind",
+                posOrderNo,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        // 提交后进内存投影：催菜徽标（IsRemind、MergeKey 催菜位）在作业屏立即可见。
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        foreach (var detail in targets)
+        {
+            relationByTableId.TryGetValue(detail.TableId, out var relation);
+            dishById.TryGetValue(detail.DishItemId ?? Guid.Empty, out var dish);
+            RecordLineProjection(
+                header,
+                detail,
+                dish,
+                relation,
+                beforeLines[detail.DetailId],
+                ActionLineReminded,
+                writtenAt,
+                now,
+                stationRules);
+        }
+
+        logger.LogInformation(
+            "Order.Remind 已受理：eventId={EventId} posOrderNo={PosOrderNo} lineNo={LineNo} count={Count} affected={Affected}",
+            eventId,
+            posOrderNo,
+            lineNo,
+            count,
+            affectedDetailIds.Count);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>Order.Rush</c>：加急（整单或按 <c>LineNo</c> 单行）。</summary>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessRushAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionOrderRush, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var hasLineNo = payload.TryGetProperty("LineNo", out var lineElement);
+        var lineNo = hasLineNo ? lineElement.GetInt32() : (int?)null;
+
+        var header = await FindActiveOrderAsync(posOrderNo, cancellationToken).ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        var (details, relationByTableId, dishById) = await LoadOrderDetailsAsync(header, cancellationToken).ConfigureAwait(false);
+
+        List<OrderDetail> targets;
+        if (lineNo is { } targetLineNo)
+        {
+            var target = details.FirstOrDefault(detail => detail.LineNo == targetLineNo);
+            if (target is null)
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.DetailNotFound, $"PosOrderNo:{posOrderNo}:LineNo:{targetLineNo}"));
+            }
+
+            if (!WorkflowStageRules.TryGetStage(target.WorkflowStage, out _))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(ApiError.From(
+                    ErrorCode.ValidationFailed,
+                    $"DetailNotActive:LineNo:{targetLineNo}:Stage={target.WorkflowStage}"));
+            }
+
+            targets = [target];
+        }
+        else
+        {
+            targets = details
+                .Where(detail => WorkflowStageRules.TryGetStage(detail.WorkflowStage, out _))
+                .ToList();
+        }
+
+        var writtenAt = TruncateToSeconds(now);
+        var occurredAt = TruncateToSeconds(sourceTimestamp);
+        const string updatedBy = "PosEvent:Order.Rush";
+        var beforeLines = new Dictionary<Guid, LineState?>(targets.Count);
+        var affectedDetailIds = new List<Guid>(targets.Count);
+        foreach (var detail in targets)
+        {
+            beforeLines[detail.DetailId] = snapshot.TryGetLine(detail.DetailId, out var currentLine) ? currentLine : null;
+            detail.IsRush = true;
+            detail.NotifyFlags |= (int)NotifyFlags.Rush;
+            detail.Version += 1;
+            detail.UpdatedAt = writtenAt;
+            detail.UpdatedBy = updatedBy;
+            affectedDetailIds.Add(detail.DetailId);
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            affectedDetailIds,
+            affectedDetailIds.Count,
+            writtenAt);
+
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        var singleTarget = lineNo is not null && targets.Count == 1;
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionOrderRush,
+            OrderId = header.OrderId,
+            DetailId = singleTarget ? targets[0].DetailId : null,
+            Qty = affectedDetailIds.Count,
+            VersionAt = singleTarget ? targets[0].Version : header.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = header.BusinessDate,
+            OccurredAt = occurredAt,
+            CreatedAt = writtenAt,
+        };
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                ActionOrderRush,
+                "Order.Rush",
+                posOrderNo,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        // 提交后进内存投影：加急徽标（IsRush、MergeKey 加急位）在作业屏立即可见。
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        foreach (var detail in targets)
+        {
+            relationByTableId.TryGetValue(detail.TableId, out var relation);
+            dishById.TryGetValue(detail.DishItemId ?? Guid.Empty, out var dish);
+            RecordLineProjection(
+                header,
+                detail,
+                dish,
+                relation,
+                beforeLines[detail.DetailId],
+                ActionLineRushed,
+                writtenAt,
+                now,
+                stationRules);
+        }
+
+        logger.LogInformation(
+            "Order.Rush 已受理：eventId={EventId} posOrderNo={PosOrderNo} lineNo={LineNo} affected={Affected}",
+            eventId,
+            posOrderNo,
+            lineNo,
+            affectedDetailIds.Count);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>Order.Hold</c>：等叫（扇出到该单全部非终态明细，PRD 03 §2.16.3）。</summary>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessHoldAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionOrderHold, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var reason = OptionalString(payload, "Reason");
+        var occurredAt = payload.TryGetProperty("OccurredAt", out var occurredElement)
+            ? TruncateToSeconds(ParseTimestamp(occurredElement.GetString()!))
+            : TruncateToSeconds(sourceTimestamp);
+
+        var header = await FindActiveOrderAsync(posOrderNo, cancellationToken).ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        var (details, relationByTableId, dishById) = await LoadOrderDetailsAsync(header, cancellationToken).ConfigureAwait(false);
+
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Order.Hold";
+        var affectedDetailIds = new List<Guid>(details.Count);
+        var pendingLines = new List<PendingMarkedLine>(details.Count);
+        var beforeLines = new Dictionary<Guid, LineState?>(details.Count);
+
+        foreach (var detail in details)
+        {
+            // 扇出只作用于非终态明细（终态行不动）。
+            if (!WorkflowStageRules.TryGetStage(detail.WorkflowStage, out _))
+            {
+                continue;
+            }
+
+            // 覆盖规则（PRD 08 §10.3）：已有更晚的起菜 / 等叫事件 → 旧 Hold 忽略。
+            if ((!detail.IsHold && detail.LastFireAt is { } lastFire && occurredAt < lastFire)
+                || (detail.IsHold && occurredAt < detail.StatusUpdatedAt))
+            {
+                continue;
+            }
+
+            LineState? beforeLine = snapshot.TryGetLine(detail.DetailId, out var currentLine) ? currentLine : null;
+
+            // HoldCount 只在「从非等叫进入等叫」时 +1（重复等叫不累加）。
+            var wasHeld = detail.IsHold || detail.NotifyState == (int)NotifyState.Held;
+            if (!wasHeld)
+            {
+                detail.HoldCount += 1;
+            }
+
+            detail.IsHold = true;
+            detail.NotifyState = (int)NotifyState.Held;
+            detail.StatusUpdatedAt = occurredAt;
+            detail.Version += 1;
+            detail.UpdatedAt = writtenAt;
+            detail.UpdatedBy = updatedBy;
+
+            relationByTableId.TryGetValue(detail.TableId, out var relation);
+            dishById.TryGetValue(detail.DishItemId ?? Guid.Empty, out var dish);
+            pendingLines.Add(new PendingMarkedLine(detail, dish, relation));
+            beforeLines[detail.DetailId] = beforeLine;
+            affectedDetailIds.Add(detail.DetailId);
+        }
+
+        header.IsHeld = true;
+        header.Version += 1;
+        header.UpdatedAt = writtenAt;
+        header.UpdatedBy = updatedBy;
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            affectedDetailIds,
+            affectedDetailIds.Count,
+            writtenAt);
+
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionOrderHold,
+            OrderId = header.OrderId,
+            DetailId = null,
+            Qty = affectedDetailIds.Count,
+            VersionAt = header.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = header.BusinessDate,
+            OccurredAt = occurredAt,
+            CreatedAt = writtenAt,
+        };
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                ActionOrderHold,
+                "Order.Hold",
+                posOrderNo,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        // 提交后进内存投影：等叫标记可见且已用时长归 0（TimeoutPolicy 对 IsHold 返回 0）。
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        foreach (var pending in pendingLines)
+        {
+            RecordLineProjection(
+                header,
+                pending.Detail,
+                pending.Dish,
+                pending.Relation,
+                beforeLines[pending.Detail.DetailId],
+                ActionLineHeld,
+                writtenAt,
+                now,
+                stationRules);
+        }
+
+        logger.LogInformation(
+            "Order.Hold 已受理：eventId={EventId} posOrderNo={PosOrderNo} reason={Reason} heldLines={Lines}",
+            eventId,
+            posOrderNo,
+            reason,
+            affectedDetailIds.Count);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>Order.Release</c>：起菜 / 取消等叫（扇出到全部非终态明细，从 0 重新计时）。</summary>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessReleaseAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionOrderRelease, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var occurredAt = payload.TryGetProperty("OccurredAt", out var occurredElement)
+            ? TruncateToSeconds(ParseTimestamp(occurredElement.GetString()!))
+            : TruncateToSeconds(sourceTimestamp);
+
+        var header = await FindActiveOrderAsync(posOrderNo, cancellationToken).ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        var (details, relationByTableId, dishById) = await LoadOrderDetailsAsync(header, cancellationToken).ConfigureAwait(false);
+
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Order.Release";
+        var affectedDetailIds = new List<Guid>(details.Count);
+        var pendingLines = new List<PendingMarkedLine>(details.Count);
+        var beforeLines = new Dictionary<Guid, LineState?>(details.Count);
+
+        foreach (var detail in details)
+        {
+            if (!WorkflowStageRules.TryGetStage(detail.WorkflowStage, out _))
+            {
+                continue;
+            }
+
+            // 覆盖规则（PRD 08 §10.3）：等叫中来了更早的 Release，或非等叫时早于最近起菜 → 旧事件忽略。
+            if ((detail.IsHold && occurredAt < detail.StatusUpdatedAt)
+                || (!detail.IsHold && detail.LastFireAt is { } lastFire && occurredAt < lastFire))
+            {
+                continue;
+            }
+
+            LineState? beforeLine = snapshot.TryGetLine(detail.DetailId, out var currentLine) ? currentLine : null;
+
+            detail.IsHold = false;
+            detail.NotifyState = (int)NotifyState.Fired;
+            detail.IsFire = true;
+            detail.FirstFireAt ??= occurredAt;
+            detail.LastFireAt = occurredAt;
+            detail.StatusUpdatedAt = writtenAt;
+            detail.Version += 1;
+            detail.UpdatedAt = writtenAt;
+            detail.UpdatedBy = updatedBy;
+
+            relationByTableId.TryGetValue(detail.TableId, out var relation);
+            dishById.TryGetValue(detail.DishItemId ?? Guid.Empty, out var dish);
+            pendingLines.Add(new PendingMarkedLine(detail, dish, relation));
+            beforeLines[detail.DetailId] = beforeLine;
+            affectedDetailIds.Add(detail.DetailId);
+        }
+
+        header.IsHeld = false;
+        header.Version += 1;
+        header.UpdatedAt = writtenAt;
+        header.UpdatedBy = updatedBy;
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            affectedDetailIds,
+            affectedDetailIds.Count,
+            writtenAt);
+
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionOrderRelease,
+            OrderId = header.OrderId,
+            DetailId = null,
+            Qty = affectedDetailIds.Count,
+            VersionAt = header.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = header.BusinessDate,
+            OccurredAt = occurredAt,
+            CreatedAt = writtenAt,
+        };
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                ActionOrderRelease,
+                "Order.Release",
+                posOrderNo,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        // 提交后进内存投影：等叫标记清除，等待时长从 OccurredAt 重新计时。
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        foreach (var pending in pendingLines)
+        {
+            RecordLineProjection(
+                header,
+                pending.Detail,
+                pending.Dish,
+                pending.Relation,
+                beforeLines[pending.Detail.DetailId],
+                ActionLineReleased,
+                writtenAt,
+                now,
+                stationRules);
+        }
+
+        logger.LogInformation(
+            "Order.Release 已受理：eventId={EventId} posOrderNo={PosOrderNo} occurredAt={OccurredAt} firedLines={Lines}",
+            eventId,
+            posOrderNo,
+            occurredAt,
+            affectedDetailIds.Count);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary><c>Item.Notify</c>：通知单状态（单菜级；PRD 03 §2.16）。</summary>
+    private async Task<ApiOutcome<PosEventResponse>> ProcessItemNotifyAsync(
+        JsonElement root,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var eventId = root.GetProperty("EventId").GetGuid();
+        var eventType = root.GetProperty("EventType").GetString()!;
+        var posSource = root.GetProperty("PosSource").GetString()!;
+        var storeId = root.GetProperty("StoreId").GetGuid();
+        var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
+        var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
+        var payload = root.GetProperty("Payload");
+        var payloadRaw = payload.GetRawText();
+
+        var (existingLog, replay) = await BeginEventAsync(eventId, ActionItemNotify, cancellationToken).ConfigureAwait(false);
+        if (replay is not null)
+        {
+            return replay;
+        }
+
+        var posOrderNo = payload.GetProperty("PosOrderNo").GetString()!;
+        var lineNo = payload.GetProperty("LineNo").GetInt32();
+        var notifyState = payload.GetProperty("NotifyState").GetInt32();
+        var hasNotifyFlags = payload.TryGetProperty("NotifyFlags", out var notifyFlagsElement);
+        var notifyFlags = hasNotifyFlags ? notifyFlagsElement.GetInt32() : 0;
+        var occurredAt = TruncateToSeconds(ParseTimestamp(payload.GetProperty("OccurredAt").GetString()!));
+        var remark = OptionalString(payload, "Remark");
+
+        var header = await FindActiveOrderAsync(posOrderNo, cancellationToken).ConfigureAwait(false);
+        if (header is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.OrderNotFound, "PosOrderNo:" + posOrderNo));
+        }
+
+        var detail = await db.OrderDetails
+            .FirstOrDefaultAsync(
+                item => item.OrderId == header.OrderId && item.LineNo == lineNo && !item.IsDeleted,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (detail is null)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(
+                ApiError.From(ErrorCode.DetailNotFound, $"PosOrderNo:{posOrderNo}:LineNo:{lineNo}"));
+        }
+
+        var writtenAt = TruncateToSeconds(now);
+        const string updatedBy = "PosEvent:Item.Notify";
+        var incomingState = (NotifyState)notifyState;
+        var isKnownState = Enum.IsDefined(incomingState);
+        var warningCode = (string?)null;
+        var warningMessage = (string?)null;
+        var detailModified = false;
+        LineState? beforeLine = snapshot.TryGetLine(detail.DetailId, out var currentLine) ? currentLine : null;
+
+        if (!isKnownState)
+        {
+            // PRD 03 §2.16.6 / 红线 4：未知序号「忽略 + 告警」而非拒收整单。
+            logger.LogWarning(
+                "{WarningCode}：posOrderNo={PosOrderNo} lineNo={LineNo} notifyState={NotifyState} remark={Remark}",
+                WarningUnknownNotifyState,
+                posOrderNo,
+                lineNo,
+                notifyState,
+                remark);
+            warningCode = WarningUnknownNotifyState;
+            warningMessage = $"UnknownNotifyState:{notifyState}";
+        }
+        else
+        {
+            if (hasNotifyFlags)
+            {
+                var knownFlags = notifyFlags & (int)(NotifyFlags.Remind | NotifyFlags.Rush | NotifyFlags.Gift | NotifyFlags.Booked);
+                if (detail.NotifyFlags != knownFlags)
+                {
+                    detail.NotifyFlags = knownFlags;
+                    detailModified = true;
+                }
+
+                var isRemind = (knownFlags & (int)NotifyFlags.Remind) != 0;
+                var isRush = (knownFlags & (int)NotifyFlags.Rush) != 0;
+                if (detail.IsRemind != isRemind)
+                {
+                    detail.IsRemind = isRemind;
+                    detailModified = true;
+                }
+
+                if (detail.IsRush != isRush)
+                {
+                    detail.IsRush = isRush;
+                    detailModified = true;
+                }
+            }
+
+            var currentState = (NotifyState)detail.NotifyState;
+
+            // OccurredAt 后到者生效：已有更晚的等叫 / 起菜事件 → 旧事件忽略。
+            var isStale = (detail.IsHold && occurredAt < detail.StatusUpdatedAt)
+                || (incomingState != NotifyState.Placed
+                    && detail.LastFireAt is { } lastFireAt
+                    && occurredAt < lastFireAt);
+
+            // §2.16.4 单调性：序号只增；唯一例外 Held(30) → Fired(20)。
+            var isAllowed = !isStale
+                && (incomingState == currentState
+                    || (int)incomingState > (int)currentState
+                    || (incomingState == NotifyState.Fired && currentState == NotifyState.Held));
+
+            if (isAllowed)
+            {
+                switch (incomingState)
+                {
+                    case NotifyState.Placed:
+                        if (detail.NotifyState != (int)NotifyState.Placed)
+                        {
+                            detail.NotifyState = (int)NotifyState.Placed;
+                            detailModified = true;
+                        }
+
+                        break;
+                    case NotifyState.Fired:
+                        detail.NotifyState = (int)NotifyState.Fired;
+                        detail.IsHold = false;
+                        detail.IsFire = true;
+                        detail.FirstFireAt ??= occurredAt;
+                        detail.LastFireAt = occurredAt;
+                        detail.StatusUpdatedAt = writtenAt;
+                        detailModified = true;
+                        break;
+                    case NotifyState.Held:
+                        var wasHeld = detail.IsHold || detail.NotifyState == (int)NotifyState.Held;
+                        detail.NotifyState = (int)NotifyState.Held;
+                        if (!wasHeld)
+                        {
+                            detail.HoldCount += 1;
+                        }
+
+                        detail.IsHold = true;
+                        detail.StatusUpdatedAt = occurredAt;
+                        detailModified = true;
+                        break;
+                    case NotifyState.Produced:
+                        detail.NotifyState = (int)NotifyState.Produced;
+                        detail.IsHold = false;
+                        detail.ProducedAt = occurredAt;
+                        detail.ProducedSeconds = ComputeProducedSeconds(detail, occurredAt, header.OrderCreateTime);
+                        detail.StatusUpdatedAt = writtenAt;
+                        detailModified = true;
+                        break;
+                    default:
+                        detail.NotifyState = notifyState;
+                        detail.StatusUpdatedAt = writtenAt;
+                        detailModified = true;
+                        break;
+                }
+
+                if (detailModified)
+                {
+                    detail.Version += 1;
+                    detail.UpdatedAt = writtenAt;
+                    detail.UpdatedBy = updatedBy;
+                }
+            }
+        }
+
+        var response = new PosEventResponse(
+            ErrorCode.Ok.ToWireName(),
+            eventId,
+            eventType,
+            header.OrderId,
+            posOrderNo,
+            [detail.DetailId],
+            1,
+            writtenAt);
+
+        var eventLog = NewEventLog(
+            existingLog,
+            eventId,
+            eventType,
+            posSource,
+            payloadRaw,
+            protocolVersion,
+            storeId,
+            sourceTimestamp,
+            writtenAt);
+        eventLog.ErrorCode = warningCode;
+        eventLog.ErrorMessage = warningMessage;
+
+        var operationLog = new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = null,
+            Action = ActionItemNotify,
+            OrderId = header.OrderId,
+            DetailId = detail.DetailId,
+            Qty = detail.Qty,
+            VersionAt = detail.Version,
+            IsUndoable = false,
+            ClientEventId = eventId,
+            AfterState = JsonSerializer.Serialize(response),
+            Result = ResultSuccess,
+            Remark = posOrderNo,
+            BusinessDate = header.BusinessDate,
+            OccurredAt = occurredAt,
+            CreatedAt = writtenAt,
+        };
+
+        var writeOutcome = await CommitWriteAsync(
+                existingLog,
+                eventLog,
+                operationLog,
+                response,
+                ActionItemNotify,
+                "Item.Notify",
+                posOrderNo,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (writeOutcome is not null)
+        {
+            return writeOutcome;
+        }
+
+        if (detailModified)
+        {
+            var dish = await FindDishAsync(detail.DishItemId, cancellationToken).ConfigureAwait(false);
+            var relation = await db.OrderTableRels
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    item => item.OrderId == header.OrderId && item.TableId == detail.TableId && !item.IsDeleted,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+            RecordLineProjection(
+                header,
+                detail,
+                dish,
+                relation,
+                beforeLine,
+                ActionLineNotified,
+                writtenAt,
+                now,
+                stationRules);
+        }
+
+        logger.LogInformation(
+            "Item.Notify 已受理：eventId={EventId} posOrderNo={PosOrderNo} lineNo={LineNo} notifyState={NotifyState} applied={Applied}",
+            eventId,
+            posOrderNo,
+            lineNo,
+            notifyState,
+            detailModified);
+
+        return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary>按单号一次取全量明细 + 桌台关联 + 品项字典（铁律 7：循环体内不发 SQL）。</summary>
+    private async Task<(List<OrderDetail> Details, Dictionary<Guid, OrderTableRel> Relations, Dictionary<Guid, DishItem> Dishes)>
+        LoadOrderDetailsAsync(OrderHeader header, CancellationToken cancellationToken)
+    {
+        var details = await db.OrderDetails
+            .Where(detail => detail.OrderId == header.OrderId && !detail.IsDeleted)
+            .OrderBy(detail => detail.LineNo)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var relations = await db.OrderTableRels
+            .AsNoTracking()
+            .Where(relation => relation.OrderId == header.OrderId && !relation.IsDeleted)
+            .OrderBy(relation => relation.Uid)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var relationByTableId = new Dictionary<Guid, OrderTableRel>(relations.Count);
+        foreach (var relation in relations)
+        {
+            relationByTableId[relation.TableId] = relation;
+        }
+
+        var dishIds = details
+            .Where(detail => detail.DishItemId is not null)
+            .Select(detail => detail.DishItemId!.Value)
+            .Distinct()
+            .ToList();
+        var dishItems = dishIds.Count == 0
+            ? []
+            : await db.DishItems.AsNoTracking().Where(item => dishIds.Contains(item.Uid)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var dishById = new Dictionary<Guid, DishItem>(dishItems.Count);
+        foreach (var dishItem in dishItems)
+        {
+            dishById[dishItem.Uid] = dishItem;
+        }
+
+        return (details, relationByTableId, dishById);
+    }
+
+    private void RecordLineProjection(
+        OrderHeader header,
+        OrderDetail detail,
+        DishItem? dish,
+        OrderTableRel? relation,
+        LineState? before,
+        string action,
+        DateTimeOffset writtenAt,
+        DateTimeOffset now,
+        IReadOnlyList<StationRule> stationRules)
+    {
+        var lineState = BuildLineState(
+            detail,
+            dish,
+            relation,
+            header.OrderType,
+            header.OrderCreateTime,
+            snapshot.Store,
+            stationRules,
+            now);
+        journal.Record(before, lineState, action, writtenAt, snapshot.UpdateLine);
+    }
+
+    private static int? ComputeProducedSeconds(
+        OrderDetail detail,
+        DateTimeOffset producedAt,
+        DateTimeOffset orderCreateTime)
+    {
+        var start = detail.LastFireAt ?? orderCreateTime;
+        var seconds = (producedAt - start).TotalSeconds;
+        return (int)Math.Max(0, Math.Round(seconds, MidpointRounding.AwayFromZero));
+    }
+
     /// <summary>幂等检查：同 <c>EventId</c> 已处理 → 返回首次结果（仅 <c>Processed</c> 才算；失败事件允许重投）。</summary>
     private async Task<(EventLog? ExistingLog, ApiOutcome<PosEventResponse>? Replay)> BeginEventAsync(
         Guid eventId,
@@ -1957,6 +2967,8 @@ public sealed class PosEventService(
     private sealed record BuiltLine(OrderDetail Detail, DishItem? Dish, OrderTableRel? Relation);
 
     private sealed record PendingCancelledLine(OrderDetail Detail, DishItem? Dish, OrderTableRel? Relation);
+
+    private sealed record PendingMarkedLine(OrderDetail Detail, DishItem? Dish, OrderTableRel? Relation);
 
     private sealed record PendingLineChange(
         OrderDetail Detail,
