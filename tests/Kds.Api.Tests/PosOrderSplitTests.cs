@@ -471,8 +471,7 @@ public sealed class PosOrderSplitTests
         missingTables["Payload"]!.AsObject().Remove("Tables");
         await AssertValidationFailedAsync(host, missingTables, "Tables");
 
-        // schema 严格：Tables 空数组（minItems 1）
-        await AssertValidationFailedAsync(host, BuildSplitEvent(Guid.NewGuid(), refs, Tables(), moves: null), "Tables");
+        // 注：Tables 空数组已按契约放宽（minItems 0，等价无桌台），不再作为拒收用例。
 
         // schema 严格：Payload 多余字段
         var extraField = BuildSplitEvent(Guid.NewGuid(), refs, Tables(Table(refs.MoveTableId, MovedTableCode)), moves: null);

@@ -16,6 +16,11 @@
       "description": "GUID 或空 GUID。外卖/无桌台场景**必须填 00000000-0000-0000-0000-000000000000，不得为 null**（§1.6）",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     },
+    "GuidOrEmptyOrBlank": {
+      "type": "string",
+      "description": "GUID、空 GUID 或空串。无桌台可填 \"\" 或 00000000-0000-0000-0000-000000000000（等价空 GUID，不得为 null；§1.6）",
+      "pattern": "^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
     "DateTimeOffset": {
       "type": "string",
       "format": "date-time",
