@@ -252,7 +252,7 @@ public sealed class ItemCancelledReceiptTests
         var payload = JsonNode.Parse(message.Payload)!.AsObject();
         Assert.True(payload.Remove("IsFullCancel"), "payload 本应含 IsFullCancel");
 
-        var violations = ValidateAgainstOutboundSchema(message.EventType, payload);
+        var violations = ValidateAgainstOutboundSchema(message.EventType, payload, message.IdempotencyKey);
         Assert.Contains(violations, violation => violation.Message.Contains("IsFullCancel", StringComparison.Ordinal));
     }
 
@@ -307,13 +307,16 @@ public sealed class ItemCancelledReceiptTests
     /// <summary>按 <c>outbound.schema.json</c> 校验工厂产出的 <c>Item.Cancelled</c> 报文（信封 + payload）。</summary>
     private static void AssertValidOutboundEnvelope(OutboxMessage message)
     {
-        var violations = ValidateAgainstOutboundSchema(message.EventType, JsonNode.Parse(message.Payload));
+        var violations = ValidateAgainstOutboundSchema(message.EventType, JsonNode.Parse(message.Payload), message.IdempotencyKey);
         Assert.True(
             violations.Count == 0,
             "出站报文未通过 outbound.schema.json：" + string.Join("；", violations.Select(v => $"{v.Path}: {v.Message}")));
     }
 
-    private static IReadOnlyList<SchemaViolation> ValidateAgainstOutboundSchema(string eventType, JsonNode? payloadNode)
+    private static IReadOnlyList<SchemaViolation> ValidateAgainstOutboundSchema(
+        string eventType,
+        JsonNode? payloadNode,
+        string idempotencyKey)
     {
         const string document = "outbound.schema.json";
         var directory = ResolveSchemaDirectory();
@@ -326,6 +329,7 @@ public sealed class ItemCancelledReceiptTests
             {
                 ["EventId"] = Guid.NewGuid().ToString("D"),
                 ["EventType"] = eventType,
+                ["IdempotencyKey"] = idempotencyKey,
                 ["PosSource"] = "KdsMaster",
                 ["StoreId"] = StoreId,
                 ["Timestamp"] = CreatedAt.ToString("O"),
