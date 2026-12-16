@@ -149,7 +149,7 @@ public sealed class VoidSoldOutReceiptTests
         var payload = JsonNode.Parse(message.Payload)!.AsObject();
         Assert.True(payload.Remove("VoidedAt"), "payload 本应含 VoidedAt");
 
-        var violations = ValidateAgainstOutboundSchema("Item.Void", "ItemVoid", payload);
+        var violations = ValidateAgainstOutboundSchema("Item.Void", "ItemVoid", payload, message.IdempotencyKey);
         Assert.Contains(violations, violation => violation.Message.Contains("VoidedAt", StringComparison.Ordinal));
     }
 
@@ -237,7 +237,7 @@ public sealed class VoidSoldOutReceiptTests
         // 缺 Reason 必被 schema 拒（Reason 是 required）
         var stripped = JsonNode.Parse(message.Payload)!.AsObject();
         Assert.True(stripped.Remove("Reason"), "payload 本应含 Reason");
-        var violations = ValidateAgainstOutboundSchema(message.EventType, "ItemUnableToCook", stripped);
+        var violations = ValidateAgainstOutboundSchema(message.EventType, "ItemUnableToCook", stripped, message.IdempotencyKey);
         Assert.Contains(violations, violation => violation.Message.Contains("Reason", StringComparison.Ordinal));
 
         Assert.Throws<ArgumentNullException>(() => PosReceipts.ItemUnableToCook(
@@ -477,7 +477,7 @@ public sealed class VoidSoldOutReceiptTests
         var withoutItems = JsonNode.Parse(message.Payload)!.AsObject();
         Assert.True(withoutItems.Remove("Items"), "payload 本应含 Items");
         Assert.Contains(
-            ValidateAgainstOutboundSchema(message.EventType, "ItemSoldOutRequest", withoutItems),
+            ValidateAgainstOutboundSchema(message.EventType, "ItemSoldOutRequest", withoutItems, message.IdempotencyKey),
             violation => violation.Message.Contains("Items", StringComparison.Ordinal));
 
         // Items[0] 缺 Target 被 schema 拒（items.required）
@@ -485,7 +485,7 @@ public sealed class VoidSoldOutReceiptTests
         var first = withoutTarget["Items"]!.AsArray()[0]!.AsObject();
         Assert.True(first.Remove("Target"), "Items[0] 本应含 Target");
         Assert.Contains(
-            ValidateAgainstOutboundSchema(message.EventType, "ItemSoldOutRequest", withoutTarget),
+            ValidateAgainstOutboundSchema(message.EventType, "ItemSoldOutRequest", withoutTarget, message.IdempotencyKey),
             violation => violation.Message.Contains("Target", StringComparison.Ordinal));
     }
 
@@ -515,7 +515,7 @@ public sealed class VoidSoldOutReceiptTests
     /// <summary>按 <c>outbound.schema.json</c> 校验工厂产出的报文（信封 + payload）。</summary>
     private static void AssertValidOutboundEnvelope(OutboxMessage message, string variantDef)
     {
-        var violations = ValidateAgainstOutboundSchema(message.EventType, variantDef, JsonNode.Parse(message.Payload));
+        var violations = ValidateAgainstOutboundSchema(message.EventType, variantDef, JsonNode.Parse(message.Payload), message.IdempotencyKey);
         Assert.True(
             violations.Count == 0,
             "出站报文未通过 outbound.schema.json："
@@ -525,7 +525,8 @@ public sealed class VoidSoldOutReceiptTests
     private static IReadOnlyList<SchemaViolation> ValidateAgainstOutboundSchema(
         string eventType,
         string variantDef,
-        JsonNode? payloadNode)
+        JsonNode? payloadNode,
+        string idempotencyKey)
     {
         const string document = "outbound.schema.json";
         var directory = ResolveSchemaDirectory();
@@ -538,6 +539,7 @@ public sealed class VoidSoldOutReceiptTests
             {
                 ["EventId"] = Guid.NewGuid().ToString("D"),
                 ["EventType"] = eventType,
+                ["IdempotencyKey"] = idempotencyKey,
                 ["PosSource"] = "KdsMaster",
                 ["StoreId"] = StoreId,
                 ["Timestamp"] = CreatedAt.ToString("O"),

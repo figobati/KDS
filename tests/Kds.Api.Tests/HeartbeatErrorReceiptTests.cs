@@ -201,7 +201,7 @@ public sealed class HeartbeatErrorReceiptTests
             var message = PosReceipts.Error(StoreId, EventId, code, "失败说明", null, OperationUid, CreatedAt);
             Assert.Equal("Error", message.EventType);
 
-            var violations = ValidateAgainstOutboundSchema(message.EventType, "ErrorEvent", JsonNode.Parse(message.Payload));
+            var violations = ValidateAgainstOutboundSchema(message.EventType, "ErrorEvent", JsonNode.Parse(message.Payload), message.IdempotencyKey);
             Assert.True(
                 violations.Count == 0,
                 $"错误码 {code} 的报文未通过 outbound.schema.json：{string.Join("；", violations.Select(v => $"{v.Path}: {v.Message}"))}");
@@ -211,7 +211,7 @@ public sealed class HeartbeatErrorReceiptTests
     /// <summary>按 <c>outbound.schema.json</c> 校验工厂产出的报文（信封 + payload）。</summary>
     private static void AssertValidOutboundEnvelope(OutboxMessage message, string variantDef)
     {
-        var violations = ValidateAgainstOutboundSchema(message.EventType, variantDef, JsonNode.Parse(message.Payload));
+        var violations = ValidateAgainstOutboundSchema(message.EventType, variantDef, JsonNode.Parse(message.Payload), message.IdempotencyKey);
         Assert.True(
             violations.Count == 0,
             "出站报文未通过 outbound.schema.json："
@@ -221,7 +221,8 @@ public sealed class HeartbeatErrorReceiptTests
     private static IReadOnlyList<SchemaViolation> ValidateAgainstOutboundSchema(
         string eventType,
         string variantDef,
-        JsonNode? payloadNode)
+        JsonNode? payloadNode,
+        string idempotencyKey)
     {
         const string document = "outbound.schema.json";
         var directory = ResolveSchemaDirectory();
@@ -234,6 +235,7 @@ public sealed class HeartbeatErrorReceiptTests
             {
                 ["EventId"] = Guid.NewGuid().ToString("D"),
                 ["EventType"] = eventType,
+                ["IdempotencyKey"] = idempotencyKey,
                 ["PosSource"] = "KdsMaster",
                 ["StoreId"] = StoreId,
                 ["Timestamp"] = CreatedAt.ToString("O"),
