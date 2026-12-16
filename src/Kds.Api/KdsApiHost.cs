@@ -93,7 +93,9 @@ public static class KdsApiHost
         // 日志：文件日志 provider（非阻塞有界 Channel；仅 FileEnabled 时装配）+ EventLog 开关
         ConfigureLogging(builder, options);
 
-        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Any, options.Port));
+        // IPv6 双栈监听（等价 IPv6Any + DualMode）：Windows 的 localhost 优先解析成 ::1，
+        // 只绑 IPAddress.Any（IPv4）会让 http://localhost:5000 连不上；ListenAnyIP 同时接受 IPv4 + IPv6。
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenAnyIP(options.Port));
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(TimeProvider.System);
