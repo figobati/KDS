@@ -121,6 +121,7 @@ public static class KdsApiHost
             builder.Services.AddHostedService<OutboxPumpService>();
         }
 
+        builder.Services.AddScoped<CompletedQueryService>();
         builder.Services.AddScoped<LineCommandService>();
         builder.Services.AddScoped<AdminCommandService>();
         builder.Services.AddScoped<AdminOutboxService>();
