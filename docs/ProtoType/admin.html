@@ -245,7 +245,37 @@ const ADM_I18N_EXTRA={
   '门店概览':{yue:'門店概覽',en:'Store overview',de:'Filialübersicht',ru:'Обзор филиала',ar:'نظرة عامة على الفرع'},
   '运维':    {yue:'維運',   en:'Maintenance',   de:'Wartung',       ru:'Обслуживание', ar:'الصيانة'},
   '详情':    {yue:'詳情',   en:'Details',       de:'Details',       ru:'Подробности',  ar:'التفاصيل'},
-  '收起':    {yue:'收起',   en:'Collapse',      de:'Zuklappen',     ru:'Свернуть',     ar:'طيّ'}
+  '收起':    {yue:'收起',   en:'Collapse',      de:'Zuklappen',     ru:'Свернуть',     ar:'طيّ'},
+  /* 概览看板 B-03：时间控件 / 5 KPI / 趋势 / 档口负荷 / 异常提醒 / 新鲜度（六语） */
+  '概览看板':{yue:'概覽看板',en:'Overview dashboard',de:'Übersichts-Dashboard',ru:'Обзорная панель',ar:'لوحة النظرة العامة'},
+  '平均出品':{yue:'平均出品',en:'Avg. serve time',de:'Ø Ausgabezeit',ru:'Ср. время выдачи',ar:'متوسط وقت التقديم'},
+  '超时数':{yue:'超時數',en:'Overdue',de:'Überfällig',ru:'Просрочено',ar:'عدد التأخير'},
+  '退单数':{yue:'退單數',en:'Cancelled',de:'Storniert',ru:'Возвраты',ar:'عدد الإلغاء'},
+  '报损数':{yue:'報損數',en:'Waste',de:'Verluste',ru:'Списания',ar:'عدد الهدر'},
+  '出品趋势':{yue:'出品趨勢',en:'Output trend',de:'Ausgabetrend',ru:'Динамика выдачи',ar:'اتجاه التقديم'},
+  '档口负荷':{yue:'檔口負荷',en:'Station load',de:'Stationenlast',ru:'Загрузка станций',ar:'حمل المحطات'},
+  '异常提醒':{yue:'異常提醒',en:'Alerts',de:'Warnungen',ru:'Предупреждения',ar:'التنبيهات'},
+  '跨日未完成':{yue:'跨日未完成',en:'Unfinished from prior day',de:'Offen aus Vortag',ru:'Незавершённые за прошлый день',ar:'غير مكتملة من اليوم السابق'},
+  '沽清待确认':{yue:'沽清待確認',en:'Sold-out pending',de:'Ausverkauft ausstehend',ru:'Стоп-лист ждёт подтверждения',ar:'نفاد بانتظار التأكيد'},
+  '打印积压':{yue:'列印積壓',en:'Print backlog',de:'Druckstau',ru:'Очередь печати',ar:'تراكم الطباعة'},
+  '归档失败':{yue:'歸檔失敗',en:'Archive failed',de:'Archiv fehlgeschlagen',ru:'Ошибка архивации',ar:'فشل الأرشفة'},
+  'Outbox 死信':{yue:'Outbox 死信',en:'Outbox dead letters',de:'Outbox Dead-Letter',ru:'Письма Outbox в DLQ',ar:'رسائل Outbox الميتة'},
+  '数据更新于':{yue:'資料更新於',en:'Data updated at',de:'Daten aktualisiert um',ru:'Данные обновлены в',ar:'تحديث البيانات في'},
+  '今天':{yue:'今天',en:'Today',de:'Heute',ru:'Сегодня',ar:'اليوم'},
+  '今日':{yue:'今日',en:'Today',de:'Heute',ru:'Сегодня',ar:'اليوم'},
+  '最近5日':{yue:'最近5日',en:'Last 5 days',de:'Letzte 5 Tage',ru:'Последние 5 дней',ar:'آخر 5 أيام'},
+  '最近7日':{yue:'最近7日',en:'Last 7 days',de:'Letzte 7 Tage',ru:'Последние 7 дней',ar:'آخر 7 أيام'},
+  '最近30日':{yue:'最近30日',en:'Last 30 days',de:'Letzte 30 Tage',ru:'Последние 30 дней',ar:'آخر 30 يوماً'},
+  '最近3月':{yue:'最近3月',en:'Last 3 months',de:'Letzte 3 Monate',ru:'Последние 3 месяца',ar:'آخر 3 أشهر'},
+  '选择日期':{yue:'選擇日期',en:'Pick date',de:'Datum wählen',ru:'Выбрать дату',ar:'اختر التاريخ'},
+  '较7日均值':{yue:'較7日均值',en:'vs 7-day avg',de:'ggü. 7-Tage-Schnitt',ru:'к среднему за 7 дней',ar:'مقابل متوسط 7 أيام'},
+  '较上周期':{yue:'較上週期',en:'vs prev. period',de:'ggü. Vorperiode',ru:'к прошлому периоду',ar:'مقابل الفترة السابقة'},
+  '数据不足，暂无对比':{yue:'資料不足，暫無對比',en:'Not enough data to compare',de:'Zu wenige Daten für Vergleich',ru:'Недостаточно данных для сравнения',ar:'بيانات غير كافية للمقارنة'},
+  '暂无数据':{yue:'暫無資料',en:'No data',de:'Keine Daten',ru:'Нет данных',ar:'لا توجد بيانات'},
+  '分':{yue:'分',en:'min',de:'Min',ru:'мин',ar:'د'},
+  '刷新':{yue:'重新整理',en:'Refresh',de:'Aktualisieren',ru:'Обновить',ar:'تحديث'},
+  '概览数据加载失败':{yue:'概覽資料載入失敗',en:'Failed to load overview',de:'Übersicht konnte nicht geladen werden',ru:'Не удалось загрузить обзор',ar:'فشل تحميل النظرة العامة'},
+  '刷新失败':{yue:'重新整理失敗',en:'Refresh failed',de:'Aktualisierung fehlgeschlagen',ru:'Ошибка обновления',ar:'فشل التحديث'}
 };
 if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
 const S={view:'overview',me:'admin',lang:'zh',authed:true,termOpen:{},
@@ -257,7 +287,9 @@ const S={view:'overview',me:'admin',lang:'zh',authed:true,termOpen:{},
   scopeDraft:null,
   dish:{cat:'t1',tab:'flow',kw:''},dishEdit:JSON.parse(JSON.stringify(DATA.items)),
   termEdit:null,stEdit:null,termStage:{},modal:null,confirm:null,
-  routing:{kw:'',abnormalOnly:false},comp:{day:'2026/11/26',kw:'',mine:true,page:1,size:10}};
+  routing:{kw:'',abnormalOnly:false},comp:{day:'2026/11/26',kw:'',mine:true,page:1,size:10},
+  /* 概览看板 B-03：时间控件（range=today|5d|7d|30d|3m，date=自选单日）+ 服务端数据 */
+  ov:{range:'today',date:'',data:null,state:'loading',error:''}};
 const $=s=>document.querySelector(s);
 function applyLang(){
   /* <html lang/dir/data-lang> 与正文翻译统一由 KDSApplyLang() 在 render 末尾完成，
@@ -291,7 +323,7 @@ const dishMeta=it=>[it.unit?`单位 ${it.unit}`:null,
 /* 导航四组：概览（默认首页，B-03 看板留位）/ 配置 / 运营 / 运维（本期只放自检快捷入口）。
    新增页面时往对应组的 items 里加一条即可，不用改渲染逻辑。 */
 const NAV=[
-  {grp:'概览',items:[{id:'overview',label:'门店概览'}]},
+  {grp:'概览',items:[{id:'overview',label:'概览'}]},
   {grp:'配置',items:[{id:'terminals',label:'终端管理'},{id:'stations',label:'档口管理'},
     {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'}]},
   {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'}]},
@@ -657,37 +689,111 @@ function roleCard(t){
 function chips(list,on){return `<div class="adm-chips">${list.map(x=>`<span class="chip ${on&&on.includes(x)?'on':''}">${esc(x)}</span>`).join('')}</div>`}
 function stageChips(stages){return chips(stages.map(s=>STAGE[s]||s))}
 
-/* ---------- 0. 门店概览（登录后默认首页；B-03 概览看板在本页补齐） ----------
-   只放三块：状态条 → 待处理事项 → 快捷入口，末尾留一个看板空位。
-   所有按钮都指向真实页面，不留空按钮。 */
+/* ---------- 0. 概览看板 B-03（登录后默认首页；PRD UI 清单 §4.2 / PRD 10 §13.6.7–§13.6.8） ----------
+   数据全部来自 GET /api/Admin/overview（L3 汇总，不扫明细）：
+   时间控件 → 5 KPI 卡 → 出品趋势折线 → 档口负荷横条 → 异常提醒 → 数据新鲜度（右上角）。
+   界面文案不出现「营业日 / 营业月」；后台按营业日筛选。 */
+const OV_RANGES=[['today','今天'],['5d','最近5日'],['7d','最近7日'],['30d','最近30日'],['3m','最近3月']];
+const OV_ALERTS=[['CrossDayOpen','跨日未完成'],['SoldOutPending','沽清待确认'],['PrintBacklog','打印积压'],
+  ['ArchiveFailed','归档失败'],['OutboxDeadLetter','Outbox 死信']];
+function ovQty(v){const n=Number(v)||0;return Number.isInteger(n)?String(n):String(Math.round(n*100)/100)}
+function ovPct(v){return (Math.round((Number(v)||0)*1000)/10).toFixed(1)+'%'}
+function ovClock(iso){
+  const d=new Date(iso);if(isNaN(d.getTime()))return '--:--:--';
+  const p=n=>String(n).padStart(2,'0');
+  return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+function ovDur(sec){
+  if(sec==null)return '--';
+  const s=Math.round(Number(sec)||0),m=Math.floor(s/60);
+  return `<span>${m}</span> <span>分</span>`;
+}
+function ovCompareLine(d,key,unit){
+  const m=((d.Comparison&&d.Comparison.Metrics)||[]).find(x=>x.Metric===key);
+  const prefix=d.Comparison&&d.Comparison.Mode==='Range'?'较上周期':'较7日均值';
+  if(!m||m.Baseline==null||m.Current==null)
+    return d.HasData?`<span>${prefix}</span> · <span>数据不足，暂无对比</span>`:'';
+  const delta=Number(m.Current)-Number(m.Baseline);
+  const arrow=delta>0?'↑':(delta<0?'↓':'→');
+  const amount=unit==='time'
+    ?`<span>${Math.abs(delta/60).toFixed(1)}</span> <span>分</span>`
+    :`<span>${Math.abs(Number(m.DeltaRate||0)*100).toFixed(1)}%</span>`;
+  const cls=delta>0?'up':(delta<0?'down':'flat');
+  return `<span>${prefix}</span> <b class="${cls}">${arrow} ${amount}</b>`;
+}
+function ovKpiCard(label,value,sub){
+  return `<div class="ov-kpi"><div class="k">${esc(label)}</div><div class="v">${value}</div><div class="s">${sub||''}</div></div>`;
+}
+function ovTrend(points){
+  const pts=Array.isArray(points)?points:[];
+  const hasAny=pts.some(p=>Number(p.ProducedQty)>0)||pts.some(p=>p.AvgProducedSeconds!=null);
+  if(!hasAny)return `<div class="ov-empty"><span>暂无数据</span></div>`;
+  const W=640,H=210,L=34,R=14,T=18,B=28,n=Math.max(pts.length,1);
+  const max=Math.max(1,...pts.map(p=>Number(p.ProducedQty)||0));
+  const x=i=>L+(W-L-R)*(n<=1?0.5:i/(n-1));
+  const y=v=>T+(H-T-B)*(1-(Number(v)||0)/max);
+  const grid=[0,.25,.5,.75,1].map(f=>{
+    const yy=T+(H-T-B)*f,val=Math.round(max*(1-f));
+    return `<line class="grid" x1="${L}" y1="${yy.toFixed(1)}" x2="${W-R}" y2="${yy.toFixed(1)}"/><text x="${L-6}" y="${(yy+4).toFixed(1)}" text-anchor="end">${val}</text>`;
+  }).join('');
+  const line=pts.map((p,i)=>`${x(i).toFixed(1)},${y(p.ProducedQty).toFixed(1)}`).join(' ');
+  const dots=pts.map((p,i)=>`<circle class="dot" cx="${x(i).toFixed(1)}" cy="${y(p.ProducedQty).toFixed(1)}" r="3.4"><title>${esc(String(p.Date).slice(5))} · ${ovQty(p.ProducedQty)}</title></circle>`).join('');
+  const labels=pts.map((p,i)=>`<text x="${x(i).toFixed(1)}" y="${H-8}" text-anchor="middle">${esc(String(p.Date).slice(5))}</text>`).join('');
+  return `<svg class="ov-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="出品趋势">${grid}
+    <polyline class="line" points="${line}"/>${dots}${labels}</svg>`;
+}
+function ovStations(rows){
+  if(!Array.isArray(rows)||!rows.length)return `<div class="ov-empty"><span>暂无数据</span></div>`;
+  return `<div class="ov-bars">${rows.map(r=>{
+    const pct=Math.max(0,Math.min(100,Number(r.LoadPercent)||0));
+    return `<div class="ov-bar-row">
+      <div class="ov-bar-top"><b>${esc(r.StationName)}</b><span class="mono">${ovQty(r.OutputQty)} · ${pct.toFixed(1)}%</span></div>
+      <div class="ov-bar"><i style="width:${pct}%"></i></div></div>`}).join('')}</div>`;
+}
+function ovAlerts(list){
+  const by={};(list||[]).forEach(a=>{by[a.Type]=a.Count});
+  return `<div class="ov-alerts">${OV_ALERTS.map(([t,label])=>{
+    const c=Number(by[t]||0);
+    return `<div class="ov-alert ${c>0?'has':'ok'}"><span class="nm">${esc(label)}</span>
+      <span class="cnt">${c}</span></div>`}).join('')}</div>`;
+}
 function viewOverview(){
-  const checks=selfCheck(),bad=checks.filter(c=>!c.ok);
-  const auto=DATA.tables.filter(t=>t.isAuto).length;
-  return hd('概览',`${esc(DATA.store.name)} · ${esc(DATA.store.code)} · 营业日 ${esc(S.comp.day)}。先看状态与待办，再进各配置页；<b>B-03 概览看板</b>在本页补齐。`,
-    `<button class="btn" data-act="matrix:export">导出路由矩阵</button>
-     <button class="btn primary" data-act="nav" data-v="routing">立即自检 <span class="tag late">${bad.length}</span></button>`)+
-  statBar()+
-  `<div class="adm-panel"><div class="adm-panel-hd"><h2>待处理事项</h2>
-    <span class="hint">${bad.length?`${bad.length} 项自检未通过 · 按严重度排序`:'全部通过，无需处理'}</span></div>
-  ${bad.length?`<div class="adm-checks">${bad.map(c=>`<div class="adm-check ${c.kind}">
-      <span class="code">${esc(c.code)}</span><span class="txt">${esc(c.txt)}</span><span class="lv">${esc(c.lv)}</span>
-      <button class="btn sm ghost" data-act="nav" data-v="${FIX_PAGE[c.code]||'stations'}">去修复</button></div>`).join('')}</div>`
-    :`<div class="adm-panel-bd"><div class="adm-bar ok"><span>终端、档口、桌台与路由检查全部通过</span></div></div>`}</div>
-  <div class="adm-panel"><div class="adm-panel-hd"><h2>快捷入口</h2><span class="hint">按日常维护顺序排列</span></div>
-    <div class="adm-panel-bd"><div class="adm-quick">${[
-      ['terminals','终端管理',`${DATA.terminals.length} 块屏`],
-      ['stations','档口管理',`${DATA.stations.length} 个档口`],
-      ['tables','桌台管理',`${DATA.tables.length} 张桌台${auto?` · ${auto} 张待补录`:''}`],
-      ['dishes','菜品管理',`${DATA.types.length} 个类别 · ${S.dishEdit.length} 个品项`],
-      ['routing','路由矩阵',bad.length?`${bad.length} 项待处理`:'无异常'],
-      ['completed','已完成查询',`${DATA.completed.length} 条终态记录`]].map(([v,n,d])=>
-      `<button class="quick-card" data-act="nav" data-v="${v}"><b>${esc(n)}</b><span>${esc(d)}</span></button>`).join('')}</div></div></div>
-  <div class="adm-panel"><div class="adm-panel-hd"><h2>概览看板 · 待建</h2>
-    <span class="hint">B-03 在此补齐，本期只留位置</span></div>
-    <div class="adm-panel-bd"><div class="adm-placeholder">
-      计划放：今日订单与菜品趋势、各工序超时分布、终端在线率、路由异常汇总。<br>
-      本期为空位，不放假数据 —— 需要判断当前状态请看上方统计条与「路由矩阵」。
-    </div></div></div>`;
+  const ov=S.ov,d=ov.data;
+  const rangeSel=ov.date?'':ov.range;
+  const rangeBtns=OV_RANGES.map(([v,n])=>`<button class="${rangeSel===v?'on':''}" data-act="ov:range" data-v="${v}">${esc(n)}</button>`).join('');
+  const dateVal=ov.date||(d&&d.ToDate)||'';
+  const rangeText=d?`${esc(d.FromDate)}${d.FromDate!==d.ToDate?' ~ '+esc(d.ToDate):''}`:'';
+  const fresh=d&&d.UpdatedAt?`<span class="ov-fresh"><span>数据更新于</span> <b class="mono">${esc(ovClock(d.UpdatedAt))}</b></span>`:'';
+  const head=hd('概览',`${esc(DATA.store.name)} · ${esc(DATA.store.code)}${rangeText?' · '+rangeText:''}`,
+    `<div class="ov-ctrl"><div class="seg ov-range">${rangeBtns}
+      <label class="ov-date ${ov.date?'on':''}"><span>选择日期</span><input type="date" data-act="ov:date" value="${esc(dateVal)}" aria-label="选择日期"></label></div>${fresh}</div>`);
+  if(ov.state==='loading'&&!d)
+    return head+`<div class="adm-panel"><div class="adm-panel-bd"><div class="ov-empty">…</div></div></div>`;
+  if(ov.state==='error'&&!d)
+    return head+`<div class="adm-bar bad"><span><span>概览数据加载失败</span>：${esc(ov.error)}</span><span class="sp"></span><button class="btn sm" data-act="ov:reload">刷新</button></div>`;
+  if(!d)return head;
+  const errBar=ov.state==='error'
+    ?`<div class="adm-bar bad"><span><span>刷新失败</span>：${esc(ov.error)}</span><span class="sp"></span><button class="btn sm" data-act="ov:reload">刷新</button></div>`:'';
+  const has=!!d.HasData;
+  const kpis=`<div class="ov-kpis">
+    ${ovKpiCard('待制作',ovQty(d.PendingCount),'')}
+    ${ovKpiCard('平均出品',has&&d.AvgProducedSeconds!=null?ovDur(d.AvgProducedSeconds):'--',ovCompareLine(d,'AvgProducedSeconds','time'))}
+    ${ovKpiCard('超时数',has?ovQty(d.TimeoutCount):'--',
+      (has?`<span>${ovPct(d.TimeoutRate)}</span> `:'')+ovCompareLine(d,'TimeoutCount','rate'))}
+    ${ovKpiCard('退单数',has?ovQty(d.CancelledCount):'--',
+      (has?`<span>${ovPct(d.CancelledRate)}</span> `:'')+ovCompareLine(d,'CancelledCount','rate'))}
+    ${ovKpiCard('报损数',has?ovQty(d.VoidCount):'--',
+      (has?`<span>${ovPct(d.VoidRate)}</span> · <span class="mono">¥${Number(d.VoidAmount||0).toFixed(2)}</span> `:'')+ovCompareLine(d,'VoidCount','rate'))}
+  </div>`;
+  const panels=`<div class="ov-grid">
+    <div class="adm-panel"><div class="adm-panel-hd"><h2>出品趋势</h2><span class="hint">最近7日</span></div>
+      <div class="adm-panel-bd">${ovTrend(d.ProducedTrend)}</div></div>
+    <div class="adm-panel"><div class="adm-panel-hd"><h2>档口负荷</h2><span class="hint">今日</span></div>
+      <div class="adm-panel-bd">${ovStations(d.StationLoad)}</div></div>
+  </div>`;
+  const alerts=`<div class="adm-panel"><div class="adm-panel-hd"><h2>异常提醒</h2>
+    <span class="hint">${esc(d.FromDate===d.ToDate?d.ToDate:d.FromDate+' ~ '+d.ToDate)}</span></div>${ovAlerts(d.Alerts)}</div>`;
+  return head+errBar+kpis+panels+alerts;
 }
 
 /* ---------- 1. 终端管理（每块屏一张卡：头部看清是谁 + 状态，细节默认收起） ----------
@@ -1517,6 +1623,8 @@ function act(a,ds,el){
     case 'comp:page': S.comp.page=Math.max(1,Number(v)||1);render();return;
     /* ---- 数据接入层：重新拉取 Master 配置（只读） ---- */
     case 'adm:reload': admReload();return;
+    case 'ov:range': S.ov.range=v;S.ov.date='';admLoadOverview();return;
+    case 'ov:reload': admLoadOverview();return;
     case 'noop': return;
   }
 }
@@ -1566,6 +1674,7 @@ document.addEventListener('change',e=>{
     toast('超时已保存','ok');render();return;
   }
   if(a==='lang'){S.lang=el.value;applyLang();setUrl({lang:S.lang});render();return}
+  if(a==='ov:date'){S.ov.date=el.value||'';if(S.ov.date)S.ov.range='today';admLoadOverview();return}
   if(a==='rt:abnormal'){S.routing.abnormalOnly=el.checked;render();return}
   if(a==='comp:mine'){S.comp.mine=el.checked;S.comp.page=1;render();return}
   if(a==='login:remember'){S.login.remember=el.checked;return}
@@ -1732,6 +1841,30 @@ async function admLoad(){
 }
 function admReload(){admLoad()}
 
+/* ---------- 概览看板数据（B-03）：GET /api/Admin/overview?range=...&date=... ---------- */
+function admOverviewPath(){
+  const q=new URLSearchParams();
+  q.set('range',S.ov.range||'today');
+  if(S.ov.date)q.set('date',S.ov.date);
+  return '/api/Admin/overview?'+q.toString();
+}
+async function admLoadOverview(){
+  S.ov.state='loading';S.ov.error='';
+  render();
+  try{
+    S.ov.data=await admFetchJson(admOverviewPath());
+    S.ov.state='ok';
+  }catch(err){
+    S.ov.state='error';
+    S.ov.error=(err&&err.message)||String(err);
+  }
+  render();
+}
+/* 数据新鲜度：每 5 分钟自动刷新一次（PRD 10 §13.6.8 ⑥），切回页面时也刷新 */
+setInterval(()=>{
+  if(S.authed&&S.view==='overview'&&!document.hidden)admLoadOverview();
+},5*60*1000);
+
 (function(){
   const q=new URLSearchParams(location.search);
   try{const saved=localStorage.getItem('kds.v3.admin.lang');if(saved&&LANG_TAG[saved])S.lang=saved}catch(e){}
@@ -1746,6 +1879,7 @@ function admReload(){admLoad()}
   else {S.view='overview';S.authed=true}
   render();
   admLoad();   /* 首屏先按原型骨架渲染，再拉服务端真实配置覆盖；失败只加提示条，不白屏 */
+  admLoadOverview();   /* 概览看板 B-03：与配置并行拉取，失败只在看板内提示 */
 })();
 </script>
 </body>

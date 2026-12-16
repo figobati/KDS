@@ -81,6 +81,17 @@ public static class KdsEndpoints
         app.MapGet("/api/Admin/tables", (AdminQueryService service) => Success(service.GetTables()));
         app.MapGet("/api/Admin/dishes", (AdminQueryService service) => Success(service.GetDishes()));
 
+        // 概览看板 B-03（PRD UI 清单 §4.2 / PRD 10 §13.6.7）：L3 聚合，毫秒级，与明细归档无关
+        app.MapGet(
+            "/api/Admin/overview",
+            async (string? range, string? date, AdminOverviewService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .GetOverviewAsync(range, date, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
         // 桌台配置写入（B-10）：POST 新建 / PUT 更新 / DELETE 停用（IsEnabled=false 软删）
         app.MapPost(
             "/api/Admin/tables",
