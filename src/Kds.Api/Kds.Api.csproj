@@ -32,4 +32,9 @@
     <Content Include="..\..\docs\Prd\schema\common.schema.json" Link="schema\common.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 作业屏原型随发布复制到 <publish>\prototype（架构方案 §3.8 / D14）；不进 bin，开发期仍走向上探 docs\ProtoType -->
+    <Content Include="..\..\docs\ProtoType\**\*" Link="prototype\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -1,13 +1,15 @@
 namespace Kds.Api.Configuration;
 
+using Kds.Api.Hosting;
 using Kds.Infrastructure.Seed;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting.WindowsServices;
 
 /// <summary>
 /// Kds.Api 宿主参数（PRD 06 §13.8.1 v7.12：Master = Windows 服务宿主 + Kestrel 固定端口 :5000）。
 /// </summary>
 /// <remarks>
-/// 组合根只认这一份参数：<c>Program</c> 从 <c>appsettings.json</c> / 环境变量装配，
+/// 组合根只认这一份参数：<c>Program</c> 从 <c>appsettings.json</c> / 站点配置 / 环境变量装配，
 /// 测试则直接构造（临时 SQLite 快照 + 端口 0），两条路径走**同一段**装配代码，测试测的就是真宿主。
 /// </remarks>
 public sealed class KdsApiOptions
@@ -24,6 +26,9 @@ public sealed class KdsApiOptions
     /// <summary>默认门店标识（<c>Kds:StoreId</c> 缺省值，任意非空字符串，见 <see cref="StoreIdRules"/>）。</summary>
     public const string DefaultStoreId = "123";
 
+    /// <summary>停机等待缺省值（秒，&lt; SCM 默认 30s；架构方案 §3.1.1）。</summary>
+    public const int DefaultShutdownTimeoutSeconds = 15;
+
     /// <summary>门店唯一标识（<c>Kds:StoreId</c>，写入 <c>StoreConfig.StoreId</c>；任意非空字符串，长度 ≤32）。</summary>
     public string StoreId { get; init; } = DefaultStoreId;
 
@@ -39,9 +44,27 @@ public sealed class KdsApiOptions
     /// <summary>是否挂 Windows 服务宿主（<c>UseWindowsService</c>）；非 Windows / 测试可关。</summary>
     public bool UseWindowsService { get; init; } = true;
 
+    /// <summary>解析后的运行 profile（<c>Kds:RuntimeProfile</c> = <c>Auto|Service|Console</c>）。</summary>
+    public KdsRuntimeProfileKind RuntimeProfile { get; init; } = KdsRuntimeProfileKind.Console;
+
+    /// <summary>
+    /// 数据根（<c>Kds:DataRoot</c>）：Service=<c>%ProgramData%\Kds</c>；Console=&lt;exe 目录&gt;。
+    /// </summary>
+    public string? DataRoot { get; init; }
+
+    /// <summary>文件日志根（<c>Kds:LogsPath</c>，缺省 <c>&lt;DataRoot&gt;\logs</c>）。</summary>
+    public string? LogsPath { get; init; }
+
+    /// <summary>备份根（<c>Kds:BackupPath</c>，缺省 <c>&lt;DataRoot&gt;\backup</c>；本阶段契约先定）。</summary>
+    public string? BackupPath { get; init; }
+
+    /// <summary>站点配置文件（<c>Kds:SiteConfigPath</c>，缺省 <c>&lt;DataRoot&gt;\config\kds.json</c>）。</summary>
+    public string? SiteConfigPath { get; init; }
+
     /// <summary>
     /// 启动时是否写入演示订单（最小可协作用：让作业屏一启动就有菜品、划单/撤单能跑通）。
     /// <para>
+    /// 配置装载时缺省随 profile 派生：Service=<c>false</c>，Console=<c>true</c>（可显式覆盖）。
     /// Infrastructure 的 <c>SeedData</c> 只建门店配置 / 主数据（无订单行），
     /// 而 <c>ActiveItems</c> 的语义是「订单明细行」；故演示订单由 Api 侧的
     /// <c>DemoOrderSeeder</c> 按种子菜品生成（幂等，按 <c>PosOrderNo</c> 判存在）。
@@ -49,14 +72,38 @@ public sealed class KdsApiOptions
     /// </summary>
     public bool SeedDemoOrders { get; init; } = true;
 
+    /// <summary>停机等待秒数（<c>Kds:ShutdownTimeoutSeconds</c>，1..120，缺省 15；映射 <c>HostOptions.ShutdownTimeout</c>）。</summary>
+    public int ShutdownTimeoutSeconds { get; init; } = DefaultShutdownTimeoutSeconds;
+
+    /// <summary>文件日志开关（<c>Kds:Logging:FileEnabled</c>；缺省 Service=true / Console=false）。</summary>
+    public bool FileLogEnabled { get; init; }
+
+    /// <summary>EventLog 开关（<c>Kds:Logging:EventLogEnabled</c>；缺省 Service=true / Console=false）。</summary>
+    public bool EventLogEnabled { get; init; }
+
+    /// <summary>单日志文件上限（MB，<c>Kds:Logging:FileSizeLimitMb</c>，缺省 100）。</summary>
+    public int FileSizeLimitMb { get; init; } = 100;
+
+    /// <summary>普通日志保留天数（<c>Kds:Logging:RetentionDays</c>，缺省 30，最小 7）。</summary>
+    public int RetentionDays { get; init; } = 30;
+
+    /// <summary>超 N 天压缩归档（<c>Kds:Logging:CompressAfterDays</c>，缺省 7）。</summary>
+    public int CompressAfterDays { get; init; } = 7;
+
+    /// <summary>logs 目录总容量上限（MB，<c>Kds:Logging:MaxTotalMb</c>，缺省 2048）。</summary>
+    public int MaxTotalMb { get; init; } = 2048;
+
+    /// <summary>crash 目录单独保留天数（<c>Kds:Logging:CrashRetentionDays</c>，缺省 90）。</summary>
+    public int CrashRetentionDays { get; init; } = 90;
+
     /// <summary>静态文件 / appsettings 的根目录；<see langword="null"/> = 用宿主默认值。</summary>
     public string? ContentRootPath { get; init; }
 
     /// <summary>
     /// 作业屏原型（<c>docs/ProtoType</c>）的静态根；<see langword="null"/> / 空 = 自动探测。
     /// <para>
-    /// 自动探测顺序：本值 → <see cref="ContentRootPath"/> 逐级向上找 <c>docs/ProtoType/app.html</c>
-    /// → <see cref="AppContext.BaseDirectory"/> 同上 → 进程当前目录同上。找不到就不挂静态托管（服务照跑）。
+    /// 解析顺序（架构方案 §3.6 / D14）：本值（相对按 exe 目录）→ <c>&lt;exe 目录&gt;\prototype</c>（含 <c>app.html</c>）
+    /// → 沿目录树向上找 <c>docs/ProtoType/app.html</c>。找不到就不挂静态托管（服务照跑）。
     /// </para>
     /// </summary>
     public string? StaticRootPath { get; init; }
@@ -92,17 +139,34 @@ public sealed class KdsApiOptions
 
     /// <summary>按配置装配参数（<c>Kds:*</c> + <c>ConnectionStrings:Kds</c>）。</summary>
     /// <param name="configuration">宿主配置。</param>
-    /// <param name="baseDirectory">默认库文件的落地目录（通常 <see cref="AppContext.BaseDirectory"/>）。</param>
+    /// <param name="baseDirectory">exe 目录（默认库文件 / 相对路径的锚）。</param>
+    /// <param name="isWindowsService">是否由 SCM 拉起；<see langword="null"/> = 用 <see cref="WindowsServiceHelpers.IsWindowsService()"/>。</param>
     /// <returns>宿主参数。</returns>
-    public static KdsApiOptions FromConfiguration(IConfiguration configuration, string baseDirectory)
+    public static KdsApiOptions FromConfiguration(
+        IConfiguration configuration,
+        string baseDirectory,
+        bool? isWindowsService = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
 
+        var windowsService = isWindowsService ?? WindowsServiceHelpers.IsWindowsService();
+        var profile = KdsRuntimeProfile.ResolveProfile(configuration[KdsRuntimeProfile.RuntimeProfileKey], windowsService);
+        var paths = KdsRuntimeProfile.DerivePaths(
+            profile,
+            baseDirectory,
+            dataRoot: configuration[KdsRuntimeProfile.DataRootKey],
+            databasePath: configuration["Kds:DatabasePath"],
+            logsPath: configuration["Kds:LogsPath"],
+            backupPath: configuration["Kds:BackupPath"],
+            siteConfigPath: configuration[KdsRuntimeProfile.SiteConfigPathKey]);
+
+        var isServiceProfile = profile == KdsRuntimeProfileKind.Service;
+
         var provider = configuration["Kds:Provider"] ?? ProviderSqlite;
         var configured = configuration.GetConnectionString("Kds") ?? configuration["Kds:ConnectionString"];
         var connectionString = string.IsNullOrWhiteSpace(configured)
-            ? BuildDefaultConnectionString(provider, configuration["Kds:DatabasePath"], baseDirectory)
+            ? BuildDefaultConnectionString(provider, paths.DatabasePath)
             : configured;
 
         var configuredStoreId = configuration["Kds:StoreId"];
@@ -113,16 +177,34 @@ public sealed class KdsApiOptions
                 $"Kds:StoreId 非法：'{configuredStoreId}'（要求非空且长度不超过 {StoreIdRules.ContractMaxLength}）。");
         }
 
+        var shutdownSeconds = int.TryParse(configuration["Kds:ShutdownTimeoutSeconds"], out var parsedShutdown)
+            ? parsedShutdown
+            : DefaultShutdownTimeoutSeconds;
+
         return new KdsApiOptions
         {
             ConnectionString = connectionString,
             DatabaseProvider = provider,
             StoreId = storeId,
             Port = int.TryParse(configuration["Kds:Port"], out var port) ? port : DefaultPort,
-            UseWindowsService = !bool.TryParse(configuration["Kds:UseWindowsService"], out var windowsService) || windowsService,
-            SeedDemoOrders = !bool.TryParse(configuration["Kds:SeedDemoOrders"], out var seedDemo) || seedDemo,
-            ServeStaticFiles = !bool.TryParse(configuration["Kds:ServeStaticFiles"], out var staticFiles) || staticFiles,
-            AllowAnyOriginCors = !bool.TryParse(configuration["Kds:AllowAnyOriginCors"], out var cors) || cors,
+            UseWindowsService = ReadBool(configuration, "Kds:UseWindowsService", defaultValue: true),
+            RuntimeProfile = profile,
+            DataRoot = paths.DataRoot,
+            LogsPath = paths.LogsPath,
+            BackupPath = paths.BackupPath,
+            SiteConfigPath = paths.SiteConfigPath,
+            // 服务 profile 不预置演示订单；开发（Console）开箱有菜可划（可用站点/环境变量覆盖）
+            SeedDemoOrders = ReadBool(configuration, "Kds:SeedDemoOrders", defaultValue: !isServiceProfile),
+            ShutdownTimeoutSeconds = Math.Clamp(shutdownSeconds, 1, 120),
+            FileLogEnabled = ReadBool(configuration, "Kds:Logging:FileEnabled", defaultValue: isServiceProfile),
+            EventLogEnabled = ReadBool(configuration, "Kds:Logging:EventLogEnabled", defaultValue: isServiceProfile),
+            FileSizeLimitMb = ReadInt(configuration, "Kds:Logging:FileSizeLimitMb", defaultValue: 100),
+            RetentionDays = ReadInt(configuration, "Kds:Logging:RetentionDays", defaultValue: 30, minimum: 7),
+            CompressAfterDays = ReadInt(configuration, "Kds:Logging:CompressAfterDays", defaultValue: 7),
+            MaxTotalMb = ReadInt(configuration, "Kds:Logging:MaxTotalMb", defaultValue: 2048),
+            CrashRetentionDays = ReadInt(configuration, "Kds:Logging:CrashRetentionDays", defaultValue: 90),
+            ServeStaticFiles = ReadBool(configuration, "Kds:ServeStaticFiles", defaultValue: true),
+            AllowAnyOriginCors = ReadBool(configuration, "Kds:AllowAnyOriginCors", defaultValue: true),
             StaticRootPath = string.IsNullOrWhiteSpace(configuration["Kds:StaticRoot"]) ? null : configuration["Kds:StaticRoot"],
             ContentRootPath = baseDirectory,
             RevisionWindowSize = int.TryParse(configuration["Kds:RevisionWindowSize"], out var window) && window > 0
@@ -142,7 +224,7 @@ public sealed class KdsApiOptions
         };
     }
 
-    private static string BuildDefaultConnectionString(string provider, string? databasePath, string baseDirectory)
+    private static string BuildDefaultConnectionString(string provider, string databaseFullPath)
     {
         if (string.Equals(provider, ProviderSqlServer, StringComparison.OrdinalIgnoreCase))
         {
@@ -151,10 +233,18 @@ public sealed class KdsApiOptions
                 "Kds:Provider=SqlServer 时必须提供 ConnectionStrings:Kds（SQL Server 建库走管理端向导，PRD §13.10.2）。");
         }
 
-        var relative = string.IsNullOrWhiteSpace(databasePath) ? Path.Combine("data", "kds.db") : databasePath;
-        var fullPath = Path.IsPathRooted(relative) ? relative : Path.Combine(baseDirectory, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        var directory = Path.GetDirectoryName(databaseFullPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
 
-        return $"Data Source={fullPath}";
+        return $"Data Source={databaseFullPath}";
     }
+
+    private static bool ReadBool(IConfiguration configuration, string key, bool defaultValue)
+        => bool.TryParse(configuration[key], out var value) ? value : defaultValue;
+
+    private static int ReadInt(IConfiguration configuration, string key, int defaultValue, int minimum = 1)
+        => int.TryParse(configuration[key], out var value) ? Math.Max(minimum, value) : defaultValue;
 }
