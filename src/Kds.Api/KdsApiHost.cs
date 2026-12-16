@@ -123,7 +123,12 @@ public static class KdsApiHost
 
         builder.Services.AddScoped<LineCommandService>();
         builder.Services.AddScoped<AdminCommandService>();
+        builder.Services.AddScoped<AdminOutboxService>();
         builder.Services.AddScoped<PosEventService>();
+
+        // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）
+        builder.Services.AddSingleton<HeartbeatHostedService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<HeartbeatHostedService>());
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         // 载荷格式错也要走 §10.6 错误信封：让 RequestDelegateFactory 抛 BadHttpRequestException，
@@ -160,6 +165,7 @@ public static class KdsApiHost
         app.MapPrototypeSite(options);
 
         app.MapKdsApi();
+        app.MapAdminOutboxEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
         app.MapHub<KdsHub>(KdsHub.Path);

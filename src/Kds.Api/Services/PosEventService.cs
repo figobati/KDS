@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Unicode;
 using Kds.Api.Contracts;
+using Kds.Api.Outbox;
 using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
 using Kds.Api.Validation;
@@ -126,6 +127,20 @@ public sealed class PosEventService(
     /// <param name="now">Master 时钟当前时刻。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     public async Task<ApiOutcome<PosEventResponse>> HandleAsync(
+        string requestBody,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var outcome = await HandleCoreAsync(requestBody, now, cancellationToken).ConfigureAwait(false);
+        if (!outcome.IsSuccess)
+        {
+            await TryEnqueueErrorReceiptAsync(requestBody, outcome.Error!, now, cancellationToken).ConfigureAwait(false);
+        }
+
+        return outcome;
+    }
+
+    private async Task<ApiOutcome<PosEventResponse>> HandleCoreAsync(
         string requestBody,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
@@ -4573,6 +4588,116 @@ public sealed class PosEventService(
         var seconds = (producedAt - start).TotalSeconds;
         return (int)Math.Max(0, Math.Round(seconds, MidpointRounding.AwayFromZero));
     }
+
+    /// <summary>
+    /// 入站事件处理失败回执（<c>Error</c>，OBS-2）：校验失败 / 业务拒绝时回执 POS（PRD 08 §10.4）。
+    /// <c>DUPLICATE_EVENT</c> 是幂等命中不是失败，不回执；失败回执与业务失败互不影响（回执入队失败只告警）。
+    /// </summary>
+    private async Task TryEnqueueErrorReceiptAsync(
+        string requestBody,
+        ApiError error,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(error.ErrorCode, ErrorCode.DuplicateEvent.ToWireName(), StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            Guid? eventId = null;
+            Guid? envelopeStoreId = null;
+            if (!string.IsNullOrWhiteSpace(requestBody))
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(requestBody);
+                    eventId = TryReadEnvelopeGuid(document.RootElement, "EventId");
+                    envelopeStoreId = TryReadEnvelopeGuid(document.RootElement, "StoreId");
+                }
+                catch (JsonException)
+                {
+                    // 报文本身不可解析：EventId / StoreId 缺省，仍按门店配置回执 Error
+                }
+            }
+
+            // 失败路径可能留下未提交的被跟踪改动：先清跟踪器，保证只落 Error 回执一行（不落半截业务写）。
+            db.ChangeTracker.Clear();
+
+            var storeId = envelopeStoreId ?? snapshot.Store.StoreId;
+            if (storeId == Guid.Empty)
+            {
+                storeId = await db.StoreConfigs
+                    .OrderBy(config => config.Uid)
+                    .Select(config => config.StoreId)
+                    .FirstOrDefaultAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            if (storeId == Guid.Empty)
+            {
+                logger.LogWarning("Error 回执跳过：库内没有门店配置（errorCode={ErrorCode}）", error.ErrorCode);
+                return;
+            }
+
+            var writtenAt = TruncateToSeconds(now);
+            var errorMessage = string.IsNullOrWhiteSpace(error.Reason)
+                ? error.ErrorMessage
+                : $"{error.ErrorMessage}: {error.Reason}";
+            if (errorMessage.Length > PosReceipts.ErrorMessageMaxLength)
+            {
+                errorMessage = errorMessage[..PosReceipts.ErrorMessageMaxLength];
+            }
+
+            var receipt = PosReceipts.Error(
+                storeId,
+                eventId,
+                MapOutboundErrorCode(error.ErrorCode),
+                errorMessage,
+                traceId: null,
+                Guid.NewGuid(),
+                writtenAt);
+            db.OutboxMessages.Add(receipt);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            logger.LogInformation(
+                "入站事件失败已入队 Error 回执：eventId={EventId} errorCode={ErrorCode} outboxUid={OutboxUid}",
+                eventId,
+                error.ErrorCode,
+                receipt.Uid);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "入站事件失败回执入队失败（不掩盖原失败结果）");
+        }
+    }
+
+    private static Guid? TryReadEnvelopeGuid(JsonElement root, string propertyName)
+        => root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty(propertyName, out var element)
+            && element.ValueKind == JsonValueKind.String
+            && Guid.TryParse(element.GetString(), out var value)
+            ? value
+            : null;
+
+    /// <summary>内部业务错误码 → 出站 <c>Error</c> 的线上码闭集（<c>common.schema.json#/$defs/ErrorCode</c>）。</summary>
+    private static string MapOutboundErrorCode(string wireCode) => wireCode switch
+    {
+        "ORDER_NOT_FOUND" => "ORDER_NOT_FOUND",
+        "DETAIL_NOT_FOUND" => "DETAIL_NOT_FOUND",
+        "DETAIL_CLOSED" => "DETAIL_CLOSED",
+        "DETAIL_CANCELLED" => "DETAIL_CANCELLED",
+        "CANCEL_EXCEEDS_REMAINING" => "CANCEL_EXCEEDS_REMAINING",
+        "VOID_EXCEEDS_COMPLETED" => "VOID_EXCEEDS_COMPLETED",
+        "VERSION_CONFLICT" => "VERSION_CONFLICT",
+        "INTERNAL_ERROR" => "INTERNAL_ERROR",
+        _ => "VALIDATION_FAILED",
+    };
 
     /// <summary>幂等检查：同 <c>EventId</c> 已处理 → 返回首次结果（仅 <c>Processed</c> 才算；失败事件允许重投）。</summary>
     private async Task<(EventLog? ExistingLog, ApiOutcome<PosEventResponse>? Replay)> BeginEventAsync(

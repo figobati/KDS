@@ -51,6 +51,9 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
     /// <summary>启动时的迁移/种子报告。</summary>
     public DatabaseInitializationReport Report { get; }
 
+    /// <summary>宿主服务容器（用例可直接解析单例 / 后台服务做确定性断言）。</summary>
+    public IServiceProvider Services => _app.Services;
+
     /// <summary>起一个隔离宿主（端口由内核分配后回填）。</summary>
     public static async Task<KdsApiTestHost> StartAsync()
     {
