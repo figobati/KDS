@@ -55,7 +55,8 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
     public IServiceProvider Services => _app.Services;
 
     /// <summary>起一个隔离宿主（端口由内核分配后回填）。</summary>
-    public static async Task<KdsApiTestHost> StartAsync()
+    /// <param name="storeId">部署配置 <c>Kds:StoreId</c>；缺省用 <see cref="KdsApiOptions.DefaultStoreId"/>。</param>
+    public static async Task<KdsApiTestHost> StartAsync(string? storeId = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "kds-api-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -72,6 +73,7 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
                 Pooling = false,
             }.ToString(),
             DatabaseProvider = KdsApiOptions.ProviderSqlite,
+            StoreId = storeId ?? KdsApiOptions.DefaultStoreId,
             Port = port,
             UseWindowsService = false,
             SeedDemoOrders = true,
