@@ -181,7 +181,10 @@ public partial class SetupWindow : Window
         SetStatus("正在测试连接…", false);
         try
         {
-            using (var pageHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(2) })
+            using (var pageHttp = new HttpClient(new HttpClientHandler { UseProxy = false })
+            {
+                Timeout = TimeSpan.FromSeconds(10)
+            })
             {
                 var page = await WebProbe.GetAsync(pageHttp, server + "/app.html", CancellationToken.None);
                 if (page.Status != ProbeStatus.Ok)
@@ -191,7 +194,10 @@ public partial class SetupWindow : Window
                 }
             }
 
-            using (var apiHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(3) })
+            using (var apiHttp = new HttpClient(new HttpClientHandler { UseProxy = false })
+            {
+                Timeout = TimeSpan.FromSeconds(10)
+            })
             {
                 var terminals = await FetchTerminalsAsync(apiHttp, server);
                 if (!terminals.Ok)
