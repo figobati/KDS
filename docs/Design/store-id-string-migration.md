@@ -22,7 +22,7 @@
 | # | 决策 | 选型 | 理由 / 被否决方案 |
 |---|---|---|---|
 | D1 | `StoreId` 类型路线 | **A：全链路 `Guid` → `string`**（`StoreId` 直接承载 POS 整数编号） | KDS 单店部署，Guid 门店标识是“上云多店/云端签发”（PRD 07 附录 9A.2）才需要的设计；当前无云端，自造 Guid（`SeedIdentifiers.Create("store:...")`）无意义。否决 **B（保留 Guid StoreId + 新增 PosStoreNo）**：同一概念两列、两份唯一索引（`StoreId+PosOrderNo` 与 `PosStoreNo+PosOrderNo`）必长期打架，还要处处决定“以哪个为准”。否决 **C（POS 适配器把整数转成确定性 Guid）**：把契约缺口转嫁给每个 POS 适配器，且门店编号本身不可读、排障/对账都得反查映射表。 |
-| D2 | 权威格式 | schema `type:string, minLength:1, maxLength:10, pattern:"^[1-9][0-9]{0,9}$"` | 与用户的“POS 门店标识是整数（如 123）”一致：整数的规范十进制串，不接受 `"00123"`（避免 `"00123"` 与 `"123"` 被当作两个门店而产生两份数据）、不接受空白/字母/符号、不接受 `"0"`。10 位覆盖 int32 正数上限（门店编号长度上限的假设见 §6 U1）。**不写 `format:uuid`、不保留 Guid 兼容分支**（旧 Guid 入站被 pattern 拒收，联调期显式暴露旧配置）。 |
+| D2 | 权威格式 | schema `type:string, minLength:1, maxLength:32`（**不写 pattern，不限定字符集**） | 用户拍板（修正）：当前对接门店号是纯数字，但其他客户端可能不是；`StoreId` 只作**门店唯一标识**，任意非空字符串即可，不限定纯数字/前导零/字母。DB 存 `nvarchar(32)` 足够。**不写 `format:uuid`、不保留 Guid 兼容分支**（旧 Guid 入站超 32 长度或含 `-` 会被长度/校验拒收，联调期显式暴露旧配置）。 |
 | D3 | 单店是否校验入站 `StoreId` | **强校验（零容忍）**：不一致 → `400 VALIDATION_FAILED`，Reason `StoreIdMismatch`；不加新错误码 | ① 现有 17 个 `Process*` 直接把信封 `StoreId` 写进 `EventLog` / `OperationLog` / `OrderHeader` / `DishItem` / `DiningTable` / `Station` / `UserAccount` / `SoldOutLog`，不校验会产生查不到、不是本店的孤儿数据（所有查询按本店 `StoreId` 过滤）；② 邻店/另台 POS 误接入时会静默混单，`UX_OrderHeader_Store_PosNo` 也不拦；③ “忽略并改成本店”会让 `EventLog.Payload`（POS 原文）与列值自相矛盾，审计失真；④ `VALIDATION_FAILED` 已在契约闭集内，无需改号段。否决“单店忽略直接用本店”：把配置错误藏到事后对账。 |
 | D4 | `StoreConfig.StoreId` 新值来源 | 部署配置 **`Kds:StoreId`**（`appsettings.json` → `KDS_Kds__StoreId` 环境变量，默认 `"123"`） | 与现有 `Kds:*` 配置装载路径一致（`KdsApiOptions.FromConfiguration`），KDS 服务化部署由外部配置定；首装种子写 `StoreConfig.StoreId`，升级库由 Reconciler 对齐。未来向导（PRD 10 §13.12）落地时改为向导写同一字段，不另造来源。 |
 | D5 | `StoreId` 与 `StoreCode` 关系 | **两个字段、互不派生**：`StoreId` = POS 门店编号（`"123"`），`StoreCode` = KDS 本地门店编码（种子仍 `"SILE-CY-001"`） | 现有 PRD 10 §13.12 第 2 步写「门店编码 ← 写入 StoreId 派生」，与“StoreId 用 POS 编号”冲突 → 需 PM 改 PRD（见 §6 U3）。`StoreCode` 继续服务终端编码前缀/库名建议/展示，不动。 |
@@ -44,9 +44,8 @@
 "StoreId": {
   "type": "string",
   "minLength": 1,
-  "maxLength": 10,
-  "pattern": "^[1-9][0-9]{0,9}$",
-  "description": "门店编号：POS 侧整数门店号的十进制字符串（1–10 位 ASCII 数字，首位 1–9，无前导零/空白/符号/字母）。例：\"123\"。必须用 JSON string 传递，不得传 JSON number"
+  "maxLength": 32,
+  "description": "门店唯一标识：任意非空字符串（数字/字母/符号均可，不限定字符集），必须用 JSON string 传递，不得传 JSON number。例：\"123\"、\"S001\""
 },
 ```
 
@@ -83,8 +82,8 @@
 
 ### 2.3 给 POS 端写进契约文档的权威条款（原文，可直接贴 `docs/POS-对接契约.md` §2）
 
-> **StoreId 权威格式**：`^[1-9][0-9]{0,9}$` —— POS 门店编号的十进制字符串：1–10 位 ASCII 数字，首位 1–9；**无前导零、无空格、无正负号、无字母**；必须用 JSON **string** 传递（正确：`"StoreId": "123"`；错误：`"StoreId": 123`、`"StoreId": "0123"`、`"StoreId": "123A"`、`"StoreId": ""`、UUID 字符串）。`StoreId` 必须与 KDS 部署配置 `Kds:StoreId`（本店门店编号）完全一致；不一致 KDS 返回 `400 VALIDATION_FAILED`（Reason `StoreIdMismatch`）并拒收整条事件。
-> 合法示例：`"1"`、`"123"`、`"9999999999"`；非法示例：`""`、`"0"`、`"0123"`、`" 123 "`、`"123A"`、`"22b16167-2770-5997-bbb4-c2598a99cf26"`、`123`（数字类型）。
+> **StoreId 权威格式**：`type:string, minLength:1, maxLength:32` —— **门店唯一标识，任意非空字符串**（数字/字母/符号均可，不限定字符集）；必须用 JSON **string** 传递（正确：`"StoreId": "123"`；错误：`"StoreId": 123`（JSON 数字）、`"StoreId": ""`（空串）、超过 32 字符、`null`）。`StoreId` 必须与 KDS 部署配置 `Kds:StoreId`（本店门店标识）完全一致；不一致 KDS 返回 `400 VALIDATION_FAILED`（Reason `StoreIdMismatch`）并拒收整条事件。
+> 合法示例：`"1"`、`"123"`、`"S001"`、`"CY-01"`；非法示例：`""`、`123`（数字类型）、`null`、超 32 字符的串。
 
 ### 2.4 契约文档同步清单
 
@@ -164,7 +163,7 @@
 
 | 文件 | 改动 |
 |---|---|
-| 新增 `src/Kds.Infrastructure/Seed/StoreIdRules.cs`（位置/命名空间 coder 可定，全仓只此一处定义） | `public const string Pattern = "^[1-9][0-9]{0,9}$";` / `public const int ContractMaxLength = 10;` / `public const int DbMaxLength = 32;` / `public static bool IsValid(string? value)`（`Regex.IsMatch` + 长度，`CultureInvariant`）。schema 的 `pattern`/`maxLength` 必须与常量一致（加契约测试比对，见 §3.9） |
+| 新增 `src/Kds.Infrastructure/Seed/StoreIdRules.cs`（位置/命名空间 coder 可定，全仓只此一处定义） | `public const int ContractMaxLength = 32;` / `public const int DbMaxLength = 32;` / `public static bool IsValid(string? value)`（**非空且长度 ≤ 32，不限定字符集、不做 Regex pattern 校验**）。schema 的 `maxLength` 必须与常量一致（加契约测试比对，见 §3.9） |
 | `src/Kds.Infrastructure/Seed/SeedIdentifiers.cs` | L32 `public static Guid StoreId => Create("store:" + StoreCode);` → `public const string StoreId = "123";`（D9）；建议新增 `public const string LegacyStoreId = "22b16167-2770-5997-bbb4-c2598a99cf26";`（旧种子 Guid 小写 `D` 格式，供迁移测试/文档校验用）；`StoreCode`/`StoreName`/`Create(...)` 等其它成员不动。更新 `<summary>`（不再是 Guid） |
 | `src/Kds.Infrastructure/Seed/SeedData.cs` | ① `EnsureStoreConfigAsync` L82 返回类型 `(Guid StoreId, bool Inserted)` → `(string StoreId, bool Inserted)`；L93 `var storeId = SeedIdentifiers.StoreId;` 改为使用传入参数（不再取静态默认）。② `SeedAsync` 增加重载 `SeedAsync(KdsDbContext db, string storeId, CancellationToken ct = default)`；现有 `SeedAsync(KdsDbContext db, CancellationToken ct = default)` 保留并委托 `SeedIdentifiers.StoreId`（测试 L259 直接调 `SeedData.SeedAsync(context)` 不破）。③ 10 个私有方法签名 `Guid storeId` → `string storeId`：`EnsureStoreConfigAsync`(82)、`SeedDishTypesAsync`(141)、`SeedDishItemsAsync`(187)、`SeedStationsAsync`(247)、`SeedDiningTablesAsync`(296)、`SeedWorkflowsAsync`(354)、`SeedTerminalConfigsAsync`(398)、`SeedVoiceTemplatesAsync`(474)、`SeedPrintTemplatesAsync`(521)、`SeedUserAccountsAsync`(584)；方法体内 `x.StoreId == storeId` 等比较不变；`GuidList(...)` 等与 `Uid` 相关的代码不动 |
 | 新增 `src/Kds.Infrastructure/Persistence/StoreIdentityReconciler.cs` | 启动期值迁移，契约见 §4.4（算法/守卫/返回结果），只做这一个职责 |
