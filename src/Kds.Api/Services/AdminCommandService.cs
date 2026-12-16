@@ -1,6 +1,9 @@
 namespace Kds.Api.Services;
 
 using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
 using Kds.Api.Contracts;
 using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
@@ -10,7 +13,7 @@ using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 /// <summary>
-/// 管理端配置写入服务（<c>POST/PUT/DELETE /api/Admin/terminals|stations</c>）：
+/// 管理端配置写入服务（<c>POST/PUT/DELETE /api/Admin/terminals|stations|tables|dishes</c>）：
 /// 校验 → 落库 → 整体重载 <see cref="MasterSnapshot"/> 并重置 Revision 环缓冲基线。
 /// </summary>
 /// <remarks>
@@ -36,6 +39,18 @@ public sealed class AdminCommandService(
     private const int TerminalCodeMaxLength = 64;
     private const int TerminalNameMaxLength = 200;
     private const int StationCodeMaxLength = 64;
+    private const int TableCodeMaxLength = 64;
+    private const int TableNameMaxLength = 200;
+    private const int AreaNameMaxLength = 200;
+    private const int DishItemCodeMaxLength = 64;
+    private const int DishNameMaxLength = 200;
+    private const int DishUnitMaxLength = 16;
+
+    /// <summary>LocalizedText 落库序列化口径：中文原样 UTF-8（与 SeedData / PosEventService 同口径）。</summary>
+    private static readonly JsonSerializerOptions LocalizedTextWriteOptions = new()
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+    };
 
     /// <summary>新建屏（<c>POST /api/Admin/terminals</c>）。</summary>
     /// <param name="request">整块终端配置。</param>
@@ -343,6 +358,563 @@ public sealed class AdminCommandService(
         return OkStation(uid);
     }
 
+    /// <summary>新建桌台（<c>POST /api/Admin/tables</c>）。</summary>
+    /// <param name="request">整块桌台配置。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminTableDto>>> CreateTableAsync(
+        AdminTableRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
+        var parsed = await ParseTableAsync(request, excludeUid: null, storeId, cancellationToken).ConfigureAwait(false);
+        if (parsed.Error is not null)
+        {
+            return FailTable(parsed.ErrorCode, parsed.Error);
+        }
+
+        var fields = parsed.Fields!;
+        var timestamp = TruncateToSeconds(now);
+        var uid = Guid.NewGuid();
+        db.DiningTables.Add(new DiningTable
+        {
+            Uid = uid,
+            StoreId = storeId,
+            ExternalTableId = null,
+            TableCode = fields.TableCode,
+            TableName = BuildLocalizedName(fields.TableName, snapshot.Store.MainLang),
+            AreaName = fields.AreaName,
+            SeatCount = fields.SeatCount,
+            SortOrder = fields.SortOrder,
+            IsEnabled = fields.IsEnabled,
+            IsAutoCreated = false,
+            CreatedAt = timestamp,
+            CreatedBy = OperatorName,
+            UpdatedAt = timestamp,
+            UpdatedBy = OperatorName,
+            IsDeleted = false,
+        });
+
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return FailTable(ErrorCode.DuplicateTableCode, $"ConstraintViolation:TableCode={fields.TableCode}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        return OkTable(uid);
+    }
+
+    /// <summary>更新桌台（<c>PUT /api/Admin/tables/{uid}</c>）：整块覆盖。</summary>
+    /// <param name="uid">桌台 <c>Uid</c>。</param>
+    /// <param name="request">整块桌台配置。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminTableDto>>> UpdateTableAsync(
+        Guid uid,
+        AdminTableRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var entity = await db.DiningTables
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return FailTable(ErrorCode.ValidationFailed, $"TableNotFound:{FormatGuid(uid)}");
+        }
+
+        var parsed = await ParseTableAsync(request, excludeUid: uid, entity.StoreId, cancellationToken).ConfigureAwait(false);
+        if (parsed.Error is not null)
+        {
+            return FailTable(parsed.ErrorCode, parsed.Error);
+        }
+
+        var fields = parsed.Fields!;
+        entity.TableCode = fields.TableCode;
+        entity.TableName = BuildLocalizedName(fields.TableName, snapshot.Store.MainLang);
+        entity.AreaName = fields.AreaName;
+        entity.SeatCount = fields.SeatCount;
+        entity.SortOrder = fields.SortOrder;
+        entity.IsEnabled = fields.IsEnabled;
+        entity.IsAutoCreated = false;
+        entity.UpdatedAt = TruncateToSeconds(now);
+        entity.UpdatedBy = OperatorName;
+
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return FailTable(ErrorCode.DuplicateTableCode, $"ConstraintViolation:TableCode={fields.TableCode}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        return OkTable(uid);
+    }
+
+    /// <summary>停用桌台（<c>DELETE /api/Admin/tables/{uid}</c>）：软删（<c>IsEnabled=false</c>）。</summary>
+    /// <param name="uid">桌台 <c>Uid</c>。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminTableDto>>> DisableTableAsync(
+        Guid uid,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var entity = await db.DiningTables
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return FailTable(ErrorCode.ValidationFailed, $"TableNotFound:{FormatGuid(uid)}");
+        }
+
+        if (entity.IsEnabled)
+        {
+            entity.IsEnabled = false;
+            entity.UpdatedAt = TruncateToSeconds(now);
+            entity.UpdatedBy = OperatorName;
+            if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return FailTable(ErrorCode.ValidationFailed, $"ConstraintViolation:TableUid={FormatGuid(uid)}");
+            }
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        return OkTable(uid);
+    }
+
+    /// <summary>新建品项（<c>POST /api/Admin/dishes</c>）。</summary>
+    /// <param name="request">整块品项配置（含多语言名与菜品档口）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminDishDto>>> CreateDishAsync(
+        AdminDishRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
+        var parsed = await ParseDishAsync(request, excludeUid: null, storeId, cancellationToken).ConfigureAwait(false);
+        if (parsed.Error is not null)
+        {
+            return FailDish(parsed.ErrorCode, parsed.Error);
+        }
+
+        var fields = parsed.Fields!;
+        var timestamp = TruncateToSeconds(now);
+        var uid = Guid.NewGuid();
+        db.DishItems.Add(new DishItem
+        {
+            Uid = uid,
+            StoreId = storeId,
+            ItemCode = fields.ItemCode,
+            ItemName = fields.LocalizedName,
+            DishTypeId = fields.DishTypeId,
+            SaleMode = fields.SaleMode,
+            QtyStep = fields.QtyStep,
+            Unit = fields.Unit,
+            TotalTimeoutSeconds = fields.TotalTimeoutSeconds,
+            IsEnabled = fields.IsEnabled,
+            SortOrder = fields.SortOrder,
+            IsSoldOut = false,
+            CreatedAt = timestamp,
+            CreatedBy = OperatorName,
+            UpdatedAt = timestamp,
+            UpdatedBy = OperatorName,
+            IsDeleted = false,
+        });
+
+        await ApplyDishStationBindingsAsync(storeId, uid, fields.StationIds, timestamp, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return FailDish(ErrorCode.ValidationFailed, $"ConstraintViolation:ItemCode={fields.ItemCode}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        return OkDish(uid);
+    }
+
+    /// <summary>更新品项（<c>PUT /api/Admin/dishes/{uid}</c>）：整块覆盖（沽清状态保留现值）。</summary>
+    /// <param name="uid">品项 <c>Uid</c>。</param>
+    /// <param name="request">整块品项配置。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminDishDto>>> UpdateDishAsync(
+        Guid uid,
+        AdminDishRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var entity = await db.DishItems
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return FailDish(ErrorCode.ValidationFailed, $"DishNotFound:{FormatGuid(uid)}");
+        }
+
+        var parsed = await ParseDishAsync(request, excludeUid: uid, entity.StoreId, cancellationToken).ConfigureAwait(false);
+        if (parsed.Error is not null)
+        {
+            return FailDish(parsed.ErrorCode, parsed.Error);
+        }
+
+        var fields = parsed.Fields!;
+        var timestamp = TruncateToSeconds(now);
+        entity.ItemCode = fields.ItemCode;
+        entity.ItemName = fields.LocalizedName;
+        entity.DishTypeId = fields.DishTypeId;
+        entity.SaleMode = fields.SaleMode;
+        entity.QtyStep = fields.QtyStep;
+        entity.Unit = fields.Unit;
+        entity.TotalTimeoutSeconds = fields.TotalTimeoutSeconds;
+        entity.SortOrder = fields.SortOrder;
+        entity.IsEnabled = fields.IsEnabled;
+        entity.UpdatedAt = timestamp;
+        entity.UpdatedBy = OperatorName;
+
+        await ApplyDishStationBindingsAsync(entity.StoreId, uid, fields.StationIds, timestamp, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return FailDish(ErrorCode.ValidationFailed, $"ConstraintViolation:ItemCode={fields.ItemCode}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        return OkDish(uid);
+    }
+
+    /// <summary>停用品项（<c>DELETE /api/Admin/dishes/{uid}</c>）：软删（<c>IsEnabled=false</c>）。</summary>
+    /// <param name="uid">品项 <c>Uid</c>。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminDishDto>>> DisableDishAsync(
+        Guid uid,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var entity = await db.DishItems
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return FailDish(ErrorCode.ValidationFailed, $"DishNotFound:{FormatGuid(uid)}");
+        }
+
+        if (entity.IsEnabled)
+        {
+            entity.IsEnabled = false;
+            entity.UpdatedAt = TruncateToSeconds(now);
+            entity.UpdatedBy = OperatorName;
+            if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return FailDish(ErrorCode.ValidationFailed, $"ConstraintViolation:ItemUid={FormatGuid(uid)}");
+            }
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        return OkDish(uid);
+    }
+
+    /// <summary>
+    /// 菜品档口绑定：DishItem 无档口列（PRD 07 §9.5），按 D1 口径写各档口 <c>IncludeItemIds</c> 白名单：
+    /// 目标档口加入本菜品 Uid，其余档口移除；<c>ExcludeItemIds</c> 黑名单不动（D1 黑名单优先）。
+    /// </summary>
+    private async Task ApplyDishStationBindingsAsync(
+        Guid storeId,
+        Guid dishUid,
+        IReadOnlyList<Guid> targetStationIds,
+        DateTimeOffset timestamp,
+        CancellationToken cancellationToken)
+    {
+        var stations = await db.Stations
+            .Where(x => x.StoreId == storeId && !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var targets = new HashSet<Guid>(targetStationIds);
+        foreach (var station in stations)
+        {
+            var ids = ParseGuidCsv(station.IncludeItemIds);
+            bool changed;
+            if (targets.Contains(station.Uid))
+            {
+                if (ids.Contains(dishUid))
+                {
+                    continue;
+                }
+
+                ids.Add(dishUid);
+                changed = true;
+            }
+            else
+            {
+                changed = ids.Remove(dishUid);
+            }
+
+            if (!changed)
+            {
+                continue;
+            }
+
+            station.IncludeItemIds = FormatGuidCsv(ids);
+            station.UpdatedAt = timestamp;
+            station.UpdatedBy = OperatorName;
+        }
+    }
+
+    private async Task<ParseResult<ParsedTable>> ParseTableAsync(
+        AdminTableRequest request,
+        Guid? excludeUid,
+        Guid storeId,
+        CancellationToken cancellationToken)
+    {
+        var code = request.TableCode?.Trim();
+        if (string.IsNullOrEmpty(code))
+        {
+            return ParseResult<ParsedTable>.Fail("TableCodeRequired");
+        }
+
+        if (code.Length > TableCodeMaxLength)
+        {
+            return ParseResult<ParsedTable>.Fail($"TableCodeTooLong:{TableCodeMaxLength}");
+        }
+
+        var name = request.TableName?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return ParseResult<ParsedTable>.Fail("TableNameRequired");
+        }
+
+        if (name.Length > TableNameMaxLength)
+        {
+            return ParseResult<ParsedTable>.Fail($"TableNameTooLong:{TableNameMaxLength}");
+        }
+
+        var area = request.AreaName?.Trim();
+        if (string.IsNullOrEmpty(area))
+        {
+            area = null;
+        }
+        else
+        {
+            if (area.Contains(',', StringComparison.Ordinal))
+            {
+                return ParseResult<ParsedTable>.Fail("AreaNameContainsComma");
+            }
+
+            if (area.Length > AreaNameMaxLength)
+            {
+                return ParseResult<ParsedTable>.Fail($"AreaNameTooLong:{AreaNameMaxLength}");
+            }
+        }
+
+        if (request.SeatCount is { } seats && seats <= 0)
+        {
+            return ParseResult<ParsedTable>.Fail($"InvalidSeatCount:{seats}");
+        }
+
+        var duplicate = excludeUid is { } uid
+            ? await db.DiningTables
+                .AnyAsync(x => x.StoreId == storeId && x.TableCode == code && x.Uid != uid, cancellationToken)
+                .ConfigureAwait(false)
+            : await db.DiningTables
+                .AnyAsync(x => x.StoreId == storeId && x.TableCode == code, cancellationToken)
+                .ConfigureAwait(false);
+        if (duplicate)
+        {
+            return ParseResult<ParsedTable>.Fail(ErrorCode.DuplicateTableCode, $"DuplicateTableCode:{code}");
+        }
+
+        return ParseResult<ParsedTable>.Ok(new ParsedTable(
+            code, name, area, request.SeatCount, request.SortOrder, request.IsEnabled));
+    }
+
+    private async Task<ParseResult<ParsedDish>> ParseDishAsync(
+        AdminDishRequest request,
+        Guid? excludeUid,
+        Guid storeId,
+        CancellationToken cancellationToken)
+    {
+        var code = (request.ItemCode ?? request.DishItemCode)?.Trim();
+        if (string.IsNullOrEmpty(code))
+        {
+            return ParseResult<ParsedDish>.Fail("DishItemCodeRequired");
+        }
+
+        if (code.Length > DishItemCodeMaxLength)
+        {
+            return ParseResult<ParsedDish>.Fail($"DishItemCodeTooLong:{DishItemCodeMaxLength}");
+        }
+
+        var mainLang = string.IsNullOrWhiteSpace(snapshot.Store.MainLang) ? "zh-CN" : snapshot.Store.MainLang;
+        if (!TryBuildLocalizedNames(request.Name ?? request.ItemName, request.Names, mainLang, out var localizedName, out var nameError))
+        {
+            return ParseResult<ParsedDish>.Fail(nameError!);
+        }
+
+        var saleMode = request.SaleMode ?? SaleMode.ByPiece;
+        if (!Enum.IsDefined(saleMode))
+        {
+            return ParseResult<ParsedDish>.Fail($"InvalidSaleMode:{saleMode}");
+        }
+
+        if (request.QtyStep <= 0m)
+        {
+            return ParseResult<ParsedDish>.Fail($"InvalidQtyStep:{request.QtyStep.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        var unit = request.Unit?.Trim();
+        if (string.IsNullOrEmpty(unit))
+        {
+            unit = null;
+        }
+        else if (unit.Length > DishUnitMaxLength)
+        {
+            return ParseResult<ParsedDish>.Fail($"UnitTooLong:{DishUnitMaxLength}");
+        }
+
+        if (request.TotalTimeoutSeconds is { } timeout && timeout <= 0)
+        {
+            return ParseResult<ParsedDish>.Fail($"InvalidTotalTimeoutSeconds:{timeout}");
+        }
+
+        if (request.DishTypeId is { } typeId)
+        {
+            var typeExists = await db.DishTypes
+                .AnyAsync(x => x.Uid == typeId && x.StoreId == storeId && !x.IsDeleted, cancellationToken)
+                .ConfigureAwait(false);
+            if (!typeExists)
+            {
+                return ParseResult<ParsedDish>.Fail($"DishTypeNotFound:{FormatGuid(typeId)}");
+            }
+        }
+
+        var stationIds = NormalizeIds(request.StationIds);
+        if (stationIds.Count > 0)
+        {
+            var foundStations = await db.Stations
+                .Where(x => !x.IsDeleted && x.StoreId == storeId && stationIds.Contains(x.Uid))
+                .Select(x => x.Uid)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            var missing = stationIds.Where(id => !foundStations.Contains(id)).ToList();
+            if (missing.Count > 0)
+            {
+                return ParseResult<ParsedDish>.Fail($"StationNotFound:{FormatGuid(missing[0])}");
+            }
+        }
+
+        var duplicate = excludeUid is { } uid
+            ? await db.DishItems
+                .AnyAsync(x => x.StoreId == storeId && x.ItemCode == code && x.Uid != uid, cancellationToken)
+                .ConfigureAwait(false)
+            : await db.DishItems
+                .AnyAsync(x => x.StoreId == storeId && x.ItemCode == code, cancellationToken)
+                .ConfigureAwait(false);
+        if (duplicate)
+        {
+            return ParseResult<ParsedDish>.Fail($"DuplicateDishItemCode:{code}");
+        }
+
+        return ParseResult<ParsedDish>.Ok(new ParsedDish(
+            code,
+            localizedName,
+            request.DishTypeId,
+            saleMode,
+            request.QtyStep,
+            unit,
+            request.TotalTimeoutSeconds,
+            request.SortOrder,
+            request.IsEnabled,
+            stationIds));
+    }
+
+    private static bool TryBuildLocalizedNames(
+        string? primaryName,
+        IReadOnlyDictionary<string, string>? names,
+        string mainLang,
+        out string localizedJson,
+        out string? error)
+    {
+        localizedJson = string.Empty;
+        error = null;
+        var map = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (names is not null)
+        {
+            foreach (var pair in names)
+            {
+                var lang = pair.Key?.Trim();
+                var text = pair.Value?.Trim();
+                if (string.IsNullOrEmpty(lang) || string.IsNullOrEmpty(text))
+                {
+                    continue;
+                }
+
+                map[lang] = text;
+            }
+        }
+
+        var primary = primaryName?.Trim();
+        if (!string.IsNullOrEmpty(primary))
+        {
+            map[mainLang] = primary;
+        }
+
+        if (map.Count == 0)
+        {
+            error = "DishItemNameRequired";
+            return false;
+        }
+
+        if (map.Values.Any(value => value.Length > DishNameMaxLength))
+        {
+            error = $"DishItemNameTooLong:{DishNameMaxLength}";
+            return false;
+        }
+
+        localizedJson = JsonSerializer.Serialize(map, LocalizedTextWriteOptions);
+        return true;
+    }
+
+    private static string BuildLocalizedName(string name, string? mainLang)
+    {
+        var lang = string.IsNullOrWhiteSpace(mainLang) ? "zh-CN" : mainLang;
+        var map = new SortedDictionary<string, string>(StringComparer.Ordinal) { [lang] = name };
+        return JsonSerializer.Serialize(map, LocalizedTextWriteOptions);
+    }
+
+    private static List<Guid> ParseGuidCsv(string? csv)
+    {
+        var result = new List<Guid>();
+        if (string.IsNullOrWhiteSpace(csv))
+        {
+            return result;
+        }
+
+        var seen = new HashSet<Guid>();
+        foreach (var token in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (Guid.TryParse(token, CultureInfo.InvariantCulture, out var id) && id != Guid.Empty && seen.Add(id))
+            {
+                result.Add(id);
+            }
+        }
+
+        return result;
+    }
+
+    private static string? FormatGuidCsv(IReadOnlyList<Guid> ids)
+        => ids.Count == 0 ? null : "," + string.Join(",", ids.Select(FormatGuid)) + ",";
+
     /// <summary>整块重载投影并重置 Revision 环缓冲基线（与 <c>PosEventService</c> 资料同步同一机制）。</summary>
     private async Task ReloadProjectionAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -389,6 +961,30 @@ public sealed class AdminCommandService(
 
     private static ApiOutcome<AdminWriteResponse<AdminStationDto>> FailStation(ErrorCode code, string reason)
         => ApiOutcome<AdminWriteResponse<AdminStationDto>>.Fail(code, reason);
+
+    private ApiOutcome<AdminWriteResponse<AdminTableDto>> OkTable(Guid uid)
+    {
+        var item = query.GetTables().Items.FirstOrDefault(x => x.Uid == uid);
+        return item is null
+            ? FailTable(ErrorCode.InternalError, $"TableNotInSnapshot:{FormatGuid(uid)}")
+            : ApiOutcome<AdminWriteResponse<AdminTableDto>>.Ok(
+                new AdminWriteResponse<AdminTableDto>(ErrorCode.Ok.ToWireName(), item));
+    }
+
+    private ApiOutcome<AdminWriteResponse<AdminDishDto>> OkDish(Guid uid)
+    {
+        var item = query.GetDishes().Items.FirstOrDefault(x => x.Uid == uid);
+        return item is null
+            ? FailDish(ErrorCode.InternalError, $"DishNotInSnapshot:{FormatGuid(uid)}")
+            : ApiOutcome<AdminWriteResponse<AdminDishDto>>.Ok(
+                new AdminWriteResponse<AdminDishDto>(ErrorCode.Ok.ToWireName(), item));
+    }
+
+    private static ApiOutcome<AdminWriteResponse<AdminTableDto>> FailTable(ErrorCode code, string reason)
+        => ApiOutcome<AdminWriteResponse<AdminTableDto>>.Fail(code, reason);
+
+    private static ApiOutcome<AdminWriteResponse<AdminDishDto>> FailDish(ErrorCode code, string reason)
+        => ApiOutcome<AdminWriteResponse<AdminDishDto>>.Fail(code, reason);
 
     private async Task<Guid> ResolveStoreIdAsync(CancellationToken cancellationToken)
     {
@@ -677,11 +1273,33 @@ public sealed class AdminCommandService(
         string? ExcludeItemIds,
         string? IncludeItemIds);
 
-    private sealed record ParseResult<T>(T? Fields, string? Error)
+    private sealed record ParsedTable(
+        string TableCode,
+        string TableName,
+        string? AreaName,
+        int? SeatCount,
+        int SortOrder,
+        bool IsEnabled);
+
+    private sealed record ParsedDish(
+        string ItemCode,
+        string LocalizedName,
+        Guid? DishTypeId,
+        SaleMode SaleMode,
+        decimal QtyStep,
+        string? Unit,
+        int? TotalTimeoutSeconds,
+        int SortOrder,
+        bool IsEnabled,
+        IReadOnlyList<Guid> StationIds);
+
+    private sealed record ParseResult<T>(T? Fields, string? Error, ErrorCode ErrorCode = ErrorCode.ValidationFailed)
         where T : class
     {
         public static ParseResult<T> Ok(T fields) => new(fields, null);
 
         public static ParseResult<T> Fail(string error) => new(null, error);
+
+        public static ParseResult<T> Fail(ErrorCode code, string error) => new(null, error, code);
     }
 }
