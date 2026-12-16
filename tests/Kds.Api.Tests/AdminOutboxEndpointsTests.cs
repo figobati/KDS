@@ -389,7 +389,7 @@ public sealed class AdminOutboxEndpointsTests
         Assert.Matches(@"^Heartbeat:\d+:[0-9a-f]{32}$", message.IdempotencyKey);
         using var payload = JsonDocument.Parse(message.Payload);
         var root = payload.RootElement;
-        Assert.Equal(storeId, root.GetProperty("StoreId").GetGuid());
+        Assert.Equal(storeId, root.GetProperty("StoreId").GetString());
         Assert.True(root.GetProperty("SentAt").GetDateTimeOffset() > DateTimeOffset.MinValue);
         Assert.Equal(0, root.GetProperty("PendingOutboxCount").GetInt32());
         Assert.True(root.GetProperty("DbHealthy").GetBoolean());
@@ -400,7 +400,7 @@ public sealed class AdminOutboxEndpointsTests
     {
         await using var host = await KdsApiTestHost.StartAsync();
 
-        Guid storeId;
+        string storeId;
         await using (var db = host.CreateDbContext())
         {
             storeId = await db.StoreConfigs.AsNoTracking().Select(config => config.StoreId).FirstAsync();
@@ -412,7 +412,7 @@ public sealed class AdminOutboxEndpointsTests
               "EventId": "{{eventId:D}}",
               "EventType": "Order.Create",
               "PosSource": "SelfPos01",
-              "StoreId": "{{storeId:D}}",
+              "StoreId": "{{storeId}}",
               "Timestamp": "{{DateTimeOffset.Now.ToString("O", System.Globalization.CultureInfo.InvariantCulture)}}",
               "ProtocolVersion": "1.0",
               "Payload": {}

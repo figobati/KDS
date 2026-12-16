@@ -1,6 +1,7 @@
 namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,7 +16,7 @@ public sealed class ArchiveVolumeConfiguration : IEntityTypeConfiguration<Archiv
         builder.ToTable("ArchiveVolume");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.VolumeMonth).IsRequired().HasMaxLength(7);
         builder.Property(x => x.BusinessDateFrom);
         builder.Property(x => x.BusinessDateTo);

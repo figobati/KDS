@@ -2,6 +2,7 @@ namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -16,7 +17,7 @@ public sealed class PrintRuleConfiguration : IEntityTypeConfiguration<PrintRule>
         builder.ToTable("PrintRule");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.StationId);
         builder.Property(x => x.Stage).HasConversion<string>().IsRequired().HasMaxLength(16);
         builder.Property(x => x.Trigger).IsRequired().HasMaxLength(32).HasDefaultValue("OnStageComplete");

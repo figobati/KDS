@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class OutboxMessage
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string TargetKind { get; set; } = null!;
     public string EventType { get; set; } = null!;
     public string Payload { get; set; } = null!;

@@ -1,6 +1,7 @@
 namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,7 +16,7 @@ public sealed class WorkflowConfiguration : IEntityTypeConfiguration<Workflow>
         builder.ToTable("Workflow");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.Scope).IsRequired().HasMaxLength(16).HasDefaultValue("Item");
         builder.Property(x => x.ScopeId);
         builder.Property(x => x.StagePath).IsRequired().HasMaxLength(50).HasDefaultValue("Prep,Cook,Expo");

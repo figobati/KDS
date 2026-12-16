@@ -202,6 +202,26 @@ public sealed class PosEventService(
                     ApiError.From(ErrorCode.ValidationFailed, InboundSchemaValidator.FormatReason(violations)));
             }
 
+            // 单店强校验（D10）：入站信封 StoreId 必须与本店 StoreConfig.StoreId 逐字符一致（Ordinal），不一致拒收整条事件。
+            var inboundStoreId = root.GetProperty("StoreId").GetString()!;
+            var configuredStoreId = snapshot.Store.StoreId;
+            if (string.IsNullOrEmpty(configuredStoreId))
+            {
+                configuredStoreId = await db.StoreConfigs.AsNoTracking()
+                    .OrderBy(config => config.Uid).Select(config => config.StoreId)
+                    .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (string.IsNullOrEmpty(configuredStoreId))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.InternalError, "StoreConfigMissing"));
+            }
+
+            if (!string.Equals(inboundStoreId, configuredStoreId, StringComparison.Ordinal))
+            {
+                return ApiOutcome<PosEventResponse>.Fail(ApiError.From(ErrorCode.ValidationFailed, "StoreIdMismatch"));
+            }
+
             return eventType switch
             {
                 InboundSchemaValidator.OrderUpdate => await ProcessUpdateAsync(root, now, cancellationToken).ConfigureAwait(false),
@@ -247,7 +267,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -610,7 +630,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -963,7 +983,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -1155,7 +1175,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -1306,7 +1326,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -1510,7 +1530,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -1675,7 +1695,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -1835,7 +1855,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -2001,7 +2021,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -2161,7 +2181,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -2422,7 +2442,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -2855,7 +2875,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -3094,7 +3114,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -3304,7 +3324,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -3443,7 +3463,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -3676,7 +3696,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -3890,7 +3910,7 @@ public sealed class PosEventService(
         var eventId = root.GetProperty("EventId").GetGuid();
         var eventType = root.GetProperty("EventType").GetString()!;
         var posSource = root.GetProperty("PosSource").GetString()!;
-        var storeId = root.GetProperty("StoreId").GetGuid();
+        var storeId = root.GetProperty("StoreId").GetString()!;
         var sourceTimestamp = ParseTimestamp(root.GetProperty("Timestamp").GetString()!);
         var protocolVersion = root.GetProperty("ProtocolVersion").GetString()!;
         var payload = root.GetProperty("Payload");
@@ -4361,7 +4381,7 @@ public sealed class PosEventService(
         string posSource,
         string payloadRaw,
         string protocolVersion,
-        Guid storeId,
+        string storeId,
         DateTimeOffset sourceTimestamp,
         DateTimeOffset now,
         PosEventResponse response,
@@ -4500,7 +4520,7 @@ public sealed class PosEventService(
     }
 
     /// <summary>派生拆单新单号：<c>{源 PosOrderNo}-S{n}</c>（n 从 1 起取同店已存在最大序号 + 1，含归档/软删行避开唯一索引）。</summary>
-    private async Task<string> NextSplitPosOrderNoAsync(Guid storeId, string posOrderNo, CancellationToken cancellationToken)
+    private async Task<string> NextSplitPosOrderNoAsync(string storeId, string posOrderNo, CancellationToken cancellationToken)
     {
         const int maxPosOrderNoLength = 64;
         const string suffix = "-S";
@@ -4621,26 +4641,25 @@ public sealed class PosEventService(
         try
         {
             Guid? eventId = null;
-            Guid? envelopeStoreId = null;
             if (!string.IsNullOrWhiteSpace(requestBody))
             {
                 try
                 {
                     using var document = JsonDocument.Parse(requestBody);
                     eventId = TryReadEnvelopeGuid(document.RootElement, "EventId");
-                    envelopeStoreId = TryReadEnvelopeGuid(document.RootElement, "StoreId");
                 }
                 catch (JsonException)
                 {
-                    // 报文本身不可解析：EventId / StoreId 缺省，仍按门店配置回执 Error
+                    // 报文本身不可解析：EventId 缺省，仍按门店配置回执 Error
                 }
             }
 
             // 失败路径可能留下未提交的被跟踪改动：先清跟踪器，保证只落 Error 回执一行（不落半截业务写）。
             db.ChangeTracker.Clear();
 
-            var storeId = envelopeStoreId ?? snapshot.Store.StoreId;
-            if (storeId == Guid.Empty)
+            // 回执 StoreId 一律写本店 StoreConfig.StoreId（不取信封值，避免串店）
+            var storeId = snapshot.Store.StoreId;
+            if (string.IsNullOrEmpty(storeId))
             {
                 storeId = await db.StoreConfigs
                     .OrderBy(config => config.Uid)
@@ -4649,7 +4668,7 @@ public sealed class PosEventService(
                     .ConfigureAwait(false);
             }
 
-            if (storeId == Guid.Empty)
+            if (string.IsNullOrEmpty(storeId))
             {
                 logger.LogWarning("Error 回执跳过：库内没有门店配置（errorCode={ErrorCode}）", error.ErrorCode);
                 return;
@@ -4691,6 +4710,7 @@ public sealed class PosEventService(
         }
     }
 
+    /// <summary>读取信封里的 Guid 字段（只用于 <c>EventId</c>；<c>StoreId</c> 已是 string，不走本方法）。</summary>
     private static Guid? TryReadEnvelopeGuid(JsonElement root, string propertyName)
         => root.ValueKind == JsonValueKind.Object
             && root.TryGetProperty(propertyName, out var element)
@@ -4760,7 +4780,7 @@ public sealed class PosEventService(
         string posSource,
         string payloadRaw,
         string protocolVersion,
-        Guid storeId,
+        string storeId,
         DateTimeOffset sourceTimestamp,
         DateTimeOffset writtenAt)
     {

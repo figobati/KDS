@@ -1,6 +1,7 @@
 namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,7 +16,7 @@ public sealed class PrintTemplateConfiguration : IEntityTypeConfiguration<PrintT
         builder.ToTable("PrintTemplate");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.TemplateName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.TemplateKind).IsRequired().HasMaxLength(32).HasDefaultValue("ItemSlip");
         builder.Property(x => x.TasteLayout).IsRequired().HasMaxLength(16).HasDefaultValue("OwnLine");

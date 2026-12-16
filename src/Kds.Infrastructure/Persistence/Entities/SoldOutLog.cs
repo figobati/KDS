@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class SoldOutLog
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public Guid DishItemId { get; set; }
     public Guid? DishTypeId { get; set; }
     public string? DishNameSnapshot { get; set; }

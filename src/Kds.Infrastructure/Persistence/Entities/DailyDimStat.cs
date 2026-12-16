@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class DailyDimStat
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public DateOnly StatDate { get; set; }
     public string Dimension { get; set; } = null!;
     public string DimKey { get; set; } = null!;

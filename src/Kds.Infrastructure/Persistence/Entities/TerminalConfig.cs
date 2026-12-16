@@ -9,7 +9,7 @@ using Kds.Core.Domain.Enums;
 public sealed class TerminalConfig
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string TerminalCode { get; set; } = null!;
     public string TerminalName { get; set; } = null!;
     public TerminalType TerminalType { get; set; }

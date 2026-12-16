@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class ArchiveVolume
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string VolumeMonth { get; set; } = null!;
     public DateOnly? BusinessDateFrom { get; set; }
     public DateOnly? BusinessDateTo { get; set; }

@@ -9,7 +9,7 @@ using Kds.Core.Domain.Enums;
 public sealed class PrintJob
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public Guid? DetailId { get; set; }
     public Guid? OrderId { get; set; }
     public Guid? StationId { get; set; }

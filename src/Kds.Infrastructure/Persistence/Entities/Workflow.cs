@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class Workflow
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string Scope { get; set; } = null!;
     public Guid ScopeId { get; set; }
     public string StagePath { get; set; } = null!;

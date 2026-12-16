@@ -2,6 +2,7 @@ namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -16,7 +17,7 @@ public sealed class TerminalConfigConfiguration : IEntityTypeConfiguration<Termi
         builder.ToTable("TerminalConfig");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.TerminalCode).IsRequired().HasMaxLength(64);
         builder.Property(x => x.TerminalName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.TerminalType).HasConversion<string>().IsRequired().HasMaxLength(32).HasDefaultValue(TerminalType.Station);

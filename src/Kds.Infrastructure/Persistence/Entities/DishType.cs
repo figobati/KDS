@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class DishType
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string TypeCode { get; set; } = null!;
     public string TypeName { get; set; } = null!;
     public Guid? ParentTypeId { get; set; }

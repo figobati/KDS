@@ -134,7 +134,7 @@ public static class PosReceipts
     public static string OrderDoneIdempotencyKey(Guid orderId) => $"{EventOrderDone}:{orderId}";
 
     /// <summary>划单回执（<c>Item.Complete</c>）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="terminalId">操作终端 <c>Uid</c>。</param>
     /// <param name="line">行快照（变更**前**的快照 + 本次份数由调用方给）。</param>
     /// <param name="posOrderNo">POS 订单号（本次写路径一次性取到，保证不出现空号回执）。</param>
@@ -149,7 +149,7 @@ public static class PosReceipts
     /// <param name="operationUid">本次操作记录 <c>Uid</c>（幂等键的一部分）。</param>
     /// <param name="createdAt">入队时刻。</param>
     public static OutboxMessage ItemComplete(
-        Guid storeId,
+        string storeId,
         Guid terminalId,
         in LineSnapshot line,
         string posOrderNo,
@@ -195,7 +195,7 @@ public static class PosReceipts
     }
 
     /// <summary>撤销回执（<c>Item.Undo</c>）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="line">行快照。</param>
     /// <param name="posOrderNo">POS 订单号。</param>
     /// <param name="undoStage">被撤销的工序。</param>
@@ -205,7 +205,7 @@ public static class PosReceipts
     /// <param name="occurredAt">撤销发生时刻。</param>
     /// <param name="createdAt">入队时刻。</param>
     public static OutboxMessage ItemUndo(
-        Guid storeId,
+        string storeId,
         in LineSnapshot line,
         string posOrderNo,
         string undoStage,
@@ -239,7 +239,7 @@ public static class PosReceipts
     }
 
     /// <summary>整单完成回执（<c>Order.Done</c>）：整单全部明细到达终态时发一次。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="orderId">订单 <c>Uid</c>。</param>
     /// <param name="posOrderNo">POS 订单号。</param>
     /// <param name="completedAt">整单完成时刻（Master 时钟）。</param>
@@ -252,7 +252,7 @@ public static class PosReceipts
     /// 幂等键固定 <c>Order.Done:{OrderId}</c>（见 <see cref="OrderDoneIdempotencyKey"/>）。
     /// </remarks>
     public static OutboxMessage OrderDone(
-        Guid storeId,
+        string storeId,
         Guid orderId,
         string posOrderNo,
         DateTimeOffset completedAt,
@@ -284,7 +284,7 @@ public static class PosReceipts
         => $"{EventItemCancelled}:{detailId}:{operationUid}";
 
     /// <summary>退菜回执（<c>Item.Cancelled</c>）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="line">行快照（退菜**前**的快照；累计已退份数取 <see cref="LineSnapshot.CancelledQty"/>）。</param>
     /// <param name="posOrderNo">POS 订单号。</param>
     /// <param name="cancelledQty"><b>本次</b>退份数。</param>
@@ -313,7 +313,7 @@ public static class PosReceipts
     /// </para>
     /// </remarks>
     public static OutboxMessage ItemCancelled(
-        Guid storeId,
+        string storeId,
         in LineSnapshot line,
         string posOrderNo,
         decimal cancelledQty,
@@ -374,7 +374,7 @@ public static class PosReceipts
         => $"{EventItemVoid}:{detailId}:{operationUid}";
 
     /// <summary>报损回执（<c>Item.Void</c>，KDS 管理端发起作废）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="line">行快照（报损前；取 <c>DetailId</c> / <c>LineNo</c>）。</param>
     /// <param name="posOrderNo">POS 订单号。</param>
     /// <param name="voidQty"><b>本次</b>报损份数（必须 &gt; 0，schema <c>PositiveQty</c>）。</param>
@@ -396,7 +396,7 @@ public static class PosReceipts
     /// </para>
     /// </remarks>
     public static OutboxMessage ItemVoid(
-        Guid storeId,
+        string storeId,
         in LineSnapshot line,
         string posOrderNo,
         decimal voidQty,
@@ -451,7 +451,7 @@ public static class PosReceipts
         => $"{EventItemUnableToCook}:{detailId}:{operationUid}";
 
     /// <summary>做不了 / 沽清申请回执（<c>Item.UnableToCook</c>：厨房做不了，请 POS 决定是否退菜）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="line">行快照（取 <c>DetailId</c> / <c>LineNo</c>）。</param>
     /// <param name="posOrderNo">POS 订单号。</param>
     /// <param name="reason">原因自由文本（必填，如「鲈鱼已售完」，schema maxLength 200）。</param>
@@ -471,7 +471,7 @@ public static class PosReceipts
     /// </para>
     /// </remarks>
     public static OutboxMessage ItemUnableToCook(
-        Guid storeId,
+        string storeId,
         in LineSnapshot line,
         string posOrderNo,
         string reason,
@@ -540,7 +540,7 @@ public static class PosReceipts
     }
 
     /// <summary>沽清申请 / 沽清通知回执（<c>Item.SoldOutRequest</c>；菜单动作，非订单动作）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="mode">模式：<see cref="SoldOutModeRequest"/>（PosConfirm 请 POS 确认）/
     /// <see cref="SoldOutModeNotify"/>（KdsDirect 已本地生效，请 POS 同步菜单）。</param>
     /// <param name="items">沽清目标列表（批量；至少 1 项，每项 <c>Target</c> 至少给一个目标字段）。</param>
@@ -565,7 +565,7 @@ public static class PosReceipts
     /// </para>
     /// </remarks>
     public static OutboxMessage ItemSoldOutRequest(
-        Guid storeId,
+        string storeId,
         string mode,
         IReadOnlyList<SoldOutRequestItem> items,
         string? posOrderNo,
@@ -730,7 +730,7 @@ public static class PosReceipts
         => $"{EventHeartbeat}:{sentAt.ToUnixTimeSeconds()}:{operationUid:N}";
 
     /// <summary>定时心跳回执（<c>Heartbeat</c>：供 POS 侧监控 KDS 存活与积压）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="sentAt">心跳发送时刻（Master 时钟）。</param>
     /// <param name="pendingOutboxCount">待发表积压数（可选，schema <c>minimum: 0</c>；<see langword="null"/> 不写入 payload）。</param>
     /// <param name="oldestPendingSeconds">最老待发表滞留时长秒（可选，schema <c>minimum: 0</c>；<see langword="null"/> 不写入 payload）。</param>
@@ -748,7 +748,7 @@ public static class PosReceipts
     /// </para>
     /// </remarks>
     public static OutboxMessage Heartbeat(
-        Guid storeId,
+        string storeId,
         DateTimeOffset sentAt,
         int? pendingOutboxCount,
         int? oldestPendingSeconds,
@@ -812,7 +812,7 @@ public static class PosReceipts
         => $"{EventError}:{eventId?.ToString("N") ?? "-"}:{errorCode}:{operationUid:N}";
 
     /// <summary>事件处理失败回执（<c>Error</c>：入站事件校验失败 / 业务拒绝时回执 POS）。</summary>
-    /// <param name="storeId">门店 <c>Uid</c>。</param>
+    /// <param name="storeId">门店编号。</param>
     /// <param name="eventId">出错的入站事件 <c>EventId</c>（可选；<see langword="null"/> 不写入 payload，用于信封本身不可解析的场景）。</param>
     /// <param name="errorCode">线上错误码（UPPER_SNAKE，须在 <c>common.schema.json#/$defs/ErrorCode</c> 闭集内）。</param>
     /// <param name="errorMessage">面向人的简短说明（必填，schema maxLength 500）。</param>
@@ -831,7 +831,7 @@ public static class PosReceipts
     /// </para>
     /// </remarks>
     public static OutboxMessage Error(
-        Guid storeId,
+        string storeId,
         Guid? eventId,
         string errorCode,
         string errorMessage,
@@ -888,7 +888,7 @@ public static class PosReceipts
     }
 
     private static OutboxMessage Create<T>(
-        Guid storeId,
+        string storeId,
         string eventType,
         T payload,
         string idempotencyKey,

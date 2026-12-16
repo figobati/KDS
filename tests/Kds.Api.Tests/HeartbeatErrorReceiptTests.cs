@@ -20,7 +20,7 @@ using Xunit;
 /// </remarks>
 public sealed class HeartbeatErrorReceiptTests
 {
-    private static readonly Guid StoreId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private const string StoreId = "123";
     private static readonly Guid EventId = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly Guid OperationUid = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly DateTimeOffset OccurredAt = new(2026, 12, 15, 15, 0, 0, TimeSpan.FromHours(8));
@@ -52,7 +52,7 @@ public sealed class HeartbeatErrorReceiptTests
 
         using var payload = JsonDocument.Parse(message.Payload);
         var root = payload.RootElement;
-        Assert.Equal(StoreId, root.GetProperty("StoreId").GetGuid());
+        Assert.Equal(StoreId, root.GetProperty("StoreId").GetString());
         Assert.Equal(OccurredAt, root.GetProperty("SentAt").GetDateTimeOffset());
         Assert.Equal(7, root.GetProperty("PendingOutboxCount").GetInt32());
         Assert.Equal(42, root.GetProperty("OldestPendingSeconds").GetInt32());
@@ -75,7 +75,7 @@ public sealed class HeartbeatErrorReceiptTests
 
         using var payload = JsonDocument.Parse(message.Payload);
         var root = payload.RootElement;
-        Assert.Equal(StoreId, root.GetProperty("StoreId").GetGuid());
+        Assert.Equal(StoreId, root.GetProperty("StoreId").GetString());
         Assert.Equal(OccurredAt, root.GetProperty("SentAt").GetDateTimeOffset());
         Assert.False(root.TryGetProperty("PendingOutboxCount", out _));
         Assert.False(root.TryGetProperty("OldestPendingSeconds", out _));
@@ -235,7 +235,7 @@ public sealed class HeartbeatErrorReceiptTests
                 ["EventId"] = Guid.NewGuid().ToString("D"),
                 ["EventType"] = eventType,
                 ["PosSource"] = "KdsMaster",
-                ["StoreId"] = StoreId.ToString("D"),
+                ["StoreId"] = StoreId,
                 ["Timestamp"] = CreatedAt.ToString("O"),
                 ["ProtocolVersion"] = "1.0",
                 ["Payload"] = payloadNode,

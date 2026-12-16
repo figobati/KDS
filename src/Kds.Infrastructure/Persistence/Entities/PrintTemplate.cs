@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class PrintTemplate
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string TemplateName { get; set; } = null!;
     public string TemplateKind { get; set; } = null!;
     public string TasteLayout { get; set; } = null!;

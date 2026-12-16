@@ -9,7 +9,7 @@ using Kds.Core.Domain.Enums;
 public sealed class DishItem
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string ItemCode { get; set; } = null!;
     public string ItemName { get; set; } = null!;
     public string? SearchIndex { get; set; }

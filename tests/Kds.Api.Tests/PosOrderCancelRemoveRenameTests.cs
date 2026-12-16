@@ -479,7 +479,7 @@ public sealed class PosOrderCancelRemoveRenameTests
             ["EventId"] = Guid.NewGuid().ToString("D"),
             ["EventType"] = "Order.Create",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:30:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = new JsonObject
@@ -562,7 +562,7 @@ public sealed class PosOrderCancelRemoveRenameTests
             ["EventId"] = eventId.ToString("D"),
             ["EventType"] = "Item.Remove",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:40:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = payload,
@@ -579,7 +579,7 @@ public sealed class PosOrderCancelRemoveRenameTests
         ["EventId"] = eventId.ToString("D"),
         ["EventType"] = "Item.Rename",
         ["PosSource"] = "SelfPos01",
-        ["StoreId"] = refs.StoreId.ToString("D"),
+        ["StoreId"] = refs.StoreId,
         ["Timestamp"] = "2026-12-15T10:41:00+08:00",
         ["ProtocolVersion"] = "1.0",
         ["Payload"] = new JsonObject
@@ -611,7 +611,7 @@ public sealed class PosOrderCancelRemoveRenameTests
             ["EventId"] = eventId.ToString("D"),
             ["EventType"] = "Order.Cancel",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:42:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = payload,
@@ -635,5 +635,5 @@ public sealed class PosOrderCancelRemoveRenameTests
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private sealed record SeedRefs(Guid StoreId, Guid TableId, string TableCode, Guid PrepTerminalId);
+    private sealed record SeedRefs(string StoreId, Guid TableId, string TableCode, Guid PrepTerminalId);
 }

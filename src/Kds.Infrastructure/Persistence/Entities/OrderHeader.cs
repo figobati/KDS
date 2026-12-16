@@ -9,7 +9,7 @@ using Kds.Core.Domain.Enums;
 public sealed class OrderHeader
 {
     public Guid OrderId { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string PosOrderNo { get; set; } = null!;
     public OrderType OrderType { get; set; }
     public int? GuestCount { get; set; }

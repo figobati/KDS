@@ -23,7 +23,7 @@ using Xunit;
 /// </remarks>
 public sealed class VoidSoldOutReceiptTests
 {
-    private static readonly Guid StoreId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private const string StoreId = "123";
     private static readonly Guid DetailId = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Guid DishItemId = Guid.Parse("66666666-6666-6666-6666-666666666666");
     private static readonly Guid DishTypeId = Guid.Parse("77777777-7777-7777-7777-777777777777");
@@ -539,7 +539,7 @@ public sealed class VoidSoldOutReceiptTests
                 ["EventId"] = Guid.NewGuid().ToString("D"),
                 ["EventType"] = eventType,
                 ["PosSource"] = "KdsMaster",
-                ["StoreId"] = StoreId.ToString("D"),
+                ["StoreId"] = StoreId,
                 ["Timestamp"] = CreatedAt.ToString("O"),
                 ["ProtocolVersion"] = "1.0",
                 ["Payload"] = payloadNode,

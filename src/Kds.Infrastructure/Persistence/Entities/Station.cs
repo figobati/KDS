@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class Station
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string StationCode { get; set; } = null!;
     public string Name { get; set; } = null!;
     public int SortOrder { get; set; }

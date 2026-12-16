@@ -52,7 +52,7 @@ public sealed class HeartbeatHostedService(
             var snapshot = scope.ServiceProvider.GetRequiredService<MasterSnapshot>();
 
             var storeId = snapshot.Store.StoreId;
-            if (storeId == Guid.Empty)
+            if (string.IsNullOrEmpty(storeId))
             {
                 storeId = await db.StoreConfigs
                     .OrderBy(config => config.Uid)
@@ -61,7 +61,7 @@ public sealed class HeartbeatHostedService(
                     .ConfigureAwait(false);
             }
 
-            if (storeId == Guid.Empty)
+            if (string.IsNullOrEmpty(storeId))
             {
                 logger.LogWarning("心跳跳过：库内没有门店配置（StoreId 为空）");
                 return null;

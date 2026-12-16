@@ -707,7 +707,7 @@ public sealed class PosOrderStatusMarkTests
             ["EventId"] = Guid.NewGuid().ToString("D"),
             ["EventType"] = "Order.Create",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:30:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = new JsonObject
@@ -770,7 +770,7 @@ public sealed class PosOrderStatusMarkTests
         ["EventId"] = eventId.ToString("D"),
         ["EventType"] = eventType,
         ["PosSource"] = "SelfPos01",
-        ["StoreId"] = refs.StoreId.ToString("D"),
+        ["StoreId"] = refs.StoreId,
         ["Timestamp"] = timestamp,
         ["ProtocolVersion"] = "1.0",
         ["Payload"] = payload,
@@ -922,5 +922,5 @@ public sealed class PosOrderStatusMarkTests
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private sealed record SeedRefs(Guid StoreId, Guid TableId, string TableCode, Guid PrepTerminalId);
+    private sealed record SeedRefs(string StoreId, Guid TableId, string TableCode, Guid PrepTerminalId);
 }

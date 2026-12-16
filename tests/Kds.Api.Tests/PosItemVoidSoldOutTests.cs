@@ -466,7 +466,7 @@ public sealed class PosItemVoidSoldOutTests
 
         Guid kungpaoId;
         Guid waterfishId;
-        Guid storeId;
+        string storeId;
         await using (var db = host.CreateDbContext())
         {
             var store = await db.StoreConfigs.AsNoTracking().OrderBy(config => config.Uid).FirstAsync();
@@ -690,7 +690,7 @@ public sealed class PosItemVoidSoldOutTests
 
     private static SoldOutLog NewRequestedLog(
         Guid uid,
-        Guid storeId,
+        string storeId,
         Guid dishItemId,
         string dishName,
         DateTimeOffset requestedAt) => new()
@@ -768,7 +768,7 @@ public sealed class PosItemVoidSoldOutTests
             ["EventId"] = eventId.ToString("D"),
             ["EventType"] = "Item.Void",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:46:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = payload,
@@ -810,7 +810,7 @@ public sealed class PosItemVoidSoldOutTests
             ["EventId"] = eventId.ToString("D"),
             ["EventType"] = "Item.SoldOut",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:51:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = payload,
@@ -828,7 +828,7 @@ public sealed class PosItemVoidSoldOutTests
             ["EventId"] = Guid.NewGuid().ToString("D"),
             ["EventType"] = "Order.Create",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = Timestamp,
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = new JsonObject
@@ -893,5 +893,5 @@ public sealed class PosItemVoidSoldOutTests
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private sealed record SeedRefs(Guid StoreId, Guid TableId, string TableCode, Guid PrepTerminalId);
+    private sealed record SeedRefs(string StoreId, Guid TableId, string TableCode, Guid PrepTerminalId);
 }

@@ -22,13 +22,21 @@ public sealed class KdsDatabaseInitializer
     private const int SqlitePageSize = 4096;
 
     private readonly KdsDbContext _db;
+    private readonly string _storeId;
 
     /// <summary>以门店运行库上下文构造。</summary>
     /// <param name="db">门店运行库上下文（连接串已由组合根从 <c>connection.json</c> 读出并注入）。</param>
-    public KdsDatabaseInitializer(KdsDbContext db)
+    /// <param name="storeId">部署配置的门店标识（<c>Kds:StoreId</c>）；缺省用 <see cref="SeedIdentifiers.StoreId"/>。</param>
+    public KdsDatabaseInitializer(KdsDbContext db, string? storeId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         _db = db;
+        _storeId = storeId ?? SeedIdentifiers.StoreId;
+        if (!StoreIdRules.IsValid(_storeId))
+        {
+            throw new InvalidOperationException(
+                $"Kds:StoreId 非法：'{_storeId}'（要求非空且长度不超过 {StoreIdRules.ContractMaxLength}）。");
+        }
     }
 
     /// <summary>
@@ -91,7 +99,9 @@ public sealed class KdsDatabaseInitializer
         var applied = await _db.Database.GetAppliedMigrationsAsync(cancellationToken).ConfigureAwait(false);
         var pending = await _db.Database.GetPendingMigrationsAsync(cancellationToken).ConfigureAwait(false);
 
-        var seed = await SeedData.SeedAsync(_db, cancellationToken).ConfigureAwait(false);
+        // 顺序固定：MigrateAsync → StoreIdentityReconciler（值对齐）→ SeedAsync（幂等种子）
+        var reconcile = await new StoreIdentityReconciler(_db).ReconcileAsync(_storeId, cancellationToken).ConfigureAwait(false);
+        var seed = await SeedData.SeedAsync(_db, reconcile.StoreId, cancellationToken).ConfigureAwait(false);
 
         var pageSize = databasePath is null ? 0 : await QueryIntAsync(connection, "PRAGMA page_size;", cancellationToken).ConfigureAwait(false);
         var autoVacuum = databasePath is null ? 0 : await QueryIntAsync(connection, "PRAGMA auto_vacuum;", cancellationToken).ConfigureAwait(false);
@@ -106,7 +116,10 @@ public sealed class KdsDatabaseInitializer
             SeedInsertedRows: seed.InsertedRows,
             SeedAlreadyApplied: seed.AlreadySeeded,
             SqlitePageSize: pageSize,
-            SqliteAutoVacuum: (SqliteAutoVacuumMode)autoVacuum);
+            SqliteAutoVacuum: (SqliteAutoVacuumMode)autoVacuum,
+            StoreId: reconcile.StoreId,
+            StoreIdReboundFrom: reconcile.ReboundFrom,
+            StoreIdReboundRows: reconcile.ReboundRows);
     }
 
     /// <summary>取 SQLite 数据文件绝对路径；非 SQLite（SQL Server 等）返回 <c>null</c>。</summary>
@@ -173,6 +186,9 @@ public sealed class KdsDatabaseInitializer
 /// <param name="SeedAlreadyApplied">种子是否已在种子态（幂等命中）。</param>
 /// <param name="SqlitePageSize">SQLite 实测页大小（目标 4096）。</param>
 /// <param name="SqliteAutoVacuum">SQLite 实测自动清理模式（目标 <c>Incremental</c>）。</param>
+/// <param name="StoreId">对齐后的本店门店标识（<c>StoreConfig.StoreId</c>）。</param>
+/// <param name="StoreIdReboundFrom">被改写的旧 StoreId（未改写为 <see langword="null"/>）。</param>
+/// <param name="StoreIdReboundRows">本次 StoreId 改写行数（幂等启动为 0）。</param>
 public sealed record DatabaseInitializationReport(
     string Provider,
     string? DatabasePath,
@@ -183,7 +199,10 @@ public sealed record DatabaseInitializationReport(
     int SeedInsertedRows,
     bool SeedAlreadyApplied,
     int SqlitePageSize,
-    SqliteAutoVacuumMode SqliteAutoVacuum)
+    SqliteAutoVacuumMode SqliteAutoVacuum,
+    string StoreId,
+    string? StoreIdReboundFrom,
+    int StoreIdReboundRows)
 {
     /// <summary>是否「建库 + 迁移 + 种子」三步都到位（可以对外服务）。</summary>
     public bool IsReady => PendingMigrationCount == 0 && SqlitePageSize is 0 or 4096;

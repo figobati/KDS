@@ -185,9 +185,9 @@ public static class KdsApiHost
 
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<KdsDbContext>();
-        var report = await new KdsDatabaseInitializer(db).InitializeAsync(cancellationToken).ConfigureAwait(false);
-
         var options = app.Services.GetRequiredService<KdsApiOptions>();
+        var report = await new KdsDatabaseInitializer(db, options.StoreId).InitializeAsync(cancellationToken).ConfigureAwait(false);
+
         var now = DateTimeOffset.Now;
 
         if (options.SeedDemoOrders)

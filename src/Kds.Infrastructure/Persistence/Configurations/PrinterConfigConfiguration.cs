@@ -1,6 +1,7 @@
 namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,7 +16,7 @@ public sealed class PrinterConfigConfiguration : IEntityTypeConfiguration<Printe
         builder.ToTable("PrinterConfig");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.PrinterName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.Model).HasMaxLength(100);
         builder.Property(x => x.ConnectionType).IsRequired().HasMaxLength(16).HasDefaultValue("Network");

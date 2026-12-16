@@ -630,7 +630,7 @@ public sealed class AdminCommandService(
     /// 目标档口加入本菜品 Uid，其余档口移除；<c>ExcludeItemIds</c> 黑名单不动（D1 黑名单优先）。
     /// </summary>
     private async Task ApplyDishStationBindingsAsync(
-        Guid storeId,
+        string storeId,
         Guid dishUid,
         IReadOnlyList<Guid> targetStationIds,
         DateTimeOffset timestamp,
@@ -674,7 +674,7 @@ public sealed class AdminCommandService(
     private async Task<ParseResult<ParsedTable>> ParseTableAsync(
         AdminTableRequest request,
         Guid? excludeUid,
-        Guid storeId,
+        string storeId,
         CancellationToken cancellationToken)
     {
         var code = request.TableCode?.Trim();
@@ -741,7 +741,7 @@ public sealed class AdminCommandService(
     private async Task<ParseResult<ParsedDish>> ParseDishAsync(
         AdminDishRequest request,
         Guid? excludeUid,
-        Guid storeId,
+        string storeId,
         CancellationToken cancellationToken)
     {
         var code = (request.ItemCode ?? request.DishItemCode)?.Trim();
@@ -986,10 +986,10 @@ public sealed class AdminCommandService(
     private static ApiOutcome<AdminWriteResponse<AdminDishDto>> FailDish(ErrorCode code, string reason)
         => ApiOutcome<AdminWriteResponse<AdminDishDto>>.Fail(code, reason);
 
-    private async Task<Guid> ResolveStoreIdAsync(CancellationToken cancellationToken)
+    private async Task<string> ResolveStoreIdAsync(CancellationToken cancellationToken)
     {
         var storeId = snapshot.Store.StoreId;
-        if (storeId != Guid.Empty)
+        if (!string.IsNullOrEmpty(storeId))
         {
             return storeId;
         }
@@ -998,14 +998,14 @@ public sealed class AdminCommandService(
             .OrderBy(x => x.Uid)
             .Select(x => x.StoreId)
             .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false) ?? string.Empty;
     }
 
     /// <summary>终端校验 + 归一化（失败返回 Reason，全部走 <c>VALIDATION_FAILED</c>）。</summary>
     private async Task<ParseResult<ParsedTerminal>> ParseTerminalAsync(
         AdminTerminalRequest request,
         Guid? excludeUid,
-        Guid storeId,
+        string storeId,
         CancellationToken cancellationToken)
     {
         var code = request.TerminalCode?.Trim();
@@ -1129,7 +1129,7 @@ public sealed class AdminCommandService(
     private async Task<ParseResult<ParsedStation>> ParseStationAsync(
         AdminStationRequest request,
         Guid? excludeUid,
-        Guid storeId,
+        string storeId,
         CancellationToken cancellationToken)
     {
         var code = request.StationCode?.Trim();
