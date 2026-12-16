@@ -22,6 +22,11 @@ namespace Kds.App.Views;
 public partial class ScreenWindow : Window
 {
     private const int HotkeyId = 0x4B51;
+    private const int HotkeyIdMinimize = 0x4B52;
+    private const int HotkeyIdClose = 0x4B53;
+
+    private const uint DebugHotkeyModifiers =
+        NativeMethods.ModControl | NativeMethods.ModAlt | NativeMethods.ModShift | NativeMethods.ModNoRepeat;
 
     private readonly ScreenLaunchOptions _options;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
@@ -36,6 +41,8 @@ public partial class ScreenWindow : Window
 
     private IntPtr _hwnd;
     private bool _hotkeyRegistered;
+    private bool _hotkeyMinimizeRegistered;
+    private bool _hotkeyCloseRegistered;
     private bool _exitRequested;
     private bool _pageLoaded;
     private bool _awaitingTargetNavigation;
@@ -127,7 +134,7 @@ public partial class ScreenWindow : Window
         if (NativeMethods.RegisterHotKey(
                 _hwnd,
                 HotkeyId,
-                NativeMethods.ModControl | NativeMethods.ModAlt | NativeMethods.ModShift | NativeMethods.ModNoRepeat,
+                DebugHotkeyModifiers,
                 NativeMethods.VkQ))
         {
             _hotkeyRegistered = true;
@@ -135,6 +142,30 @@ public partial class ScreenWindow : Window
         else
         {
             ShellLog.Warn($"全局热键 Ctrl+Alt+Shift+Q 注册失败（Win32 {Marshal.GetLastWin32Error()}），退化为窗口内快捷键");
+        }
+
+        // §3.7 调试模式快捷键：仅 windowed（!_options.Kiosk）注册；与 EnableScreenWindowControls 无关
+        if (_options.Kiosk)
+        {
+            return;
+        }
+
+        if (NativeMethods.RegisterHotKey(_hwnd, HotkeyIdMinimize, DebugHotkeyModifiers, NativeMethods.VkM))
+        {
+            _hotkeyMinimizeRegistered = true;
+        }
+        else
+        {
+            ShellLog.Warn($"全局热键 Ctrl+Alt+Shift+M 注册失败（Win32 {Marshal.GetLastWin32Error()}），不阻断启动");
+        }
+
+        if (NativeMethods.RegisterHotKey(_hwnd, HotkeyIdClose, DebugHotkeyModifiers, NativeMethods.VkX))
+        {
+            _hotkeyCloseRegistered = true;
+        }
+        else
+        {
+            ShellLog.Warn($"全局热键 Ctrl+Alt+Shift+X 注册失败（Win32 {Marshal.GetLastWin32Error()}），不阻断启动");
         }
     }
 
@@ -190,10 +221,10 @@ public partial class ScreenWindow : Window
         var webView = new WebView2();
         _webView = webView;
         await WebViewBootstrap.AttachAsync(WebHost, webView, _environment);
-        ConfigureCoreWebView();
+        await ConfigureCoreWebViewAsync();
     }
 
-    private void ConfigureCoreWebView()
+    private async Task ConfigureCoreWebViewAsync()
     {
         var core = _webView?.CoreWebView2;
         if (core is null)
@@ -214,6 +245,18 @@ public partial class ScreenWindow : Window
         core.NewWindowRequested += OnNewWindowRequested;
         core.ProcessFailed += OnProcessFailed;
         core.WebMessageReceived += OnWebMessageReceived;
+
+        // §3.5 壳 → 页面注入：必须在 Navigate 之前完成；失败只告警，页面按「无宿主」处理
+        try
+        {
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                "window.__KDS_HOST__ = Object.freeze({ App: 'Kds.App', Windowed: " +
+                (_options.Kiosk ? "false" : "true") + " });");
+        }
+        catch (Exception ex)
+        {
+            ShellLog.Warn("注入 window.__KDS_HOST__ 失败，页面按无宿主处理：" + ex.Message);
+        }
     }
 
     // ---------- 页面按钮 → 窗口互操作（顶栏最小化 / 关闭） ----------
@@ -649,7 +692,7 @@ public partial class ScreenWindow : Window
             var fresh = new WebView2();
             _webView = fresh;
             await WebViewBootstrap.AttachAsync(WebHost, fresh, _environment);
-            ConfigureCoreWebView();
+            await ConfigureCoreWebViewAsync();
 
             if (_closed || _exitRequested || _displayMissing)
             {
@@ -694,6 +737,30 @@ public partial class ScreenWindow : Window
     }
 
     // ---------- 解锁退出 / kiosk 拦截 ----------
+
+    /// <summary>§3.7 windowed 调试热键 Ctrl+Alt+Shift+M：最小化（ShowInTaskbar=true，无需 kiosk 的 APPWINDOW hack）。</summary>
+    private void MinimizeFromHotkey()
+    {
+        if (_closed || _exitRequested || _options.Kiosk)
+        {
+            return;
+        }
+
+        ShellLog.Info("调试热键 Ctrl+Alt+Shift+M：最小化作业屏");
+        WindowState = WindowState.Minimized;
+    }
+
+    /// <summary>§3.7 windowed 调试热键 Ctrl+Alt+Shift+X：走正常关闭路径（OnClosed 释放 WebView2 + ShutdownApp）。</summary>
+    private void CloseFromHotkey()
+    {
+        if (_closed || _exitRequested || _options.Kiosk)
+        {
+            return;
+        }
+
+        ShellLog.Info("调试热键 Ctrl+Alt+Shift+X：关闭作业屏");
+        Close();
+    }
 
     private void RequestUnlockExit()
     {
@@ -763,10 +830,21 @@ public partial class ScreenWindow : Window
                 break;
 
             case NativeMethods.WmHotKey:
-                if (wParam.ToInt64() == HotkeyId)
+                var hotkeyId = wParam.ToInt64();
+                if (hotkeyId == HotkeyId)
                 {
                     handled = true;
                     Dispatcher.BeginInvoke(new Action(RequestUnlockExit));
+                }
+                else if (hotkeyId == HotkeyIdMinimize)
+                {
+                    handled = true;
+                    Dispatcher.BeginInvoke(new Action(MinimizeFromHotkey));
+                }
+                else if (hotkeyId == HotkeyIdClose)
+                {
+                    handled = true;
+                    Dispatcher.BeginInvoke(new Action(CloseFromHotkey));
                 }
 
                 break;
@@ -798,6 +876,18 @@ public partial class ScreenWindow : Window
         {
             NativeMethods.UnregisterHotKey(_hwnd, HotkeyId);
             _hotkeyRegistered = false;
+        }
+
+        if (_hotkeyMinimizeRegistered)
+        {
+            NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdMinimize);
+            _hotkeyMinimizeRegistered = false;
+        }
+
+        if (_hotkeyCloseRegistered)
+        {
+            NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdClose);
+            _hotkeyCloseRegistered = false;
         }
 
         if (_hwnd != IntPtr.Zero && _source is not null)
