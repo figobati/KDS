@@ -25,9 +25,17 @@
 .wk-panel-toggle svg{width:18px;height:18px;display:block}
 .wk-panel-toggle.off{color:var(--text-3);background:var(--ctl-bg)}
 .wk-panel-toggle:hover{color:var(--brand-ink);border-color:var(--brand)}
-/* 顶栏左侧开关成组：导航 + 键盘；键盘用表意图标，收起态同款灰底 */
+/* 顶栏 logo + 门店名右侧开关成组：导航 + 键盘；键盘用表意图标，收起态同款灰底 */
 .wk-toggle-group{flex:none;display:flex;align-items:center;gap:6px}
 .wk-kb-toggle svg{width:19px;height:19px}
+/* 顶栏右侧窗口控制（最小化 / 关闭）：只在 WebView2 宿主（Kds.App）里生效，
+   浏览器直接打开 app.html 时点击安全空转；不复用 .wk-panel-toggle，避免
+   认证页 .wk-auth .wk-panel-toggle{display:none} 把窗口按钮一起藏掉 */
+.wk-win-btn{flex:none;width:34px;height:34px;display:grid;place-items:center;border:1px solid var(--border-strong);
+  border-radius:var(--r);background:var(--bg-surface);color:var(--text-2);cursor:pointer;touch-action:manipulation}
+.wk-win-btn svg{width:18px;height:18px;display:block}
+.wk-win-btn:hover{color:var(--brand-ink);border-color:var(--brand)}
+.wk-win-btn.wk-close-btn:hover{color:#fff;background:var(--st-timeout);border-color:var(--st-timeout)}
 .wk-pager{flex:none;display:flex;align-items:center;justify-content:center;gap:18px;height:64px;
   border-top:1px solid var(--border);margin-top:10px;padding-top:8px}
 .wk-pager .pg-btn{height:44px;min-width:132px;padding:0 20px;border:1px solid var(--border-strong);border-radius:var(--r);
@@ -649,6 +657,11 @@ html[dir="rtl"] .setpg-range::-webkit-slider-runnable-track{background:linear-gr
   .wk-kbkeys.abc button{min-height:36px}
   .wk-kbspace{height:36px}
   .wk-kbft button{height:40px}
+}
+/* ≤1100（窗口化作业屏最小宽 1024）：顶栏右侧加了两枚窗口按钮后收紧间距，避免最右按钮被裁切 */
+@media (max-width:1100px){
+  .wk-top{gap:8px;padding:0 12px}
+  .wk-store{padding-inline-start:10px}
 }
 /* 旧规则曾在此断点隐藏 .auth-side 与 .auth-numpad —— 小屏等于把数字键盘藏掉、
    无法输入 PIN。登录屏小屏适配已统一收在上方「认证页」块的 1120 / 760 两个断点：
