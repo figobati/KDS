@@ -111,6 +111,7 @@ public static class KdsApiHost
         }
 
         builder.Services.AddScoped<LineCommandService>();
+        builder.Services.AddScoped<AdminCommandService>();
         builder.Services.AddScoped<PosEventService>();
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 

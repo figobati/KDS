@@ -30,6 +30,7 @@ public static class KdsEndpoints
 
         MapTerminalEndpoints(app);
         MapAdminEndpoints(app);
+        AdminCommandEndpoints.MapAdminCommandEndpoints(app);
         PosEndpoints.MapPosEventEndpoints(app);
         return app;
     }
