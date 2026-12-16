@@ -345,6 +345,84 @@ public sealed class PosOrderSplitTests
     }
 
     [Fact]
+    public async Task Split_move_with_blank_to_table_id_maps_to_empty_guid()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+        var created = await CreateOrderAsync(
+            host,
+            refs,
+            Line(1, 2m, "宫保鸡丁", "d_kungpao"),
+            Line(2, 1m, "水煮鱼", "d_waterfish"));
+        var keptDetailId = created.DetailIds[0];
+        var movedDetailId = created.DetailIds[1];
+
+        // POS 确认清单 A4：Moves.ToTableId 空串 "" 等价空 GUID（schema 已放宽为 GuidOrEmptyOrBlank）。
+        var moves = new JsonArray(new JsonObject
+        {
+            ["LineNo"] = 2,
+            ["ToTableId"] = "",
+        });
+        var eventId = Guid.NewGuid();
+        var evt = BuildSplitEvent(
+            eventId,
+            refs,
+            Tables(Table(refs.TableId, refs.TableCode, sortOrder: 2, areaName: "一楼大厅")),
+            moves);
+
+        var (status, body) = await PostEventAsync(host, evt.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal("Order.Split", response.EventType);
+        Assert.Equal(created.OrderId, response.OrderId);
+        Assert.Equal(1, response.DetailCount);
+        Assert.Equal(movedDetailId, Assert.Single(response.DetailIds));
+
+        await using (var db = host.CreateDbContext())
+        {
+            var headers = await db.OrderHeaders
+                .AsNoTracking()
+                .Where(order => order.StoreId == refs.StoreId
+                    && (order.PosOrderNo == PosOrderNo || order.PosOrderNo == PosOrderNo + "-S1"))
+                .ToListAsync();
+            Assert.Equal(2, headers.Count);
+            var source = Assert.Single(headers, order => order.PosOrderNo == PosOrderNo);
+            var split = Assert.Single(headers, order => order.PosOrderNo == PosOrderNo + "-S1");
+            Assert.Equal(refs.TableId.ToString("D"), source.TableUids);
+
+            // 新单唯一目标桌台为空串 → Guid.Empty：不写入 TableUids，关联落 Guid.Empty 无桌台占位
+            Assert.Null(split.TableUids);
+            var splitRelation = Assert.Single(await db.OrderTableRels
+                .AsNoTracking()
+                .Where(relation => relation.OrderId == split.OrderId)
+                .ToListAsync());
+            Assert.Equal(Guid.Empty, splitRelation.TableId);
+            Assert.Null(splitRelation.TableCodeSnapshot);
+            Assert.Null(splitRelation.SortOrderSnapshot);
+            Assert.Equal("Active", splitRelation.Status);
+
+            var keptDetail = await db.OrderDetails.AsNoTracking().SingleAsync(detail => detail.DetailId == keptDetailId);
+            Assert.Equal(created.OrderId, keptDetail.OrderId);
+            Assert.Equal(refs.TableId, keptDetail.TableId);
+            Assert.Equal(refs.TableCode, keptDetail.TableNo);
+
+            var movedDetail = await db.OrderDetails.AsNoTracking().SingleAsync(detail => detail.DetailId == movedDetailId);
+            Assert.Equal(split.OrderId, movedDetail.OrderId);
+            Assert.Equal(Guid.Empty, movedDetail.TableId);
+            Assert.Null(movedDetail.TableNo);
+            Assert.Null(movedDetail.TableSortOrder);
+            Assert.Equal(2, movedDetail.Version);
+            Assert.Equal("PosEvent:Order.Split", movedDetail.UpdatedBy);
+
+            var eventLog = await db.EventLogs.AsNoTracking().SingleAsync(log => log.EventId == eventId);
+            Assert.Equal("Order.Split", eventLog.EventType);
+            Assert.Equal("Processed", eventLog.ProcessStatus);
+        }
+    }
+
+    [Fact]
     public async Task Repeated_splits_derive_incrementing_order_numbers()
     {
         await using var host = await KdsApiTestHost.StartAsync();
