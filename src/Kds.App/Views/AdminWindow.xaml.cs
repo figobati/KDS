@@ -106,6 +106,45 @@ public partial class AdminWindow : Window
 
         core.NavigationCompleted += OnNavigationCompleted;
         core.NewWindowRequested += OnNewWindowRequested;
+        core.WebMessageReceived += OnWebMessageReceived;
+    }
+
+    // ---------- 页面按钮 → 窗口互操作（顶栏最小化 / 关闭） ----------
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        WebMessageCommand command;
+        try
+        {
+            command = WebMessageCommands.Parse(e.TryGetWebMessageAsString());
+        }
+        catch (ArgumentException)
+        {
+            // 非字符串消息（对象 / 数组）：不处理
+            return;
+        }
+
+        switch (command)
+        {
+            case WebMessageCommand.Minimize:
+                if (!_closed)
+                {
+                    WindowState = WindowState.Minimized;
+                }
+
+                break;
+
+            case WebMessageCommand.Close:
+                // 管理端普通窗口：走正常关闭流程（OnClosed 清理 WebView2 并退出）
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!_closed)
+                    {
+                        Close();
+                    }
+                }));
+                break;
+        }
     }
 
     private void StartProbeLoop()

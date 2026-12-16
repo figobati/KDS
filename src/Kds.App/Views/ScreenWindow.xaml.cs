@@ -42,6 +42,7 @@ public partial class ScreenWindow : Window
     private bool _displayMissing;
     private bool _rebuilding;
     private bool _closed;
+    private bool _kioskTaskbarPresence;
     private MonitorDescriptor? _targetMonitor;
     private string? _missingDescription;
 
@@ -63,6 +64,7 @@ public partial class ScreenWindow : Window
         Closing += OnClosing;
         Closed += OnClosed;
         PreviewKeyDown += OnPreviewKeyDown;
+        StateChanged += OnWindowStateChanged;
 
         OverlayService.Text = $"正在连接 KDS 服务 {_options.ServerBaseUrl} …";
         ShowOverlayMessage("正在连接 KDS 服务…", string.Empty);
@@ -211,6 +213,134 @@ public partial class ScreenWindow : Window
         core.NavigationCompleted += OnNavigationCompleted;
         core.NewWindowRequested += OnNewWindowRequested;
         core.ProcessFailed += OnProcessFailed;
+        core.WebMessageReceived += OnWebMessageReceived;
+    }
+
+    // ---------- 页面按钮 → 窗口互操作（顶栏最小化 / 关闭） ----------
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        WebMessageCommand command;
+        try
+        {
+            command = WebMessageCommands.Parse(e.TryGetWebMessageAsString());
+        }
+        catch (ArgumentException)
+        {
+            // 非字符串消息（对象 / 数组）：不处理
+            return;
+        }
+
+        switch (command)
+        {
+            case WebMessageCommand.Minimize:
+                MinimizeFromWeb();
+                break;
+
+            case WebMessageCommand.Close:
+                // 在 WebView2 消息回调之外停控件再退出，避免在回调里释放自身
+                Dispatcher.BeginInvoke(new Action(CloseFromWeb));
+                break;
+        }
+    }
+
+    private void MinimizeFromWeb()
+    {
+        if (_closed || _exitRequested)
+        {
+            return;
+        }
+
+        ShellLog.Info("页面请求最小化窗口");
+        if (_options.Kiosk)
+        {
+            // kiosk 的 ShowInTaskbar=false 让 WPF 给窗口挂了隐藏 owner：直接最小化后任务栏与 Alt+Tab 都找不到它。
+            // 最小化前临时加 WS_EX_APPWINDOW，让任务栏/Alt+Tab 能把它找回来（恢复后撤掉）。
+            SetKioskTaskbarPresence(true);
+        }
+
+        WindowState = WindowState.Minimized;
+    }
+
+    /// <summary>
+    /// kiosk 最小化 ↔ 恢复：最小化期间临时给窗口加 <c>WS_EX_APPWINDOW</c>（任务栏按钮 / Alt+Tab 可见），
+    /// 恢复后撤掉并重新贴齐目标显示器，回到 kiosk 全屏形态。
+    /// </summary>
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (!_options.Kiosk || _closed)
+        {
+            return;
+        }
+
+        if (WindowState == WindowState.Minimized)
+        {
+            SetKioskTaskbarPresence(true);
+            return;
+        }
+
+        if (_kioskTaskbarPresence)
+        {
+            SetKioskTaskbarPresence(false);
+            if (_targetMonitor is not null)
+            {
+                PlaceOnMonitor(_targetMonitor, _options.Fullscreen);
+            }
+        }
+    }
+
+    private void SetKioskTaskbarPresence(bool enabled)
+    {
+        if (_hwnd == IntPtr.Zero || enabled == _kioskTaskbarPresence)
+        {
+            return;
+        }
+
+        var current = NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle).ToInt64();
+        var updated = enabled
+            ? current | NativeMethods.WsExAppWindow
+            : current & ~NativeMethods.WsExAppWindow;
+        if (updated != current)
+        {
+            NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle, new IntPtr(updated));
+            // 通知外壳重新评估任务栏按钮：不改位置/大小/Z 序
+            NativeMethods.SetWindowPos(
+                _hwnd,
+                IntPtr.Zero,
+                0,
+                0,
+                0,
+                0,
+                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpFrameChanged);
+        }
+
+        _kioskTaskbarPresence = enabled;
+    }
+
+    /// <summary>页面「关闭」：与解锁退出同路——放行关闭守卫，先停 WebView2 再退出，避免残留进程。</summary>
+    private void CloseFromWeb()
+    {
+        if (_closed || _exitRequested)
+        {
+            return;
+        }
+
+        _exitRequested = true;
+        ShellLog.Info("页面请求关闭窗口，退出作业屏");
+        try
+        {
+            var core = _webView?.CoreWebView2;
+            core?.Stop();
+            WebHost.Content = null;
+            _webView?.Dispose();
+            _webView = null;
+        }
+        catch (Exception ex)
+        {
+            ShellLog.Warn("关闭前停止 WebView2 异常：" + ex.Message);
+        }
+
+        ShutdownApp(ExitCodes.Ok);
     }
 
     // ---------- 显示器定位（物理像素 rcMonitor，PerMonitorV2） ----------

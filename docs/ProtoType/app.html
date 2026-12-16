@@ -708,6 +708,8 @@ function topbar(extra){
   const now=new Date();
   const hh=String(now.getHours()).padStart(2,'0'),mm=String(now.getMinutes()).padStart(2,'0');
   return `<header class="wk-top">
+    <div class="wk-logo">KDS</div>
+    <div class="wk-store"><b>思乐餐厅朝阳店</b> · S001</div>
     <div class="wk-toggle-group">
       <button class="wk-panel-toggle wk-rail-toggle ${S.railCollapsed?'off':''}" data-act="railToggle"
         title="${S.railCollapsed?'展开导航':'收起导航'}" aria-label="${S.railCollapsed?'展开导航':'收起导航'}"
@@ -716,8 +718,6 @@ function topbar(extra){
         title="${S.kbCollapsed?'展开键盘':'收起键盘'}" aria-label="${S.kbCollapsed?'展开键盘':'收起键盘'}"
         aria-pressed="${!S.kbCollapsed}">${kbdIcon()}</button>
     </div>
-    <div class="wk-logo">KDS</div>
-    <div class="wk-store"><b>思乐餐厅朝阳店</b> · S001</div>
     <div class="wk-clock">${hh}:${mm}</div>
     ${S.page==='board'?v2TopbarHTML():''}
     <div class="sp"></div>
@@ -726,6 +726,8 @@ function topbar(extra){
     <button class="wk-panel-toggle wk-detail-toggle ${S.detailCollapsed?'off':''}" data-act="detailToggle"
       title="${S.detailCollapsed?'展开详情':'收起详情'}" aria-label="${S.detailCollapsed?'展开详情':'收起详情'}"
       aria-pressed="${!S.detailCollapsed}">${panelIcon('right',S.detailCollapsed)}</button>
+    <button class="wk-win-btn wk-min-btn" data-act="minimize" title="最小化窗口" aria-label="最小化窗口">${kdsIcon('minimize')}</button>
+    <button class="wk-win-btn wk-close-btn" data-act="close" title="关闭窗口" aria-label="关闭窗口">${kdsIcon('close')}</button>
   </header>`;
 }
 
@@ -774,7 +776,9 @@ const KDS_PATHS={
   check:'<path d="m4 10.5 4 4 8-9"/>',
   chevronDown:'<path d="m4.5 7.5 5.5 5.5 5.5-5.5"/>',
   chevronLeft:'<path d="m12.5 4.5-5.5 5.5 5.5 5.5"/>',
-  chevronRight:'<path d="m7.5 4.5 5.5 5.5-5.5 5.5"/>'
+  chevronRight:'<path d="m7.5 4.5 5.5 5.5-5.5 5.5"/>',
+  minimize:'<path d="M4 10h12"/>',
+  close:'<path d="m5 5 10 10M15 5 5 15"/>'
 };
 function kdsIcon(name,extra=''){
   return `<svg class="kds-icon${extra?' '+extra:''}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${KDS_PATHS[name]||''}</svg>`;
@@ -1748,6 +1752,13 @@ document.addEventListener('click',e=>{
     render();
     /* .wk-flow 自身宽度不变，ResizeObserver 不会触发，必须显式重算列×行 */
     requestAnimationFrame(()=>refit());
+  }
+  else if(a==='minimize'){
+    /* 顶栏窗口控制：只有 WebView2 宿主（Kds.App）能收；浏览器直接打开时判空安全空转 */
+    try{if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('minimize')}catch(err){}
+  }
+  else if(a==='close'){
+    try{if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('close')}catch(err){}
   }
   else if(a==='qclear'){S.q='';S.pg=1;render()}
   else if(a==='pg'){S.pg=+v;renderBoard()}
