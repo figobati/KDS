@@ -27,6 +27,8 @@ internal static class NativeMethods
     public const uint ModShift = 0x0004;
     public const uint ModNoRepeat = 0x4000;
     public const uint VkQ = 0x51;
+    public const uint VkM = 0x4D;
+    public const uint VkX = 0x58;
 
     public static readonly IntPtr HwndTopmost = new(-1);
     public static readonly IntPtr HwndNotTopmost = new(-2);
