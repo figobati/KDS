@@ -511,7 +511,7 @@ Kds.Infrastructure/
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键（§8.1 统一主键） |
-| `StoreId` | Guid | 否 | — | 门店业务 UID，**业务唯一键**；其余表以本列作**逻辑外键**引用（DDL 不建物理 FK） |
+| `StoreId` | string(32) | 否 | — | 门店业务 UID，**业务唯一键**；其余表以本列作**逻辑外键**引用（DDL 不建物理 FK） |
 | `StoreCode` | nvarchar(64) | 否 | — | 门店编码（业务唯一，唯一索引） |
 | `StoreName` | nvarchar(200) | 否 | — | 门店名称 |
 | `EnableWorkflowState` | bit | 否 | 1 | **是否启用三态流转**（V1 默认开启） |
@@ -599,7 +599,7 @@ Kds.Infrastructure/
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | **主键（§8.1）**；**业务语义名 = `TerminalId`（屏幕唯一标识）**。其他表的 `TerminalId` 列（`ScreenLangPack` / `TerminalPane` / `OperationLog` / `UserSession` / `PrintJob.ExecutorTerminalId`）**逻辑外键均指向本列**，故 `TerminalConfig.TerminalId` 与 `TerminalConfig.Uid` 指同一列，不另建列 |
-| `StoreId` | Guid | 否 | — | 门店 UID，关联 `StoreConfig` |
+| `StoreId` | string(32) | 否 | — | 门店唯一标识，关联 `StoreConfig` |
 | `TerminalCode` | nvarchar(64) | 否 | — | 终端编码（门店内唯一，用于绑定与排查） |
 | `TerminalName` | nvarchar(200) | 否 | — | 屏幕名称（综合屏 / 切配屏1 / 制作屏2） |
 | `TerminalType` | Enum | 否 | `Station` | `Station`（档口屏） / `Composite`（综合屏） |
@@ -697,7 +697,7 @@ Kds.Infrastructure/
 |------|------|:----:|------|------|
 | `OrderId` | Guid | 否 | — | **KDS 内部订单唯一 ID，主键；也是桌台模式（V2 订单模式）的分组键** |
 | `PosOrderNo` | nvarchar(64) | 否 | — | POS 原始订单号（外部业务单号），与 `StoreId` 组唯一索引 |
-| `StoreId` | Guid | 否 | — | 门店 UID，关联 `StoreConfig` |
+| `StoreId` | string(32) | 否 | — | 门店唯一标识，关联 `StoreConfig` |
 | `TableUids` | nvarchar(MAX) | 是 | — | **冗余投影**：本订单涉及的桌台 UID 列表（GUID 逗号分隔），由 `OrderTableRel` 同步维护。**仅用于订单详情展示与整单操作，不参与卡片分组**（分组键是业务键 `(OrderId, TableId)`） |
 | ~~`TableNo`~~ | — | — | — | **不落库（v6.95）**：桌号显示值由 `OrderTableRel` + `DiningTable` **运行时拼装**（联台为逗号拼接 `A05,A06`），避免快照与主数据不一致；**不参与分组** |
 | `OrderType` | Enum | 否 | `DineIn` | `DineIn`（堂食）/ `Takeaway`（外卖）/ `Pickup`（自提）——**值域以 `schema/common.schema.json` 为准（v7.13 对账）**；`Banquet`（宴会）**等 V2 再加**（枚举只增不改）。外卖/自提单无桌台时 `TableId` 填 `Guid.Empty` |
@@ -817,7 +817,7 @@ Kds.Infrastructure/
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `ItemCode` | nvarchar(64) | 否 | — | 品项业务编码（对接 POS，门店内唯一） |
 | `ItemName` | nvarchar(MAX) | 否 | — | 品项名称，**LocalizedText JSON**（见 §9.16；必含主语言 key = `StoreConfig.MainLang`）。**v6.95 起不再单列 `ItemNameI18n`**——单字段存 JSON 即覆盖全部语言，避免两份名称打架 |
 | **`SearchIndex`** | nvarchar(200) | 是 | — | **拼音检索索引**（v7.5）：按主语言名生成的「全拼 + 首字母」，多音字存**全部读音**（如 `ganshaoniurou gsnr ...`）。**`Menu.Sync` 时由服务端计算写库**，随 `Menu/SearchIndex` 会话级下发（~15 KB）；客户端本地匹配，**不建索引、不做 SQL 查询**（06 §5.2） |
@@ -843,7 +843,7 @@ Kds.Infrastructure/
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `TypeCode` | nvarchar(64) | 否 | — | 类型编码 |
 | `TypeName` | nvarchar(MAX) | 否 | — | 类型名称，**LocalizedText JSON**（见 §9.16；v6.95 起不再单列 `TypeNameI18n`） |
 | **`ParentTypeId`** | Guid | 是 | — | **父类型**（品类树；空 = 顶级） |
@@ -862,7 +862,7 @@ Kds.Infrastructure/
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 桌台 UID，主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `ExternalTableId` | nvarchar(64) | 是 | — | **外部 POS 的桌台 ID**（适配层对齐用）；同门店内唯一 |
 | `TableCode` | nvarchar(64) | 否 | — | 桌号 / 编码（**可改**，仅展示与检索；`StoreId + TableCode` 唯一） |
 | `TableName` | nvarchar(200) | 是 | — | 桌台显示名（多语言 JSON，见 §9.16）；为空时显示 `TableCode` |
@@ -963,7 +963,7 @@ Kds.Infrastructure/
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `StationCode` | nvarchar(64) | 否 | — | 档口编码 |
 | `Name` | nvarchar(200) | 否 | — | 档口名（多语言 JSON，见 §9.16） |
 | `IncludeTypeIds` | nvarchar(MAX) | 是 | — | **类型纳入集合**：GUID 逗号分隔，规范格式 `,g1,g2,`（见 §9.10） |
@@ -1033,7 +1033,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `Scope` | Enum | 否 | `Item` | `Item`（品项级）/ `Type`（品类级） |
 | `ScopeId` | Guid | 否 | — | `DishItem.Uid` 或 `DishType.Uid` |
 | `StagePath` | nvarchar(50) | 否 | `Prep,Cook,Expo` | 阶段序列，逗号分隔：`Prep` / `Cook` / `Expo` 的组合 |
@@ -1052,7 +1052,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `TerminalId` | Guid | 是 | — | 操作来源终端（POS 触发的操作为空） |
 | `OperatorName` | nvarchar(64) | 是 | — | 操作人（如有登录） |
 | `Action` | Enum | 否 | — | `StageComplete` / **`StageCompleteBatch`（整桌划 / 多选划，v7.5）** / `StageUndo` / **`StageRedo`（撤销后 5 秒内重划，v7.5）** / `OrderDone` / **`ItemVoid`（报损）** / **`ItemUnableToCook`（沽清申请）** / `ItemNotify`（通知单状态变更，带 `NotifyState` 序号）/ **`CallTable`（叫号，v7.5）** / `ConfigChange`。**无 `ItemCancel`**：退菜只能 POS 发起（§4.7.2） |
@@ -1090,7 +1090,7 @@ StationIndex（单例，配置变更时重建）：
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
 | `EventId` | Guid | 否 | — | 事件幂等 ID（**唯一索引**，重复投递据此丢弃） |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `EventType` | nvarchar(64) | 否 | — | `Order.Create` / `Order.Update` / `Item.Remove` / `Order.Cancel` / `Order.Remind` / `Order.Hold` / `Order.Release` / `Order.Split` / `Menu.Sync` / `DiningTable.Sync` / `Station.Sync` |
 | `PosSource` | nvarchar(64) | 是 | — | POS 来源 |
 | `ProtocolVersion` | nvarchar(16) | 否 | `1.0` | 协议版本 |
@@ -1111,7 +1111,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `TargetKind` | Enum | 否 | `Pos` | `Pos`（回执 POS）/ `Hq`（上报总部） |
 | `EventType` | nvarchar(64) | 否 | — | `Item.Complete` / `Order.Done` / `Item.Void` / `Heartbeat` / `Error`；**V2 预留** `Config.Report`（配置上报，见 06 §5.3.3；**本期不产生该行**） |
 | `Payload` | nvarchar(MAX) | 否 | — | 出站 payload JSON |
@@ -1193,7 +1193,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | **`TemplateKind`** | Enum | 否 | — | `Call`（叫号）/ `AllDone`（整桌齐）/ `Timeout`（超时）/ `Remind`（催菜）/ `SoldOut`（沽清） |
 | **`Lang`** | nvarchar(16) | 否 | `zh-CN` | BCP-47 语言码 |
 | **`Body`** | nvarchar(500) | 否 | — | 模板正文（含 `{变量}`）；**留空 = 该场景不播报** |
@@ -1227,7 +1227,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID（多门店隔离；门店级默认包也必须带本列） |
+| `StoreId` | string(32) | 否 | — | 门店唯一标识（多门店隔离；门店级默认包也必须带本列） |
 | `TerminalId` | Guid | 是 | — | 为空表示门店级默认语言包 |
 | `Lang` | nvarchar(16) | 否 | — | 语言代码（`zh-CN` / `en-US`） |
 | `PackJson` | nvarchar(MAX) | 否 | — | 键值对 JSON（见 §11.1） |
@@ -1243,7 +1243,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `DishItemId` | Guid | 否 | — | 沽清品项 |
 | `DishTypeId` | Guid | 是 | — | 品类级沽清时记录（品项级为品类快照） |
 | `DishNameSnapshot` | nvarchar(200) | 是 | — | 品项名快照（改名后历史可读） |
@@ -1276,7 +1276,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | **`OrderId`** | Guid | 是 | — | 关联订单（叫号通常针对某桌，联台时为 `OrderId`） |
 | `TableId` | Guid | 是 | — | 桌台关联（`OrderTableRel.TableId`） |
 | `TableCodeSnapshot` | nvarchar(64) | 是 | — | 桌号快照 |
@@ -1304,7 +1304,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | **`UserName`** | nvarchar(64) | 否 | — | 登录名 / 屏上选人标识（**不区分大小写**，唯一） |
 | `DisplayName` | nvarchar(64) | 否 | — | 显示名（屏上"张师傅"、报表"操作人"） |
 | **`AccountType`** | Enum | 否 | `Admin` | **`Admin`（可登录管理端）/ `Operator`（仅屏上选人，不可登录）** |
@@ -1381,7 +1381,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | **`UserName`** | nvarchar(64) | 否 | — | 尝试登录的账号（可能不存在——用于识别撞库） |
 | `UserId` | Guid | 是 | — | 匹配到的账号（不存在则为空） |
 | **`Success`** | bit | 否 | — | 是否成功 |
@@ -1400,7 +1400,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | **`UserId`** | Guid | 否 | — | 关联 `UserAccount` |
 | **`TokenHash`** | nvarchar(64) | 否 | — | **令牌的 SHA256（十六进制）**；明文只在客户端，服务端不存 |
 | **`SessionType`** | Enum | 否 | — | **`Screen`（长期无感）/ `Admin`（短会话）** |
@@ -1456,7 +1456,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `PrinterName` | nvarchar(200) | 否 | — | 打印机名称（管理端显示） |
 | `Model` | nvarchar(100) | 是 | — | 型号（用于兼容清单标识） |
 | `ConnectionType` | Enum | 否 | `Network` | `Network`（TCP） / `Usb` / `Bluetooth` |
@@ -1479,7 +1479,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `StationId` | Guid | 否 | — | 目标档口 |
 | `Stage` | Enum | 否 | — | 目标阶段（`Prep` / `Cook` / `Expo`） |
 | `Trigger` | Enum | 否 | `OnStageComplete` | `OnStageEnter` / `OnStageComplete` / `OnOrderDone` / `OnItemCancel` / `OnRemind` / `None` |
@@ -1497,7 +1497,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `TemplateName` | nvarchar(200) | 否 | — | 模板名称 |
 | `TemplateKind` | Enum | 否 | `ItemSlip` | `OrderSummary`（整桌划菜汇总）/ `ItemSummary`（划菜汇总·按品项）/ `ItemSlip`（划菜单·跟盘单） |
 | `TasteLayout` | Enum | 否 | `OwnLine` | **做法排法**（§16.4.2）：`OwnLine`（独立成行，默认）/ `Column`（独立列）/ `Inline`（括号内联菜名） |
@@ -1514,7 +1514,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | `DetailId` | Guid | 是 | — | 关联明细（`OrderSummary` / `ItemSummary` 记录首条或为空，聚合内容见 `ContentSnapshot`） |
 | `OrderId` | Guid | 是 | — | 关联订单 |
 | `StationId` | Guid | 是 | — | 触发档口 |
@@ -1620,7 +1620,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 说明 |
 |------|------|:----:|------|
 | `Uid` | Guid | 否 | 主键 |
-| `StoreId` | Guid | 否 | 门店 UID |
+| `StoreId` | string(32) | 否 | 门店 UID |
 | `StatDate` | date | 否 | 统计日期（营业日） |
 | `OrderCount` | int | 否 | 订单数 |
 | `DetailCount` | int | 否 | 明细行数 |
@@ -1670,7 +1670,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 说明 |
 |------|------|:----:|------|
 | `Uid` | Guid | 否 | 主键 |
-| `StoreId` | Guid | 否 | 门店 UID |
+| `StoreId` | string(32) | 否 | 门店 UID |
 | `StatDate` | date | 否 | 统计日期 |
 | `Dimension` | Enum | 否 | 见下方维度枚举（8 种） |
 | `DimKey` | nvarchar(120) | 否 | 维度键，格式见下方枚举表 |
@@ -1729,7 +1729,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
-| `StoreId` | Guid | 否 | — | 门店 UID |
+| `StoreId` | string(32) | 否 | — | 门店 UID |
 | **`VolumeMonth`** | nvarchar(7) | 否 | — | **营业月**（`YYYY-MM`），业务唯一键之一 |
 | `BusinessDateFrom` | date | 是 | — | 卷内最早营业日（封卷时回填） |
 | `BusinessDateTo` | date | 是 | — | 卷内最晚营业日 |
@@ -1775,7 +1775,7 @@ StationIndex（单例，配置变更时重建）：
 | 字段 | 类别 | 同步时机 | 为什么归这一类 |
 |---|---|---|---|
 | `Uid` | 纯本地 | — | 本库主键，换库/重建可另生成；云端以 `StoreCode` 对账，不依赖本地 GUID |
-| `StoreId` | 云端权威 | 实时（本地只读） | 门店在总部的唯一身份由云端签发；本地自造会让同一家店在云端变成两家 |
+| `StoreId` | 本地配置 | 部署配置（`Kds:StoreId`） | 门店唯一标识 = POS 门店编号（string ≤32，任意非空字符串）；单店部署由外部配置注入，**非云端签发**（v7.13 变更：原「云端签发 Guid」废弃） |
 | `StoreCode` | 云端权威 | 实时（本地只读） | 跨店唯一编码，是所有上报/下发的对账键，不允许门店自行改 |
 | `StoreName` | 共享 | 实时双向 | 换牌/迁址要能自助改名，但总部报表必须显示同一个名字 |
 | `EnableWorkflowState` | 共享 | 实时双向 | 有没有工序屏取决于这家店的厨房结构，门店最清楚；总部需要看，才能解释"这店为什么没有阶段数据" |

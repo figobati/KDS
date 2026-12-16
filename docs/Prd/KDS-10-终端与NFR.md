@@ -1435,7 +1435,7 @@ OperationLog = TerminalId + OperatorName + FromStage + ToStage + OccurredAt
    时区：固定取本机时区（显示为只读，避免配错）
         ↓
 【第 2 步】门店信息
-   门店编码  [ S001        ]   ← 写入 StoreId 派生、终端编码前缀、库名建议
+   门店编码  [ S001        ]   ← KDS 本地门店编码（独立于 StoreId；StoreId 由部署配置 `Kds:StoreId` 注入 POS 门店编号）
    门店名称  [ 思乐餐厅朝阳店 ]
    业态      ● 正餐   ○ 快餐   ○ 火锅   ○ 饮品（影响默认超时与餐段预设）
         ↓
