@@ -24,7 +24,7 @@
   "EventId": "3f8c...uuid...",
   "EventType": "Order.Create",
   "PosSource": "SelfPos01",
-  "StoreId": "22b1...uuid...",
+  "StoreId": "123",
   "Timestamp": "2026-12-15T10:30:00+08:00",
   "ProtocolVersion": "1.0",
   "Payload": { "...": "事件数据，见各事件" }
@@ -36,10 +36,12 @@
 | EventId | uuid | ✅ | 幂等键。同 EventId 重复投递 → 返回首次结果，不重复执行 |
 | EventType | string | ✅ | 事件名（见第 3 节） |
 | PosSource | string | ✅ | POS 来源标识（如门店 POS 编码） |
-| StoreId | uuid | ✅ | 门店 Uid |
+| StoreId | string | ✅ | 门店唯一标识（见下方权威格式） |
 | Timestamp | datetime | ✅ | POS 侧事件发生时间，**仅用于排序展示**；时长计算以 KDS 接收时间为准 |
 | ProtocolVersion | string | ✅ | 协议版本，当前 `1.0` |
 | Payload | object | ✅ | 事件数据 |
+
+> **StoreId 权威格式**：`type:string, minLength:1, maxLength:32` —— **门店唯一标识，任意非空字符串**（数字/字母/符号均可，不限定字符集）。必须用 JSON **string** 传递。正确：`"StoreId": "123"`、`"StoreId": "S001"`；错误：`"StoreId": 123`（JSON 数字）、`"StoreId": ""`（空串）、`null`、超 32 字符。`StoreId` 必须与 KDS 部署配置 `Kds:StoreId`（本店门店标识）**完全一致**，不一致 KDS 返回 `400 VALIDATION_FAILED`（Reason `StoreIdMismatch`）并拒收整条事件。
 
 **严格校验**：入站 `additionalProperties: false`，POS 多发字段会被**拒收（4xx）**，不是忽略。
 
@@ -56,7 +58,7 @@
 
 **`Order.Create` 的 `Lines` 元素（DishLine）**：必填 `LineNo, DishName, Qty`；可选 `DishItemId, ItemCode, Spec, Taste, Method, Unit, QtyStep, IsGift, GiftQty, IsRush, UnitPrice, Amount, WaiterName, SourceTableId, IsComboItem, ComboNo, ComboName, ComboSeq, ComboItemTotal, SpecialFlags, Toppings`。
 
-**`Tables` 元素（TableRef）**：必填 `TableId, TableCode`；可选 `ExternalTableId, SortOrder, AreaName`。
+**`Tables` 元素（TableRef）**：必填 `TableId, TableCode`；可选 `ExternalTableId, SortOrder, AreaName`。**无桌台（快餐/外卖）**：`Tables` 可传空数组 `[]`，或传 1 项且 `TableId` 为空串 `""`（两者等价，`TableCode` 可同时为空串）。
 
 **关键口径**：
 - 一行 = 一个 POS `LineNo`，KDS **不合并同品项多行**。
@@ -176,7 +178,7 @@ POS 侧收到后按 `X-Idempotency-Key`（或 body 里 `IdempotencyKey`）去重
   "EventId": "3f8c2a11-9d4e-4b6a-8c1e-7f2a3b4c5d6e",
   "EventType": "Order.Create",
   "PosSource": "SelfPos01",
-  "StoreId": "22b16167-0000-0000-0000-000000000000",
+  "StoreId": "123",
   "Timestamp": "2026-12-15T10:30:00+08:00",
   "ProtocolVersion": "1.0",
   "Payload": {
