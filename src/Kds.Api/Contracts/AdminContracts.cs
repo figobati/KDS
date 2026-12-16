@@ -126,8 +126,93 @@ public sealed class AdminStationRequest
     public IReadOnlyList<Guid>? IncludeItemIds { get; init; }
 }
 
+/// <summary><c>POST/PUT /api/Admin/tables</c> 请求：整块桌台配置（B-10 桌台管理）。</summary>
+/// <remarks>
+/// <c>AreaName</c> 即区域（厅面）两级树的上层标识：同名即同区、无独立区域表（PRD 07 §9.7 关键约定 5）；
+/// 禁止含英文逗号（<c>TerminalConfig.TableAreaIds</c> 分隔符，PRD 04 §3.11.5 用例 18）。
+/// 本地新建桌台强制 <c>ExternalTableId = null</c>（不与 POS 对齐键冲突）。
+/// </remarks>
+public sealed class AdminTableRequest
+{
+    /// <summary>桌台编码（必填，门店内唯一，≤64）。</summary>
+    public string? TableCode { get; init; }
+
+    /// <summary>桌台名（必填，≤200）。</summary>
+    public string? TableName { get; init; }
+
+    /// <summary>区域（厅面）名（可空；空 = 未分区；禁含英文逗号，≤200）。</summary>
+    public string? AreaName { get; init; }
+
+    /// <summary>座位数（可选；提供时必须 &gt; 0）。</summary>
+    public int? SeatCount { get; init; }
+
+    /// <summary>排序序号（越小越靠前）。</summary>
+    public int SortOrder { get; init; }
+
+    /// <summary>是否启用（省略 = <see langword="true"/>）。</summary>
+    public bool IsEnabled { get; init; } = true;
+}
+
+/// <summary><c>POST/PUT /api/Admin/dishes</c> 请求：整块品项配置（B-09 菜品管理）。</summary>
+/// <remarks>
+/// <para>
+/// <c>Name</c> 为主语言名（必填）；多语言名可用 <c>Names</c>（language → text，如 <c>{"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken"}</c>），
+/// 同时给 <c>Name</c> 时以 <c>Name</c> 覆盖主语言项。落库统一为 LocalizedText JSON（PRD 07 §9.16）。
+/// </para>
+/// <para>
+/// <c>StationIds</c> 即「菜品档口」：DishItem 表没有档口列（§9.5），档口路由由 <c>Station</c> 反选三列承载（D1 / §9.10），
+/// 故写入时把本菜品 Uid 同步进目标档口的 <c>IncludeItemIds</c> 白名单、并从其余档口白名单移除（黑名单 <c>ExcludeItemIds</c> 不动，D1 黑名单优先）；
+/// 引用的档口 Uid 必须存在（否则 <c>StationNotFound</c>）。
+/// </para>
+/// <para>
+/// <c>DishItemCode</c> / <c>ItemName</c> 是卡面口径别名，优先取 <c>ItemCode</c> / <c>Name</c>。
+/// <c>IsSoldOut</c> 不由此请求写入（沽清走沽清流程，更新时保留现值）。
+/// </para>
+/// </remarks>
+public sealed class AdminDishRequest
+{
+    /// <summary>品项编码（必填，门店内唯一，≤64）。</summary>
+    public string? ItemCode { get; init; }
+
+    /// <summary>品项编码别名（卡面口径 <c>DishItemCode</c>；<c>ItemCode</c> 为空时取它）。</summary>
+    public string? DishItemCode { get; init; }
+
+    /// <summary>主语言名（必填，与 <c>Names</c> 至少给一个）。</summary>
+    public string? Name { get; init; }
+
+    /// <summary>主语言名别名（卡面口径 <c>ItemName</c>；<c>Name</c> 为空时取它）。</summary>
+    public string? ItemName { get; init; }
+
+    /// <summary>多语言名映射（语言 → 文本；<c>Name</c> 覆盖主语言项）。</summary>
+    public IReadOnlyDictionary<string, string>? Names { get; init; }
+
+    /// <summary>所属品类 <c>DishType.Uid</c>（可选；提供时必须存在）。</summary>
+    public Guid? DishTypeId { get; init; }
+
+    /// <summary>售卖模式（省略 = <see cref="SaleMode.ByPiece"/>）。</summary>
+    public SaleMode? SaleMode { get; init; }
+
+    /// <summary>份数步长（省略 = 1；必须 &gt; 0）。</summary>
+    public decimal QtyStep { get; init; } = 1m;
+
+    /// <summary>计量单位（可选，≤16）。</summary>
+    public string? Unit { get; init; }
+
+    /// <summary>品项级总超时（秒；可选；提供时必须 &gt; 0）。</summary>
+    public int? TotalTimeoutSeconds { get; init; }
+
+    /// <summary>展示排序（越小越靠前）。</summary>
+    public int SortOrder { get; init; }
+
+    /// <summary>是否启用（省略 = <see langword="true"/>）。</summary>
+    public bool IsEnabled { get; init; } = true;
+
+    /// <summary>菜品档口（必须存在；写入为各档口 <c>IncludeItemIds</c> 绑定）。</summary>
+    public IReadOnlyList<Guid>? StationIds { get; init; }
+}
+
 /// <summary>管理端配置写入响应（<c>POST</c> / <c>PUT</c> / <c>DELETE</c>）：<c>ErrorCode=OK</c> + 写入后的条目。</summary>
-/// <typeparam name="T">条目类型（<see cref="AdminTerminalDto"/> / <see cref="AdminStationDto"/>）。</typeparam>
+/// <typeparam name="T">条目类型（<see cref="AdminTerminalDto"/> / <see cref="AdminStationDto"/> / <see cref="AdminTableDto"/> / <see cref="AdminDishDto"/>）。</typeparam>
 /// <param name="ErrorCode">线上错误码（成功为 <c>OK</c>）。</param>
 /// <param name="Item">写入后的配置（取自刷新后的内存投影）。</param>
 public sealed record AdminWriteResponse<T>(string ErrorCode, T Item);

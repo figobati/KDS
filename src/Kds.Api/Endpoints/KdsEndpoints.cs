@@ -80,6 +80,68 @@ public static class KdsEndpoints
         app.MapGet("/api/Admin/stations", (AdminQueryService service) => Success(service.GetStations()));
         app.MapGet("/api/Admin/tables", (AdminQueryService service) => Success(service.GetTables()));
         app.MapGet("/api/Admin/dishes", (AdminQueryService service) => Success(service.GetDishes()));
+
+        // 桌台配置写入（B-10）：POST 新建 / PUT 更新 / DELETE 停用（IsEnabled=false 软删）
+        app.MapPost(
+            "/api/Admin/tables",
+            async (AdminTableRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .CreateTableAsync(request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        app.MapPut(
+            "/api/Admin/tables/{uid:guid}",
+            async (Guid uid, AdminTableRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .UpdateTableAsync(uid, request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        app.MapDelete(
+            "/api/Admin/tables/{uid:guid}",
+            async (Guid uid, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .DisableTableAsync(uid, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        // 菜品配置写入（B-09）：POST 新建 / PUT 更新 / DELETE 停用（IsEnabled=false 软删）
+        app.MapPost(
+            "/api/Admin/dishes",
+            async (AdminDishRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .CreateDishAsync(request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        app.MapPut(
+            "/api/Admin/dishes/{uid:guid}",
+            async (Guid uid, AdminDishRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .UpdateDishAsync(uid, request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
+        app.MapDelete(
+            "/api/Admin/dishes/{uid:guid}",
+            async (Guid uid, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .DisableDishAsync(uid, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
     }
 
     private static IResult Success<T>(T payload) => TypedResults.Json(payload, statusCode: StatusCodes.Status200OK);
