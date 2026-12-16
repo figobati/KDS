@@ -704,6 +704,8 @@ function opbarHTML(){
     <span class="wk-op-lb">当前：</span><b class="wk-op-nm">${esc(S.op)}</b>
   </div>`;
 }
+/* 顶栏窗口控件的唯一显隐旗标（数据层负责按 __KDS_HOST__ + 本终端的服务端配置计算） */
+window.KDS_CHROME = window.KDS_CHROME || { windowControls: false };
 function topbar(extra){
   const now=new Date();
   const hh=String(now.getHours()).padStart(2,'0'),mm=String(now.getMinutes()).padStart(2,'0');
@@ -726,8 +728,9 @@ function topbar(extra){
     <button class="wk-panel-toggle wk-detail-toggle ${S.detailCollapsed?'off':''}" data-act="detailToggle"
       title="${S.detailCollapsed?'展开详情':'收起详情'}" aria-label="${S.detailCollapsed?'展开详情':'收起详情'}"
       aria-pressed="${!S.detailCollapsed}">${panelIcon('right',S.detailCollapsed)}</button>
+    ${(window.KDS_CHROME && window.KDS_CHROME.windowControls) ? `
     <button class="wk-win-btn wk-min-btn" data-act="minimize" title="最小化窗口" aria-label="最小化窗口">${kdsIcon('minimize')}</button>
-    <button class="wk-win-btn wk-close-btn" data-act="close" title="关闭窗口" aria-label="关闭窗口">${kdsIcon('close')}</button>
+    <button class="wk-win-btn wk-close-btn" data-act="close" title="关闭窗口" aria-label="关闭窗口">${kdsIcon('close')}</button>` : ''}
   </header>`;
 }
 
@@ -2202,6 +2205,55 @@ function watchFlow(){
 
   function fullUrl(path) { return KDS_API.base + path; }
 
+  /* ---------- 4.5 顶栏窗口控件：宿主存在 && 非 windowed && 本终端配置开启 三条件同时满足才显示 ---------- */
+  var KDS_HOST = (window.__KDS_HOST__ && window.__KDS_HOST__.App === 'Kds.App') ? window.__KDS_HOST__ : null;
+  var uiConfig = { configVersion: 0, enableScreenWindowControls: false };
+
+  function windowControlsAllowed(serverEnabled) {
+    return !!(KDS_HOST && KDS_HOST.Windowed !== true && serverEnabled === true);
+  }
+
+  function applyWindowControls() {
+    var next = windowControlsAllowed(uiConfig.enableScreenWindowControls);
+    if (window.KDS_CHROME.windowControls === next) { return; }
+    window.KDS_CHROME.windowControls = next;
+
+    /* 变化后若顶栏在且焦点不在输入控件则立即重绘；否则只置旗标，等下一次 render() 生效 */
+    if (!document.querySelector('.wk-top')) { return; }
+    var active = document.activeElement;
+    var tag = active && active.tagName ? String(active.tagName).toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { return; }
+    render();
+  }
+
+  /* 读本终端 /Config 的窗口按钮开关。失败静默：不弹 toast/splash、不阻断菜品加载，保留上一次值 */
+  async function loadUiConfig() {
+    try {
+      var response = await fetch(fullUrl(terminalPath('/Config')), {
+        headers: { 'Accept': 'application/json' },
+        cache: 'no-store'
+      });
+      var body = null;
+      try { body = await response.json(); } catch (e) { body = null; }
+      if (!response.ok || !body || body.ErrorCode !== 'OK') { return; }
+      uiConfig = {
+        configVersion: Number(body.ConfigVersion),
+        enableScreenWindowControls: body.EnableScreenWindowControls === true
+      };
+      applyWindowControls();
+    } catch (err) {
+      /* 静默失败：保留上一次值（初始 false） */
+    }
+  }
+
+  /* Hub 推送 ConfigChanged：只认本终端的载荷（防串屏），字段 PascalCase */
+  function onConfigChanged(payload) {
+    if (!payload || payload.TerminalId !== KDS_API.terminal) { return; }
+    if (payload.ConfigVersion != null) { uiConfig.configVersion = Number(payload.ConfigVersion); }
+    uiConfig.enableScreenWindowControls = !!payload.EnableScreenWindowControls;
+    applyWindowControls();
+  }
+
   /* ---------- 5. 服务端行 → 原型行结构 ---------- */
   function toneOf(row) {
     if (row.IsTimeout) { return 'timeout'; }
@@ -2408,6 +2460,7 @@ function watchFlow(){
     if (inflight) { return; }
     inflight = true;
     try {
+      loadUiConfig();   /* 与菜品全量并行拉取，不 await：配置失败不影响主链路 */
       var payload = await getActiveItems();
       var nextSignature = signatureOf(payload);
       var dataChanged = nextSignature !== signature || appliedStage !== S.stage;
@@ -2824,11 +2877,13 @@ function watchFlow(){
 
     conn.on('LineCompleted', applyIncrement);      /* 划单 */
     conn.on('LineReverted', applyIncrement);       /* 撤销 */
+    conn.on('ConfigChanged', onConfigChanged);     /* 终端配置变更（窗口按钮开关） */
 
     conn.onreconnecting(function () { setHubState('wait'); });
     conn.onreconnected(function () {
       setHubState('on');
       pollOnce();      /* 断线期间漏的增量靠轮询补：Revision 还是本地最后应用的那个号 */
+      loadUiConfig();  /* 断线期间配置可能被改：重连后重拉 /Config 兜底 */
     });
     conn.onclose(function () {
       hub.conn = null;
@@ -2852,6 +2907,7 @@ function watchFlow(){
   /* ---------- 12. 启动：推送优先 + 轮询兜底 ---------- */
   paintSplash('正在拉取本屏菜品…', false);
   refresh({ first: true, force: true });
+  loadUiConfig();
 
   setInterval(function () {
     if (document.hidden || busy) { return; }
@@ -2874,6 +2930,7 @@ function watchFlow(){
     undo: undoOperations,
     poll: pollOnce,
     connectHub: startHub,
+    chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls } }; },
     hub: function () { return { state: hub.state, error: hub.error, applied: hub.applied, lastAt: hub.lastAt }; }
   };
 })();
