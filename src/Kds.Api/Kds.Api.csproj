@@ -16,6 +16,8 @@
   <ItemGroup>
     <!-- PRD 06 §13.8.1（v7.12）：Master = Windows 服务宿主 + Kestrel 固定端口 -->
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+    <!-- Dapper：已完成视图唯一允许的非热路径只读查询（PRD 06 §181 ③） -->
+    <PackageReference Include="Dapper" Version="2.1.72" />
   </ItemGroup>
 
   <ItemGroup>

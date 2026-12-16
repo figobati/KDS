@@ -55,6 +55,37 @@ public static class KdsEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             });
 
+        // 已完成视图（PRD 06 §181 ③ / 08 §10.5.5）：唯一允许的非热路径读，走 Dapper 分页查询
+        app.MapGet(
+            "/api/Terminal/{terminalId:guid}/Completed",
+            async (
+                Guid terminalId,
+                DateOnly? businessDate,
+                string? keyword,
+                bool? onlySelf,
+                string? mine,
+                string? stage,
+                int? page,
+                int? pageSize,
+                CompletedQueryService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service.GetCompletedAsync(
+                        terminalId,
+                        businessDate,
+                        keyword,
+                        onlySelf,
+                        mine,
+                        stage,
+                        page,
+                        pageSize,
+                        clock.GetLocalNow(),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
         // 划单（落库即确认，无接单步骤 D5）
         app.MapPost(
             "/api/Terminal/{terminalId:guid}/Bump",
