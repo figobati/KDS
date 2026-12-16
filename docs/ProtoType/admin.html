@@ -48,7 +48,9 @@ Object.assign(KDS_I18N,{
     compile("{a} 个区域 · {t} 张桌台",["{a} 個區域 · {t} 張檯","{a} areas · {t} tables","{a} Bereiche · {t} Tische","{a} зон · {t} стол.","{a} منطقة · {t} طاولة"]),
     compile("{n} 个区域",["{n} 個區域","{n} areas","{n} Bereiche","{n} зон","{n} منطقة"]),
     compile("未分区（{n} 张桌台）",["未分區（{n} 張檯）","No area ({n} tables)","Ohne Bereich ({n} Tische)","Без зоны ({n} стол.)","بلا منطقة ({n} طاولة)"]),
-    compile("总 {n} · 匹配 {m} · 已选 {k}",["總 {n} · 匹配 {m} · 已揀 {k}","Total {n} · match {m} · picked {k}","Gesamt {n} · Treffer {m} · gewählt {k}","Всего {n} · совпало {m} · выбрано {k}","الإجمالي {n} · مطابق {m} · محدد {k}"])
+    compile("总 {n} · 匹配 {m} · 已选 {k}",["總 {n} · 匹配 {m} · 已揀 {k}","Total {n} · match {m} · picked {k}","Gesamt {n} · Treffer {m} · gewählt {k}","Всего {n} · совпало {m} · выбрано {k}","الإجمالي {n} · مطابق {m} · محدد {k}"]),
+    compile("「{n}」窗口按钮已开启",["「{n}」窗口按鈕已開啟","'{n}' window buttons enabled","Fenster-Schaltflächen für '{n}' aktiviert","Кнопки окна для «{n}» включены","أزرار النافذة لـ «{n}» مفعّلة"]),
+    compile("「{n}」窗口按钮已关闭",["「{n}」窗口按鈕已關閉","'{n}' window buttons disabled","Fenster-Schaltflächen für '{n}' deaktiviert","Кнопки окна для «{n}» выключены","أزرار النافذة لـ «{n}» معطّلة"])
   );
 })();
 </script>
@@ -240,6 +242,7 @@ const LANGS=[['zh','简体中文'],['yue','繁體中文'],['en','English'],['de'
 const LANG_TAG={zh:'zh-CN',yue:'zh-TW',en:'en',de:'de',ru:'ru',ar:'ar'};
 /* 本页新增短标签的六语补充：i18n.js 是作业屏与管理端共用词典（只换显示文本），
    这里仅注入词典尚未收录、且属于管理端导航 / 卡片折叠的新词，不改共用文件。 */
+const ADM_WIN_TIP='该屏顶栏显示最小化 / 关闭按钮（默认关 = 固定屏）';
 const ADM_I18N_EXTRA={
   '概览':    {yue:'概覽',   en:'Overview',      de:'Übersicht',     ru:'Обзор',        ar:'نظرة عامة'},
   '门店概览':{yue:'門店概覽',en:'Store overview',de:'Filialübersicht',ru:'Обзор филиала',ar:'نظرة عامة على الفرع'},
@@ -275,7 +278,11 @@ const ADM_I18N_EXTRA={
   '分':{yue:'分',en:'min',de:'Min',ru:'мин',ar:'د'},
   '刷新':{yue:'重新整理',en:'Refresh',de:'Aktualisieren',ru:'Обновить',ar:'تحديث'},
   '概览数据加载失败':{yue:'概覽資料載入失敗',en:'Failed to load overview',de:'Übersicht konnte nicht geladen werden',ru:'Не удалось загрузить обзор',ar:'فشل تحميل النظرة العامة'},
-  '刷新失败':{yue:'重新整理失敗',en:'Refresh failed',de:'Aktualisierung fehlgeschlagen',ru:'Ошибка обновления',ar:'فشل التحديث'}
+  '刷新失败':{yue:'重新整理失敗',en:'Refresh failed',de:'Aktualisierung fehlgeschlagen',ru:'Ошибка обновления',ar:'فشل التحديث'},
+  /* 终端卡「窗口按钮」开关（六语）：标签 / 开关 title 提示 / 保存失败 toast */
+  '窗口按钮':{yue:'窗口按鈕',en:'Window buttons',de:'Fenster-Schaltflächen',ru:'Кнопки окна',ar:'أزرار النافذة'},
+  [ADM_WIN_TIP]:{yue:'該屏頂欄顯示最小化 / 關閉按鈕（預設關 = 固定屏）',en:"Show minimize / close buttons in this screen's top bar (default off = fixed screen)",de:'Minimieren-/Schließen-Schaltflächen in der oberen Leiste dieses Bildschirms anzeigen (Standard aus = fester Bildschirm)',ru:'Показывать кнопки свернуть / закрыть в верхней панели экрана (по умолчанию выкл. = фиксированный экран)',ar:'إظهار أزرار التصغير / الإغلاق في الشريط العلوي لهذه الشاشة (افتراضي إيقاف = شاشة ثابتة)'},
+  '保存失败':{yue:'儲存失敗',en:'Save failed',de:'Speichern fehlgeschlagen',ru:'Ошибка сохранения',ar:'فشل الحفظ'}
 };
 if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
 const S={view:'overview',me:'admin',lang:'zh',authed:true,termOpen:{},
@@ -287,6 +294,8 @@ const S={view:'overview',me:'admin',lang:'zh',authed:true,termOpen:{},
   scopeDraft:null,
   dish:{cat:'t1',tab:'flow',kw:''},dishEdit:JSON.parse(JSON.stringify(DATA.items)),
   termEdit:null,stEdit:null,termStage:{},modal:null,confirm:null,
+  /* 终端卡「窗口按钮」开关：保存中标记（终端 id → true，防重复点击 + 禁用开关） */
+  termWinSaving:{},
   routing:{kw:'',abnormalOnly:false},comp:{day:'2026/11/26',kw:'',mine:true,page:1,size:10},
   /* 概览看板 B-03：时间控件（range=today|5d|7d|30d|3m，date=自选单日）+ 服务端数据 */
   ov:{range:'today',date:'',data:null,state:'loading',error:''}};
@@ -411,6 +420,8 @@ function toast(msg,kind){
   clearTimeout(__toastTimer);
   __toastTimer=setTimeout(()=>{el.className='adm-toast'+(kind?' '+kind:'')},2800);
 }
+/* 动态文案（toast 不在 #root 内，KDSApplyLang 不会扫到）：按中文 key 现取当前语言译文 */
+const admTx=zh=>(S.lang&&S.lang!=='zh')?(KDSText(zh,S.lang)||zh):zh;
 function confirmBox(text,run){S.confirm={text,run};render()}
 function csvDownload(name,rows){
   const body=rows.map(r=>r.map(c=>'"'+String(c==null?'':c).replace(/"/g,'""')+'"').join(',')).join('\r\n');
@@ -428,7 +439,7 @@ function gotoView(v){
   setUrl({view:v==='overview'?null:v,init:null});render();scrollTo(0,0);
 }
 function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;render()}
-function sw(on,act,extra){return `<button class="adm-sw ${on?'on':''}" data-act="${act}" ${extra||''} aria-pressed="${!!on}"${extra&&extra.includes('disabled')?' disabled':''}><i></i></button>`}
+function sw(on,act,extra){return `<button class="adm-sw ${on?'on':''}" data-act="${act}" ${extra||''} aria-pressed="${!!on}"><i></i></button>`}
 function randHex(n){const h='0123456789ABCDEF';return Array.from({length:n},()=>h[Math.floor(Math.random()*16)]).join('')}
 function toggleArr(arr,v){const i=arr.indexOf(v);if(i>=0)arr.splice(i,1);else arr.push(v)}
 function sortStages(a){return [...a].sort((x,y)=>ALL_STAGES.indexOf(x)-ALL_STAGES.indexOf(y))}
@@ -866,6 +877,8 @@ function viewTerminals(){
         <button class="btn sm ghost" data-act="term:detail" data-id="${t.id}" aria-expanded="${open}">
           ${open?'收起':'详情'} <span class="mono">${open?'−':'+'}</span></button>
         <span class="sp"></span>
+        <span class="lbl">窗口按钮</span>${sw(!!t.winControls,'term:winControls',
+          `data-id="${t.id}" title="${esc(ADM_WIN_TIP)}"`+(S.termWinSaving[t.id]?' disabled':''))}
         <span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
         <button class="btn sm" data-act="term:edit" data-id="${t.id}">编辑</button>
       </div>
@@ -1413,6 +1426,27 @@ function act(a,ds,el){
       toast(changed?`「${tr2.name}」范围已保存：${areas.length} 个区域 · ${tables.length} 张桌台 · v${tr2.cfgVer}`:`「${tr2.name}」范围未变化`,'ok');
       S.scopeDraft=null;S.tbl.screen=tr2.id;S.tbl.limited=!scopeEmpty(tr2);render();return;
     }
+    /* ---- 终端卡「窗口按钮」开关：即时 PUT，成功回填 / 失败回滚 + toast ---- */
+    case 'term:winControls':{
+      if(!term||S.termWinSaving[term.id])return;
+      const next=!term.winControls;
+      S.termWinSaving[term.id]=true;render();
+      (async()=>{
+        try{
+          const res=await admSendJson('PUT','/api/Admin/terminals/'+encodeURIComponent(term.id)+'/WindowControls',
+            {EnableScreenWindowControls:next});
+          term.winControls=!!res.Item.EnableScreenWindowControls;
+          term.cfgVer=res.Item.ConfigVersion;
+          toast(admTx('「'+term.name+'」窗口按钮已'+(term.winControls?'开启':'关闭')),'ok');
+        }catch(err){
+          const reason=(err&&(err.Reason||err.ErrorMessage||err.message))||String(err);
+          toast(admTx('保存失败')+'：'+reason,'bad');
+        }finally{
+          delete S.termWinSaving[term.id];render();
+        }
+      })();
+      return;
+    }
     case 'term:enabled':
       if(!term)return;term.enabled=!term.enabled;
       toast(`「${term.name}」已${term.enabled?'启用':'停用'}`,term.enabled?'ok':'warn');render();return;
@@ -1736,6 +1770,28 @@ function admFetchJson(path){
     .finally(()=>clearTimeout(timer));
 }
 
+/* 写请求助手：与 admFetchJson 同口径（ADM_API 前缀 / 8s 超时 / Accept: application/json），
+   额外带 method、Content-Type 与 JSON body；非 2xx 或 ErrorCode !== 'OK' 抛 Error（带 ErrorCode / Reason）。 */
+function admSendJson(method,path,payload){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);
+  return fetch(ADM_API+path,{method,signal:ctl.signal,cache:'no-store',
+      headers:{Accept:'application/json','Content-Type':'application/json'},
+      body:JSON.stringify(payload)})
+    .then(async r=>{
+      let body=null;
+      try{body=await r.json()}catch(e){}
+      if(!r.ok||!body||body.ErrorCode!=='OK'){
+        const reason=(body&&(body.Reason||body.ErrorMessage))||(path+' → HTTP '+r.status);
+        const err=new Error(reason);
+        err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);
+        err.Reason=reason;
+        throw err;
+      }
+      return body;
+    })
+    .finally(()=>clearTimeout(timer));
+}
+
 /* ---------- 接口 DTO → 原型内部结构 ---------- */
 function admMapTerminals(res){
   return (res.Items||[]).map(t=>({
@@ -1743,7 +1799,7 @@ function admMapTerminals(res){
     type:t.TerminalType,role:t.Role||'',
     stations:(t.StationIds||[]).slice(),
     stages:(t.VisibleStages||[]).slice(),
-    operate:!!t.EnableOperate,enabled:!!t.IsEnabled,
+    operate:!!t.EnableOperate,enabled:!!t.IsEnabled,winControls:!!t.EnableScreenWindowControls,
     /* 接口未下发：DeviceKey / 屏账号 / PIN */
     deviceKey:'',account:'',pin:'',
     /* 在线状态：只来自服务端 IsOnline（SignalR 连接存在即在线），渲染层照旧吃 t.online === true */
