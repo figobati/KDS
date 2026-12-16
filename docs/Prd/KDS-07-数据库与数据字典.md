@@ -654,6 +654,7 @@ Kds.Infrastructure/
 | **`MergeRuleByStageJson`** | nvarchar(MAX) | 是 | — | **每工序合菜设置覆盖**（v7.5）：`{"Prep":{"Merge_DiffOrder":true,…},"Cook":{…},"Expo":{…}}`，键集与 7 项 `Merge_*` 同名。**空 = 三工序统一用本表 7 项 `Merge_*`**；非空 = 该工序用覆盖值。服务端据此为**每个工序各算一份 `MergeKey`**（`{Prep,Cook,Expo}`），只算 `VisibleStages` 内的工序 |
 | `EnableVoice` | bit | 否 | 1 | 是否开启语音播报（综合屏默认 false） |
 | `EnableCall` | bit | 否 | 1 | 是否显示【叫号】按钮（§3.5.2；无 TTS 时仍可作视觉提示） |
+| **`EnableScreenWindowControls`** | bit | 否 | **0** | **该屏顶栏是否显示「最小化 / 关闭」窗口按钮**（**屏级独立**：后厨固定屏保持 0，前台/传菜屏可按需置 1；默认 0 = kiosk 固定屏）。仅对 `Kds.App` 作业屏壳生效（浏览器直接打开 `app.html` 不显示）；`--windowed` 调试模式恒不显示（用快捷键）。改动递增 `ConfigVersion` 并推 `ConfigChanged` |
 | `CurrentLang` | nvarchar(16) | 否 | `zh-CN` | 当前语言（单屏独立） |
 | `PageSize` | int | 否 | 12 | 卡片分页大小 |
 | `DeviceKey` | nvarchar(128) | 是 | — | 设备密钥（终端鉴权，见 §10.5） |
@@ -1857,7 +1858,7 @@ StationIndex（单例，配置变更时重建）：
 
 > **本表小结**：**80 行覆盖 84 列**（79 业务 + 5 审计合并 1 行）。云端权威 **18 个**，全部落在四类：门店身份（2）、账务/权限红线（2）、安全基线（9）、合规与云端凭据（5：`HqUploadScope` / `HqEndpoint` / `HqStoreToken` / `HqApiVersion` / `HqInsecureTransportAllowed`）。**其余凡涉及"本机资源、本店拓扑、作业习惯"的一律不下云。**
 
-### 9A.3 `TerminalConfig` 屏幕级（59 个业务字段 + 5 个审计列，逐条）
+### 9A.3 `TerminalConfig` 屏幕级（60 个业务字段 + 5 个审计列，逐条）
 
 > **先给结论**：**本表 0 个云端权威字段**。一屏一份的配置天然因店、因屏、因硬件而异，任何"云端强制值"都会在换屏/新店时变成错值。连锁若真想统一显示风格，正确做法是云端下发**屏幕预设模板**（一次套用，套用后仍是门店自己的值），而不是把字段设成云端权威——模板机制属 V2 可选，本期不设计。
 >
@@ -1866,6 +1867,8 @@ StationIndex（单例，配置变更时重建）：
 > **v7.9：新增 `TableIds`（屏绑桌台范围），业务字段 57 → 58**。
 >
 > **v7.11：新增 `TableAreaIds`（屏绑区域（厅面）范围），业务字段 58 → 59**——它是 `TableIds` 的**区域级并列项**（并集生效，两列都空才是不限），归属判据与 `TableIds` 相同（纯本地）。
+>
+> **v7.14：新增 `EnableScreenWindowControls`（屏级窗口按钮开关），业务字段 59 → 60**——默认 0 = 所有存量/新建屏保持 kiosk 固定屏；按屏独立打开后仅该屏顶栏显示「最小化 / 关闭」按钮。归**共享**（按需快照）：远程协助要能知道"这块屏为什么有 / 没有窗口按钮"。
 
 | 字段 | 类别 | 同步时机 | 为什么归这一类 |
 |---|---|---|---|
@@ -1923,6 +1926,7 @@ StationIndex（单例，配置变更时重建）：
 | `MergeRuleByStageJson` | 共享 | 按需快照 | 每工序合菜覆盖是业务口径最强的一块；云端可看、可协助，但不该远程强推 |
 | `EnableVoice` | 共享 | 按需快照 | 本屏语音开关（引擎在 `StoreConfig`） |
 | `EnableCall` | 共享 | 按需快照 | 【叫号】按钮（无 TTS 也可作视觉提示） |
+| **`EnableScreenWindowControls`**（v7.14） | 共享 | 按需快照 | 该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认关 = kiosk 固定屏）；远程协助要能核对"这块屏为何有 / 无窗口按钮" |
 | `CurrentLang` | 共享 | 按需快照 | 单屏语言，总部要按语言备包与排版（文本膨胀） |
 | `PageSize` | 纯本地 | — | 分页大小与这块屏的分辨率/尺寸强绑定 |
 | `DeviceKey` | 纯本地 | — | **终端鉴权密钥**：Master 签发、终端持副本；上报等于把凭据外流，云端也无法用它做任何事 |
@@ -1930,7 +1934,7 @@ StationIndex（单例，配置变更时重建）：
 | `ConfigVersion` | 纯本地 | — | 本店↔本屏的握手版本；与云端门店级配置版本是**两个不同计数器**，混用会让"该重推哪一份"变成猜 |
 | `CreatedAt` / `CreatedBy` / `UpdatedAt` / `UpdatedBy` / `IsDeleted` | 纯本地 | — | 本地审计与软删，仅在本地生效 |
 
-> **本表小结**：**60 行 / 64 列**（59 业务 + 5 审计合并 1 行）。云端权威 **0 个**；共享 **39 个**；纯本地 **21 行**（20 业务列 + 审计 5 列合并 1 行）。**v7.7 起本表不再含显示偏好 9 项**——那 9 项移入 9A.5，落点是**终端本地（`localStorage`）**，不在任何数据库表里。**v7.9 新增的 `TableIds` 与 v7.11 新增的 `TableAreaIds` 均归纯本地**（与 `StationIds` 同一判据），故共享数不变、纯本地区 +2。
+> **本表小结**：**61 行 / 65 列**（60 业务 + 5 审计合并 1 行）。云端权威 **0 个**；共享 **40 个**；纯本地 **21 行**（20 业务列 + 审计 5 列合并 1 行）。**v7.7 起本表不再含显示偏好 9 项**——那 9 项移入 9A.5，落点是**终端本地（`localStorage`）**，不在任何数据库表里。**v7.9 新增的 `TableIds` 与 v7.11 新增的 `TableAreaIds` 均归纯本地**（与 `StationIds` 同一判据），故共享数不变、纯本地区 +2；**v7.14 新增 `EnableScreenWindowControls` 归共享**（共享 39 → 40）。
 
 ### 9A.4 `Station` 档口级（10 个业务字段 + 5 个审计列，逐条）
 
@@ -2008,12 +2012,14 @@ StationIndex（单例，配置变更时重建）：
 | 表 | DDL 列数 | 本附录行数 | 覆盖口径 |
 |---|:-:|:-:|---|
 | `StoreConfig` | 84（79 业务 + 5 审计） | **80**（79 业务逐条 + 审计合并 1 行） | 全覆盖，零遗漏 |
-| `TerminalConfig` | **64 列**（07 口径 59 业务 + 5 审计） | **60**（59 业务逐条 + 审计合并 1 行） | 按 v7.11 口径全覆盖。**v7.13 起 DDL 实测 64 列 = 目标 64 列**（补 `VisibleStages` / `TableIds` / `TableAreaIds` / `Merge_Topping_Prep·Cook·Expo` / `MergeRuleByStageJson` 共 7 列；删 v7.7 已下放终端本地的 `DisplayStyle` / `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` 共 6 列） |
+| `TerminalConfig` | **65 列**（07 口径 60 业务 + 5 审计） | **61**（60 业务逐条 + 审计合并 1 行） | 按 v7.14 口径全覆盖。**v7.13 起 DDL 实测 64 列 = 目标 64 列**（补 `VisibleStages` / `TableIds` / `TableAreaIds` / `Merge_Topping_Prep·Cook·Expo` / `MergeRuleByStageJson` 共 7 列；删 v7.7 已下放终端本地的 `DisplayStyle` / `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` 共 6 列）；**v7.14 加 `EnableScreenWindowControls` 1 列 → 65 列**（迁移 `AddEnableScreenWindowControls`，不动其他表 / 索引） |
 | `Station` | 15（07 口径 10 业务 + 5 审计；**v7.13 起 DDL 实测 15 列 = 目标 15 列**，`Role` 列与 `IX_Station_Role` 已删） | **11 + 1**（10 业务 + 审计 1 行 + 废弃字段 1 行） | 全覆盖，含 1 行"不进表"说明 |
 | 显示偏好 9 项 | —（**v7.7 起不在任何表**，终端本地 `localStorage`） | 9（9A.5 单列一遍） | 与 9A.3 移出的 9 项一致；**不入库，故不进 DDL 对账** |
 | 不入库运行时状态 | —（不在 DDL） | 6（9A.6） | 全部纯本地 |
 
 > **对账方法**：`grep -c '^| `' 本附录` + 表头行数` 应等于上表"本附录行数"；任何新增配置字段（含 v7.x 后续卡）**必须同步本附录**，否则云端同步会出现"未分类字段"。这条约束写进 06 §5.3.5 方案 A 的单测（07 附录 ↔ `ConfigFieldScope` 常量表一一对应）。
+>
+> **v7.14 对账结论（阶段8.1 窗口控制）**：`TerminalConfig` 加 1 列 `EnableScreenWindowControls`（`bit NOT NULL DEFAULT 0` / SQLite `INTEGER NOT NULL DEFAULT 0`；两份 DDL 已同步，EF 迁移 `AddEnableScreenWindowControls` 仅 `AddColumn`），**表数 29 / 索引 72 不变**；配置面计数：入库业务字段 = `StoreConfig` 79 + `TerminalConfig` **60** + `Station` 10 = **149 列**；配置面 = **149 入库 + 9 本地 = 158 项**（共享 40 / 云端权威 0；纯本地不变）。`TerminalConfig` 目标列数 64 → **65**（DDL 65 列 = 07 口径 65 列）。
 >
 > **v7.13 对账结论（DDL 对齐 07 §9 落地）**：两份 DDL 与 §9 逐表逐列对账完毕，**29 表名称与列名全等**（唯一表述差异：07 字段表把审计字段合并写成「`CreatedAt` / `UpdatedAt`」，DDL 另含 `CreatedBy` / `UpdatedBy`，属**表述差异不是缺列**）。本轮 **补 19 列**（`TerminalConfig` 7：`VisibleStages` / `TableIds` / `TableAreaIds` / `Merge_Topping_Prep·Cook·Expo` / `MergeRuleByStageJson`；`OrderDetail` 6：`IsAdded` / `LastBumpStage` / `LastBumpTerminalId` / `LastBumpOperator` / `LastBumpAt` / `TotalTimeoutSource`；`OperationLog` 3：`BatchUid` / `RedoOfOperationUid` / `RedoAt`；`DishItem` 1：`SearchIndex`；`DishType` 1：`DefaultTotalTimeoutSeconds`；`OrderTableRel` 1：`OpenedAt`），**删 7 列**（`Station.Role` + v7.7 已下放终端本地的 `DisplayStyle` / `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale`）；索引净额 **72 不变**（+`IX_OperationLog_Batch`、−`IX_Station_Role`）；配置面计数不变（**148 入库 + 9 本地 = 157 项**）。
 >

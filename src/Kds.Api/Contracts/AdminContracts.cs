@@ -26,6 +26,7 @@ public sealed record AdminTerminalDto(
     IReadOnlyList<string> TableAreaIds,
     bool EnableOperate,
     bool IsEnabled,
+    bool EnableScreenWindowControls,
     int ConfigVersion,
     bool IsOnline);
 
@@ -99,6 +100,14 @@ public sealed class AdminTerminalRequest
 
     /// <summary>是否启用（省略 = <see langword="true"/>）。</summary>
     public bool IsEnabled { get; init; } = true;
+}
+
+/// <summary><c>PUT /api/Admin/terminals/{uid}/WindowControls</c> 请求：只改该屏的窗口按钮开关，不触碰终端其它字段。</summary>
+/// <remarks>字段缺失 / <see langword="null"/> → <c>VALIDATION_FAILED</c>（<c>EnableScreenWindowControlsRequired</c>），不得把缺失当 <see langword="false"/>。</remarks>
+public sealed class AdminTerminalWindowControlsRequest
+{
+    /// <summary>该屏顶栏是否显示「最小化 / 关闭」窗口按钮（必填，bool；默认关 = kiosk 固定屏）。</summary>
+    public bool? EnableScreenWindowControls { get; init; }
 }
 
 /// <summary><c>POST/PUT /api/Admin/stations</c> 请求：整块档口配置（D1 反选规则三列）。</summary>

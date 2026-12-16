@@ -159,6 +159,7 @@ CREATE TABLE TerminalConfig (
     PaneLayout                      nvarchar(16)     NOT NULL CONSTRAINT DF_TerminalConfig_Pl DEFAULT N'Single',
     EnableVoice                     bit              NOT NULL CONSTRAINT DF_TerminalConfig_Ev DEFAULT 1,
     EnableCall                      bit              NOT NULL CONSTRAINT DF_TerminalConfig_Ec DEFAULT 1,
+    EnableScreenWindowControls      bit              NOT NULL CONSTRAINT DF_TerminalConfig_Eswc DEFAULT 0,
     DeviceKey                       nvarchar(200)    NULL,
     AppliedConfigVersion            int              NOT NULL CONSTRAINT DF_TerminalConfig_Acv DEFAULT 0,
     ConfigVersion                   int              NOT NULL CONSTRAINT DF_TerminalConfig_Cv DEFAULT 1,

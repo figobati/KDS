@@ -80,6 +80,7 @@ public sealed record StoreState(
 /// <param name="IsEnabled">是否启用。</param>
 /// <param name="ConfigVersion">配置版本。</param>
 /// <param name="DefaultView">缺省视图（<see cref="DisplayViewMode"/>）。</param>
+/// <param name="EnableScreenWindowControls">该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认关 = kiosk 固定屏）。</param>
 /// <param name="DeviceKey">终端绑定密钥（PRD 08 §10.5 Hub 鉴权；<see langword="null"/> = 未配置，放行）。</param>
 public sealed record TerminalState(
     Guid Uid,
@@ -97,6 +98,7 @@ public sealed record TerminalState(
     bool IsEnabled,
     int ConfigVersion,
     DisplayViewMode DefaultView,
+    bool EnableScreenWindowControls,
     string? DeviceKey = null)
 {
     /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
