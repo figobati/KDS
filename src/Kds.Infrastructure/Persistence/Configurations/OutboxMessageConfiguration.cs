@@ -1,6 +1,7 @@
 namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,7 +16,7 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
         builder.ToTable("OutboxMessage");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.TargetKind).IsRequired().HasMaxLength(8).HasDefaultValue("Pos");
         builder.Property(x => x.EventType).IsRequired().HasMaxLength(64);
         builder.Property(x => x.Payload).IsRequired();

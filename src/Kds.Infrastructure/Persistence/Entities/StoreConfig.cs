@@ -9,7 +9,7 @@ using Kds.Core.Domain.Enums;
 public sealed class StoreConfig
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string StoreCode { get; set; } = null!;
     public string StoreName { get; set; } = null!;
     public bool EnableWorkflowState { get; set; }

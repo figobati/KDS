@@ -9,7 +9,7 @@ using Kds.Core.Domain.Enums;
 public sealed class PrintRule
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public Guid StationId { get; set; }
     public Stage Stage { get; set; }
     public string Trigger { get; set; } = null!;

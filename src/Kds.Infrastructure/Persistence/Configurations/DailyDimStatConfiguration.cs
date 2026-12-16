@@ -1,6 +1,7 @@
 namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,7 +16,7 @@ public sealed class DailyDimStatConfiguration : IEntityTypeConfiguration<DailyDi
         builder.ToTable("DailyDimStat");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.StatDate);
         builder.Property(x => x.Dimension).IsRequired().HasMaxLength(32);
         builder.Property(x => x.DimKey).IsRequired().HasMaxLength(120);

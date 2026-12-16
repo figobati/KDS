@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class EventLog
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public Guid EventId { get; set; }
     public string EventType { get; set; } = null!;
     public string? PosSource { get; set; }

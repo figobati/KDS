@@ -171,7 +171,7 @@ public sealed class OrderDoneReceiptTests
         int lineCount,
         decimal firstLineQty)
     {
-        Guid storeId;
+        string storeId;
         Guid tableId;
         string tableCode;
         await using (var db = host.CreateDbContext())
@@ -202,7 +202,7 @@ public sealed class OrderDoneReceiptTests
             ["EventId"] = Guid.NewGuid().ToString("D"),
             ["EventType"] = "Order.Create",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = storeId.ToString("D"),
+            ["StoreId"] = storeId,
             ["Timestamp"] = "2026-12-15T10:30:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = new JsonObject

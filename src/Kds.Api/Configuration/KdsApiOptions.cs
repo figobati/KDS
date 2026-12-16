@@ -1,5 +1,6 @@
 namespace Kds.Api.Configuration;
 
+using Kds.Infrastructure.Seed;
 using Microsoft.Extensions.Configuration;
 
 /// <summary>
@@ -19,6 +20,12 @@ public sealed class KdsApiOptions
 
     /// <summary>EF Core provider：<c>SqlServer</c>（PRD §13.10.2 由管理端向导建库）。</summary>
     public const string ProviderSqlServer = "SqlServer";
+
+    /// <summary>默认门店标识（<c>Kds:StoreId</c> 缺省值，任意非空字符串，见 <see cref="StoreIdRules"/>）。</summary>
+    public const string DefaultStoreId = "123";
+
+    /// <summary>门店唯一标识（<c>Kds:StoreId</c>，写入 <c>StoreConfig.StoreId</c>；任意非空字符串，长度 ≤32）。</summary>
+    public string StoreId { get; init; } = DefaultStoreId;
 
     /// <summary>数据库连接串（SQLite 为 <c>Data Source=...</c>）。</summary>
     public required string ConnectionString { get; init; }
@@ -98,10 +105,19 @@ public sealed class KdsApiOptions
             ? BuildDefaultConnectionString(provider, configuration["Kds:DatabasePath"], baseDirectory)
             : configured;
 
+        var configuredStoreId = configuration["Kds:StoreId"];
+        var storeId = string.IsNullOrWhiteSpace(configuredStoreId) ? DefaultStoreId : configuredStoreId.Trim();
+        if (!StoreIdRules.IsValid(storeId))
+        {
+            throw new InvalidOperationException(
+                $"Kds:StoreId 非法：'{configuredStoreId}'（要求非空且长度不超过 {StoreIdRules.ContractMaxLength}）。");
+        }
+
         return new KdsApiOptions
         {
             ConnectionString = connectionString,
             DatabaseProvider = provider,
+            StoreId = storeId,
             Port = int.TryParse(configuration["Kds:Port"], out var port) ? port : DefaultPort,
             UseWindowsService = !bool.TryParse(configuration["Kds:UseWindowsService"], out var windowsService) || windowsService,
             SeedDemoOrders = !bool.TryParse(configuration["Kds:SeedDemoOrders"], out var seedDemo) || seedDemo,

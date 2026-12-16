@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class CallLog
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public Guid? OrderId { get; set; }
     public Guid? TableId { get; set; }
     public string? TableCodeSnapshot { get; set; }

@@ -2,6 +2,7 @@ namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -16,7 +17,7 @@ public sealed class StoreConfigConfiguration : IEntityTypeConfiguration<StoreCon
         builder.ToTable("StoreConfig");
         builder.HasKey(x => x.Uid);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.StoreCode).IsRequired().HasMaxLength(64);
         builder.Property(x => x.StoreName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.EnableWorkflowState).HasDefaultValue(true);

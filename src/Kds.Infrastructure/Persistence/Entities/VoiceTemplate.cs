@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class VoiceTemplate
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string TemplateKind { get; set; } = null!;
     public string Lang { get; set; } = null!;
     public string Body { get; set; } = null!;

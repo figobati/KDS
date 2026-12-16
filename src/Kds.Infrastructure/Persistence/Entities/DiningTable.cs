@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class DiningTable
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string? ExternalTableId { get; set; }
     public string TableCode { get; set; } = null!;
     public string? TableName { get; set; }

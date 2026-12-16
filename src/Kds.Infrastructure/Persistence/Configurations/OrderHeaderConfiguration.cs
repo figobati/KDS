@@ -2,6 +2,7 @@ namespace Kds.Infrastructure.Persistence.Configurations;
 
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -16,7 +17,7 @@ public sealed class OrderHeaderConfiguration : IEntityTypeConfiguration<OrderHea
         builder.ToTable("OrderHeader");
         builder.HasKey(x => x.OrderId);
 
-        builder.Property(x => x.StoreId);
+        builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.PosOrderNo).IsRequired().HasMaxLength(64);
         builder.Property(x => x.OrderType).HasConversion<string>().IsRequired().HasMaxLength(16).HasDefaultValue(OrderType.DineIn);
         builder.Property(x => x.GuestCount);

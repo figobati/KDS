@@ -23,7 +23,7 @@ using Kds.Workflow.Display;
 /// <param name="UndoRequireSameOperator">是否只允许撤自己的操作。</param>
 /// <param name="UndoPrintVoidSlip">撤销是否打作废单。</param>
 public sealed record StoreState(
-    Guid StoreId,
+    string StoreId,
     string StoreName,
     string MainLang,
     bool EnableWorkflowState,
@@ -39,7 +39,7 @@ public sealed record StoreState(
 {
     /// <summary>空门店（库未初始化时的兜底；判定一律走保守默认）。</summary>
     public static StoreState Empty { get; } = new(
-        Guid.Empty,
+        string.Empty,
         string.Empty,
         "zh-CN",
         EnableWorkflowState: true,

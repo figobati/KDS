@@ -21,6 +21,12 @@
       "description": "GUID、空 GUID 或空串。无桌台可填 \"\" 或 00000000-0000-0000-0000-000000000000（等价空 GUID，不得为 null；§1.6）",
       "pattern": "^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     },
+    "StoreId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "门店唯一标识，任意非空字符串。必须用 JSON string 传递，不得传 JSON number/null/空串"
+    },
     "DateTimeOffset": {
       "type": "string",
       "format": "date-time",
@@ -293,7 +299,7 @@
           "maxLength": 64
         },
         "StoreId": {
-          "$ref": "#/$defs/Guid"
+          "$ref": "#/$defs/StoreId"
         },
         "Timestamp": {
           "$ref": "#/$defs/DateTimeOffset",

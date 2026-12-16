@@ -41,23 +41,32 @@ public static class SeedData
     /// <param name="db">门店运行库上下文。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>本次实际写入行数与是否已在种子态。</returns>
-    public static async Task<SeedResult> SeedAsync(KdsDbContext db, CancellationToken cancellationToken = default)
+    public static Task<SeedResult> SeedAsync(KdsDbContext db, CancellationToken cancellationToken = default)
+        => SeedAsync(db, SeedIdentifiers.StoreId, cancellationToken);
+
+    /// <summary>按指定门店标识把门店初始化所需的最小种子写入数据库（幂等）。</summary>
+    /// <param name="db">门店运行库上下文。</param>
+    /// <param name="storeId">门店标识（来自部署配置 / 初始化的 <c>StoreId</c>）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>本次实际写入行数与是否已在种子态。</returns>
+    public static async Task<SeedResult> SeedAsync(KdsDbContext db, string storeId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentException.ThrowIfNullOrWhiteSpace(storeId);
 
         var timestamp = TruncateToSeconds(DateTimeOffset.Now);
-        var (storeId, storeConfigInserted) = await EnsureStoreConfigAsync(db, timestamp, cancellationToken);
+        var (storeIdResolved, storeConfigInserted) = await EnsureStoreConfigAsync(db, storeId, timestamp, cancellationToken);
         var seeded = storeConfigInserted ? 1 : 0;
 
-        seeded += await SeedDishTypesAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedDishItemsAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedStationsAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedDiningTablesAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedWorkflowsAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedTerminalConfigsAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedVoiceTemplatesAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedPrintTemplatesAsync(db, storeId, timestamp, cancellationToken);
-        seeded += await SeedUserAccountsAsync(db, storeId, timestamp, cancellationToken);
+        seeded += await SeedDishTypesAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedDishItemsAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedStationsAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedDiningTablesAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedWorkflowsAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedTerminalConfigsAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedVoiceTemplatesAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedPrintTemplatesAsync(db, storeIdResolved, timestamp, cancellationToken);
+        seeded += await SeedUserAccountsAsync(db, storeIdResolved, timestamp, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
 
@@ -76,11 +85,13 @@ public static class SeedData
 
     /// <summary>门店配置：单行表，已存在则沿用其 <c>StoreId</c>（保证其余种子行挂在同一门店下）。</summary>
     /// <param name="db">门店运行库上下文。</param>
+    /// <param name="storeId">门店标识（首装写入 <c>StoreConfig.StoreId</c>）。</param>
     /// <param name="timestamp">写库时间。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>门店 <c>StoreId</c> 与本次是否真的插入了门店配置行（供种子行数统计）。</returns>
-    private static async Task<(Guid StoreId, bool Inserted)> EnsureStoreConfigAsync(
+    private static async Task<(string StoreId, bool Inserted)> EnsureStoreConfigAsync(
         KdsDbContext db,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -90,7 +101,6 @@ public static class SeedData
             return (existing.StoreId, false);
         }
 
-        var storeId = SeedIdentifiers.StoreId;
         db.StoreConfigs.Add(new StoreConfig
         {
             Uid = SeedIdentifiers.Create("store-config"),
@@ -138,7 +148,7 @@ public static class SeedData
     /// <summary>品类（5 个）：默认工序流程切配 → 制作 → 传菜。</summary>
     private static async Task<int> SeedDishTypesAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -184,7 +194,7 @@ public static class SeedData
     /// <summary>品项（演示菜单，口径同原型 <c>app.html</c>）。</summary>
     private static async Task<int> SeedDishItemsAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -244,7 +254,7 @@ public static class SeedData
     /// </summary>
     private static async Task<int> SeedStationsAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -293,7 +303,7 @@ public static class SeedData
     /// <summary>桌台（12 张，三个厅面）：一楼大厅 ka001~ka006、二楼包间 ka007~ka010、露台 ka011~ka012。</summary>
     private static async Task<int> SeedDiningTablesAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -351,7 +361,7 @@ public static class SeedData
     /// </summary>
     private static async Task<int> SeedWorkflowsAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -395,7 +405,7 @@ public static class SeedData
     /// </summary>
     private static async Task<int> SeedTerminalConfigsAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -471,7 +481,7 @@ public static class SeedData
     /// <summary>语音播报模板（5 条，默认文案取自 PRD 04 §3.5.4）。</summary>
     private static async Task<int> SeedVoiceTemplatesAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -518,7 +528,7 @@ public static class SeedData
     /// <summary>打印模板（3 条，变量取自 PRD 12 §16.5 三类模板的必用变量）。</summary>
     private static async Task<int> SeedPrintTemplatesAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
@@ -581,7 +591,7 @@ public static class SeedData
     /// </summary>
     private static async Task<int> SeedUserAccountsAsync(
         KdsDbContext db,
-        Guid storeId,
+        string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {

@@ -28,8 +28,11 @@ public static class SeedIdentifiers
     /// <summary>演示门店区域（厅面）：露台。</summary>
     public const string AreaTerrace = "露台";
 
-    /// <summary>门店 UID（<c>StoreConfig.StoreId</c> 及其下全部行的 <c>StoreId</c>）。</summary>
-    public static Guid StoreId => Create("store:" + StoreCode);
+    /// <summary>默认门店标识（<c>StoreConfig.StoreId</c> 及其下全部行的 <c>StoreId</c>；任意非空字符串，见 <see cref="StoreIdRules"/>）。</summary>
+    public const string StoreId = "123";
+
+    /// <summary>旧种子版本写入的 Guid 门店标识（36 字符 <c>D</c> 格式，供升级识别 / 迁移测试与文档校验用）。</summary>
+    public const string LegacyStoreId = "22b16167-2770-5997-bbb4-c2598a99cf26";
 
     /// <summary>演示门店的管理员账号（首装由向导设密码，见 PRD §13.11.8）。</summary>
     public const string AdminUserName = "admin";

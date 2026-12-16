@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class PrinterConfig
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string PrinterName { get; set; } = null!;
     public string? Model { get; set; }
     public string ConnectionType { get; set; } = null!;

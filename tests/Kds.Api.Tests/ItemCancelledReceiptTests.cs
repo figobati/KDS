@@ -20,7 +20,7 @@ using Xunit;
 /// </remarks>
 public sealed class ItemCancelledReceiptTests
 {
-    private static readonly Guid StoreId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private const string StoreId = "123";
     private static readonly Guid DetailId = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Guid OperationUid = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly DateTimeOffset CancelledAt = new(2026, 12, 15, 15, 0, 0, TimeSpan.FromHours(8));
@@ -327,7 +327,7 @@ public sealed class ItemCancelledReceiptTests
                 ["EventId"] = Guid.NewGuid().ToString("D"),
                 ["EventType"] = eventType,
                 ["PosSource"] = "KdsMaster",
-                ["StoreId"] = StoreId.ToString("D"),
+                ["StoreId"] = StoreId,
                 ["Timestamp"] = CreatedAt.ToString("O"),
                 ["ProtocolVersion"] = "1.0",
                 ["Payload"] = payloadNode,

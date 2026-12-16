@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class UserAccount
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public string UserName { get; set; } = null!;
     public string DisplayName { get; set; } = null!;
     public string AccountType { get; set; } = null!;

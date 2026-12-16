@@ -137,7 +137,7 @@
           "required": ["StoreId", "SentAt"],
           "additionalProperties": true,
           "properties": {
-            "StoreId": { "$ref": "common.schema.json#/$defs/Guid" },
+            "StoreId": { "$ref": "common.schema.json#/$defs/StoreId" },
             "SentAt": { "$ref": "common.schema.json#/$defs/DateTimeOffset" },
             "PendingOutboxCount": { "type": "integer", "minimum": 0, "description": "待发表积压数" },
             "OldestPendingSeconds": { "type": "integer", "minimum": 0, "description": "最老待发表滞留时长" },

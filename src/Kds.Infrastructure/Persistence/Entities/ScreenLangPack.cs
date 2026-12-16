@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class ScreenLangPack
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public Guid? TerminalId { get; set; }
     public string Lang { get; set; } = null!;
     public string PackJson { get; set; } = null!;

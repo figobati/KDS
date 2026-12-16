@@ -584,7 +584,7 @@ public sealed class PosOrderSplitTests
             ["EventId"] = Guid.NewGuid().ToString("D"),
             ["EventType"] = "Order.Create",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:30:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = new JsonObject
@@ -700,7 +700,7 @@ public sealed class PosOrderSplitTests
             ["EventId"] = eventId.ToString("D"),
             ["EventType"] = "Order.Split",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:45:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = payload,
@@ -733,7 +733,7 @@ public sealed class PosOrderSplitTests
     }
 
     private sealed record SeedRefs(
-        Guid StoreId,
+        string StoreId,
         Guid TableId,
         string TableCode,
         Guid MoveTableId,

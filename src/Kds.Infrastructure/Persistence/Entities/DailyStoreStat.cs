@@ -7,7 +7,7 @@ namespace Kds.Infrastructure.Persistence.Entities;
 public sealed class DailyStoreStat
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public DateOnly StatDate { get; set; }
     public int OrderCount { get; set; }
     public int DetailCount { get; set; }

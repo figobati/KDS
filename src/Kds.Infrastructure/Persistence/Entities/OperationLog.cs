@@ -9,7 +9,7 @@ using Kds.Core.Domain.Enums;
 public sealed class OperationLog
 {
     public Guid Uid { get; set; }
-    public Guid StoreId { get; set; }
+    public string StoreId { get; set; } = null!;
     public Guid? TerminalId { get; set; }
     public string? OperatorName { get; set; }
     public string Action { get; set; } = null!;

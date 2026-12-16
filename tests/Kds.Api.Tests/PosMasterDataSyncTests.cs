@@ -635,19 +635,19 @@ public sealed class PosMasterDataSyncTests
         Assert.Equal("VALIDATION_FAILED", error.ErrorCode);
     }
 
-    private static JsonObject BuildEnvelope(Guid eventId, string eventType, Guid storeId, JsonObject payload)
+    private static JsonObject BuildEnvelope(Guid eventId, string eventType, string storeId, JsonObject payload)
         => new()
         {
             ["EventId"] = eventId.ToString("D"),
             ["EventType"] = eventType,
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = storeId.ToString("D"),
+            ["StoreId"] = storeId,
             ["Timestamp"] = Timestamp,
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = payload,
         };
 
-    private static async Task<Guid> LoadStoreIdAsync(KdsApiTestHost host)
+    private static async Task<string> LoadStoreIdAsync(KdsApiTestHost host)
     {
         await using var db = host.CreateDbContext();
         return (await db.StoreConfigs.AsNoTracking().OrderBy(config => config.Uid).FirstAsync()).StoreId;

@@ -410,7 +410,7 @@ public sealed class PosOrderCreateTests
             ["EventId"] = eventId.ToString("D"),
             ["EventType"] = "Order.Create",
             ["PosSource"] = "SelfPos01",
-            ["StoreId"] = refs.StoreId.ToString("D"),
+            ["StoreId"] = refs.StoreId,
             ["Timestamp"] = "2026-12-15T10:30:00+08:00",
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = new JsonObject
@@ -469,7 +469,7 @@ public sealed class PosOrderCreateTests
     }
 
     private sealed record SeedRefs(
-        Guid StoreId,
+        string StoreId,
         Guid TableId,
         Guid OccupiedTableId,
         Guid DishId,

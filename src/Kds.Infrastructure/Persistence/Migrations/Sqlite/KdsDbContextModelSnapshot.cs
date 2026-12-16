@@ -79,7 +79,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Writing");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -136,7 +138,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Skipped");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TableCodeSnapshot")
@@ -273,7 +277,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateOnly>("StatDate")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<long>("SumElapsedSeconds")
@@ -437,7 +443,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateOnly>("StatDate")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<long>("SumElapsedSeconds")
@@ -556,7 +564,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TableCode")
@@ -661,7 +671,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("StageStandardSeconds")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("TotalTimeoutSeconds")
@@ -724,7 +736,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TypeCode")
@@ -803,7 +817,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<DateTimeOffset?>("SourceTimestamp")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TraceId")
@@ -841,7 +857,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("Success")
@@ -956,7 +974,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("TerminalId")
@@ -1520,7 +1540,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("Remark")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TableUids")
@@ -1660,7 +1682,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Pending");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TargetKind")
@@ -1757,7 +1781,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Pending");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("TemplateId")
@@ -1828,7 +1854,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid>("StationId")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("TemplateId")
@@ -1890,7 +1918,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("zh-CN");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TasteLayout")
@@ -2012,7 +2042,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Image");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -2046,7 +2078,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("TerminalId")
@@ -2156,7 +2190,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Requested");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -2224,7 +2260,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -2608,7 +2646,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("StoreName")
@@ -2959,7 +2999,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("StationIds")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TableAreaIds")
@@ -3168,7 +3210,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Local");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset?>("SyncedAt")
@@ -3244,7 +3288,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Admin");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("TerminalId")
@@ -3300,7 +3346,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("zh-CN");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("TemplateKind")
@@ -3375,7 +3423,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("StageStandardSeconds")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("StoreId")
+                    b.Property<string>("StoreId")
+                        .IsRequired()
+                        .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("UpdatedAt")

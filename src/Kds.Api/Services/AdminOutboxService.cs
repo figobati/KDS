@@ -686,10 +686,10 @@ public sealed class AdminOutboxService(
             new AdminCrossDayCloseResponse(ErrorCode.Ok.ToWireName(), closedDetailIds.Count, closedDetailIds, outboxUids));
     }
 
-    private async Task<Guid> ResolveStoreIdAsync(CancellationToken cancellationToken)
+    private async Task<string> ResolveStoreIdAsync(CancellationToken cancellationToken)
     {
         var storeId = snapshot.Store.StoreId;
-        if (storeId != Guid.Empty)
+        if (!string.IsNullOrEmpty(storeId))
         {
             return storeId;
         }
@@ -698,7 +698,7 @@ public sealed class AdminOutboxService(
             .OrderBy(config => config.Uid)
             .Select(config => config.StoreId)
             .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false) ?? string.Empty;
     }
 
     private async Task<(OrderHeader? Header, OrderDetail? Detail, ApiError? Error)> FindDetailAsync(

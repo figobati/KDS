@@ -16,12 +16,23 @@ var app = KdsApiHost.Build(options);
 var report = await KdsApiHost.InitializeAsync(app);
 
 app.Logger.LogInformation(
-    "KdsMaster 就绪：provider={Provider} database={Database} migrations={Migrations} pending={Pending} seedRows={SeedRows} demoSeeded={DemoSeeded}",
+    "KdsMaster 就绪：provider={Provider} database={Database} migrations={Migrations} pending={Pending} seedRows={SeedRows} demoSeeded={DemoSeeded} storeId={StoreId} storeIdReboundRows={StoreIdReboundRows}",
     report.Provider,
     report.DatabasePath,
     report.AppliedMigrationCount,
     report.PendingMigrationCount,
     report.SeedInsertedRows,
-    report.SeedAlreadyApplied);
+    report.SeedAlreadyApplied,
+    report.StoreId,
+    report.StoreIdReboundRows);
+
+if (report.StoreIdReboundFrom is not null)
+{
+    app.Logger.LogInformation(
+        "StoreId 归一：'{OldStoreId}' → '{NewStoreId}'，改写 {Rows} 行",
+        report.StoreIdReboundFrom,
+        report.StoreId,
+        report.StoreIdReboundRows);
+}
 
 await app.RunAsync();
