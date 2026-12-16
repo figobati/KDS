@@ -462,6 +462,7 @@ public static class SeedData
 
                 EnableOperate = true,
                 IsEnabled = true,
+                EnableScreenWindowControls = false, // 默认关 = kiosk 固定屏（屏级独立开关）
                 PaneLayout = "Single", // V1 恒 Single（PRD §9.21）
                 ConfigVersion = 1,
                 AppliedConfigVersion = 0,

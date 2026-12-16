@@ -55,6 +55,15 @@ public static class KdsEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             });
 
+        // 屏配置（本屏自己的窗口按钮开关 / ConfigVersion / IsEnabled）：读内存快照，0 查库
+        app.MapGet(
+            "/api/Terminal/{terminalId:guid}/Config",
+            (Guid terminalId, TerminalConfigService service) =>
+            {
+                var outcome = service.GetConfig(terminalId);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
         // 已完成视图（PRD 06 §181 ③ / 08 §10.5.5）：唯一允许的非热路径读，走 Dapper 分页查询
         app.MapGet(
             "/api/Terminal/{terminalId:guid}/Completed",

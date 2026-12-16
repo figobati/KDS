@@ -216,7 +216,7 @@
 | `OrderReminded` | 催菜 / 加急告警 |
 | `OrderCancelled` | 订单取消 |
 | `HoldChanged` | 等叫 / 起菜状态变更（携带 `NotifyState` 序号，§2.16） |
-| `ConfigChanged` | 终端配置变更（带新 `ConfigVersion`，终端重载配置） |
+| `ConfigChanged` | 终端配置变更（带新 `ConfigVersion`，终端重载配置）。**v7.14 载荷**：`{ TerminalId, ConfigVersion, EnableScreenWindowControls }`；**只推该终端组** `terminal:{uid:N}`（不广播其它屏） |
 | `RevisionGap` | 检测到 `Revision` 跳变，终端应主动全量拉取 |
 
 > 推送内容已按屏幕配置**预筛选**（§2.10）：只推本屏 `VisibleStages` 内的工序、本屏档口的品项；菜品名 / 备注已按当前语言解析为单字符串（§9.16）。**卡片摘要（剩余/总/开台时刻）随既有推送与 `Poll` 的 `UpsertCards` 段下发**，不单设通道方法（重复推同一个变化没有收益）。
@@ -274,7 +274,7 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/api/Terminal/Bind` | **终端首次绑定 / 重装重绑**：入参 `TerminalCode` + 管理员口令 → 返回 `TerminalId` + `DeviceKey`（终端本地保存，§5.1） |
-| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、**显示桌台范围 `TableIds`（v7.9，缺省/空 = 不限桌台）**、视图、联动、**每工序配菜/合菜开关**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`） |
+| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、**显示桌台范围 `TableIds`（v7.9，缺省/空 = 不限桌台）**、视图、联动、**每工序配菜/合菜开关**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`、**`EnableScreenWindowControls`（v7.14，屏级窗口按钮开关）**） |
 | GET | `/api/Terminal/{terminalId}/ActiveItems` | 拉当前本屏全量菜品（初始化 / 重连 / 轮询要求全量）：`?stages=Prep,Cook&include=cardSummary`（缺省 = 本屏 `VisibleStages` 全部）。返回**明细行 + `CardSummaries[]` + `Revision` + `ServerNow`** |
 | GET | `/api/Terminal/{terminalId}/Poll?sinceRevision={n}` | **本机轻量轮询**（§2.10.2）：无变化只返回 `RevChanged=false`；窗口内返回增量；窗口外返回 `RequiredFullSync=true` |
 | POST | `/api/Terminal/{terminalId}/Heartbeat` | 心跳：上报 `LastAppliedRevision` + `AppliedConfigVersion`；Master **只更新内存中的在线状态与已应用版本**（`LastHeartbeatAt` / `LastAppliedRevision` **不落库**，§5.1 / §9.2） |
@@ -371,6 +371,7 @@
   "FlowMode": "Auto",                  // Auto（V1 唯一）/ Manual（设计保留，V2）
   "CurrentLang": "en-US",
   "ConfigVersion": 7,
+  "EnableScreenWindowControls": false,   // v7.14：该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认 false = kiosk 固定屏）；仅 Kds.App 作业屏壳生效
   "UiPack": { "NewOrder": "New Order", "Complete": "Complete" },
   "TotalTimeoutSeconds": 1200,
   "WarnRatio": 0.8,
@@ -599,6 +600,7 @@
 | GET | `/api/Admin/Sessions` | B-15 | 在线会话列表（终端/账号/类型/最后活动/到期） |
 | DELETE | `/api/Admin/Sessions/{sessionUid}` | B-15 | **强制下线**（仅 `Owner`；Manager 只读） |
 | POST | `/api/Admin/Terminals/{terminalId}/ResetDeviceKey` | B-08 | 重置设备密钥（换机 / 重装 / 疑似泄漏）→ 该终端所有屏会话立即失效 |
+| **PUT** | **`/api/Admin/Terminals/{terminalId}/WindowControls`** | **B-08** | **〔v7.14〕只改窗口按钮开关**（窄写端点，`TerminalConfig.EnableScreenWindowControls` 一列；不改终端其它字段）：body `{ EnableScreenWindowControls: bool }`（字段缺失 / null → 400 `VALIDATION_FAILED`，`Reason=EnableScreenWindowControlsRequired`）；终端不存在 / 已软删 → 400 `TerminalNotFound:{uid}`。**幂等**：同值重复 PUT 不写库、不递增、不重载、不推送；值变化时 `ConfigVersion + 1` → 重载投影 → **推 `ConfigChanged`（只推该终端组）**。成功返回 `AdminWriteResponse<AdminTerminalDto>`（Item 含新 `EnableScreenWindowControls` 与 `ConfigVersion`） |
 
 #### 10.8.2 账号与员工（§13.11.10；B-14）
 
@@ -673,7 +675,7 @@
 | PUT | `/api/Terminal/{terminalId}/Config` | ⚠️ **v7.7 停用**：9 项显示偏好改为终端本地保存，白名单**清空**，任何字段提交一律 `FORBIDDEN_FIELD`（端点号段保留，V2 若重引入"屏上可写回字段"再启用）。以下为 v7.5 原文（历史）：**屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
 | GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声" |
 
-> **计数（v7.9 更新，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **41 行**（无合并 → 41 条方法，v7.5 为 36）= **REST 94 个端点 / 97 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法"）。
+> **计数（v7.14 更新，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **42 行**（无合并 → 42 条方法；较 v7.9 的 41 行 +1 = v7.14 `PUT /api/Admin/Terminals/{terminalId}/WindowControls`）= **REST 95 个端点 / 98 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`；v7.14 的 `ConfigChanged` 载荷扩展不新增方法）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法" / v7.9 的 "94 端点 / 97 方法"）。
 
 ---
 

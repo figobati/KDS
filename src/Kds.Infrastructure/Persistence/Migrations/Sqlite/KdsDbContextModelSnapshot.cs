@@ -2813,6 +2813,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("EnableScreenWindowControls")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("EnableVoice")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")

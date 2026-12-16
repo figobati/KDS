@@ -1,6 +1,21 @@
 namespace Kds.Api.Contracts;
 
 /// <summary>
+/// <c>GET /api/Terminal/{terminalId}/Config</c> 响应（本卡最小子集：窗口控制开关；PRD §10.5 其余 Config 字段后续卡增量补）。
+/// </summary>
+/// <param name="ErrorCode">线上错误码（成功为 <c>OK</c>）。</param>
+/// <param name="TerminalId">终端 <c>Uid</c>（即本屏自己的 terminalId）。</param>
+/// <param name="ConfigVersion">该屏当前配置版本。</param>
+/// <param name="IsEnabled">该屏是否启用。</param>
+/// <param name="EnableScreenWindowControls">该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认 <see langword="false"/> = kiosk 固定屏）。</param>
+public sealed record TerminalConfigResponse(
+    string ErrorCode,
+    Guid TerminalId,
+    int ConfigVersion,
+    bool IsEnabled,
+    bool EnableScreenWindowControls);
+
+/// <summary>
 /// <c>GET /api/Terminal/{terminalId}/ActiveItems</c> 响应（PRD 08 §10.5：明细行 + <c>CardSummaries[]</c> + <c>Revision</c> + <c>ServerNow</c>）。
 /// </summary>
 /// <param name="ErrorCode">线上错误码（成功为 <c>OK</c>）。</param>

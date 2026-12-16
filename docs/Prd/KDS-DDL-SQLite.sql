@@ -185,6 +185,8 @@ CREATE TABLE TerminalConfig (
     -- 语音与叫号
     EnableVoice                     INTEGER NOT NULL DEFAULT 1,
     EnableCall                      INTEGER NOT NULL DEFAULT 1,
+    -- 窗口控制（屏级独立；默认关 = kiosk 固定屏）
+    EnableScreenWindowControls      INTEGER NOT NULL DEFAULT 0,
     -- 身份与版本
     DeviceKey                       TEXT,
     AppliedConfigVersion            INTEGER NOT NULL DEFAULT 0,

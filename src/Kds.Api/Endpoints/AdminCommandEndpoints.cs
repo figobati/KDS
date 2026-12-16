@@ -51,6 +51,17 @@ internal static class AdminCommandEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             });
 
+        // 窗口按钮开关（窄写端点）：只改 TerminalConfig.EnableScreenWindowControls 一列；幂等；值变化才递增 ConfigVersion + 推 ConfigChanged
+        app.MapPut(
+            "/api/Admin/terminals/{uid:guid}/WindowControls",
+            async (Guid uid, AdminTerminalWindowControlsRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .UpdateTerminalWindowControlsAsync(uid, request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
         app.MapPost(
             "/api/Admin/stations",
             async (AdminStationRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>

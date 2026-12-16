@@ -28,6 +28,7 @@ public sealed class AdminQueryService(MasterSnapshot snapshot, TerminalPresenceS
                 terminal.TableAreaIds.OrderBy(area => area, StringComparer.Ordinal).ToArray(),
                 terminal.EnableOperate,
                 terminal.IsEnabled,
+                terminal.EnableScreenWindowControls,
                 terminal.ConfigVersion,
                 presence.IsOnline(terminal.Uid)));
         }

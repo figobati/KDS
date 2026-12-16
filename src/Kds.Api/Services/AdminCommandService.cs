@@ -10,7 +10,9 @@ using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 /// <summary>
 /// 管理端配置写入服务（<c>POST/PUT/DELETE /api/Admin/terminals|stations|tables|dishes</c>）：
@@ -33,7 +35,9 @@ public sealed class AdminCommandService(
     KdsDbContext db,
     MasterSnapshot snapshot,
     RevisionJournal journal,
-    AdminQueryService query)
+    AdminQueryService query,
+    IHubContext<KdsHub> hub,
+    ILogger<AdminCommandService> logger)
 {
     private const string OperatorName = "Admin";
     private const int TerminalCodeMaxLength = 64;
@@ -128,6 +132,7 @@ public sealed class AdminCommandService(
             PaneLayout = "Single",
             EnableVoice = true,
             EnableCall = true,
+            EnableScreenWindowControls = false,
             AppliedConfigVersion = 0,
             ConfigVersion = 1,
             CreatedAt = timestamp,
@@ -194,6 +199,57 @@ public sealed class AdminCommandService(
         }
 
         await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        await PushConfigChangedAsync(uid, cancellationToken).ConfigureAwait(false);
+        return OkTerminal(uid);
+    }
+
+    /// <summary>
+    /// 窄写窗口按钮开关（<c>PUT /api/Admin/terminals/{uid}/WindowControls</c>）：只碰
+    /// <c>EnableScreenWindowControls</c> 一列，值变化时 <c>ConfigVersion + 1</c> → 重载投影 → 推 <c>ConfigChanged</c>（只推本终端组）。
+    /// </summary>
+    /// <remarks>同值重复 PUT 幂等：不写库、不递增、不重载、不推送，直接返回当前 <see cref="AdminTerminalDto"/>。</remarks>
+    /// <param name="uid">终端 <c>Uid</c>。</param>
+    /// <param name="request">窗口按钮开关（字段必填）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminTerminalDto>>> UpdateTerminalWindowControlsAsync(
+        Guid uid,
+        AdminTerminalWindowControlsRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.EnableScreenWindowControls is not { } windowControls)
+        {
+            return Fail(ErrorCode.ValidationFailed, "EnableScreenWindowControlsRequired");
+        }
+
+        var entity = await db.TerminalConfigs
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return Fail(ErrorCode.ValidationFailed, $"TerminalNotFound:{FormatGuid(uid)}");
+        }
+
+        if (entity.EnableScreenWindowControls == windowControls)
+        {
+            // 幂等：值未变化时不写库、不递增、不重载投影、不推送
+            return OkTerminal(uid);
+        }
+
+        entity.EnableScreenWindowControls = windowControls;
+        entity.ConfigVersion += 1;
+        entity.UpdatedAt = TruncateToSeconds(now);
+        entity.UpdatedBy = OperatorName;
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Fail(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(uid)}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        await PushConfigChangedAsync(uid, cancellationToken).ConfigureAwait(false);
         return OkTerminal(uid);
     }
 
@@ -914,6 +970,29 @@ public sealed class AdminCommandService(
 
     private static string? FormatGuidCsv(IReadOnlyList<Guid> ids)
         => ids.Count == 0 ? null : "," + string.Join(",", ids.Select(FormatGuid)) + ",";
+
+    /// <summary>
+    /// 推送 <c>ConfigChanged</c>（PRD 08 §10.5）：**只推本终端组** <c>terminal:{uid:N}</c>，不广播其它屏。
+    /// 推送异常只记警告、不使写入失败（屏端下一次全量 <c>refresh()</c> / 重连会重拉 <c>/Config</c> 兜底）。
+    /// </summary>
+    private async Task PushConfigChangedAsync(Guid terminalId, CancellationToken cancellationToken)
+    {
+        if (!snapshot.TryGetTerminal(terminalId, out var terminal) || !terminal.IsEnabled)
+        {
+            return;
+        }
+
+        try
+        {
+            await hub.Clients.Group(KdsHub.GroupFor(terminal.Uid))
+                .SendAsync("ConfigChanged", new ConfigChangedDto(terminal.Uid, terminal.ConfigVersion, terminal.EnableScreenWindowControls), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "推送 ConfigChanged 失败：terminalId={TerminalId}", terminalId);
+        }
+    }
 
     /// <summary>整块重载投影并重置 Revision 环缓冲基线（与 <c>PosEventService</c> 资料同步同一机制）。</summary>
     private async Task ReloadProjectionAsync(DateTimeOffset now, CancellationToken cancellationToken)

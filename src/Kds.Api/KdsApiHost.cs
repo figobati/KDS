@@ -114,6 +114,7 @@ public static class KdsApiHost
         builder.Services.AddSingleton<MasterSnapshot>();
         builder.Services.AddSingleton<DisplayQueryService>();
         builder.Services.AddSingleton<AdminQueryService>();
+        builder.Services.AddSingleton<TerminalConfigService>();
 
         // 实时同步三件套（PRD 02 §2.10 / 08 §10.5 / 07 §9.14）：
         // 环缓冲 + 增量推送服务 + Outbox 投递器。全是单例，全程吃内存投影（0 查库）。

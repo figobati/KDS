@@ -64,6 +64,7 @@ public sealed class TerminalConfig
     public string PaneLayout { get; set; } = null!;
     public bool EnableVoice { get; set; }
     public bool EnableCall { get; set; }
+    public bool EnableScreenWindowControls { get; set; }
     public string? DeviceKey { get; set; }
     public int AppliedConfigVersion { get; set; }
     public int ConfigVersion { get; set; }

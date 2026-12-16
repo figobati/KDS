@@ -72,6 +72,7 @@ public sealed class TerminalConfigConfiguration : IEntityTypeConfiguration<Termi
         builder.Property(x => x.PaneLayout).IsRequired().HasMaxLength(16).HasDefaultValue("Single");
         builder.Property(x => x.EnableVoice).HasDefaultValue(true);
         builder.Property(x => x.EnableCall).HasDefaultValue(true);
+        builder.Property(x => x.EnableScreenWindowControls).HasDefaultValue(false);
         builder.Property(x => x.DeviceKey).HasMaxLength(200);
         builder.Property(x => x.AppliedConfigVersion).HasDefaultValue(0);
         builder.Property(x => x.ConfigVersion).HasDefaultValue(1);
