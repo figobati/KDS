@@ -1,0 +1,17 @@
+{
+  "EventType": "Item.Complete",
+  "IdempotencyKey": "Item.Complete:16e36dcf-6789-49b9-8651-27372d496382:Expo:00000000000000000000000000000000",
+  "Payload": {
+    "PosOrderNo": "T20261216001",
+    "LineNo": 2,
+    "DetailId": "16e36dcf-6789-49b9-8651-27372d496382",
+    "Stage": "Expo",
+    "CompletedQty": 1.0,
+    "Qty": 1.0,
+    "RemainingQty": 0.0,
+    "IsFullComplete": true,
+    "TerminalId": "2cc4e7cb-dc62-5a7b-80ee-d6242bca3f9a",
+    "CompletedAt": "2026-12-16T10:30:00+08:00",
+    "SkippedStages": []
+  }
+}

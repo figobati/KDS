@@ -1,0 +1,14 @@
+{
+  "EventType": "Item.Cancelled",
+  "IdempotencyKey": "Item.Cancelled:16e36dcf-6789-49b9-8651-27372d496382:Expo:00000000000000000000000000000000",
+  "Payload": {
+    "PosOrderNo": "T20261216001",
+    "LineNo": 1,
+    "DetailId": "16e36dcf-6789-49b9-8651-27372d496382",
+    "CancelledQty": 1.0,
+    "Qty": 2.0,
+    "RemainingQty": 1.0,
+    "IsFullCancel": false,
+    "CancelledAt": "2026-12-16T10:30:00+08:00"
+  }
+}

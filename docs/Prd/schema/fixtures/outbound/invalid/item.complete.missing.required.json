@@ -1,0 +1,8 @@
+{
+  "EventType": "Item.Complete",
+  "IdempotencyKey": "Item.Complete:16e36dcf-6789-49b9-8651-27372d496382:Expo:00000000000000000000000000000000",
+  "Payload": {
+    "PosOrderNo": "T20261216001",
+    "LineNo": 1
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "EventId": "3f8c2a11-9d4e-4b6a-8c1e-7f2a3b4c5d6e",
+  "EventType": "Order.Hold",
+  "PosSource": "SelfPos01",
+  "StoreId": "123",
+  "Timestamp": "2026-12-16T10:30:00+08:00",
+  "ProtocolVersion": "1.0",
+  "Payload": {
+    "PosOrderNo": "T20261216001",
+    "Reason": "客人晚到",
+    "OccurredAt": "2026-12-16T10:30:00+08:00"
+  }
+}

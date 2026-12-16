@@ -1,0 +1,22 @@
+{
+  "EventId": "3f8c2a11-9d4e-4b6a-8c1e-7f2a3b4c5d6e",
+  "EventType": "DiningTable.Sync",
+  "PosSource": "SelfPos01",
+  "StoreId": "123",
+  "Timestamp": "2026-12-16T10:30:00+08:00",
+  "ProtocolVersion": "1.0",
+  "Payload": {
+    "Tables": [
+      {
+        "TableId": "a1b2c3d4-0000-0000-0000-000000000000",
+        "TableCode": "ka001",
+        "TableName": {
+          "zh-CN": "卡座1号"
+        },
+        "AreaName": "一楼大厅",
+        "SeatCount": 4,
+        "IsEnabled": true
+      }
+    ]
+  }
+}
