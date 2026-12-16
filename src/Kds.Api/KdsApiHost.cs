@@ -125,6 +125,7 @@ public static class KdsApiHost
         builder.Services.AddScoped<LineCommandService>();
         builder.Services.AddScoped<AdminCommandService>();
         builder.Services.AddScoped<AdminOutboxService>();
+        builder.Services.AddScoped<AdminOverviewService>();
         builder.Services.AddScoped<PosEventService>();
 
         // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）

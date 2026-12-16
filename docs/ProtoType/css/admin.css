@@ -411,3 +411,58 @@
 /* 抽屉可用宽度比卡片窄：右列略放宽、chip 稍收紧，保证三枚工序一行 */
 .adm-drawer .term-role-grid{grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);gap:14px 14px}
 .adm-drawer .chip.big{height:32px;padding:0 10px;font-size:13px}
+
+/* ==========================================================================
+   概览看板 B-03（admin.html viewOverview）—— 时间控件 / 5 KPI / 折线 / 横条 / 异常提醒 / 新鲜度
+   沿用栅格控制台语言：发丝边、零渐变、纯色实底、等宽数字
+   ========================================================================== */
+.ov-ctrl{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:flex-end}
+.ov-date{display:inline-flex;align-items:center;gap:6px;margin-inline-start:6px;padding-inline-start:8px;
+  border-inline-start:1px solid var(--border);font-size:var(--fs-sm);color:var(--text-2);white-space:nowrap}
+.ov-date input{height:28px;padding:0 6px;border:1px solid var(--border-strong);border-radius:var(--r);
+  background:var(--bg-surface);color:var(--text);font-size:var(--fs-sm);font-family:var(--mono)}
+.ov-date input:focus{outline:none;border-color:var(--brand)}
+.ov-date.on{color:var(--brand-ink);font-weight:700}
+.ov-date.on input{border-color:var(--brand)}
+.ov-fresh{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-sm);color:var(--text-2);white-space:nowrap}
+.ov-fresh b{color:var(--text);font-weight:700}
+.ov-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.ov-kpi{background:var(--bg-surface);border:1px solid var(--border);border-top:2px solid var(--border-strong);
+  border-radius:var(--r);padding:13px 15px;min-width:0}
+.ov-kpi .k{font-size:var(--fs-xs);font-weight:700;letter-spacing:.06em;color:var(--text-2);text-transform:uppercase}
+.ov-kpi .v{font-family:var(--mono);font-size:var(--fs-2xl);font-weight:800;margin-top:4px;
+  font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
+.ov-kpi .s{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline;margin-top:6px;min-height:16px;
+  font-size:var(--fs-sm);color:var(--text-2)}
+.ov-kpi .s b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700}
+.ov-kpi .s b.up{color:var(--st-timeout)}
+.ov-kpi .s b.down{color:var(--st-done)}
+.ov-kpi .s b.flat{color:var(--text-2)}
+.ov-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:22px}
+.ov-grid .adm-panel{margin-bottom:0}
+.ov-chart{display:block;width:100%;height:auto;overflow:visible}
+.ov-chart .grid{stroke:var(--row-line);stroke-width:1}
+.ov-chart text{fill:var(--text-3);font-size:11px;font-family:var(--mono)}
+.ov-chart .line{fill:none;stroke:var(--brand);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.ov-chart .dot{fill:var(--brand);stroke:var(--bg-surface);stroke-width:1.5}
+.ov-bars{display:flex;flex-direction:column;gap:12px}
+.ov-bar-row{display:flex;flex-direction:column;gap:5px}
+.ov-bar-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:var(--fs-sm);color:var(--text-2)}
+.ov-bar-top b{color:var(--text);font-weight:700;font-size:var(--fs-md)}
+.ov-bar-top .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ov-bar{height:10px;background:var(--ctl-bg);border-radius:var(--r);overflow:hidden}
+.ov-bar i{display:block;height:100%;background:var(--brand)}
+.ov-alerts{display:flex;flex-direction:column}
+.ov-alert{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--row-line);
+  border-inline-start:3px solid var(--st-done);font-size:var(--fs-md)}
+.ov-alert:last-child{border-bottom:0}
+.ov-alert.has{border-inline-start-color:var(--st-warn);background:var(--tint-warn)}
+.ov-alert .nm{flex:1;color:var(--text)}
+.ov-alert .cnt{font-family:var(--mono);font-size:var(--fs-md);font-weight:800;color:var(--text-3);
+  min-width:34px;text-align:end;font-variant-numeric:tabular-nums}
+.ov-alert.has .cnt{color:var(--st-warn)}
+.ov-empty{padding:22px 12px;text-align:center;color:var(--text-2);font-size:var(--fs-md)}
+@media (max-width:1080px){
+  .ov-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ov-grid{grid-template-columns:1fr}
+}
