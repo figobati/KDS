@@ -1,0 +1,49 @@
+<Window x:Class="Kds.App.Views.ScreenWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="KDS 作业屏"
+        Background="#FF0E1116"
+        UseLayoutRounding="True">
+    <Grid x:Name="RootGrid">
+        <!-- WebView2 由代码按 profile 的 UserDataFolder 动态创建（ProcessFailed 时可整体重建） -->
+        <ContentControl x:Name="WebHost"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Stretch"
+                        Focusable="False" />
+
+        <!-- 原生 WPF 等待层：覆盖在 WebView2 之上，服务未起 / 导航失败 / 显示器丢失时显示 -->
+        <Border x:Name="Overlay" Background="#FF0E1116">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="980">
+                <TextBlock x:Name="OverlayTitle"
+                           Text="正在连接 KDS 服务…"
+                           FontSize="34"
+                           FontWeight="SemiBold"
+                           Foreground="#FFE6EDF3"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="OverlayService"
+                           FontSize="20"
+                           Foreground="#FF8B949E"
+                           Margin="0,18,0,0"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="OverlayError"
+                           FontSize="20"
+                           Foreground="#FFFFB454"
+                           Margin="0,20,0,0"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap" />
+                <Button x:Name="OpenSetupButton"
+                        Content="打开配置向导"
+                        FontSize="18"
+                        Padding="26,10"
+                        Margin="0,34,0,0"
+                        HorizontalAlignment="Center"
+                        Click="OnOpenSetupClick" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
