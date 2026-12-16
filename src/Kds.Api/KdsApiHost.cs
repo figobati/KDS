@@ -19,9 +19,11 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.EventLog;
 
 /// <summary>
 /// Master 宿主组合根（PRD 06 §13.8.1 v7.12：Windows 服务宿主 + Kestrel 固定端口 :5000）。
@@ -52,8 +54,9 @@ public static class KdsApiHost
 
     /// <summary>按参数装配 WebApplication（不启动）。</summary>
     /// <param name="options">宿主参数。</param>
+    /// <param name="configuration">有效配置（Program 传入；单参重载 = 只走宿主默认配置源，测试用）。</param>
     /// <returns>已注册端点、尚未监听的宿主。</returns>
-    public static WebApplication Build(KdsApiOptions options)
+    public static WebApplication Build(KdsApiOptions options, IConfiguration? configuration = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -71,11 +74,24 @@ public static class KdsApiHost
         // 都能用 KDS_PosReceipts__EndpointUrl 这类变量覆盖，而不是只有 Program 直接读的 Kds:* 能吃到前缀。
         builder.Configuration.AddEnvironmentVariables(EnvironmentVariablePrefix);
 
+        // Program 传入的「最终有效配置」（内置默认 → appsettings → 站点 kds.json → KDS_* → 命令行）
+        if (configuration is not null)
+        {
+            builder.Configuration.AddConfiguration(configuration);
+        }
+
         if (options.UseWindowsService)
         {
             // 非 Windows / 非服务方式运行时是 no-op；服务方式启动时由 SCM 接管生命周期
             builder.Host.UseWindowsService(host => host.ServiceName = ServiceName);
         }
+
+        // 优雅停机：15s（< SCM 默认 30s）；映射 HostOptions.ShutdownTimeout
+        var shutdownSeconds = Math.Clamp(options.ShutdownTimeoutSeconds, 1, 120);
+        builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(shutdownSeconds));
+
+        // 日志：文件日志 provider（非阻塞有界 Channel；仅 FileEnabled 时装配）+ EventLog 开关
+        ConfigureLogging(builder, options);
 
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Any, options.Port));
 
@@ -133,6 +149,12 @@ public static class KdsApiHost
         builder.Services.AddHostedService(services => services.GetRequiredService<HeartbeatHostedService>());
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
+        if (options.FileLogEnabled)
+        {
+            // 日志清理后台任务：启动后执行一次 + 每 6h 一次
+            builder.Services.AddHostedService<KdsLogMaintenanceService>();
+        }
+
         // 载荷格式错也要走 §10.6 错误信封：让 RequestDelegateFactory 抛 BadHttpRequestException，
         // 由 MapApiExceptionsAsync 统一翻成 VALIDATION_FAILED（否则 Kestrel 只回 400 空体，客户端拿不到错误码）
         builder.Services.Configure<RouteHandlerOptions>(routing => routing.ThrowOnBadRequest = true);
@@ -163,7 +185,7 @@ public static class KdsApiHost
             app.UseCors(DevCorsPolicy);
         }
 
-        // 作业屏原型托管（docs/ProtoType）：浏览器 http://localhost:5000/app.html 直接打开
+        // 作业屏原型托管（docs/ProtoType 或发布目录 prototype）：浏览器 http://localhost:5000/app.html 直接打开
         app.MapPrototypeSite(options);
 
         app.MapKdsApi();
@@ -171,6 +193,29 @@ public static class KdsApiHost
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
         app.MapHub<KdsHub>(KdsHub.Path);
+
+        // 优雅停机日志（§3.1.5）：ApplicationStopping → Kestrel 停收 → HostedService 取消 → ApplicationStopped
+        app.Lifetime.ApplicationStopping.Register(() =>
+        {
+            try
+            {
+                app.Logger.LogInformation("KdsMaster ApplicationStopping：开始优雅停机（ShutdownTimeout={Timeout}s）", shutdownSeconds);
+            }
+            catch (Exception)
+            {
+            }
+        });
+
+        app.Lifetime.ApplicationStopped.Register(() =>
+        {
+            try
+            {
+                app.Logger.LogInformation("KdsMaster ApplicationStopped：停机完成");
+            }
+            catch (Exception)
+            {
+            }
+        });
 
         return app;
     }
@@ -216,6 +261,51 @@ public static class KdsApiHost
 
         var feature = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();
         return feature is null ? [] : [.. feature.Addresses];
+    }
+
+    private static void ConfigureLogging(WebApplicationBuilder builder, KdsApiOptions options)
+    {
+        // 文件日志 provider（非阻塞 Channel + 单写线程；崩溃日志 CrashLogger 独立于本开关）
+        if (options.FileLogEnabled)
+        {
+            var logOptions = KdsFileLoggerOptions.FromApiOptions(options);
+            builder.Logging.AddProvider(new KdsFileLoggerProvider(logOptions));
+        }
+
+        // EventLog：服务模式默认开 / 控制台默认关；只存在一个 source=KdsMaster 的 provider，不重复注册
+        var hasEventLogProvider = builder.Services.Any(descriptor =>
+            descriptor.ServiceType == typeof(ILoggerProvider)
+            && (descriptor.ImplementationType == typeof(EventLogLoggerProvider)
+                || descriptor.ImplementationInstance is EventLogLoggerProvider));
+
+        if (!options.EventLogEnabled)
+        {
+            for (var index = builder.Services.Count - 1; index >= 0; index--)
+            {
+                var descriptor = builder.Services[index];
+                if (descriptor.ServiceType == typeof(ILoggerProvider)
+                    && descriptor.ImplementationType == typeof(EventLogLoggerProvider))
+                {
+                    builder.Services.RemoveAt(index);
+                }
+            }
+
+            return;
+        }
+
+        if (hasEventLogProvider || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        builder.Logging.AddEventLog(settings =>
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                settings.SourceName = ServiceName;
+                settings.LogName = "Application";
+            }
+        });
     }
 
     private static void ConfigureProvider(DbContextOptionsBuilder db, KdsApiOptions options)
