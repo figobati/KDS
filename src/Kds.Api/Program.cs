@@ -6,7 +6,7 @@ using Kds.Api.Configuration;
 var configuration = new ConfigurationBuilder()
     .SetBasePath(AppContext.BaseDirectory)
     .AddJsonFile("appsettings.json", optional: true)
-    .AddEnvironmentVariables("KDS_")
+    .AddEnvironmentVariables(KdsApiHost.EnvironmentVariablePrefix)
     .AddCommandLine(args)
     .Build();
 

@@ -41,6 +41,12 @@ public static class KdsApiHost
     /// <summary>Windows 服务名（PRD 06 §13.8.1）。</summary>
     public const string ServiceName = "KdsMaster";
 
+    /// <summary>
+    /// 统一的环境变量前缀：<c>Program</c> 与宿主配置源共用同一个前缀，
+    /// <c>Kds:*</c>（如 <c>KDS_Kds__Port</c>）与 <c>PosReceipts:*</c>（如 <c>KDS_PosReceipts__EndpointUrl</c>）一致生效。
+    /// </summary>
+    public const string EnvironmentVariablePrefix = "KDS_";
+
     /// <summary>开发期 CORS 策略名（作业屏 / 管理端页面跨域直连 Master）。</summary>
     public const string DevCorsPolicy = "KdsDevCors";
 
@@ -59,6 +65,11 @@ public static class KdsApiHost
         };
 
         var builder = WebApplication.CreateBuilder(builderOptions);
+
+        // 配置源统一（OBS-3）：appsettings.json 由 CreateBuilder 按 ContentRoot 装载（最低优先级），
+        // 这里补上 KDS_ 前缀环境变量覆盖（与 Program.cs 同一前缀），让 PosReceipts:* 等所有节
+        // 都能用 KDS_PosReceipts__EndpointUrl 这类变量覆盖，而不是只有 Program 直接读的 Kds:* 能吃到前缀。
+        builder.Configuration.AddEnvironmentVariables(EnvironmentVariablePrefix);
 
         if (options.UseWindowsService)
         {
