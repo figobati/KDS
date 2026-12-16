@@ -409,6 +409,12 @@ public sealed class PosEventService(
                 table.AreaName ?? tableState?.AreaName));
         }
 
+        if (resolvedTables.Count == 0)
+        {
+            // 无桌台（Tables: []）：按内部 Guid.Empty 无桌台约定补占位，与 TableId="" 表示行为一致。
+            resolvedTables.Add(new ResolvedTable(Guid.Empty, string.Empty, null, null));
+        }
+
         var anyRealTable = resolvedTables.Any(table => table.TableId != Guid.Empty);
         var header = new OrderHeader
         {
@@ -2462,6 +2468,14 @@ public sealed class PosEventService(
                 table.AreaName ?? tableState?.AreaName);
             resolvedTables.Add(resolved);
             tableById[table.TableId] = resolved;
+        }
+
+        if (resolvedTables.Count == 0)
+        {
+            // 无桌台（Tables: []）：源单清空桌台归属，按内部 Guid.Empty 无桌台约定补占位。
+            var emptyTable = new ResolvedTable(Guid.Empty, string.Empty, null, null);
+            resolvedTables.Add(emptyTable);
+            tableById[Guid.Empty] = emptyTable;
         }
 
         // ---- 订单明细 + 全部桌台关联一次取全量（铁律 7：循环体内不发 SQL）----
@@ -5110,9 +5124,15 @@ public sealed class PosEventService(
         var tables = new List<PosTable>(tablesElement.GetArrayLength());
         foreach (var item in tablesElement.EnumerateArray())
         {
+            // 无桌台两种表示（Tables: [] 或 TableId 空串）统一映射到 Guid.Empty；
+            // TableCode 空串保留 ""（而不是 null），避免下游读取时 NRE。
+            var tableIdElement = item.GetProperty("TableId");
+            var tableIdText = tableIdElement.GetString();
+            var tableId = string.IsNullOrEmpty(tableIdText) ? Guid.Empty : tableIdElement.GetGuid();
+            var tableCode = item.GetProperty("TableCode").GetString() ?? string.Empty;
             tables.Add(new PosTable(
-                item.GetProperty("TableId").GetGuid(),
-                item.GetProperty("TableCode").GetString()!,
+                tableId,
+                tableCode,
                 item.TryGetProperty("SortOrder", out var sortOrder) ? sortOrder.GetInt32() : (int?)null,
                 item.TryGetProperty("AreaName", out var areaName) ? areaName.GetString() : null));
         }

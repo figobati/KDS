@@ -293,6 +293,90 @@ public sealed class PosOrderCreateTests
         Assert.Equal(0, await db.OrderHeaders.AsNoTracking().CountAsync(order => order.PosOrderNo == "T20261215004"));
     }
 
+    [Fact]
+    public async Task Order_create_with_empty_tables_array_is_accepted_as_no_table()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+        var eventId = Guid.NewGuid();
+        var root = BuildEvent(eventId, refs, posOrderNo: "T20261215011");
+        Payload(root)["Tables"] = new JsonArray();
+
+        var (status, body) = await PostEventAsync(host, root.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal("T20261215011", response.PosOrderNo);
+        Assert.Equal(2, response.DetailCount);
+
+        await using var db = host.CreateDbContext();
+        var header = await db.OrderHeaders.AsNoTracking().SingleAsync(order => order.OrderId == response.OrderId);
+        Assert.Null(header.TableUids);
+
+        var relations = await db.OrderTableRels
+            .AsNoTracking()
+            .Where(relation => relation.OrderId == response.OrderId)
+            .ToListAsync();
+        Assert.DoesNotContain(relations, relation => relation.TableId != Guid.Empty);
+
+        var details = await db.OrderDetails
+            .AsNoTracking()
+            .Where(detail => detail.OrderId == response.OrderId)
+            .ToListAsync();
+        Assert.Equal(2, details.Count);
+        Assert.All(details, detail =>
+        {
+            Assert.Equal(Guid.Empty, detail.TableId);
+            Assert.Equal(string.Empty, detail.TableNo);
+            Assert.True(detail.Qty > 0m);
+        });
+    }
+
+    [Fact]
+    public async Task Order_create_with_blank_table_id_and_code_is_accepted_as_no_table()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+        var eventId = Guid.NewGuid();
+        var root = BuildEvent(eventId, refs, posOrderNo: "T20261215012");
+        Payload(root)["Tables"] = new JsonArray(
+            new JsonObject
+            {
+                ["TableId"] = "",
+                ["TableCode"] = "",
+            });
+
+        var (status, body) = await PostEventAsync(host, root.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal("T20261215012", response.PosOrderNo);
+        Assert.Equal(2, response.DetailCount);
+
+        await using var db = host.CreateDbContext();
+        var header = await db.OrderHeaders.AsNoTracking().SingleAsync(order => order.OrderId == response.OrderId);
+        Assert.Null(header.TableUids);
+
+        var relations = await db.OrderTableRels
+            .AsNoTracking()
+            .Where(relation => relation.OrderId == response.OrderId)
+            .ToListAsync();
+        Assert.DoesNotContain(relations, relation => relation.TableId != Guid.Empty);
+
+        var details = await db.OrderDetails
+            .AsNoTracking()
+            .Where(detail => detail.OrderId == response.OrderId)
+            .ToListAsync();
+        Assert.Equal(2, details.Count);
+        Assert.All(details, detail =>
+        {
+            Assert.Equal(Guid.Empty, detail.TableId);
+            Assert.Equal(string.Empty, detail.TableNo);
+        });
+    }
+
     private static async Task<SeedRefs> LoadRefsAsync(KdsApiTestHost host)
     {
         await using var db = host.CreateDbContext();
