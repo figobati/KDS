@@ -5165,9 +5165,13 @@ public sealed class PosEventService(
         var moves = new List<PosMove>(movesElement.GetArrayLength());
         foreach (var item in movesElement.EnumerateArray())
         {
+            // ToTableId 空串 "" 与空 GUID 等价（无桌台目标），统一映射 Guid.Empty；非空保持原 GetGuid 校验。
+            var toTableIdElement = item.GetProperty("ToTableId");
+            var toTableIdText = toTableIdElement.GetString();
+            var toTableId = string.IsNullOrEmpty(toTableIdText) ? Guid.Empty : toTableIdElement.GetGuid();
             moves.Add(new PosMove(
                 item.GetProperty("LineNo").GetInt32(),
-                item.GetProperty("ToTableId").GetGuid()));
+                toTableId));
         }
 
         return moves;
