@@ -140,7 +140,7 @@ POS 侧收到后按 `X-Idempotency-Key`（或 body 里 `IdempotencyKey`）去重
 | `Stage`（工序，出站回执用） | `Prep`(切配) `Cook`(制作) `Expo`(传菜) |
 | `WorkflowStage`（全生命周期） | `Pending` `Prep` `Cook` `Expo` `Done` `Cancelled` `Void` `Closed` |
 | `StageStatus` | `Waiting` `Doing` `Completed` `Skipped` |
-| `NotifyState`（号段） | `0` 无通知 `10` 起菜中 `20` 已起菜 `30` 等叫 `40` 催菜 `50` 加急 `60` 赠菜 `70` 沽清申请 |
+| `NotifyState`（号段，KDS 定义 / POS 填） | `0` 未知 `10` 待叫起 `20` 已起菜 `30` 等叫 `40` 已出品 `50` 已退菜 `60` 已报损 `70` 已清理（只增不改，未知号段忽略+告警） |
 | `SoldOutType` | `UntilManual`(手动恢复) `UntilTime`(到时恢复) `LimitedQty`(限量) |
 | `SoldOutStatus` | `Requested` `Active` `Rejected` `Ended` |
 | `MealPeriod` | `Breakfast` `Lunch` `Dinner` `LateNight` `Closed` |
