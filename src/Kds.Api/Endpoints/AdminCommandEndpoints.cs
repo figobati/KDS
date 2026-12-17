@@ -1,7 +1,9 @@
 namespace Kds.Api.Endpoints;
 
+using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Services;
+using Kds.Core.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -29,7 +31,7 @@ internal static class AdminCommandEndpoints
                     .CreateTerminalAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapPut(
             "/api/Admin/terminals/{uid:guid}",
@@ -39,7 +41,7 @@ internal static class AdminCommandEndpoints
                     .UpdateTerminalAsync(uid, request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapDelete(
             "/api/Admin/terminals/{uid:guid}",
@@ -49,7 +51,7 @@ internal static class AdminCommandEndpoints
                     .DisableTerminalAsync(uid, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         // 窗口按钮开关（窄写端点）：只改 TerminalConfig.EnableScreenWindowControls 一列；幂等；值变化才递增 ConfigVersion + 推 ConfigChanged
         app.MapPut(
@@ -60,7 +62,7 @@ internal static class AdminCommandEndpoints
                     .UpdateTerminalWindowControlsAsync(uid, request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapPost(
             "/api/Admin/stations",
@@ -70,7 +72,7 @@ internal static class AdminCommandEndpoints
                     .CreateStationAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapPut(
             "/api/Admin/stations/{uid:guid}",
@@ -80,7 +82,7 @@ internal static class AdminCommandEndpoints
                     .UpdateStationAsync(uid, request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapDelete(
             "/api/Admin/stations/{uid:guid}",
@@ -90,7 +92,7 @@ internal static class AdminCommandEndpoints
                     .DisableStationAsync(uid, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
     }
 
     private static IResult Success<T>(T payload) => TypedResults.Json(payload, statusCode: StatusCodes.Status200OK);
