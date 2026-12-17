@@ -1383,10 +1383,11 @@ StationIndex（单例，配置变更时重建）：
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
 | `StoreId` | string(32) | 否 | — | 门店 UID |
+| **`EventType`** | nvarchar(16) | 否 | `Login` | **事件类型闭集**：`Login`（登录尝试：成功/失败/锁定）/ `AdminAccess`（进入管理端留痕）；默认 `Login` |
 | **`UserName`** | nvarchar(64) | 否 | — | 尝试登录的账号（可能不存在——用于识别撞库） |
 | `UserId` | Guid | 是 | — | 匹配到的账号（不存在则为空） |
 | **`Success`** | bit | 否 | — | 是否成功 |
-| **`FailReason`** | Enum | 是 | — | `BadPassword` / `NoSuchUser` / `Disabled` / `LockedOut` / `MustChangePassword`（**对外统一提示，仅内部记录**） |
+| **`FailReason`** | Enum | 是 | — | `BadPassword` / `NoSuchUser` / `Disabled` / `NotAdmin` / `LockedOut` / `MustChangePassword`（**对外统一提示，仅内部记录**；闭集只增） |
 | `IpAddress` | nvarchar(45) | 是 | — | IPv4/IPv6 |
 | `UserAgent` | nvarchar(300) | 是 | — | 浏览器标识 |
 | `SessionId` | nvarchar(64) | 是 | — | 成功时生成的会话标识（便于追溯后续操作） |
@@ -1410,7 +1411,7 @@ StationIndex（单例，配置变更时重建）：
 | **`ExpiresAt`** | datetimeoffset | 是 | — | **绝对有效期**（`ScreenSessionDays = 0` 即"永久"时为空） |
 | `LastSeenAt` | datetimeoffset | 否 | — | 最后活动时间（管理端"在线会话"展示） |
 | **`RevokedAt`** | datetimeoffset | 是 | — | 撤销时间（手动退出 / 踢下线 / 停用 / 改密） |
-| `RevokedReason` | Enum | 是 | — | `Logout` / `KickedByAdmin` / `Disabled` / `PasswordChanged` / `RoleChanged` / `TerminalReset` |
+| `RevokedReason` | Enum | 是 | — | `Logout` / `IdleTimeout` / `Expired` / `KickedByAdmin` / `Disabled` / `PasswordChanged` / `RoleChanged` / `TerminalReset`（闭集只增） |
 | `RotationCount` | int | 否 | 0 | 轮转次数（每次自动登录成功 +1，便于识别异常频繁轮转） |
 | `IpAddress` | nvarchar(45) | 是 | — | 最近一次来源 IP |
 | `UserAgent` | nvarchar(300) | 是 | — | 最近一次 UA |
@@ -2018,6 +2019,8 @@ StationIndex（单例，配置变更时重建）：
 | 不入库运行时状态 | —（不在 DDL） | 6（9A.6） | 全部纯本地 |
 
 > **对账方法**：`grep -c '^| `' 本附录` + 表头行数` 应等于上表"本附录行数"；任何新增配置字段（含 v7.x 后续卡）**必须同步本附录**，否则云端同步会出现"未分类字段"。这条约束写进 06 §5.3.5 方案 A 的单测（07 附录 ↔ `ConfigFieldScope` 常量表一一对应）。
+>
+> **v7.15 对账结论（权限门禁 `LoginLog.EventType`）**：`LoginLog` 加 1 列 `EventType`（`nvarchar(16) NOT NULL DEFAULT 'Login'` / SQLite `TEXT NOT NULL DEFAULT 'Login'`；两份 DDL 已同步，EF 迁移 `AddLoginLogEventType` 仅 `AddColumn`），`LoginLog` 列数 10 → **11**（DDL 总列数 +1）；**表数 29 / 索引 72 不变**；配置面计数不变（**149 入库 + 9 本地 = 158 项**）；`FailReason` 闭集 +`NotAdmin`、`RevokedReason` 闭集 +`IdleTimeout`/`Expired`（均只增不改，不改表）。
 >
 > **v7.14 对账结论（阶段8.1 窗口控制）**：`TerminalConfig` 加 1 列 `EnableScreenWindowControls`（`bit NOT NULL DEFAULT 0` / SQLite `INTEGER NOT NULL DEFAULT 0`；两份 DDL 已同步，EF 迁移 `AddEnableScreenWindowControls` 仅 `AddColumn`），**表数 29 / 索引 72 不变**；配置面计数：入库业务字段 = `StoreConfig` 79 + `TerminalConfig` **60** + `Station` 10 = **149 列**；配置面 = **149 入库 + 9 本地 = 158 项**（共享 40 / 云端权威 0；纯本地不变）。`TerminalConfig` 目标列数 64 → **65**（DDL 65 列 = 07 口径 65 列）。
 >

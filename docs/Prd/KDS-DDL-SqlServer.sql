@@ -767,6 +767,7 @@ CREATE UNIQUE INDEX UX_UserAccount_External ON UserAccount (StoreId, ExternalId)
 CREATE TABLE LoginLog (
     Uid                             uniqueidentifier NOT NULL CONSTRAINT PK_LoginLog PRIMARY KEY,
     StoreId                         uniqueidentifier NOT NULL,
+    EventType                       nvarchar(16) NOT NULL CONSTRAINT DF_LoginLog_EventType DEFAULT 'Login',
     UserName                        nvarchar(64)     NOT NULL,
     UserId                          uniqueidentifier NULL,
     Success                         bit              NOT NULL,

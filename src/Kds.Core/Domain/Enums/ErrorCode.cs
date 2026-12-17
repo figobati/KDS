@@ -119,6 +119,15 @@ public enum ErrorCode
 
     /// <summary>报损份数超过已完成份数（PRD 03 §2.17.4：VoidQty ≤ CompletedQty − 已报损）。</summary>
     VoidExceedsCompleted,
+
+    /// <summary>未登录或会话失效（401，权限门禁方案 D10）。</summary>
+    AuthRequired,
+
+    /// <summary>账号或密码错误（401，对外统一文案，权限门禁方案 D10）。</summary>
+    AuthFailed,
+
+    /// <summary>无权限或缺少 CSRF 头（403，权限门禁方案 D10）。</summary>
+    Forbidden,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>
