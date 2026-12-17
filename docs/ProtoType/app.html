@@ -735,8 +735,17 @@ function topbar(extra){
 }
 
 /* ---------- 作业屏：导轨 ---------- */
+/* 订单类型：全部 / 堂食 / 外卖（仅切换 S.dtype，筛选逻辑见行级 filter） */
+const DTYPE_DEFS=[{id:'all',label:'全部'},{id:'dine',label:'堂食'},{id:'take',label:'外卖'}];
 function railHTML(){
-  return `<div class="wk-rail-scroll"><div class="wk-rail-cap">状态筛选</div>`+STATUS_DEFS.map(s=>
+  /* 订单类型只在菜品模式出现（与旧顶部筛选栏的显示范围一致，桌台模式导轨保持原样） */
+  const dtypeGroup=S.view==='merge'
+    ?`<div class="wk-rail-cap">订单类型</div>`+DTYPE_DEFS.map(t=>
+       `<button class="wk-rail-item dtype ${S.dtype===t.id?'on':''}" data-act="dtype" data-v="${t.id}"
+          aria-pressed="${S.dtype===t.id}"><span>${t.label}</span></button>`).join('')+
+      `<div class="wk-rail-sep"></div>`
+    :'';
+  return `<div class="wk-rail-scroll">`+dtypeGroup+`<div class="wk-rail-cap">状态筛选</div>`+STATUS_DEFS.map(s=>
     `<button class="wk-rail-item status ${S.status===s.id?'on':''}" data-act="filter" data-v="${s.id}"
        aria-pressed="${S.status===s.id}">
        <span class="n dot" style="background:${s.dot}"></span><span>${s.label}</span>
@@ -746,25 +755,6 @@ function railHTML(){
     `<button class="wk-rail-item" data-act="page" data-v="settings"><span class="n">⚙</span><span>设置</span></button>`+
     `<button class="wk-rail-item" data-act="page" data-v="login"><span class="n">⏻</span><span>换人 / 登录</span></button>`+
     `</div>`;
-}
-
-/* ---------- 菜品模式顶部筛选：订单类型 + 状态（带计数） ----------
-   PRD §3.2.5 左栏规格：`全部 堂食 外卖 | 全部(N) 催菜(N) 超时(N) 等叫(N) …`。
-   状态与左导轨是同一个 S.status（两处高亮永远一致），计数按明细行算。 */
-const DTYPE_DEFS=[{id:'all',label:'全部'},{id:'dine',label:'堂食'},{id:'take',label:'外卖'}];
-function dishFilterHTML(){
-  const types=DTYPE_DEFS.map(t=>`<button type="button" class="wk-dtype ${S.dtype===t.id?'on':''}"
-    data-act="dtype" data-v="${t.id}" aria-pressed="${S.dtype===t.id}">${t.label}</button>`).join('');
-  const chips=STATUS_DEFS.map(s=>`<button type="button" class="wk-dchip ${S.status===s.id?'on':''}"
-    data-act="filter" data-v="${s.id}" aria-pressed="${S.status===s.id}">
-    <i style="background:${s.dot}"></i><span>${s.label}</span><b>${statusCount(s.id)}</b></button>`).join('');
-  return `<div class="wk-dfilter" role="group" aria-label="菜品筛选">
-    <div class="wk-dfilter-row"><span class="wk-dfilter-cap">订单类型</span>
-      <span class="wk-dseg">${types}</span><span class="sp"></span>
-      <span class="wk-dfilter-hint">双击快速划单</span></div>
-    <div class="wk-dfilter-row"><span class="wk-dfilter-cap">状态</span>
-      <span class="wk-dchips">${chips}</span></div>
-  </div>`;
 }
 
 /* ---------- 桌台卡（v2 全字段 + v2 图标资源） ----------
@@ -1504,7 +1494,6 @@ function renderBoardContent(shown,paged,pages){
     <nav class="wk-rail">${railHTML()}</nav>
     <main class="wk-flow">${S.kbCollapsed?'':kbdockHTML()}
       <div class="wk-flow-main">
-        ${S.view==='merge'?dishFilterHTML():''}
         <div class="wk-cards" id="cards">${paged.rows.map(cardFor).join('')||emptyHTML()}</div>
         ${pagerHTML(pages,shown.length)}
       </div>
