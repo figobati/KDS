@@ -62,12 +62,12 @@ const APP_I18N_EXTRA={
   '中杯':{yue:'中杯',en:'Medium',de:'Mittel',ru:'Средний',ar:'وسط'},
   '没有符合条件的菜品':{yue:'冇符合條件嘅菜',en:'No dishes match',de:'Keine passenden Gerichte',
     ru:'Нет подходящих блюд',ar:'لا أطباق مطابقة'},
-  '换个订单类型或状态再看；本工序的菜都划完了也会是空的。':{
-    yue:'換個訂單類型或狀態再睇；本工序嘅菜都劃完咗都會係空嘅。',
-    en:'Try another order type or status — a stage with nothing left looks the same.',
-    de:'Andere Bestellart oder anderen Status wählen; eine fertige Stufe sieht genauso aus.',
-    ru:'Смените тип заказа или статус; полностью закрытый этап выглядит так же.',
-    ar:'جرّب نوع طلب أو حالة أخرى؛ المرحلة المكتملة تبدو هكذا أيضاً.'},
+  '换个状态再看；本工序的菜都划完了也会是空的。':{
+    yue:'換個狀態再睇；本工序嘅菜都劃完咗都會係空嘅。',
+    en:'Try another status — a stage with nothing left looks the same.',
+    de:'Anderen Status wählen; eine fertige Stufe sieht genauso aus.',
+    ru:'Смените статус; полностью закрытый этап выглядит так же.',
+    ar:'جرّب حالة أخرى؛ المرحلة المكتملة تبدو هكذا أيضاً.'},
   /* ---- 菜品模式右栏（逐桌明细 + 批量划） ---- */
   '共':{yue:'共',en:'Total',de:'Gesamt',ru:'Всего',ar:'الإجمالي'},
   '制':{yue:'製',en:'COOK',de:'ZUB',ru:'ГОТ',ar:'طهي'},
@@ -119,7 +119,7 @@ const TABLES = [
      要验三条：① 卡头「28 道」不换行不截断；② 卡内只露前几行，剩下靠「+N 道」入口；
      ③ 点开按高度自动分列（v2.21），一屏放得下就不滚。
      果盘与长寿面挂「等叫」—— 宴席本来最后才叫，用的是已有概念，不是新机制。 */
-  {no:'V01',ppl:10,meals:['晚'],cnt:28,done:2,wait:'12:30',tone:'',flags:['b_rush'],
+  {no:'V01',orderType:'dine',ppl:10,meals:['晚'],cnt:28,done:2,wait:'12:30',tone:'',flags:['b_rush'],
    note:'宴席单：先上凉菜，热菜随后',
    dishes:[
      {d:'d_saucebeef', q:1, w:'12:30', tone:'warn'},
@@ -151,45 +151,45 @@ const TABLES = [
      {d:'d_coke',      q:10,w:'02:15', tags:['t_ice']},
      {d:'d_beer',      q:6, w:'01:40', tags:['t_ice']}
    ]},
-  {no:'A05',ppl:4,meals:['午'],cnt:4,done:2,wait:'21:40',tone:'timeout',flags:['b_timeout'],
+  {no:'A05',orderType:'dine',ppl:4,meals:['午'],cnt:4,done:2,wait:'21:40',tone:'timeout',flags:['b_timeout'],
    note:'整单少辣，先上汤',
    dishes:[{d:'d_kungpao',q:2,w:'21:40',tone:'timeout',tags:['t_mild','t_peanut'],flag:'b_urgent'},
            {d:'d_rice',q:2,w:'21:12',tone:'timeout'},
            {d:'d_soup',q:2,w:'08:05',flag:'b_gift'},
            {d:'d_mabo',q:1,w:'06:40',tone:'warn'}]},
-  {no:'A06',ppl:4,meals:['午'],cnt:3,done:2,wait:'04:15',tone:'warn',flags:['b_hold'],
+  {no:'A06',orderType:'dine',ppl:4,meals:['午'],cnt:3,done:2,wait:'04:15',tone:'warn',flags:['b_hold'],
    note:'等客人到齐再起菜',
    dishes:[{d:'d_cucumber',q:1,w:'04:15',tone:'warn',flag:'b_hold'},
            {d:'d_wuchan',q:3,w:'03:40',tags:['t_spicy']},
            {d:'d_steamfish',q:1,w:'00:00',flag:'b_hold'}]},
-  {no:'C1+A07',ppl:8,meals:['午','晚'],cnt:4,done:6,wait:'25:00',tone:'cross',flags:['b_sun','b_join'],
+  {no:'C1+A07',orderType:'dine',ppl:8,meals:['午','晚'],cnt:4,done:6,wait:'25:00',tone:'cross',flags:['b_sun','b_join'],
    dishes:[{d:'d_buddha',q:1,w:'25:00',tone:'timeout'},
            {d:'d_rice',q:4,w:'12:30'},
            {d:'d_soup',q:4,w:'12:30',flag:'b_fire'},
            {d:'d_waterfish',q:2,w:'09:10',tone:'timeout'}]},
-  {no:'ka021',ppl:4,meals:['午'],cnt:3,done:3,wait:'01:57',tone:'',
+  {no:'ka021',orderType:'dine',ppl:4,meals:['午'],cnt:3,done:3,wait:'01:57',tone:'',
    dishes:[{d:'d_coke',q:1,w:'02:00',tags:['t_ice']},
            {d:'d_coke',q:1,w:'02:00',tags:['t_room']},
            {d:'d_offal',q:1,w:'01:57',tags:['t_med']}]},
-  {no:'ka041',ppl:2,meals:['午'],cnt:2,done:1,wait:'01:39',tone:'',
+  {no:'ka041',orderType:'dine',ppl:2,meals:['午'],cnt:2,done:1,wait:'01:39',tone:'',
    dishes:[{d:'d_egg',q:3,w:'01:39'},{d:'d_beef',q:1,w:'01:20'}]},
-  {no:'B02',ppl:6,meals:['午'],cnt:4,done:8,wait:'06:22',tone:'',flags:['b_rush'],
+  {no:'B02',orderType:'dine',ppl:6,meals:['午'],cnt:4,done:8,wait:'06:22',tone:'',flags:['b_rush'],
    dishes:[{d:'d_waterfish',q:2,w:'06:22',tags:['t_hot'],flag:'b_urge'},
            {d:'d_cauliflower',q:1,w:'05:10'},
            {d:'d_rice',q:8,w:'05:00'},
            {d:'d_shrimp',q:2,w:'04:30',tone:'warn'}]},
-  {no:'A11',ppl:2,meals:['晚'],cnt:2,done:0,wait:'00:52',tone:'',flags:['b_new'],
+  {no:'A11',orderType:'dine',ppl:2,meals:['晚'],cnt:2,done:0,wait:'00:52',tone:'',flags:['b_new'],
    dishes:[{d:'d_kungpao',q:1,w:'00:52',tags:['t_spicy']},{d:'d_rice',q:1,w:'00:45'}]},
-  {no:'C03',ppl:4,meals:['晚'],cnt:5,done:0,wait:'03:18',tone:'',flags:[],
+  {no:'C03',orderType:'dine',ppl:4,meals:['晚'],cnt:5,done:0,wait:'03:18',tone:'',flags:[],
    dishes:[{d:'d_mabo',q:2,w:'03:18',tags:['t_med']},{d:'d_beef',q:1,w:'02:50'},
            {d:'d_egg',q:1,w:'02:40'},{d:'d_soup',q:3,w:'02:10'},{d:'d_rice',q:3,w:'02:10'}]},
-  {no:'B07',ppl:2,meals:['晚'],cnt:1,done:0,wait:'00:28',tone:'',flags:[],
+  {no:'B07',orderType:'dine',ppl:2,meals:['晚'],cnt:1,done:0,wait:'00:28',tone:'',flags:[],
    dishes:[{d:'d_steamfish',q:1,w:'00:28',tags:['t_serve']}]},
-  {no:'ka008',ppl:4,meals:['午'],cnt:3,done:1,wait:'07:44',tone:'warn',flags:['b_urge'],
+  {no:'ka008',orderType:'dine',ppl:4,meals:['午'],cnt:3,done:1,wait:'07:44',tone:'warn',flags:['b_urge'],
    dishes:[{d:'d_buddha',q:1,w:'07:44',tone:'warn'},{d:'d_cucumber',q:2,w:'06:20'},{d:'d_coke',q:3,w:'06:00',tags:['t_ice']}]},
-  {no:'A02',ppl:4,meals:['午'],cnt:2,done:0,wait:'02:05',tone:'hold',flags:['b_hold'],
+  {no:'A02',orderType:'dine',ppl:4,meals:['午'],cnt:2,done:0,wait:'02:05',tone:'hold',flags:['b_hold'],
    dishes:[{d:'d_shrimp',q:1,w:'02:05',tone:'hold',flag:'b_hold'},{d:'d_rice',q:2,w:'02:00',tone:'hold'}]},
-  {no:'C09',ppl:4,meals:['晚'],cnt:3,done:0,wait:'01:12',tone:'',flags:[],
+  {no:'C09',orderType:'dine',ppl:4,meals:['晚'],cnt:3,done:0,wait:'01:12',tone:'',flags:[],
    dishes:[{d:'d_waterfish',q:1,w:'01:12',tags:['t_hot']},{d:'d_cauliflower',q:1,w:'01:05'},{d:'d_rice',q:4,w:'01:00'}]}
 ];
 
@@ -362,14 +362,16 @@ const ALL_MERGES = MERGES.concat([
    把桌台数据摊平成 POS 明细行（一行 = 一个 LineNo），菜品卡从行上归集；
    划单仍写同一份 S.marks（工序#桌号#行号），两种模式互相同步，不新增状态。
 
-   外卖单没有桌台（TableId = Guid.Empty），只在菜品模式出现 —— 它给「订单类型」
-   筛选与「含外卖 N」聚合标签一件事可做。桌台模式没有它的位置，所以挂在这一层、
-   不进 TABLES。
+   外卖单不挂桌台（TableId = Guid.Empty），但同样是一条 OrderTableRel：桌台模式按
+   业务键 (OrderId, TableId) 也给它一张卡（标题用外卖单号），由「订单类型」筛选
+   区分堂食桌台卡与外卖单卡；菜品模式按品项归集，不拆堂食 / 外卖。
    ============================================================================ */
 const TAKEOUT = [
-  {no:'外卖#3821', dishes:[{d:'d_kungpao',q:1,w:'06:40',flag:'b_urge'},
-                           {d:'d_coke',q:1,w:'06:35',tags:['t_ice'],spec:'大杯'}]},
-  {no:'外卖#3822', dishes:[{d:'d_rice',q:3,w:'01:20'},{d:'d_soup',q:1,w:'01:18'}]}
+  {no:'外卖#3821', orderType:'take', ppl:1, meals:['午'], cnt:2, done:0, wait:'06:40', tone:'', flags:[],
+   dishes:[{d:'d_kungpao',q:1,w:'06:40',flag:'b_urge'},
+           {d:'d_coke',q:1,w:'06:35',tags:['t_ice'],spec:'大杯'}]},
+  {no:'外卖#3822', orderType:'take', ppl:1, meals:['午'], cnt:2, done:0, wait:'01:20', tone:'', flags:[],
+   dishes:[{d:'d_rice',q:3,w:'01:20'},{d:'d_soup',q:1,w:'01:18'}]}
 ];
 /* 称重菜恒不参与合并（§2.3.3）：一条明细一张卡，任何开关都合不了。
    原型拿清蒸鲈鱼当样本 —— 后厨按条做，合起来就不知道这份量对哪条鱼。 */
@@ -425,13 +427,12 @@ const TONE_RANK = {timeout:3, warn:2, hold:1, '':0};
 const worseTone = (a,b) => (TONE_RANK[b]||0) > (TONE_RANK[a]||0) ? b : a;
 /* 行是否已划：与桌台模式共用同一份 marks（切模式看到的是同一个状态） */
 const lineDone = l => !!S.marks[markKey(l.tb,l.idx)];
-/* 行级筛选（订单类型 + 搜索 + 待处理/已切配）：筛选条的计数与卡片都从这里派生，
-   永远同源 —— 不会出现「卡上写 5 份、明细只数得出 2 条」 */
+/* 行级筛选（搜索 + 待处理/已切配）：菜品归集不拆堂食 / 外卖（订单类型只在桌台模式筛），
+   筛选条的计数与卡片都从这里派生，永远同源 —— 不会出现「卡上写 5 份、明细只数得出 2 条」 */
 function dishBase(){
   const wantDone=completedView(), q=(S.q||'').toLowerCase();
   return DISH_LINES.filter(l=>{
     if(lineDone(l)!==wantDone)return false;
-    if(S.dtype!=='all'&&l.type!==S.dtype)return false;
     if(q){const s=((DISH[l.d]||'')+' '+l.tb).toLowerCase();if(!s.includes(q))return false}
     return true;
   });
@@ -525,16 +526,22 @@ function source(){
   if(S.view==='merge')return dishCards();
   if(S.view==='single')return SINGLES.map(x=>({...x,st:D_ST[x.d]||'st_hot'}));
   if(S.view==='combo')return COMBOS;
-  return TABLES;
+  /* 桌台模式按业务键 (OrderId, TableId) 分组：外卖单（TableId=Guid.Empty）也是一条关联，
+     跟堂食桌台卡同池，由 S.dtype「订单类型」区分 */
+  return TABLES.concat(TAKEOUT);
 }
 function filtered(){
-  /* 菜品模式的筛选是**行级**的（订单类型 / 状态 / 搜索先在行上筛，再归集） */
+  /* 菜品模式的筛选是**行级**的（状态 / 搜索先在行上筛，再归集；不按订单类型拆） */
   if(S.view==='merge')return dishCards();
   let src=source();
   /* 桌台视角（对齐 v2 的 tableData）：
      待处理 —— 这桌在本工序的菜全划完了就整张卡消失；
-     已切配 —— 只留有已划菜品的桌台，空桌不该占版面。 */
-  if(S.view==='table')src=src.filter(t=>cardRowsOf(t).length>0);
+     已切配 —— 只留有已划菜品的桌台，空桌不该占版面。
+     订单类型筛选属于桌台模式：区分堂食桌台卡 vs 外卖单卡（dine / take / all）。 */
+  if(S.view==='table'){
+    if(S.dtype!=='all')src=src.filter(t=>t.orderType===S.dtype);
+    src=src.filter(t=>cardRowsOf(t).length>0);
+  }
   /* 左侧改为状态筛选：催菜 / 超时 / 预警 / 等叫 / 赠品 / 新菜 */
   if(S.status!=='all')src=src.filter(x=>itemHasStatus(x,S.status));
   if(S.q)src=src.filter(x=>{
@@ -583,7 +590,9 @@ function statusCount(key){
     const pool=dishBase();
     return key==='all'?pool.length:pool.filter(l=>itemHasStatus(l,key)).length;
   }
-  const src=source();
+  /* 计数与卡池同源：桌台模式选了订单类型，各状态计数也只算这一类卡 */
+  let src=source();
+  if(S.view==='table'&&S.dtype!=='all')src=src.filter(x=>x.orderType===S.dtype);
   return key==='all'?src.length:src.filter(x=>itemHasStatus(x,key)).length;
 }
 
@@ -619,11 +628,14 @@ function doneLabel(s){return s==='待切配'?'已切配':s==='待制作'?'已制
 /* 划单状态一律按「工序 + 桌号 + 菜品下标」记，翻页 / 切工序 / 重排后都还在 */
 const markKey=(no,i)=>S.stage+'#'+no+'#'+i;
 const markKeyAt=(stage,no,i)=>stage+'#'+no+'#'+i;
+/* 桌台模式卡片池：堂食桌台 + 外卖单（外卖单 TableId=Guid.Empty，但在桌台模式也是一卡） */
+const tablePool=()=>TABLES.concat(TAKEOUT);
+const tableByNo=no=>TABLES.find(x=>x.no===no)||TAKEOUT.find(x=>x.no===no);
 function tableMarked(t,stage){
   const s=stage||S.stage;
   return t.dishes.reduce((n,d,i)=>n+(S.marks[markKeyAt(s,t.no,i)]?1:0),0);
 }
-function stageHasDone(s){return TABLES.some(t=>tableMarked(t,s)>0)}
+function stageHasDone(s){return tablePool().some(t=>tableMarked(t,s)>0)}
 /* 卡片里该出现哪些品项（对齐 v2 的 active()）：
    待处理视角 = 还没划的（划一道就从卡上消失），已切配视角 = 已经划过的。
    每项都带着**原单下标 idx**：划掉的菜一走，后面的行会顶上来，
@@ -735,11 +747,11 @@ function topbar(extra){
 }
 
 /* ---------- 作业屏：导轨 ---------- */
-/* 订单类型：全部 / 堂食 / 外卖（仅切换 S.dtype，筛选逻辑见行级 filter） */
+/* 订单类型：全部 / 堂食 / 外卖（仅切换 S.dtype；桌台模式在 filtered() 按 orderType 过滤） */
 const DTYPE_DEFS=[{id:'all',label:'全部'},{id:'dine',label:'堂食'},{id:'take',label:'外卖'}];
 function railHTML(){
-  /* 订单类型只在菜品模式出现（与旧顶部筛选栏的显示范围一致，桌台模式导轨保持原样） */
-  const dtypeGroup=S.view==='merge'
+  /* 订单类型只在桌台模式出现：区分堂食桌台卡 vs 外卖单卡（菜品模式按品项归集，不拆） */
+  const dtypeGroup=S.view==='table'
     ?`<div class="wk-rail-cap">订单类型</div>`+DTYPE_DEFS.map(t=>
        `<button class="wk-rail-item dtype ${S.dtype===t.id?'on':''}" data-act="dtype" data-v="${t.id}"
           aria-pressed="${S.dtype===t.id}"><span>${t.label}</span></button>`).join('')+
@@ -804,6 +816,7 @@ function tableCard(t){
   return `<div class="wk-card v2card ${tone} ${S.sel===t.no?'sel':''}" data-act="sel" data-v="${esc(t.no)}">
     <div class="wk-card-hd">
       <span class="no">${esc(t.no)}</span>
+      ${t.orderType==='take'?'<span class="bdg bdg-take">外卖</span>':''}
       <button type="button" class="wk-voice" data-act="call" data-v="${esc(t.no)}"
         title="叫号：${esc(t.no)}" aria-label="叫号 ${esc(t.no)}">${kdsIcon('call')}</button>
       <button type="button" class="wk-bump${completedView()?' done':''}" data-act="whole" data-v="${esc(t.no)}"
@@ -952,7 +965,7 @@ function detailRows(){
     return COMBOS.map(x=>({st:x.st,d:x.d,sub:x.tb,q:x.q,w:x.w,tone:x.tone}));
   }
   if(S.view==='table'){
-    const t=TABLES.find(x=>x.no===S.sel)||TABLES[0];
+    const t=tableByNo(S.sel)||TABLES[0];
     if(!t)return [];
     return t.dishes.map(d=>({st:d.st||stOf(d.d),d:d.d,
       sub:[...(d.tags||[]).map(x=>TAG[x]||x),d.flag?FLAG[d.flag]:''].filter(Boolean).join(' · ')||'—',
@@ -978,7 +991,7 @@ function detailHead(){
       <span class="tag late">超时 ${COMBOS.filter(x=>x.tone==='timeout').length}</span></div>`;
   }
   if(S.view==='table'){
-    const t=TABLES.find(x=>x.no===S.sel)||TABLES[0];
+    const t=tableByNo(S.sel)||TABLES[0];
     if(!t)return '<div class="cap">当前桌台</div><div class="no">—</div>';
     return `<div class="cap">当前桌台</div><div class="no">${esc(t.no)}</div><div class="meta">
       <span class="tag">${t.meals.join(' / ')}</span><span class="tag">${t.cnt} 道</span>
@@ -1473,10 +1486,10 @@ function syncCardRows(){
 /* 空态文案分三种情况（v2 也是分开写的）：
    待处理全划完 / 已切配还没划 / 筛选没命中 —— 各自告诉用户下一步点哪里 */
 function emptyHTML(){
-  if(S.view==='merge')return '<div class="empty"><b>没有符合条件的菜品</b><span>换个订单类型或状态再看；本工序的菜都划完了也会是空的。</span></div>';
+  if(S.view==='merge')return '<div class="empty"><b>没有符合条件的菜品</b><span>换个状态再看；本工序的菜都划完了也会是空的。</span></div>';
   if(S.view!=='table')return '<div class="empty"><b>没有匹配的条目</b><span>换个状态筛选或清空搜索再看。</span></div>';
   if(completedView())return '<div class="empty"><b>本工序还没有已划的品项</b><span>从「待切配」下拉切回待处理视角，划过的菜会记在这里，也能在这里点行撤销。</span></div>';
-  if(S.status!=='all'||S.q)return '<div class="empty"><b>没有匹配的条目</b><span>当前筛选 / 搜索下这一工序没有剩菜，清掉条件再看。</span></div>';
+  if(S.status!=='all'||S.q||S.dtype!=='all')return '<div class="empty"><b>没有匹配的条目</b><span>当前筛选 / 搜索下这一工序没有剩菜，清掉条件再看。</span></div>';
   return '<div class="empty"><b>本工序的菜都划完了</b><span>展开工序下拉选「已切配」，可以看到并撤销刚划掉的菜。</span></div>';
 }
 function renderBoardContent(shown,paged,pages){
@@ -1765,7 +1778,7 @@ document.addEventListener('click',e=>{
   else if(a==='mark'){
     /* 待处理视角：点一行＝划单（v2 markDish）。这一行随即从卡上消失、卡头剩余数 −1，
        并弹一条带「撤回 (5)」的提示；点撤回把这道菜原样放回去。 */
-    const t=TABLES.find(x=>x.no===v);if(!t||completedView())return;
+    const t=tableByNo(v);if(!t||completedView())return;
     const i=+el.dataset.i,d=t.dishes[i];if(!d)return;
     const key=markKey(v,i),stage=S.stage;
     S.marks[key]=true;S.sel=v;S.dpg=1;
@@ -1778,7 +1791,7 @@ document.addEventListener('click',e=>{
   }
   else if(a==='unmark'){
     /* 已切配视角：点一行＝撤销（v2 undoDish）。撤销后这行退回到待处理列表里。 */
-    const t=TABLES.find(x=>x.no===v);if(!t||!completedView())return;
+    const t=tableByNo(v);if(!t||!completedView())return;
     const i=+el.dataset.i,d=t.dishes[i];if(!d)return;
     const key=markKey(v,i);
     delete S.marks[key];S.sel=v;S.dpg=1;
@@ -1793,7 +1806,7 @@ document.addEventListener('click',e=>{
     /* 整桌划：一次划完这一桌在本工序还剩下的菜（v2 bumpTable）。
        划完这张卡就消失，所以要撤回只能靠 toast 里的按钮 —— 与 v2 一致。 */
     if(completedView())return;
-    const t=TABLES.find(x=>x.no===v);if(!t)return;
+    const t=tableByNo(v);if(!t)return;
     const keys=t.dishes.map((d,i)=>markKey(v,i)).filter(k=>!S.marks[k]);
     if(!keys.length)return;
     keys.forEach(k=>S.marks[k]=true);
@@ -1834,7 +1847,7 @@ document.addEventListener('click',e=>{
   else if(a==='expand'){e.stopPropagation();S.sel=v;S.expand=!S.expand;render()}
   else if(a==='kbMode'){S.kbAlpha=(v==='abc');render()}
   else if(a==='cardPg'){
-    const t=TABLES.find(x=>x.no===v);if(!t)return;
+    const t=tableByNo(v);if(!t)return;
     const pages=Math.max(1,Math.ceil(cardRowsOf(t).length/Math.max(1,S.cardRows)));
     const cur=S.cardPg[v]||1,dir=Number(el.dataset.dir||1);
     /* 左右两个方向都能翻：右箭头循环到下一页，左箭头回到上一页（第 1 页回末页） */
@@ -2088,6 +2101,9 @@ function watchFlow(){
 .kds-boot-card i{font-size:var(--fs-xs);font-style:normal;color:var(--text-3)}
 .kds-boot-card button{margin-top:6px;height:28px;padding:0 14px;border-radius:4px;cursor:pointer;
   border:1px solid var(--border-strong);background:var(--bg-surface-2);color:var(--text)}
+/* 桌台卡「外卖」角标：外卖单进桌台模式后与堂食桌台卡区分（复用 .bdg 胶囊尺寸） */
+.wk-card.v2card .bdg-take{background:var(--brand-tint);color:var(--brand-ink);
+  border-color:color-mix(in srgb,var(--brand) 26%,transparent)}
 </style>
 <script>
 /* ============================================================================
@@ -2291,6 +2307,7 @@ function watchFlow(){
     var visible = rows.filter(function (row) { return apiRank(row.Stage) >= view.rank; });
 
     TABLES.length = 0;
+    TAKEOUT.length = 0;   /* 实时数据接管后清掉原型演示外卖单，避免 source() 拼出假单 */
     COMBOS.length = 0;
     SINGLES.length = 0;
     DISH_LINES.length = 0;
@@ -2322,7 +2339,7 @@ function watchFlow(){
       var hasWarn = list.some(function (row) { return toneOf(row) === 'warn'; });
 
       TABLES.push({
-        no: no, ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
+        no: no, orderType: take ? 'take' : 'dine', ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
         wait: mmss(waitMax),
         tone: hasTimeout ? 'timeout' : (hasWarn ? 'warn' : ''),
         flags: [], note: '', dishes: dishes
