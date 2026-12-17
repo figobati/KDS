@@ -26,7 +26,7 @@ Object.assign(KDS_I18N,{
  "当前：":{"yue":"目前：","en":"Operator: ","de":"Aktiv: ","ru":"Оператор: ","ar":"المستخدم: "},
  "当前操作人":{"yue":"目前操作人","en":"Current operator","de":"Aktiver Bediener","ru":"Текущий оператор","ar":"المستخدم الحالي"},
  "外观":{"yue":"外觀","en":"Appearance","de":"Darstellung","ru":"Внешний вид","ar":"المظهر"},
- "网格":{"yue":"網格","en":"Grid","de":"Raster","ru":"Сетка","ar":"الشبكة"},
+ "网格":{"yue":"網格","en":"Grid","de":"Raster","ru":"Сетка","ar":"الشبكة"}, "列数":{"yue":"列數","en":"Columns","de":"Spalten","ru":"Столбцы","ar":"الأعمدة"}, "行数":{"yue":"行數","en":"Rows","de":"Zeilen","ru":"Строки","ar":"الصفوف"},
  "声音与叫号":{"yue":"聲音同叫號","en":"Sound & calls","de":"Ton & Aufrufe","ru":"Звук и вызовы","ar":"الصوت والنداء"},
  "这里只管这块屏响不响、响几次；播报话术在管理端「语音播报模板」里设。":{"yue":"呢度只管呢塊屏響唔響、響幾次；播報話術喺管理端「語音播報模板」設定。","en":"Only controls whether this screen rings and how many times. Voice templates are set in Admin › Voice templates.","de":"Steuert nur, ob dieser Bildschirm klingelt und wie oft. Sprechvorlagen: Verwaltung › Sprachvorlagen.","ru":"Определяет только, звонит ли этот экран и сколько раз. Шаблоны озвучки — в админке «Голосовые шаблоны».","ar":"يتحكم فقط في رنين هذه الشاشة وعدد المرات. قوالب الصوت في الإدارة › قوالب الصوت."},
 });
@@ -1675,8 +1675,8 @@ function renderSettings(){
         <div class="setpg-grid">
           ${card('显示模式',seg('set:mode',view,['桌台','菜品'],true))}
           ${card('按屏幕自动定行列',sw('set:auto',auto,'按屏幕自动定行列'))}
-          ${card('每行卡片数',nums('set:cols',curC,['2','3','4','5','6'],curM))}
-          ${card('每列行数',nums('set:rows',curR,['1','2','3','4'],curM))}
+          ${card('列数',nums('set:cols',curC,['2','3','4','5','6'],curM))}
+          ${card('行数',nums('set:rows',curR,['1','2','3','4'],curM))}
           ${card(`字号缩放 <b id="setpgPct">${pct}%</b>`,rangeCtl)}
           ${card('桌台卡菜名',seg('set:lines',lines,['单行省略','两行截断']))}
           ${card('显示赠菜徽标',sw('set:gift',S.set.gift!==false,'显示赠菜徽标'))}
