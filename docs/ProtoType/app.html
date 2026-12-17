@@ -92,9 +92,22 @@ const APP_I18N_EXTRA={
     en:'Every line of this card is cleared at this stage.',
     de:'Alle Positionen dieser Karte sind in dieser Stufe erledigt.',
     ru:'Все позиции этой карточки на этом этапе закрыты.',
-    ar:'كل أصناف هذه البطاقة أُنهيت في هذه المرحلة.'}
+    ar:'كل أصناف هذه البطاقة أُنهيت في هذه المرحلة.'},
+  /* ---- 管理端登录弹窗（作业屏→管理端权限门禁 §3.11） ---- */
+  '管理端登录':{yue:'管理端登入',en:'Admin sign-in',de:'Admin-Anmeldung',ru:'Вход в администрирование',ar:'تسجيل الدخول إلى الإدارة'},
+  '使用管理端账号登录':{yue:'使用管理端帳號登入',en:'Sign in with an admin account',de:'Mit einem Administratorkonto anmelden',ru:'Войдите под учётной записью администратора',ar:'سجّل الدخول باستخدام حساب إداري'},
+  '记住账号':{yue:'記住帳號',en:'Remember account',de:'Konto merken',ru:'Запомнить логин',ar:'تذكّر الحساب'},
+  '请输入账号和密码':{yue:'請輸入帳號同密碼',en:'Enter account and password',de:'Konto und Passwort eingeben',ru:'Введите логин и пароль',ar:'أدخل الحساب وكلمة المرور'},
+  '无法连接服务，请稍后重试':{yue:'無法連線服務，請稍後再試',en:'Cannot reach the server. Please try again later.',de:'Server nicht erreichbar. Bitte später erneut versuchen.',ru:'Нет связи с сервером. Повторите позже.',ar:'تعذّر الاتصال بالخادم. يرجى المحاولة لاحقاً.'},
+  '账号或密码错误，请 {t} 后再试':{yue:'帳號或密碼錯誤，請 {t} 後再試',en:'Incorrect account or password. Try again in {t}.',de:'Konto oder Passwort falsch. Erneut versuchen in {t}.',ru:'Неверная учётная запись или пароль. Повторите через {t}.',ar:'الحساب أو كلمة المرور غير صحيحة. أعد المحاولة بعد {t}.'}
 };
 Object.keys(APP_I18N_EXTRA).forEach(k=>{KDS_I18N[k]=APP_I18N_EXTRA[k]});
+/* 倒计时文案（带 {t}）：编译成 KDS_PAT 模板，KDSText 会把 mm:ss 回填进译文 */
+(function(){
+  const zh='账号或密码错误，请 {t} 后再试',row=KDS_I18N[zh]||{};
+  KDS_PAT.unshift({re:/^账号或密码错误，请 (.+?) 后再试$/,names:['t'],
+    t:{yue:row.yue,en:row.en,de:row.de,ru:row.ru,ar:row.ar}});
+})();
 
 /* ============================================================================
    数据层：完整取自 v2（桌台 13 / 合菜 12 / 单菜 24 / 综合屏 48），
@@ -1501,7 +1514,7 @@ function renderBoardContent(shown,paged,pages){
   const qchip=S.kbCollapsed&&S.q
     ?`<button class="wk-qchip" data-act="qclear" title="清除搜索">搜索「${esc(S.q)}」<b>✕</b></button>`:'';
   const tools=`<div class="wk-tools">${qchip}
-    <a class="btn sm" href="admin.html${S.set.lang==='zh'?'':'?lang='+S.set.lang}">管理端</a>
+    <button class="btn sm" type="button" data-act="openAdmin">管理端</button>
   </div>`;
   $('#root').innerHTML=`<div class="wk ${S.railCollapsed?'rail-collapsed':''} ${S.detailCollapsed?'no-detail':''} ${S.kbCollapsed?'no-kb':''} ${S.cardNarrow?'card-narrow':''} ${S.view==='merge'?'merge':''}" style="--cols:${S.cols};--rows:${S.rows}">${topbar(tools)}
     <nav class="wk-rail">${railHTML()}</nav>
@@ -1773,6 +1786,7 @@ document.addEventListener('click',e=>{
   else if(a==='dpgPrev'){if(S.dpg>1){S.dpg--;renderDetailOnly()}}
   else if(a==='dpgNext'){S.dpg++;renderDetailOnly()}
   else if(a==='page'){gotoPage(v)}
+  else if(a==='openAdmin'){ if(window.KDS_ADMIN) window.KDS_ADMIN.open(); }
   else if(a==='v2stage'){hideToast();S.stage=v;S.completed=null;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;render()}
   else if(a==='v2stageMenu'){e.stopPropagation();openStageMenu(v,el)}
   else if(a==='mark'){
@@ -2104,6 +2118,24 @@ function watchFlow(){
 /* 桌台卡「外卖」角标：外卖单进桌台模式后与堂食桌台卡区分（复用 .bdg 胶囊尺寸） */
 .wk-card.v2card .bdg-take{background:var(--brand-tint);color:var(--brand-ink);
   border-color:color-mix(in srgb,var(--brand) 26%,transparent)}
+/* 管理端登录弹窗（权限门禁 §3.11）：遮罩 + 卡片，挂在 body 上不随作业屏重绘 */
+.kds-adm-mask{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;
+  padding:16px;background:rgba(8,12,18,.52)}
+.kds-adm-card{width:min(400px,100%);display:flex;flex-direction:column;gap:12px;padding:22px 24px 20px;
+  border:1px solid var(--border);border-radius:6px;background:var(--bg-surface);color:var(--text);
+  box-shadow:var(--shadow-drag)}
+.kds-adm-hd{display:flex;flex-direction:column;gap:4px}
+.kds-adm-hd b{font-size:var(--fs-lg)}
+.kds-adm-hd span{font-size:var(--fs-sm);color:var(--text-2)}
+.kds-adm-field{display:flex;flex-direction:column;gap:5px;font-size:var(--fs-sm);color:var(--text-2)}
+.kds-adm-inp{height:38px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--r);
+  background:var(--bg-surface);color:var(--text);font-size:var(--fs-base);font-family:var(--font)}
+.kds-adm-inp:focus{outline:none;border-color:var(--brand)}
+.kds-adm-inp:disabled{opacity:.55;cursor:not-allowed}
+.kds-adm-rem{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);color:var(--text-2);cursor:pointer}
+.kds-adm-rem input{accent-color:var(--brand)}
+.kds-adm-err{min-height:18px;font-size:var(--fs-sm);line-height:1.4;color:var(--st-timeout)}
+.kds-adm-actions{display:flex;justify-content:flex-end;gap:8px}
 </style>
 <script>
 /* ============================================================================
@@ -2925,6 +2957,223 @@ function watchFlow(){
   });
 
   startHub();
+
+  /* ---------- 13. 管理端入口 + 登录弹窗（权限门禁方案 §3.11） ----------
+     作业屏顶栏【管理端】不再裸跳：先 GET /api/Auth/Me 判权限，可进直接跳 admin.html；
+     否则在 body 上弹模态登录窗（不随 renderBoard 重建）。取消留在作业屏不导航。 */
+  var ADMIN_REMEMBER_KEY = 'kds.v3.admin.rememberUser';
+  var ADMIN_LOGIN = { open: false, user: '', pass: '', err: '', busy: false, fails: 0, lockUntil: 0, timer: null, remember: true };
+
+  function adminTr(zh) { return (S.set.lang && S.set.lang !== 'zh') ? (KDSText(zh, S.set.lang) || zh) : zh; }
+  function adminHref() { return 'admin.html' + (S.set.lang === 'zh' ? '' : '?lang=' + S.set.lang); }
+  function adminLocked() { return ADMIN_LOGIN.lockUntil > Date.now(); }
+  function adminMmss(seconds) {
+    var total = Math.max(0, Math.ceil(Number(seconds) || 0));
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+  }
+  function adminErrText() {
+    if (adminLocked()) {
+      return adminTr('账号或密码错误，请 ' + adminMmss((ADMIN_LOGIN.lockUntil - Date.now()) / 1000) + ' 后再试');
+    }
+    return ADMIN_LOGIN.err ? adminTr(ADMIN_LOGIN.err) : '';
+  }
+
+  function updateAdminModal() {
+    var mask = document.getElementById('kdsAdminLogin');
+    if (!mask) { return; }
+    var err = document.getElementById('kdsAdmErr');
+    if (err) { err.textContent = adminErrText(); }
+    var dis = adminLocked() || ADMIN_LOGIN.busy;
+    ['kdsAdmUser', 'kdsAdmPass', 'kdsAdmRemember'].forEach(function (id) {
+      var n = document.getElementById(id); if (n) { n.disabled = dis; }
+    });
+    var sub = document.getElementById('kdsAdmSubmit'); if (sub) { sub.disabled = dis; }
+  }
+
+  function startAdminLockTimer() {
+    if (ADMIN_LOGIN.timer) { return; }
+    ADMIN_LOGIN.timer = setInterval(function () {
+      if (!ADMIN_LOGIN.lockUntil) {
+        clearInterval(ADMIN_LOGIN.timer); ADMIN_LOGIN.timer = null; return;
+      }
+      if (Date.now() >= ADMIN_LOGIN.lockUntil) {
+        clearInterval(ADMIN_LOGIN.timer); ADMIN_LOGIN.timer = null;
+        ADMIN_LOGIN.lockUntil = 0; ADMIN_LOGIN.fails = 0; ADMIN_LOGIN.err = '';
+        updateAdminModal();
+        return;
+      }
+      updateAdminModal();
+    }, 1000);
+  }
+
+  function closeAdminLogin() {
+    ADMIN_LOGIN.open = false;
+    ADMIN_LOGIN.pass = '';
+    ADMIN_LOGIN.err = '';
+    ADMIN_LOGIN.busy = false;
+    var mask = document.getElementById('kdsAdminLogin');
+    if (mask) { mask.remove(); }
+    if (ADMIN_LOGIN.timer && !ADMIN_LOGIN.lockUntil) {
+      clearInterval(ADMIN_LOGIN.timer); ADMIN_LOGIN.timer = null;
+    }
+  }
+
+  function showAdminLogin(errKey) {
+    ADMIN_LOGIN.open = true;
+    ADMIN_LOGIN.pass = '';
+    ADMIN_LOGIN.busy = false;
+    ADMIN_LOGIN.err = errKey || '';
+    if (ADMIN_LOGIN.lockUntil && Date.now() >= ADMIN_LOGIN.lockUntil) {
+      ADMIN_LOGIN.lockUntil = 0; ADMIN_LOGIN.fails = 0;
+    }
+    var saved = '';
+    try { saved = localStorage.getItem(ADMIN_REMEMBER_KEY) || ''; } catch (e) {}
+    if (saved) { ADMIN_LOGIN.user = saved; ADMIN_LOGIN.remember = true; }
+
+    var old = document.getElementById('kdsAdminLogin');
+    if (old) { old.remove(); }
+    var mask = document.createElement('div');
+    mask.id = 'kdsAdminLogin';
+    mask.className = 'kds-adm-mask';
+    mask.setAttribute('role', 'dialog');
+    mask.setAttribute('aria-modal', 'true');
+    mask.setAttribute('data-i18n-skip', '');
+    mask.innerHTML =
+      '<div class="kds-adm-card">' +
+        '<div class="kds-adm-hd"><b>' + esc(adminTr('管理端登录')) + '</b>' +
+          '<span>' + esc(adminTr('使用管理端账号登录')) + '</span></div>' +
+        '<label class="kds-adm-field"><span>' + esc(adminTr('账号')) + '</span>' +
+          '<input class="kds-adm-inp" id="kdsAdmUser" type="text" autocomplete="username" value="' + esc(ADMIN_LOGIN.user) + '"></label>' +
+        '<label class="kds-adm-field"><span>' + esc(adminTr('密码')) + '</span>' +
+          '<input class="kds-adm-inp" id="kdsAdmPass" type="password" autocomplete="current-password" value=""></label>' +
+        '<label class="kds-adm-rem"><input id="kdsAdmRemember" type="checkbox"' + (ADMIN_LOGIN.remember ? ' checked' : '') + '> <span>' + esc(adminTr('记住账号')) + '</span></label>' +
+        '<div class="kds-adm-err" id="kdsAdmErr" role="alert"></div>' +
+        '<div class="kds-adm-actions">' +
+          '<button class="btn sm ghost" type="button" id="kdsAdmCancel" data-adm="cancel">' + esc(adminTr('取消')) + '</button>' +
+          '<button class="btn sm primary" type="button" id="kdsAdmSubmit" data-adm="submit">' + esc(adminTr('登录')) + '</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(mask);
+
+    mask.addEventListener('click', function (ev) {
+      var t = ev.target && ev.target.closest ? ev.target.closest('[data-adm]') : null;
+      if (!t) { return; }
+      if (t.getAttribute('data-adm') === 'cancel') { closeAdminLogin(); }
+      else if (t.getAttribute('data-adm') === 'submit') { submitAdminLogin(); }
+    });
+    mask.addEventListener('input', function (ev) {
+      var t = ev.target; if (!t) { return; }
+      if (t.id === 'kdsAdmUser') { ADMIN_LOGIN.user = t.value; }
+      else if (t.id === 'kdsAdmPass') { ADMIN_LOGIN.pass = t.value; }
+    });
+    mask.addEventListener('change', function (ev) {
+      if (ev.target && ev.target.id === 'kdsAdmRemember') { ADMIN_LOGIN.remember = !!ev.target.checked; }
+    });
+    mask.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        ev.preventDefault(); ev.stopPropagation(); closeAdminLogin();
+      } else if (ev.key === 'Enter') {
+        if (ev.target && ev.target.id === 'kdsAdmCancel') { return; }
+        ev.preventDefault(); ev.stopPropagation(); submitAdminLogin();
+      }
+    });
+
+    updateAdminModal();
+    if (adminLocked()) { startAdminLockTimer(); }
+    var focusEl = document.getElementById(ADMIN_LOGIN.user ? 'kdsAdmPass' : 'kdsAdmUser');
+    if (focusEl && !adminLocked()) { focusEl.focus(); }
+  }
+
+  async function submitAdminLogin() {
+    if (ADMIN_LOGIN.busy || adminLocked()) { return; }
+    var user = (ADMIN_LOGIN.user || '').trim();
+    var pass = ADMIN_LOGIN.pass || '';
+    if (!user || !pass) {
+      ADMIN_LOGIN.err = '请输入账号和密码';
+      updateAdminModal();
+      return;
+    }
+    ADMIN_LOGIN.busy = true; ADMIN_LOGIN.err = '';
+    updateAdminModal();
+
+    var r = null, body = null;
+    try {
+      r = await fetch('/api/Auth/Login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Kds-Request': '1' },
+        body: JSON.stringify({ UserName: user, Password: pass })
+      });
+      try { body = await r.json(); } catch (e) {}
+    } catch (err) {
+      ADMIN_LOGIN.busy = false;
+      ADMIN_LOGIN.err = '无法连接服务，请稍后重试';
+      updateAdminModal();
+      return;
+    }
+
+    if (r.ok && body && body.ErrorCode === 'OK') {
+      try {
+        if (ADMIN_LOGIN.remember) { localStorage.setItem(ADMIN_REMEMBER_KEY, user); }
+        else { localStorage.removeItem(ADMIN_REMEMBER_KEY); }
+      } catch (e) {}
+      updateAdminModal();               /* 保持禁用，跳转前不关弹窗也不重复提交 */
+      location.href = adminHref();
+      return;
+    }
+
+    ADMIN_LOGIN.busy = false;
+    if (r.status === 401) {
+      ADMIN_LOGIN.fails += 1;
+      ADMIN_LOGIN.pass = '';
+      var passEl = document.getElementById('kdsAdmPass'); if (passEl) { passEl.value = ''; }
+      ADMIN_LOGIN.err = '账号或密码错误';
+      if (ADMIN_LOGIN.fails >= 5) {
+        ADMIN_LOGIN.lockUntil = Date.now() + 15 * 60 * 1000;
+        startAdminLockTimer();
+      }
+      updateAdminModal();
+      var pf = document.getElementById(adminLocked() ? 'kdsAdmCancel' : 'kdsAdmPass');
+      if (pf) { pf.focus(); }
+      return;
+    }
+    ADMIN_LOGIN.err = '无法连接服务，请稍后重试';
+    updateAdminModal();
+  }
+
+  async function openAdmin() {
+    if (KDS_API.base) {
+      /* ?api= 跨源：Cookie 不共享，交给 admin.html 自己的门禁页 */
+      location.href = KDS_API.base + '/admin.html' + (S.set.lang === 'zh' ? '' : '?lang=' + S.set.lang);
+      return;
+    }
+    var netErr = false;
+    try {
+      var r = await fetch('/api/Auth/Me', {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' },
+        cache: 'no-store'
+      });
+      var body = null;
+      try { body = await r.json(); } catch (e) {}
+      if (r.ok && body && body.ErrorCode === 'OK' && body.User && body.User.CanAccessAdmin === true) {
+        location.href = adminHref();
+        return;
+      }
+    } catch (err) { netErr = true; }
+    showAdminLogin(netErr ? '无法连接服务，请稍后重试' : '');
+  }
+
+  /* 调试 / 验收探针：window.KDS_ADMIN = { open, close, state() } */
+  window.KDS_ADMIN = {
+    open: openAdmin,
+    close: closeAdminLogin,
+    state: function () {
+      return { open: ADMIN_LOGIN.open, user: ADMIN_LOGIN.user, err: ADMIN_LOGIN.err, busy: ADMIN_LOGIN.busy,
+        fails: ADMIN_LOGIN.fails, lockUntil: ADMIN_LOGIN.lockUntil, locked: adminLocked(), timer: !!ADMIN_LOGIN.timer };
+    }
+  };
 
   /* 调试 / 验收探针：控制台可看当前终端、服务端行、手动刷新 */
   window.KDS_CLIENT = {
