@@ -548,6 +548,9 @@
 | `TERMINAL_NOT_ALLOWED` | 403 | 终端无划单权限（`EnableOperate=false`） | 隐藏按钮，勿提交 |
 | `TERMINAL_NOT_BOUND` | 403 | 终端未绑定该档口 | 检查终端配置 |
 | `UNAUTHORIZED` | 401 | `deviceKey` 无效 | 重新绑定终端 |
+| **`AUTH_REQUIRED`** | 401 | 未登录或管理端会话失效（无 Cookie / 会话过期 / 已撤销 / 账号停用） | 走管理端登录（`POST /api/Auth/Login`）；`ErrorMessage` 统一「未登录或登录已过期」，机器可读 `Reason` ∈ `NotAuthenticated` / `SessionExpired` / `SessionRevoked` / `AccountDisabled` |
+| **`AUTH_FAILED`** | 401 | 管理端账号或密码错误（防枚举：账号不存在 / 口令错 / 停用 / 非 Admin / 未设口令 / 锁定 对外统一） | 重新输入账号口令；`ErrorMessage` 统一「账号或密码错误」，差异只在内部 `LoginLog.FailReason` |
+| **`FORBIDDEN`** | 403 | 无权限（缺 `X-Kds-Request: 1` / 非管理端账号 / 缺权限点） | 按 `Reason` 处理：`MissingCsrfHeader` / `NotAdmin` / `MissingPermission:{WIRE_CODE}` |
 | `TERMINAL_DISABLED` | 403 | 终端已在管理端停用（`IsEnabled = 0`） | 屏上提示"本终端已被停用，请联系管理员" |
 | `WORKFLOW_DISABLED` | 409 | 流转未开启却提交阶段操作 | 降级为二态划单 |
 | `INTERNAL_ERROR` | 500 | 服务内部错误 | 可重试（幂等保证） |
@@ -590,17 +593,25 @@
 
 | 方法 | 路径 | 对应屏 | 说明 |
 |:---|:---|:--:|:---|
-| POST | `/api/Auth/Login` | B-01 | 管理端账号登录（`UserName` + `Password`）→ 返回会话令牌 + 角色。失败按 `LoginLockoutCount` 锁定 |
+| POST | `/api/Auth/Login` | B-01 | 管理端账号登录（`UserName` + `Password`）→ 成功 `Set-Cookie: Kds.AdminSession`（httpOnly + SameSite=Lax + Path=/，无 Max-Age/Expires）+ `User`/`Session`；失败统一 `401 AUTH_FAILED`「账号或密码错误」并按 `LoginLockoutCount` 锁定（每次尝试写 `LoginLog(EventType=Login)`） |
 | POST | `/api/Auth/DeviceLogin` | A-01 | **屏无感登录**：`{ deviceToken, terminalCode, deviceKey }` → 换发新令牌（轮转，旧令牌立即作废）；失败返回具体原因码（`TOKEN_EXPIRED` / `SESSION_REVOKED` / `ACCOUNT_DISABLED` / `TERMINAL_MISMATCH`） |
 | POST | `/api/Auth/ScreenLogin` | A-01 | 屏**首次登录**（账号 + PIN 或密码）→ 返回 `TerminalId` + `DeviceKey` + 首个 `deviceToken`；此后走 `DeviceLogin` |
 | POST | `/api/Auth/Handover` | A-01 | **【新增 v7.5】屏上换人**：`{ terminalId, userCode, pin }` → 返回新 `OperatorName` + 权限位。**只换操作人**：不重绑 `DeviceKey`、不换会话、屏幕不中断（06 §5.1.2）；失败按 `LoginLockoutCount` 锁定，**出错也不影响在岗人员继续划单之外的查看** |
-| POST | `/api/Auth/Logout` | 两端 | 撤销当前会话（`UserSession.RevokedAt`）。**这是唯一需要重新登录的动作**（§13.11.3），禁止"假退出" |
-| GET | `/api/Auth/Me` | 两端 | 当前身份、角色、权限位（`CanOperate` / `CanManageUndo` / `CanConfig`） |
+| POST | `/api/Auth/Logout` | 两端 | 撤销当前会话（`UserSession.RevokedAt`、`RevokedReason=Logout`）；管理端同时回 `Set-Cookie: Kds.AdminSession=; ...; Max-Age=0`；**幂等**（无/无效 Cookie 也 200，不写 `LoginLog`）。**这是唯一需要重新登录的动作**（§13.11.3），禁止"假退出" |
+| GET | `/api/Auth/Me` | 两端 | 当前身份、角色、权限位（`CanOperate` / `CanManageUndo` / `CanConfig`）；管理端无效会话统一 `401 AUTH_REQUIRED`「未登录或登录已过期」 |
+| POST | `/api/Auth/AdminAccess` | B-01 | **进入管理端留痕**：需有效管理端会话；一次进入写一行 `LoginLog(EventType=AdminAccess, Success=true, SessionId=当前会话)` → `200 {ErrorCode:"OK"}`；会话有效但 `!CanAccessAdmin` → 写 `Success=false, FailReason=NotAdmin` + `403 FORBIDDEN Reason=NotAdmin`；无会话 → `401` 且不写行 |
 | POST | `/api/Auth/ChangePassword` | 两端 | 自助改密（校验旧密码 + 口令策略 §13.11.8）；成功后**该账号其他会话全部失效** |
 | GET | `/api/Admin/Sessions` | B-15 | 在线会话列表（终端/账号/类型/最后活动/到期） |
 | DELETE | `/api/Admin/Sessions/{sessionUid}` | B-15 | **强制下线**（仅 `Owner`；Manager 只读） |
 | POST | `/api/Admin/Terminals/{terminalId}/ResetDeviceKey` | B-08 | 重置设备密钥（换机 / 重装 / 疑似泄漏）→ 该终端所有屏会话立即失效 |
 | **PUT** | **`/api/Admin/Terminals/{terminalId}/WindowControls`** | **B-08** | **〔v7.14〕只改窗口按钮开关**（窄写端点，`TerminalConfig.EnableScreenWindowControls` 一列；不改终端其它字段）：body `{ EnableScreenWindowControls: bool }`（字段缺失 / null → 400 `VALIDATION_FAILED`，`Reason=EnableScreenWindowControlsRequired`）；终端不存在 / 已软删 → 400 `TerminalNotFound:{uid}`。**幂等**：同值重复 PUT 不写库、不递增、不重载、不推送；值变化时 `ConfigVersion + 1` → 重载投影 → **推 `ConfigChanged`（只推该终端组）**。成功返回 `AdminWriteResponse<AdminTerminalDto>`（Item 含新 `EnableScreenWindowControls` 与 `ConfigVersion`） |
+
+> **管理端会话 / CSRF 口径（权限门禁切片）**：
+> - Cookie 名 `Kds.AdminSession`：`Set-Cookie: ***; Path=/; HttpOnly; SameSite=Lax`（**不设 Max-Age/Expires**，浏览器关闭即失效，对齐 §13.11.1「每次浏览器新开需登录」）；登出同名同属性 + `Max-Age=0`。
+> - 时长：**绝对上限 12h**（`ExpiresAt`，不滑动）+ **闲置 30min**（`StoreConfig.AdminSessionIdleMinutes`，缺省 30；`LastSeenAt` 30s 节流回写）；过期/撤销原因闭集 `Logout` / `IdleTimeout` / `Expired` / `Disabled`（既有 `StaffSync:Inactive` 保持）。
+> - CSRF：`X-Kds-Request: 1` 覆盖 `/api/Auth/*` 与 `/api/Admin/*` 的**所有非 GET/HEAD/OPTIONS**；缺失/值≠1 → `403 FORBIDDEN Reason=MissingCsrfHeader`（`POST /api/Auth/Login` 同样要求，防登录 CSRF）。
+> - 错误：未登录/会话失效 `401 AUTH_REQUIRED`（`Reason` ∈ `NotAuthenticated` / `SessionExpired` / `SessionRevoked` / `AccountDisabled`，`ErrorMessage` 统一「未登录或登录已过期」，不泄露账号状态）；账号或密码错误 `401 AUTH_FAILED`（唯一文案「账号或密码错误」，不区分账号不存在/口令错/停用/Operator/未设口令/锁定）；无权限 `403 FORBIDDEN`（`Reason` = `MissingPermission:{WIRE_CODE}` / `NotAdmin`）。
+> - 权限门禁范围：`/api/Admin/*` 的**非 GET 写端点**全部要求有效会话 + 权限点（配置写 = `CONFIG_EDIT`，报损/沽清/做不了/跨日 = `VOID_SOLD_OUT_RECOVER`，`LoginLogs` = `ACCOUNT_MANAGE`）；`GET /api/Admin/terminals|stations|tables|dishes|overview` 本切片暂保持不锁（`Kds.App` SetupWindow 探活依赖，锁读留待后续卡）。
 
 #### 10.8.2 账号与员工（§13.11.10；B-14）
 
@@ -612,7 +623,7 @@
 | DELETE | `/api/Admin/Users/{uid}` | 删除（软删；有历史操作记录时只允许停用） |
 | POST | `/api/Admin/Users/{uid}/ResetPassword` | 重置密码（`Owner` 权限；返回一次性初始密码） |
 | POST | `/api/Admin/Users/SyncFromPos` | **从 POS 拉员工**（`StaffSource` / `PosRoleMapJson`，§13.11.11）；返回新增/更新/停用条数 |
-| GET | `/api/Admin/LoginLogs?from=&to=&userName=&success=` | 登录日志（失败/锁定排查） |
+| GET | `/api/Admin/LoginLogs?from=&to=&userName=&success=&eventType=&page=&pageSize=` | 登录/进入管理端留痕（失败/锁定排查；**Owner 专用**，需 `ACCOUNT_MANAGE`）。参数全可选：`from`/`to` 为 `yyyy-MM-dd`（`from` 含当日 00:00、`to` 排他到次日 00:00）或 ISO 8601 datetimeoffset；`userName` 不区分大小写包含；`success=true\|false`；`eventType=Login\|AdminAccess`；`page≥1`（默认 1）、`pageSize` 1..200（默认 50，超 200 截到 200）。排序 `OccurredAt DESC, Uid`；非 Owner → `403 FORBIDDEN MissingPermission:ACCOUNT_MANAGE`；非法参数 → `400 VALIDATION_FAILED`（`Reason` = `InvalidFrom` / `InvalidTo` / `InvalidDateRange` / `InvalidSuccess` / `InvalidEventType` / `InvalidPage` / `InvalidPageSize`） |
 
 #### 10.8.3 初始化向导（§13.12；B-02 / C-01）
 
@@ -675,7 +686,7 @@
 | PUT | `/api/Terminal/{terminalId}/Config` | ⚠️ **v7.7 停用**：9 项显示偏好改为终端本地保存，白名单**清空**，任何字段提交一律 `FORBIDDEN_FIELD`（端点号段保留，V2 若重引入"屏上可写回字段"再启用）。以下为 v7.5 原文（历史）：**屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
 | GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声" |
 
-> **计数（v7.14 更新，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **42 行**（无合并 → 42 条方法；较 v7.9 的 41 行 +1 = v7.14 `PUT /api/Admin/Terminals/{terminalId}/WindowControls`）= **REST 95 个端点 / 98 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`；v7.14 的 `ConfigChanged` 载荷扩展不新增方法）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法" / v7.9 的 "94 端点 / 97 方法"）。
+> **计数（权限门禁切片更新，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **43 行**（无合并 → 43 条方法；较 v7.14 的 42 行 +1 = 新增 `POST /api/Auth/AdminAccess`）= **REST 96 个端点 / 99 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`；v7.14 的 `ConfigChanged` 载荷扩展不新增方法）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法" / v7.9 的 "94 端点 / 97 方法" / v7.14 的 "95 端点 / 98 方法"）。
 
 ---
 

@@ -1,8 +1,10 @@
 namespace Kds.Api.Endpoints;
 
+using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Realtime;
 using Kds.Api.Services;
+using Kds.Core.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -141,7 +143,7 @@ public static class KdsEndpoints
                     .CreateTableAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapPut(
             "/api/Admin/tables/{uid:guid}",
@@ -151,7 +153,7 @@ public static class KdsEndpoints
                     .UpdateTableAsync(uid, request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapDelete(
             "/api/Admin/tables/{uid:guid}",
@@ -161,7 +163,7 @@ public static class KdsEndpoints
                     .DisableTableAsync(uid, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         // 菜品配置写入（B-09）：POST 新建 / PUT 更新 / DELETE 停用（IsEnabled=false 软删）
         app.MapPost(
@@ -172,7 +174,7 @@ public static class KdsEndpoints
                     .CreateDishAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapPut(
             "/api/Admin/dishes/{uid:guid}",
@@ -182,7 +184,7 @@ public static class KdsEndpoints
                     .UpdateDishAsync(uid, request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
         app.MapDelete(
             "/api/Admin/dishes/{uid:guid}",
@@ -192,7 +194,7 @@ public static class KdsEndpoints
                     .DisableDishAsync(uid, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
     }
 
     private static IResult Success<T>(T payload) => TypedResults.Json(payload, statusCode: StatusCodes.Status200OK);

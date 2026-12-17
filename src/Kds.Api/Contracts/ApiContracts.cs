@@ -37,9 +37,9 @@ public static class ErrorCodeHttpStatus
     {
         "OK" or "DUPLICATE_EVENT" or "SEARCH_INDEX_STALE" => 200,
         "VALIDATION_FAILED" or "GIFT_QTY_EXCEEDS_QTY" or "QTY_STEP_MISMATCH" => 400,
-        "UNAUTHORIZED" => 401,
+        "UNAUTHORIZED" or "AUTH_REQUIRED" or "AUTH_FAILED" => 401,
         "TERMINAL_NOT_ALLOWED" or "TERMINAL_NOT_BOUND" or "TERMINAL_DISABLED"
-            or "STAGE_NOT_VISIBLE" or "UNDO_DISABLED" or "UNDO_NOT_OWN_ACTION" => 403,
+            or "STAGE_NOT_VISIBLE" or "UNDO_DISABLED" or "UNDO_NOT_OWN_ACTION" or "FORBIDDEN" => 403,
         "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" => 404,
         "INTERNAL_ERROR" => 500,
         _ => 409,
@@ -84,6 +84,9 @@ public static class ErrorCodeText
         ErrorCode.TerminalNotAllowed => "终端无划单权限",
         ErrorCode.TerminalNotBound => "终端未绑定该档口",
         ErrorCode.Unauthorized => "终端标识无效（terminalId 不存在）",
+        ErrorCode.AuthRequired => "未登录或登录已过期",
+        ErrorCode.AuthFailed => "账号或密码错误",
+        ErrorCode.Forbidden => "无权限执行此操作",
         ErrorCode.TerminalDisabled => "终端已停用",
         ErrorCode.WorkflowDisabled => "流转未开启却提交阶段操作",
         ErrorCode.InternalError => "服务内部错误",

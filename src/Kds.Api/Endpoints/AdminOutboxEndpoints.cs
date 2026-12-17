@@ -1,7 +1,9 @@
 namespace Kds.Api.Endpoints;
 
+using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Services;
+using Kds.Core.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -30,7 +32,7 @@ internal static class AdminOutboxEndpoints
                     .VoidAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
 
         // 沽清申请 / 通知 → Item.SoldOutRequest
         app.MapPost(
@@ -41,7 +43,7 @@ internal static class AdminOutboxEndpoints
                     .SoldOutAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
 
         // 做不了 → Item.UnableToCook
         app.MapPost(
@@ -52,7 +54,7 @@ internal static class AdminOutboxEndpoints
                     .UnableToCookAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
 
         // 跨日清理 → Item.Cancelled（IsFullCancel=true）
         app.MapPost(
@@ -63,7 +65,7 @@ internal static class AdminOutboxEndpoints
                     .CrossDayCloseAsync(request, clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
-            });
+            }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
     }
 
     private static IResult Success<T>(T payload) => TypedResults.Json(payload, statusCode: StatusCodes.Status200OK);

@@ -3,6 +3,7 @@ namespace Kds.Api;
 using System.Net;
 using System.Text.Json.Serialization;
 using Kds.Api.Configuration;
+using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
@@ -145,6 +146,7 @@ public static class KdsApiHost
         builder.Services.AddScoped<AdminCommandService>();
         builder.Services.AddScoped<AdminOutboxService>();
         builder.Services.AddScoped<AdminOverviewService>();
+        builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<PosEventService>();
 
         // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）
@@ -188,11 +190,15 @@ public static class KdsApiHost
             app.UseCors(DevCorsPolicy);
         }
 
+        // 权限门禁（方案 §3.7）：在 CORS 之后、端点之前；UseRouting 由 WebApplication 置于管道最前
+        app.UseMiddleware<AdminAuthMiddleware>();
+
         // 作业屏原型托管（docs/ProtoType 或发布目录 prototype）：浏览器 http://localhost:5000/app.html 直接打开
         app.MapPrototypeSite(options);
 
         app.MapKdsApi();
         app.MapAdminOutboxEndpoints();
+        app.MapAuthEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
         app.MapHub<KdsHub>(KdsHub.Path);

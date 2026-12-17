@@ -1094,7 +1094,7 @@ ALTER DATABASE [Kds_S001] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE
 | 行为 | 说明 |
 |------|------|
 | 位置 | 屏右上角【退出登录】，点击后**确认一次**（防误点） |
-| 动作 | ① 服务端**撤销该会话**（`UserSession.RevokedAt`）② 清本地令牌 ③ 回登录页 |
+| 动作 | ① 服务端**撤销该会话**（`UserSession.RevokedAt`、`RevokedReason=Logout`）② 清本地令牌 / 管理端清 Cookie `Kds.AdminSession`（`Set-Cookie: Kds.AdminSession=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`）③ 回登录页 |
 | 提示 | "已退出，下次打开需重新登录" |
 | ❌ 不做 | 不清令牌只回登录页（下次又自动登录 = 假退出） |
 | 交接班 | 若是**同一块屏换人（不是换账号）**，用【换人】即可，**不必退出登录** |
@@ -1150,6 +1150,7 @@ ALTER DATABASE [Kds_S001] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE
 
 > **`Operator` 的权限边界就是"划单 + 撤自己的"**——它拿不到任何管理端能力，即使令牌泄露影响也有限。
 > **V1 不做"按档口的数据权限"**；**V2** 若上总部多店再引入。
+> **11 项拆分口径（P01..P11）**：上表首行「作业屏划单 / 撤销自己的操作」并列，实现口径拆为两项 —— **P01 `SCREEN_BUMP`**（作业屏划单）与 **P02 `SCREEN_UNDO_OWN`**（撤销自己的操作），其余行顺延：P03 `SCREEN_HANDOVER` 屏上换人、P04 `VIEW_REPORTS` 查报表/看板、P05 `UNDO_OTHERS` 撤销他人操作、P06 `VOID_SOLD_OUT_RECOVER` 报损/沽清申请/恢复已清理、P07 `REPRINT` 补打单据、P08 `CONFIG_EDIT` 改档口/屏绑定/菜单/模板、P09 `ACCOUNT_MANAGE` 账号管理/在线会话、P10 `DB_ADMIN` 数据库设置/备份还原、P11 `DIAGNOSTICS_EXPORT` 导出诊断包。管理端可访问判据 `CanAccessAdmin` = `AccountType=Admin` ∧ `Role∈{Owner,Manager,Viewer}` ∧ `IsEnabled` ∧ `!IsDeleted`；`Operator` 不进管理端。
 
 #### 13.11.6 登录页（两个版本）
 
@@ -1190,20 +1191,21 @@ ALTER DATABASE [Kds_S001] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE
 | 允许 PIN（4~6 位纯数字） | ✅ `AllowScreenPinLogin` 默认开 | ❌ |
 | 记住账号 | ❌（本来无感，不需要） | ✅ 可记账号 |
 | 失败锁定 | 5 次 / 15 分钟 | 同 |
-| 失败提示 | 统一"账号或密码错误" | 同 |
+| 失败提示 | 统一"账号或密码错误"（`401 AUTH_FAILED`，`Reason` 省略/不区分原因） | 同 |
+| 留痕 | —（屏会话/换人不在本切片） | 每次登录尝试写 `LoginLog(EventType=Login, Success, FailReason)`；每次进入管理端写 `LoginLog(EventType=AdminAccess, Success, FailReason=NotAdmin)`（`POST /api/Auth/AdminAccess`，一次进入一行） |
 | 初始化配置入口 | ❌（由 Master 首次引导） | ✅ 仅未初始化时显示 |
 
 #### 13.11.7 会话令牌的技术约束
 
 | 项 | 屏会话 | 管理会话 |
 |----|--------|----------|
-| 载体 | `localStorage`（浏览器）/ DPAPI 文件（Win 客户端） | **`httpOnly` + `SameSite=Lax` Cookie** |
+| 载体 | `localStorage`（浏览器）/ DPAPI 文件（Win 客户端） | **`httpOnly` + `SameSite=Lax` 会话 Cookie `Kds.AdminSession`**（`Path=/`，**无 Max-Age/Expires**，浏览器关闭即失效；不设 `Secure`——V1 局域网 HTTP） |
 | 服务端记录 | `UserSession` 表（存哈希） | 同表 |
 | 闲置超时 | **无** | 30 分钟（滑动续期） |
 | 绝对上限 | `ScreenSessionDays`（30 天 / 0=永久） | **12 小时** |
 | 轮转 | 每次自动登录换新 | 登录时签发 |
 | 撤销 | 手动退出 / 踢下线 / 停用 / 改密 / 改角色 | 同 |
-| CSRF | 不适用（非 Cookie） | 写操作要求 `X-Kds-Request: 1` 头 |
+| CSRF | 不适用（非 Cookie） | **`/api/Auth/*` 与 `/api/Admin/*` 的所有非 GET/HEAD/OPTIONS 要求 `X-Kds-Request: 1` 头**（缺失/值≠1 → `403 FORBIDDEN Reason=MissingCsrfHeader`；`POST /api/Auth/Login` 同样要求） |
 | 令牌可见性 | 客户端可见（不可避免） | 不可被 JS 读取（httpOnly） |
 
 #### 13.11.8 初始密码与口令策略
