@@ -23,6 +23,10 @@ obj/
 *.user
 TestResults/
 
+# IDE 缓存
+.vs/
+.idea/
+
 # coder 的 git worktree（每张卡一个）
 .worktrees/
 
