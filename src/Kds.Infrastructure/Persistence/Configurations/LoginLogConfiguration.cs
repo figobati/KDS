@@ -17,6 +17,7 @@ public sealed class LoginLogConfiguration : IEntityTypeConfiguration<LoginLog>
         builder.HasKey(x => x.Uid);
 
         builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
+        builder.Property(x => x.EventType).IsRequired().HasMaxLength(16).HasDefaultValue("Login");
         builder.Property(x => x.UserName).IsRequired().HasMaxLength(64);
         builder.Property(x => x.UserId);
         builder.Property(x => x.Success);

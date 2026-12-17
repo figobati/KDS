@@ -842,6 +842,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Login");
+
                     b.Property<string>("FailReason")
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");

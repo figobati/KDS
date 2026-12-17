@@ -819,10 +819,11 @@ CREATE UNIQUE INDEX UX_UserAccount_External ON UserAccount (StoreId, ExternalId)
 CREATE TABLE LoginLog (
     Uid                             TEXT    NOT NULL PRIMARY KEY,
     StoreId                         TEXT    NOT NULL,
+    EventType                       TEXT    NOT NULL DEFAULT 'Login',    -- Login / AdminAccess（§13.11 留痕：登录尝试 / 进入管理端）
     UserName                        TEXT    NOT NULL,
     UserId                          TEXT,
     Success                         INTEGER NOT NULL,
-    FailReason                      TEXT,                              -- BadPassword/NoSuchUser/Disabled/LockedOut/MustChangePassword
+    FailReason                      TEXT,                              -- BadPassword/NoSuchUser/Disabled/NotAdmin/LockedOut/MustChangePassword
     IpAddress                       TEXT,
     UserAgent                       TEXT,
     SessionId                       TEXT,
