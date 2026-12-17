@@ -7,6 +7,39 @@
 <title>KDS 管理端 · v3</title>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/admin.css">
+<style>
+/* 登录页软键盘（触摸屏输入）：底部面板，键面 ABC / 123 / 符号；键帽外观对齐作业屏 wk-kb。
+   卡片「软键盘」按钮可显隐（桌面物理键盘环境收起即可）；键帽不抢输入框焦点。 */
+.adm-login.has-lkb{height:100vh;min-height:0;box-sizing:border-box;overflow-y:auto;padding-bottom:292px}
+.lg-kbtoggle{align-self:flex-start;height:30px}
+.kds-lkb{position:fixed;left:0;right:0;bottom:0;z-index:10001;display:flex;flex-direction:column;gap:8px;
+  padding:10px 12px 12px;border-top:1px solid var(--border);background:var(--bg-surface);
+  box-shadow:0 -6px 18px rgba(8,12,18,.18);direction:ltr}
+.kds-lkb-hd{display:flex;align-items:center;gap:10px}
+.kds-lkb-tgt{font-size:var(--fs-sm);font-weight:700;color:var(--text-2);white-space:nowrap}
+.kds-lkb-tabs{display:flex;gap:4px}
+.kds-lkb-tab{height:32px;min-width:64px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--r);
+  background:var(--bg-surface);color:var(--text-2);font-family:var(--mono);font-size:var(--fs-sm);font-weight:700;
+  cursor:pointer;touch-action:manipulation}
+.kds-lkb-tab.on{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.kds-lkb-hide{margin-inline-start:auto;height:32px;padding:0 14px;border:1px solid var(--border-strong);border-radius:var(--r);
+  background:var(--ctl-bg);color:var(--text-2);font-size:var(--fs-sm);font-weight:700;cursor:pointer;touch-action:manipulation}
+.kds-lkb-hide:hover{color:var(--brand-ink);border-color:var(--brand)}
+.kds-lkb-keys{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));grid-auto-rows:minmax(44px,auto);gap:6px;
+  width:100%;max-width:900px;margin:0 auto}
+.kds-lkb-keys button{height:auto;min-height:44px;border:1px solid var(--border-strong);border-radius:var(--r);
+  background:var(--bg-surface);color:var(--text);font-family:var(--mono);font-size:var(--fs-lg);font-weight:700;
+  cursor:pointer;touch-action:manipulation}
+.kds-lkb-keys button:hover{background:var(--ctl-bg)}
+.kds-lkb-keys button:active{background:var(--brand-tint);border-color:var(--brand)}
+.kds-lkb-ft{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.6fr);gap:6px;
+  width:100%;max-width:900px;margin:0 auto}
+.kds-lkb-ft button{height:44px;border:1px solid var(--border-strong);border-radius:var(--r);
+  background:var(--ctl-bg);color:var(--text-2);font-size:var(--fs-md);font-weight:700;cursor:pointer;touch-action:manipulation}
+.kds-lkb-ft button:hover{color:var(--brand-ink);border-color:var(--brand)}
+.kds-lkb-ft .kds-lkb-enter{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.kds-lkb-ft .kds-lkb-enter:hover{background:var(--brand-hi);border-color:var(--brand-hi);color:var(--on-brand)}
+</style>
 <script src="js/i18n.js"></script>
 <script>
 /* v7.11 · 本页新增词条：不进 js/i18n.js（本卡红线只允许改 app.html / admin.html / css）。
@@ -296,7 +329,7 @@ const ADM_I18N_EXTRA={
 };
 if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
 const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',role:'',perms:[],mustChange:false,pendingView:null,termOpen:{},
-  login:{user:'',pass:'',err:'',remember:true,busy:false,fails:0,lockUntil:0},wizard:{done:false,step:0,err:''},
+  login:{user:'',pass:'',err:'',remember:true,busy:false,fails:0,lockUntil:0,kbOpen:false,kbMode:'abc',kbTarget:'user'},wizard:{done:false,step:0,err:''},
   wz:{code:'S001',name:'思乐餐厅朝阳店',biz:'full',db:'sqlite',dayStart:6,timeout:1200,
       meals:[true,true,true,false],acc:'admin',disp:'店长',pwd:'',pwd2:'',ack:false,tested:false,lang:'zh'},
   tbl:{area:'',kw:'',screen:'T2',limited:true,drawer:null,draft:null},
@@ -1179,12 +1212,71 @@ function viewAuthChecking(){
   </div>`;
 }
 
+/* ---------- 登录页软键盘（触摸屏输入） ----------
+   只把触摸键帽写进当前聚焦的账号/密码输入框，不碰登录请求与失败锁定逻辑。
+   三套键面：abc 字母 / num 数字 / sym 符号；退格 / 清空 / 回车（= 提交登录，走既有 login 分支）。
+   键帽 tabindex=-1 且按下不抢焦点：输入框保持光标，物理键盘照常可用；「软键盘」按钮可显隐。 */
+const LKB_LAYOUT={
+  abc:'QWERTYUIOPASDFGHJKLZXCVBNM'.split(''),
+  num:'1234567890'.split(''),
+  sym:['!','@','#','$','%','^','&','*','(',')','-','_','=','+','[',']','{','}',';',':',"'",'"',',','.','<','>','/','?','\\','|','~','`']
+};
+const LKB_TABS=[['abc','ABC'],['num','123'],['sym','符号']];
+function loginKbHTML(){
+  const mode=LKB_LAYOUT[S.login.kbMode]?S.login.kbMode:'abc';
+  const tgt=S.login.kbTarget==='pass'?'密码':'账号';
+  const tabs=LKB_TABS.map(t=>`<button type="button" tabindex="-1" class="kds-lkb-tab${t[0]===mode?' on':''}" data-act="lkb:mode" data-v="${t[0]}" aria-pressed="${t[0]===mode}">${t[1]}</button>`).join('');
+  const keys=LKB_LAYOUT[mode].map(k=>`<button type="button" tabindex="-1" data-act="lkb:key" data-v="${esc(k)}">${esc(k)}</button>`).join('');
+  return `<div class="kds-lkb" id="lgKb" role="group" aria-label="软键盘" data-i18n-skip>
+    <div class="kds-lkb-hd"><b class="kds-lkb-tgt">软键盘 · ${tgt}</b>
+      <div class="kds-lkb-tabs">${tabs}</div>
+      <button type="button" tabindex="-1" class="kds-lkb-hide" data-act="lkb:toggle">收起键盘</button></div>
+    <div class="kds-lkb-keys">${keys}</div>
+    <div class="kds-lkb-ft">
+      <button type="button" tabindex="-1" data-act="lkb:key" data-v="space">空格</button>
+      <button type="button" tabindex="-1" data-act="lkb:key" data-v="del" aria-label="退格">⌫ 退格</button>
+      <button type="button" tabindex="-1" data-act="lkb:key" data-v="clr">清空</button>
+      <button type="button" tabindex="-1" class="kds-lkb-enter" data-act="lkb:enter">↵ 回车 / 登录</button>
+    </div></div>`;
+}
+function loginKbInput(){return document.getElementById(S.login.kbTarget==='pass'?'lgPass':'lgUser')}
+/* 点输入框 / 切换焦点：键盘跟着当前焦点走；收起状态下不主动弹（有物理键盘的环境不干扰） */
+function loginKbSetTarget(tgt){
+  const next=tgt==='pass'?'pass':'user';
+  const changed=!S.login.kbOpen||S.login.kbTarget!==next;
+  S.login.kbTarget=next;S.login.kbOpen=true;
+  if(changed){
+    render();
+    const n=document.getElementById(next==='pass'?'lgPass':'lgUser');
+    if(n&&!n.disabled){n.focus();try{const p=n.value.length;n.setSelectionRange(p,p)}catch(e){}}
+  }
+}
+function loginKbPress(v){
+  const el=loginKbInput();if(!el||el.disabled)return;
+  if(document.activeElement!==el)el.focus();
+  const s=el.selectionStart,e=el.selectionEnd;
+  if(v==='del'){
+    if(s!=null&&e!=null){
+      if(s!==e){el.value=el.value.slice(0,s)+el.value.slice(e);try{el.setSelectionRange(s,s)}catch(err){}}
+      else if(s>0){el.value=el.value.slice(0,s-1)+el.value.slice(s);try{el.setSelectionRange(s-1,s-1)}catch(err){}}
+    }else el.value=el.value.slice(0,-1);
+  }else if(v==='clr'){
+    el.value='';try{el.setSelectionRange(0,0)}catch(err){}
+  }else{
+    const ch=v==='space'?' ':String(v||'');if(!ch)return;
+    if(s!=null&&e!=null){el.value=el.value.slice(0,s)+ch+el.value.slice(e);try{el.setSelectionRange(s+ch.length,s+ch.length)}catch(err){}}
+    else el.value+=ch;
+  }
+  if(el.id==='lgPass')S.login.pass=el.value;else S.login.user=el.value;
+}
+
 /* ---------- 登录页 B-01（v2：账号 / 密码 / 记住 / 初始化入口；真登录 POST /api/Auth/Login） ---------- */
 function viewLogin(){
   const locked=S.login.lockUntil>Date.now();
   const dis=locked||!!S.login.busy;
+  const kbOpen=!!S.login.kbOpen&&!dis;
   const errText=locked?('账号或密码错误，请 '+admMmss((S.login.lockUntil-Date.now())/1000)+' 后再试'):(S.login.err||'');
-  return `<div class="adm-login">
+  return `<div class="adm-login${kbOpen?' has-lkb':''}">
     <div class="login-aside">
       <div class="la-mark">KDS</div><div class="la-title">厨房显示系统</div>
       <div class="la-sub">${esc(DATA.store.name)}</div>
@@ -1193,6 +1285,7 @@ function viewLogin(){
     </div>
     <div class="login-card">
       <div class="lg-hd"><b>账号登录</b><span>管理员 · ${esc(DATA.store.code)}</span></div>
+      <button class="btn sm ghost lg-kbtoggle" type="button" data-act="lkb:toggle" aria-pressed="${kbOpen?'true':'false'}" ${dis?'disabled':''}>⌨ ${kbOpen?'收起键盘':'软键盘'}</button>
       <div class="adm-field"><label>账号</label><input class="adm-inp" id="lgUser" value="${esc(S.login.user)}" placeholder="admin" autocomplete="username" ${dis?'disabled':''}></div>
       <div class="adm-field"><label>密码</label><input class="adm-inp" type="password" id="lgPass" value="${esc(S.login.pass)}" placeholder="••••••" autocomplete="current-password" ${dis?'disabled':''}></div>
       <label class="chk"><input type="checkbox" ${S.login.remember?'checked':''} data-act="login:remember" ${dis?'disabled':''}> 记住账号</label>
@@ -1205,6 +1298,7 @@ function viewLogin(){
           <button class="${document.documentElement.dataset.theme==='a'?'on':''}" data-act="theme" data-v="a">夜航</button></span>
       </div>
     </div>
+    ${kbOpen?loginKbHTML():''}
   </div>`;
 }
 
@@ -1356,11 +1450,32 @@ function act(a,ds,el){
         try{await admSendJson('POST','/api/Auth/Logout')}catch(e){}
         S.authed=false;S.me='';S.disp='';S.role='';S.perms=[];S.mustChange=false;S.pendingView=null;
         S.login.pass='';S.login.err='';S.login.busy=false;S.login.fails=0;S.login.lockUntil=0;
+        S.login.kbOpen=false;S.login.kbTarget='user';
         S.view='login';S.authChecking=false;
         setUrl({view:'login',init:null});render();
       })();
       return;
     }
+    /* ---- 登录页软键盘（触摸屏输入）：只操作输入框；回车 = 走既有 login 分支提交 ---- */
+    case 'lkb:toggle':{
+      S.login.kbOpen=!S.login.kbOpen;
+      render();
+      if(S.login.kbOpen){
+        const inp=loginKbInput();
+        if(inp&&!inp.disabled){inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch(e){}}
+      }
+      return;
+    }
+    case 'lkb:mode':{
+      if(LKB_LAYOUT[v]){
+        S.login.kbMode=v;render();
+        const mi=loginKbInput();
+        if(mi&&!mi.disabled){mi.focus();try{mi.setSelectionRange(mi.value.length,mi.value.length)}catch(e){}}
+      }
+      return;
+    }
+    case 'lkb:key': loginKbPress(v);return;
+    case 'lkb:enter': act('login',{},null);return;
     case 'login':{
       if(S.login.busy)return;
       if(S.login.lockUntil>Date.now()){render();return}
@@ -1417,7 +1532,7 @@ function act(a,ds,el){
         if(!d.ack){S.wizard.err='请确认以上配置';render();return}
         DATA.store.code=d.code;DATA.store.name=d.name;DATA.store.biz=d.biz;
         DATA.store.dayStart=d.dayStart;DATA.store.timeout=d.timeout;
-        S.wizard.done=true;S.view='login';S.login.user=d.acc;S.login.err='';
+        S.wizard.done=true;S.view='login';S.login.user=d.acc;S.login.err='';S.login.kbOpen=false;S.login.kbTarget='pass';
         setUrl({view:'login',init:'done'});toast('初始化完成，请登录','ok');render();return;
       }
       S.wizard.err='';S.wizard.step=Math.min(4,st+1);render();return;
@@ -1744,9 +1859,31 @@ function act(a,ds,el){
 }
 
 document.addEventListener('click',e=>{
-  const el=e.target.closest('[data-act]');if(!el)return;
-  act(el.dataset.act,el.dataset,el);
+  const el=e.target.closest('[data-act]');
+  if(el){act(el.dataset.act,el.dataset,el);return}
+  /* 点账号 / 密码框 → 弹出软键盘（收起状态下也能点出来） */
+  const inp=e.target.closest&&e.target.closest('#lgUser,#lgPass');
+  if(inp&&!S.authed&&S.view==='login')loginKbSetTarget(inp.id==='lgPass'?'pass':'user');
 });
+/* 登录页软键盘：键盘打开时焦点在账号/密码框之间切换（Tab 等），键盘标题跟随当前焦点 */
+document.addEventListener('focusin',e=>{
+  const t=e.target;
+  if(!t||(t.id!=='lgUser'&&t.id!=='lgPass'))return;
+  if(S.authed||S.view!=='login'||!S.login.kbOpen)return;
+  const tgt=t.id==='lgPass'?'pass':'user';
+  if(S.login.kbTarget!==tgt){
+    S.login.kbTarget=tgt;render();
+    const n=document.getElementById(t.id);
+    if(n&&!n.disabled){n.focus();try{const p=n.value.length;n.setSelectionRange(p,p)}catch(err){}}
+  }
+});
+/* 软键盘键帽按下不抢焦点：输入框保持光标，物理键盘照常输入；「收起」不拦（输入框失焦，再点输入框可再弹） */
+function lkbHold(e){
+  const k=e.target&&e.target.closest&&e.target.closest('.kds-lkb [data-act="lkb:key"],.kds-lkb [data-act="lkb:mode"]');
+  if(k)e.preventDefault();
+}
+document.addEventListener('pointerdown',lkbHold);
+document.addEventListener('mousedown',lkbHold);
 document.addEventListener('change',e=>{
   const el=e.target,a=el.dataset.act,sel=el.dataset.sel,pick=el.dataset.pick,num=el.dataset.num,f=el.dataset.f,
     scope=el.dataset.scope,pickArea=el.dataset.pickarea;
@@ -1846,7 +1983,7 @@ function liveSource(){return ADM_SOURCE.state==='ok'}
       调用方不得把该错误渲染成「连不上服务端」红条。 */
 function admOnSessionLost(){
   S.authed=false;S.authChecking=false;S.view='login';
-  S.login.err='登录已过期，请重新登录';S.login.pass='';S.login.busy=false;
+  S.login.err='登录已过期，请重新登录';S.login.pass='';S.login.busy=false;S.login.kbOpen=false;
   render();
 }
 function admOnAuthed(user,session){
@@ -1858,7 +1995,7 @@ function admOnAuthed(user,session){
   S.authed=true;S.authChecking=false;
   const want=S.pendingView;S.pendingView=null;
   S.view=(want&&viewAllowed(want))?want:'overview';
-  S.login.err='';S.login.pass='';S.login.busy=false;S.login.fails=0;S.login.lockUntil=0;
+  S.login.err='';S.login.pass='';S.login.busy=false;S.login.fails=0;S.login.lockUntil=0;S.login.kbOpen=false;S.login.kbTarget='user';
   setUrl({view:S.view==='overview'?null:S.view,init:null});
   render();
   try{admSendJson('POST','/api/Auth/AdminAccess',{}).catch(()=>{})}catch(e){}
@@ -1873,6 +2010,7 @@ async function admGate(){
   S.authChecking=false;S.authed=false;
   if(S.view!=='wizard')S.view='login';
   S.login.busy=false;
+  S.login.kbOpen=false;
   S.login.err=(err&&err.ErrorCode!=='AUTH_REQUIRED'&&!err.SessionLost)?'无法连接服务':'';
   render();
 }
