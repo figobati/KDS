@@ -50,7 +50,8 @@ Object.assign(KDS_I18N,{
     compile("未分区（{n} 张桌台）",["未分區（{n} 張檯）","No area ({n} tables)","Ohne Bereich ({n} Tische)","Без зоны ({n} стол.)","بلا منطقة ({n} طاولة)"]),
     compile("总 {n} · 匹配 {m} · 已选 {k}",["總 {n} · 匹配 {m} · 已揀 {k}","Total {n} · match {m} · picked {k}","Gesamt {n} · Treffer {m} · gewählt {k}","Всего {n} · совпало {m} · выбрано {k}","الإجمالي {n} · مطابق {m} · محدد {k}"]),
     compile("「{n}」窗口按钮已开启",["「{n}」窗口按鈕已開啟","'{n}' window buttons enabled","Fenster-Schaltflächen für '{n}' aktiviert","Кнопки окна для «{n}» включены","أزرار النافذة لـ «{n}» مفعّلة"]),
-    compile("「{n}」窗口按钮已关闭",["「{n}」窗口按鈕已關閉","'{n}' window buttons disabled","Fenster-Schaltflächen für '{n}' deaktiviert","Кнопки окна для «{n}» выключены","أزرار النافذة لـ «{n}» معطّلة"])
+    compile("「{n}」窗口按钮已关闭",["「{n}」窗口按鈕已關閉","'{n}' window buttons disabled","Fenster-Schaltflächen für '{n}' deaktiviert","Кнопки окна для «{n}» выключены","أزرار النافذة لـ «{n}» معطّلة"]),
+    compile("账号或密码错误，请 {t} 后再试",["帳號或密碼錯誤，請 {t} 後再試","Incorrect account or password. Try again in {t}.","Konto oder Passwort falsch. Erneut versuchen in {t}.","Неверная учётная запись или пароль. Повторите через {t}.","الحساب أو كلمة المرور غير صحيحة. أعد المحاولة بعد {t}."])
   );
 })();
 </script>
@@ -282,11 +283,20 @@ const ADM_I18N_EXTRA={
   /* 终端卡「窗口按钮」开关（六语）：标签 / 开关 title 提示 / 保存失败 toast */
   '窗口按钮':{yue:'窗口按鈕',en:'Window buttons',de:'Fenster-Schaltflächen',ru:'Кнопки окна',ar:'أزرار النافذة'},
   [ADM_WIN_TIP]:{yue:'該屏頂欄顯示最小化 / 關閉按鈕（預設關 = 固定屏）',en:"Show minimize / close buttons in this screen's top bar (default off = fixed screen)",de:'Minimieren-/Schließen-Schaltflächen in der oberen Leiste dieses Bildschirms anzeigen (Standard aus = fester Bildschirm)',ru:'Показывать кнопки свернуть / закрыть в верхней панели экрана (по умолчанию выкл. = фиксированный экран)',ar:'إظهار أزرار التصغير / الإغلاق في الشريط العلوي لهذه الشاشة (افتراضي إيقاف = شاشة ثابتة)'},
-  '保存失败':{yue:'儲存失敗',en:'Save failed',de:'Speichern fehlgeschlagen',ru:'Ошибка сохранения',ar:'فشل الحفظ'}
+  '保存失败':{yue:'儲存失敗',en:'Save failed',de:'Speichern fehlgeschlagen',ru:'Ошибка сохранения',ar:'فشل الحفظ'},
+  /* 权限门禁：登录 / 校验 / 过期 / 首次改密提示（六语） */
+  '正在校验登录状态…':{yue:'正在校驗登入狀態…',en:'Checking sign-in status…',de:'Anmeldestatus wird geprüft…',ru:'Проверка статуса входа…',ar:'جارٍ التحقق من حالة تسجيل الدخول…'},
+  '登录已过期，请重新登录':{yue:'登入已過期，請重新登入',en:'Session expired. Please sign in again.',de:'Anmeldung abgelaufen. Bitte erneut anmelden.',ru:'Сессия истекла. Войдите снова.',ar:'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.'},
+  '无法连接服务':{yue:'無法連線服務',en:'Cannot reach the server',de:'Server nicht erreichbar',ru:'Нет связи с сервером',ar:'تعذّر الاتصال بالخادم'},
+  '登录日志':{yue:'登入日誌',en:'Login log',de:'Anmeldeprotokoll',ru:'Журнал входов',ar:'سجل تسجيل الدخول'},
+  '首次登录请尽快修改密码':{yue:'首次登入請儘快修改密碼',en:'First sign-in — please change your password soon',de:'Erste Anmeldung – bitte Passwort bald ändern',ru:'Первый вход — смените пароль как можно скорее',ar:'أول تسجيل دخول — يرجى تغيير كلمة المرور قريباً'},
+  '记住账号':{yue:'記住帳號',en:'Remember account',de:'Konto merken',ru:'Запомнить логин',ar:'تذكّر الحساب'},
+  '账号登录':{yue:'帳號登入',en:'Account sign-in',de:'Konto-Anmeldung',ru:'Вход по учётной записи',ar:'تسجيل دخول الحساب'},
+  '请输入账号和密码':{yue:'請輸入帳號同密碼',en:'Enter account and password',de:'Konto und Passwort eingeben',ru:'Введите логин и пароль',ar:'أدخل الحساب وكلمة المرور'}
 };
 if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
-const S={view:'overview',me:'admin',lang:'zh',authed:true,termOpen:{},
-  login:{user:'admin',pass:'',err:'',remember:true},wizard:{done:false,step:0,err:''},
+const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',role:'',perms:[],mustChange:false,pendingView:null,termOpen:{},
+  login:{user:'',pass:'',err:'',remember:true,busy:false,fails:0,lockUntil:0},wizard:{done:false,step:0,err:''},
   wz:{code:'S001',name:'思乐餐厅朝阳店',biz:'full',db:'sqlite',dayStart:6,timeout:1200,
       meals:[true,true,true,false],acc:'admin',disp:'店长',pwd:'',pwd2:'',ack:false,tested:false,lang:'zh'},
   tbl:{area:'',kw:'',screen:'T2',limited:true,drawer:null,draft:null},
@@ -340,6 +350,12 @@ const NAV=[
 ];
 const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
   dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted};
+/* 管理端页面 → 权限点（权限门禁方案 §3.10 / §3.12）：过闸后按 S.perms 过滤导航与视图 */
+const NAV_PERM={overview:'VIEW_REPORTS',completed:'VIEW_REPORTS',terminals:'CONFIG_EDIT',stations:'CONFIG_EDIT',
+  tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE'};
+function navAllowed(id){const p=NAV_PERM[id];return !p||(S.perms||[]).includes(p)}
+function viewAllowed(v){return !!VIEWS[v]&&navAllowed(v)}
+function navGroups(){return NAV.map(g=>({grp:g.grp,items:g.items.filter(n=>navAllowed(n.id))})).filter(g=>g.items.length)}
 
 
 /* ============================================================================
@@ -422,6 +438,22 @@ function toast(msg,kind){
 }
 /* 动态文案（toast 不在 #root 内，KDSApplyLang 不会扫到）：按中文 key 现取当前语言译文 */
 const admTx=zh=>(S.lang&&S.lang!=='zh')?(KDSText(zh,S.lang)||zh):zh;
+/* 登录失败 5 次 → 本地 15 分钟倒计时（同 §3.11；服务端才是权威）：每秒重绘登录页刷新 mm:ss */
+function admMmss(sec){const t=Math.max(0,Math.ceil(Number(sec)||0));return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')}
+let __admLockTimer=null;
+function admStartLoginLock(){
+  if(__admLockTimer)return;
+  __admLockTimer=setInterval(()=>{
+    if(!S.login.lockUntil){clearInterval(__admLockTimer);__admLockTimer=null;return}
+    if(Date.now()>=S.login.lockUntil){
+      S.login.lockUntil=0;S.login.fails=0;S.login.err='';
+      clearInterval(__admLockTimer);__admLockTimer=null;
+      if(!S.authed&&S.view==='login')render();
+      return;
+    }
+    if(!S.authed&&S.view==='login')render();
+  },1000);
+}
 function confirmBox(text,run){S.confirm={text,run};render()}
 function csvDownload(name,rows){
   const body=rows.map(r=>r.map(c=>'"'+String(c==null?'':c).replace(/"/g,'""')+'"').join(',')).join('\r\n');
@@ -435,8 +467,11 @@ function setUrl(o){
   history.replaceState(null,'',u);
 }
 function gotoView(v){
+  if(!viewAllowed(v))return;
   S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;
   setUrl({view:v==='overview'?null:v,init:null});render();scrollTo(0,0);
+  /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
+  admFetchJson('/api/Auth/Me').catch(()=>{});
 }
 function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;render()}
 function sw(on,act,extra){return `<button class="adm-sw ${on?'on':''}" data-act="${act}" ${extra||''} aria-pressed="${!!on}"><i></i></button>`}
@@ -1135,8 +1170,20 @@ function viewCompleted(){
   </div>`;
 }
 
-/* ---------- 登录页（v2：账号 / 密码 / 记住 / 初始化入口） ---------- */
+/* ---------- 登录校验态（首屏 GET /api/Auth/Me 未返回前的极简卡片） ---------- */
+function viewAuthChecking(){
+  return `<div class="adm-login" style="grid-template-columns:1fr">
+    <div class="login-card" style="align-items:center;justify-content:center;text-align:center">
+      <div class="lg-hd"><b>正在校验登录状态…</b></div>
+    </div>
+  </div>`;
+}
+
+/* ---------- 登录页 B-01（v2：账号 / 密码 / 记住 / 初始化入口；真登录 POST /api/Auth/Login） ---------- */
 function viewLogin(){
+  const locked=S.login.lockUntil>Date.now();
+  const dis=locked||!!S.login.busy;
+  const errText=locked?('账号或密码错误，请 '+admMmss((S.login.lockUntil-Date.now())/1000)+' 后再试'):(S.login.err||'');
   return `<div class="adm-login">
     <div class="login-aside">
       <div class="la-mark">KDS</div><div class="la-title">厨房显示系统</div>
@@ -1146,11 +1193,11 @@ function viewLogin(){
     </div>
     <div class="login-card">
       <div class="lg-hd"><b>账号登录</b><span>管理员 · ${esc(DATA.store.code)}</span></div>
-      <div class="adm-field"><label>账号</label><input class="adm-inp" id="lgUser" value="${esc(S.login.user)}" placeholder="admin"></div>
-      <div class="adm-field"><label>密码</label><input class="adm-inp" type="password" id="lgPass" value="${esc(S.login.pass)}" placeholder="••••••"></div>
-      <label class="chk"><input type="checkbox" ${S.login.remember?'checked':''} data-act="login:remember"> 记住账号</label>
-      <div class="lg-err">${esc(S.login.err)}</div>
-      <button class="btn primary lg-submit" data-act="login">登录</button>
+      <div class="adm-field"><label>账号</label><input class="adm-inp" id="lgUser" value="${esc(S.login.user)}" placeholder="admin" autocomplete="username" ${dis?'disabled':''}></div>
+      <div class="adm-field"><label>密码</label><input class="adm-inp" type="password" id="lgPass" value="${esc(S.login.pass)}" placeholder="••••••" autocomplete="current-password" ${dis?'disabled':''}></div>
+      <label class="chk"><input type="checkbox" ${S.login.remember?'checked':''} data-act="login:remember" ${dis?'disabled':''}> 记住账号</label>
+      <div class="lg-err">${esc(errText)}</div>
+      <button class="btn primary lg-submit" data-act="login" ${dis?'disabled':''}>登录</button>
       ${S.wizard.done?'':`<div class="lg-init"><span>首次使用？需先完成初始化配置<br><span class="muted">门店、数据库、营业参数与管理员账号</span></span>
         <button class="btn sm" data-act="goWizard">初始化配置</button></div>`}
       <div class="lg-foot"><span>主题</span>
@@ -1261,7 +1308,7 @@ function render(){
   if(!S.wizard.done&&q.get('init')==='done')S.wizard.done=true;
   const auth=S.authed&&S.view!=='login'&&S.view!=='wizard';
   if(!auth){
-    $('#root').innerHTML=(S.view==='wizard'?viewWizard():viewLogin())+overlayHTML();
+    $('#root').innerHTML=(S.view==='wizard'?viewWizard():(S.authChecking?viewAuthChecking():viewLogin()))+overlayHTML();
     KDSApplyLang(S.lang);
     return;
   }
@@ -1271,7 +1318,7 @@ function render(){
       <div class="adm-logo">KDS 管理端</div>
       <div class="store"><b>${esc(DATA.store.name)}</b> · ${esc(DATA.store.code)}</div>
       <div class="sp"></div>
-      <span class="tag blue">${esc(acctRole('Owner'))} · ${esc(S.me)}</span>
+      <span class="tag blue">${esc(acctRole(S.role))} · ${esc(S.disp||S.me)}</span>
       <select class="adm-lang" data-act="lang" data-i18n-skip aria-label="界面语言">
         ${LANGS.map(([v,n])=>`<option value="${v}" ${S.lang===v?'selected':''} lang="${LANG_TAG[v]}">${n}</option>`).join('')}
       </select>
@@ -1281,13 +1328,13 @@ function render(){
       <button class="btn sm ghost" data-act="logout">退出</button>
     </header>
     <div class="adm-body">
-      <nav class="adm-side" aria-label="主导航">${NAV.map(g=>`<div class="adm-grp">
+      <nav class="adm-side" aria-label="主导航">${navGroups().map(g=>`<div class="adm-grp">
         <div class="adm-grp-hd">${esc(g.grp)}</div>
         ${g.items.map(n=>`<button class="adm-nav-item ${!n.shortcut&&S.view===n.id?'on':''}${n.shortcut?' is-shortcut':''}"
           data-act="nav" data-v="${n.id}"><span>${esc(n.label)}</span>${
           n.id==='routing'&&!n.shortcut?`<span class="c bad">${bad}</span>`:(n.shortcut?'<span class="arrow">↗</span>':'')}</button>`).join('')}
       </div>`).join('')}</nav>
-      <main class="adm-canvas"><div class="adm-wrap">${ADM_BANNER()}${(VIEWS[S.view]||viewOverview)()}</div></main>
+      <main class="adm-canvas"><div class="adm-wrap">${S.mustChange?`<div class="adm-bar warn"><span>首次登录请尽快修改密码</span></div>`:''}${ADM_BANNER()}${(VIEWS[S.view]||viewOverview)()}</div></main>
     </div>
   </div>`+overlayHTML();
   /* 每次重建 DOM 后统一落语言：文案翻译 + <html lang/dir/data-lang> + 字体栈元数据 */
@@ -1304,16 +1351,48 @@ function act(a,ds,el){
     case 'lang': break;                       /* select 只在 change 里处理 */
     case 'theme':
       document.documentElement.dataset.theme=v;setUrl({theme:v});render();break;
-    case 'logout':
-      S.authed=false;S.view='login';S.login.pass='';S.login.err='';
-      setUrl({view:'login',init:null});toast('已退出登录','warn');render();break;
+    case 'logout':{
+      (async()=>{
+        try{await admSendJson('POST','/api/Auth/Logout')}catch(e){}
+        S.authed=false;S.me='';S.disp='';S.role='';S.perms=[];S.mustChange=false;S.pendingView=null;
+        S.login.pass='';S.login.err='';S.login.busy=false;S.login.fails=0;S.login.lockUntil=0;
+        S.view='login';S.authChecking=false;
+        setUrl({view:'login',init:null});render();
+      })();
+      return;
+    }
     case 'login':{
+      if(S.login.busy)return;
+      if(S.login.lockUntil>Date.now()){render();return}
       const u=(S.login.user||'').trim(),pw=S.login.pass||'';
-      if(!u||pw.length<6||pw==='0000'){S.login.err='账号或密码不正确（密码至少 6 位）';render();return}
-      const acc=DATA.accounts.find(x=>x.user.toLowerCase()===u.toLowerCase()&&x.type==='Admin');
-      if(!acc||!acc.enabled){S.login.err='该管理员账号不存在或已停用';render();return}
-      S.me=acc.user;S.authed=true;S.view='overview';S.login.err='';
-      setUrl({view:null,init:null});toast(`欢迎回来，${acc.disp}`,'ok');render();return;
+      if(!u||!pw){S.login.err='请输入账号和密码';render();return}
+      S.login.busy=true;S.login.err='';render();
+      (async()=>{
+        let res=null,fail=null;
+        try{res=await admSendJson('POST','/api/Auth/Login',{UserName:u,Password:pw})}
+        catch(err){fail=err}
+        S.login.busy=false;
+        if(res&&res.ErrorCode==='OK'&&res.User){
+          if(res.User.CanAccessAdmin===true){
+            try{
+              if(S.login.remember)localStorage.setItem('kds.v3.admin.rememberUser',u);
+              else localStorage.removeItem('kds.v3.admin.rememberUser');
+            }catch(e){}
+            admOnAuthed(res.User,res.Session);
+            return;
+          }
+          S.login.err='账号或密码错误';render();return;
+        }
+        if(fail&&fail.SessionLost)return;
+        if(fail&&fail.ErrorCode==='AUTH_FAILED'){
+          S.login.fails=(S.login.fails||0)+1;
+          S.login.pass='';S.login.err='账号或密码错误';
+          if(S.login.fails>=5){S.login.lockUntil=Date.now()+15*60*1000;admStartLoginLock()}
+          render();return;
+        }
+        S.login.err='无法连接服务';render();
+      })();
+      return;
     }
     case 'goWizard':
       S.view='wizard';S.wizard.step=0;S.wizard.err='';
@@ -1439,6 +1518,7 @@ function act(a,ds,el){
           term.cfgVer=res.Item.ConfigVersion;
           toast(admTx('「'+term.name+'」窗口按钮已'+(term.winControls?'开启':'关闭')),'ok');
         }catch(err){
+          if(err&&err.SessionLost)return;          /* 401 AUTH_REQUIRED：已回登录页，不再弹失败 */
           const reason=(err&&(err.Reason||err.ErrorMessage||err.message))||String(err);
           toast(admTx('保存失败')+'：'+reason,'bad');
         }finally{
@@ -1759,27 +1839,86 @@ const ADM_SOURCE={base:ADM_API,state:'loading',loaded:false,at:'',error:'',
   counts:{terminals:0,stations:0,tables:0,dishes:0}};
 function liveSource(){return ADM_SOURCE.state==='ok'}
 
-function admFetchJson(path){
+/* ---------- 权限门禁（卡 C · 方案 §3.12） ----------
+   ① 首屏先 GET /api/Auth/Me 过闸（admGate）；未过闸不渲染导航/内容、不调 admLoad；
+   ② 所有请求带 credentials:'same-origin'，非 GET 带 X-Kds-Request: 1；
+   ③ HTTP 401 且 ErrorCode==='AUTH_REQUIRED' → admOnSessionLost() 并抛 err.SessionLost=true，
+      调用方不得把该错误渲染成「连不上服务端」红条。 */
+function admOnSessionLost(){
+  S.authed=false;S.authChecking=false;S.view='login';
+  S.login.err='登录已过期，请重新登录';S.login.pass='';S.login.busy=false;
+  render();
+}
+function admOnAuthed(user,session){
+  S.me=(user&&user.UserName)||'';
+  S.disp=(user&&user.DisplayName)||'';
+  S.role=(user&&user.Role)||'';
+  S.perms=(user&&Array.isArray(user.Permissions))?user.Permissions.slice():[];
+  S.mustChange=!!(user&&user.MustChangePassword);
+  S.authed=true;S.authChecking=false;
+  const want=S.pendingView;S.pendingView=null;
+  S.view=(want&&viewAllowed(want))?want:'overview';
+  S.login.err='';S.login.pass='';S.login.busy=false;S.login.fails=0;S.login.lockUntil=0;
+  setUrl({view:S.view==='overview'?null:S.view,init:null});
+  render();
+  try{admSendJson('POST','/api/Auth/AdminAccess',{}).catch(()=>{})}catch(e){}
+  admLoad();
+  admLoadOverview();
+}
+async function admGate(){
+  S.authChecking=true;
+  let res=null,err=null;
+  try{res=await admFetchJson('/api/Auth/Me',{gate:true})}catch(e){err=e}
+  if(res&&res.User&&res.User.CanAccessAdmin===true){admOnAuthed(res.User,res.Session);return}
+  S.authChecking=false;S.authed=false;
+  if(S.view!=='wizard')S.view='login';
+  S.login.busy=false;
+  S.login.err=(err&&err.ErrorCode!=='AUTH_REQUIRED'&&!err.SessionLost)?'无法连接服务':'';
+  render();
+}
+
+function admFetchJson(path,opts){
+  opts=opts||{};
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);
-  return fetch(ADM_API+path,{signal:ctl.signal,cache:'no-store',headers:{Accept:'application/json'}})
-    .then(r=>{if(!r.ok)throw new Error(path+' → HTTP '+r.status);return r.json()})
-    .then(body=>{
-      if(body&&body.ErrorCode&&body.ErrorCode!=='OK')throw new Error(path+' → '+body.ErrorCode);
+  return fetch(ADM_API+path,{signal:ctl.signal,cache:'no-store',credentials:'same-origin',
+      headers:{Accept:'application/json'}})
+    .then(async r=>{
+      let body=null;
+      try{body=await r.json()}catch(e){}
+      if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){
+        if(!opts.gate)admOnSessionLost();
+        const err=new Error((body&&body.ErrorMessage)||(path+' → HTTP 401'));
+        err.ErrorCode='AUTH_REQUIRED';err.Reason=body.Reason||'';err.SessionLost=true;
+        throw err;
+      }
+      if(!r.ok)throw new Error(path+' → HTTP '+r.status);
+      if(body&&body.ErrorCode&&body.ErrorCode!=='OK'){
+        const err=new Error(path+' → '+body.ErrorCode);err.ErrorCode=body.ErrorCode;throw err;
+      }
       return body;
     })
     .finally(()=>clearTimeout(timer));
 }
 
 /* 写请求助手：与 admFetchJson 同口径（ADM_API 前缀 / 8s 超时 / Accept: application/json），
-   额外带 method、Content-Type 与 JSON body；非 2xx 或 ErrorCode !== 'OK' 抛 Error（带 ErrorCode / Reason）。 */
+   额外带 method、Content-Type、JSON body 与 X-Kds-Request: 1（非 GET）；失败抛 Error（带 ErrorCode / Reason）。 */
 function admSendJson(method,path,payload){
   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);
-  return fetch(ADM_API+path,{method,signal:ctl.signal,cache:'no-store',
-      headers:{Accept:'application/json','Content-Type':'application/json'},
-      body:JSON.stringify(payload)})
+  const m=String(method||'GET').toUpperCase();
+  const headers={Accept:'application/json','Content-Type':'application/json'};
+  if(m!=='GET'&&m!=='HEAD'&&m!=='OPTIONS')headers['X-Kds-Request']='1';
+  const init={method:m,signal:ctl.signal,cache:'no-store',credentials:'same-origin',headers};
+  if(payload!==undefined)init.body=JSON.stringify(payload);
+  return fetch(ADM_API+path,init)
     .then(async r=>{
       let body=null;
       try{body=await r.json()}catch(e){}
+      if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){
+        admOnSessionLost();
+        const err=new Error((body&&body.ErrorMessage)||(path+' → HTTP 401'));
+        err.ErrorCode='AUTH_REQUIRED';err.Reason=body.Reason||'';err.SessionLost=true;
+        throw err;
+      }
       if(!r.ok||!body||body.ErrorCode!=='OK'){
         const reason=(body&&(body.Reason||body.ErrorMessage))||(path+' → HTTP '+r.status);
         const err=new Error(reason);
@@ -1889,8 +2028,8 @@ async function admLoad(){
     ADM_SOURCE.at=new Date().toLocaleTimeString('zh-CN',{hour12:false});
     ADM_SOURCE.loaded=true;ADM_SOURCE.state='ok';
   }catch(err){
-    ADM_SOURCE.state='error';
-    ADM_SOURCE.error=(err&&err.message)||String(err);
+    /* 401 AUTH_REQUIRED：admOnSessionLost 已回登录页，这里不再标红条（§3.12） */
+    if(!(err&&err.SessionLost)){ADM_SOURCE.state='error';ADM_SOURCE.error=(err&&err.message)||String(err)}
   }
   /* 不再额外弹 toast：提示条本身就是反馈，弹层会盖住提示条 */
   render();
@@ -1911,8 +2050,7 @@ async function admLoadOverview(){
     S.ov.data=await admFetchJson(admOverviewPath());
     S.ov.state='ok';
   }catch(err){
-    S.ov.state='error';
-    S.ov.error=(err&&err.message)||String(err);
+    if(!(err&&err.SessionLost)){S.ov.state='error';S.ov.error=(err&&err.message)||String(err)}
   }
   render();
 }
@@ -1927,15 +2065,17 @@ setInterval(()=>{
   const ql=q.get('lang');
   if(ql&&LANG_TAG[ql])S.lang=ql;
   else if(ql&&ql==='yue-Hant-HK')S.lang='yue';
+  try{const ru=localStorage.getItem('kds.v3.admin.rememberUser');if(ru){S.login.user=ru;S.login.remember=true}}catch(e){}
   applyLang();
   if(q.get('init')==='done')S.wizard.done=true;
   const v=q.get('view'),init=q.get('init');
-  if(v==='login'||init==='wizard'){S.view=(init==='wizard')?'wizard':'login';S.authed=false}
-  else if(v&&VIEWS[v]){S.view=v;S.authed=true}
-  else {S.view='overview';S.authed=true}
+  /* 首屏门禁：URL 的 view 只存 pendingView（不过闸不置 authed）；未过闸不渲染导航/内容、不调 admLoad */
+  S.authed=false;S.authChecking=true;
+  if(init==='wizard'){S.view='wizard';S.pendingView=null;S.authChecking=false}
+  else if(v&&VIEWS[v]){S.view='login';S.pendingView=v}
+  else {S.view='login';S.pendingView=null}
   render();
-  admLoad();   /* 首屏先按原型骨架渲染，再拉服务端真实配置覆盖；失败只加提示条，不白屏 */
-  admLoadOverview();   /* 概览看板 B-03：与配置并行拉取，失败只在看板内提示 */
+  if(S.view!=='wizard')admGate();
 })();
 </script>
 </body>
