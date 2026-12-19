@@ -1,0 +1,19 @@
+{
+  "MessageId": "6f1c2a7e-3b4d-4c5e-8f9a-0b1c2d3e4f5a",
+  "StoreCode": "SZ001",
+  "BaseConfigVersion": 11,
+  "LocalChangeSeq": 37,
+  "Snapshot": false,
+  "ReportedAt": "2026-12-19T10:05:00+08:00",
+  "Changes": [
+    {
+      "Table": "StoreConfig",
+      "RecordKey": "SZ001",
+      "Field": "LogLevel",
+      "OldValue": "Information",
+      "NewValue": "Debug",
+      "ChangedAt": "2026-12-19T10:04:51+08:00",
+      "ChangedBy": "admin-01"
+    }
+  ]
+}

@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kds.example.com/contracts/config-sync.schema.json",
+  "title": "KDS 配置同步契约（云 ↔ 门店 Master）",
+  "description": "卡 t_9d2718d7 交付物：KDS 配置同步的 payload 契约（给云端系统设置模块实现用）。命名强制 PascalCase；时间 ISO 8601 带时区；入站（Master→云端：ConfigReport/AckRequest）严格 additionalProperties:false，出站（云端→Master：SyncResponse/ConfigConflictResult）宽松 additionalProperties:true（对齐 KDS「入站严格/出站宽松」约定）。字段类型与取值域见 docs/Design/cloud-sync/field-catalog.json。",
+  "type": "object",
+  "$defs": {
+    "StoreCode": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "门店编码（云端门店主表对账键；与 KDS StoreConfig.StoreCode 同值）"
+    },
+    "TerminalCode": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "终端编码（门店内唯一，云端设备台账与 KdsTerminalConfig 的主键列；不是门店本地 TerminalConfig.Uid）"
+    },
+    "TableName": {
+      "type": "string",
+      "enum": ["StoreConfig", "TerminalConfig"]
+    },
+    "Origin": {
+      "type": "string",
+      "enum": ["HqTemplate", "HqDirect", "StoreCloud", "StoreLocal", "StoreReport", "DeviceUnbind", "DeviceEnable"],
+      "description": "变更来源：HqTemplate=总部模板；HqDirect=总部直接改单店；StoreCloud=店长在云端改；StoreLocal=门店本地管理端改（上报后云端记 StoreReport）；DeviceUnbind/DeviceEnable=设备台账解绑/重新启用触发"
+    },
+    "PullReason": {
+      "type": "string",
+      "enum": ["Startup", "Interval", "AfterReport", "Reconnect", "DailyCheck"]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "OK",
+        "VALIDATION_FAILED",
+        "UNAUTHORIZED",
+        "FORBIDDEN",
+        "STORE_DISABLED",
+        "STORE_SCOPE_FORBIDDEN",
+        "BATCH_CONFLICT",
+        "RATE_LIMITED",
+        "SERVER_ERROR",
+        "CONFIG_VERSION_STALE",
+        "CONFIG_FIELD_NOT_AUTHORITATIVE",
+        "CONFIG_SCOPE_VIOLATION",
+        "CONFIG_LOCKED_BY_CLOUD",
+        "CONFIG_TARGET_NOT_FOUND",
+        "CONFIG_FIELD_UNKNOWN",
+        "CONFIG_PUSH_APPLY_FAILED",
+        "CONFIG_DIGEST_MISMATCH"
+      ]
+    },
+    "ApiError": {
+      "type": "object",
+      "required": ["ErrorCode", "ErrorMessage"],
+      "properties": {
+        "ErrorCode": { "$ref": "#/$defs/ErrorCode" },
+        "ErrorMessage": { "type": "string" },
+        "Reason": { "type": ["string", "null"] }
+      },
+      "additionalProperties": true
+    },
+    "ConfigChange": {
+      "type": "object",
+      "description": "云端 → 门店（SyncResponse.Changes / Snapshot 内每条）。表 = StoreConfig 时 RecordKey=StoreCode；表 = TerminalConfig 时 RecordKey=TerminalCode",
+      "required": ["Table", "RecordKey", "Field", "OldValue", "NewValue", "ChangedAt", "ChangedBy", "Origin", "FieldVersion"],
+      "properties": {
+        "Table": { "$ref": "#/$defs/TableName" },
+        "RecordKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "Field": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "OldValue": { "description": "云端记录的旧生效值（CAS 基准）；null = 旧值为空/无" },
+        "NewValue": { "description": "新生效值；类型见 field-catalog.json JsonType" },
+        "ChangedAt": { "type": "string", "format": "date-time" },
+        "ChangedBy": { "type": "string", "maxLength": 64 },
+        "Origin": { "$ref": "#/$defs/Origin" },
+        "FieldVersion": { "type": "integer", "minimum": 1, "description": "该字段的云端单调版本（本变更应用后）" }
+      },
+      "additionalProperties": true
+    },
+    "ReportChange": {
+      "type": "object",
+      "description": "门店 → 云端（ConfigReport.Changes）。仲裁只用报文级 BaseConfigVersion + 云端按字段的记录：Snapshot=false 用 (BaseConfigVersion, LocalChangeSeq) 判旧；Snapshot=true 用 BaseConfigVersion 判断云端该字段是否在门店本轮拉取之后又被改过（是则云端赢 VersionMonotonic）",
+      "required": ["Table", "RecordKey", "Field", "OldValue", "NewValue", "ChangedAt", "ChangedBy"],
+      "properties": {
+        "Table": { "$ref": "#/$defs/TableName" },
+        "RecordKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "Field": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "OldValue": {},
+        "NewValue": {},
+        "ChangedAt": { "type": "string", "format": "date-time" },
+        "ChangedBy": { "type": "string", "maxLength": 64 }
+      },
+      "additionalProperties": false
+    },
+    "DeviceSnapshot": {
+      "type": "object",
+      "description": "门店 Master 随每次 sync 上报的设备快照（写入云端现有设备台账表；本契约不含设备表 DDL）",
+      "required": ["TerminalCode", "TerminalName", "WorkMode", "Online", "TerminalConfigVersion"],
+      "properties": {
+        "TerminalCode": { "$ref": "#/$defs/TerminalCode" },
+        "TerminalName": { "type": "string", "maxLength": 200 },
+        "WorkMode": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "工作模式（设备管理页列）：由 TerminalType + Role/VisibleStages 派生：Composite / Prep / Cook / Expo；多工序逗号连接"
+        },
+        "Online": { "type": "boolean", "description": "该终端此刻在门店 Master 的在线判定（SignalR 连接存在即在线，TerminalPresenceService）" },
+        "OsName": { "type": ["string", "null"], "maxLength": 64 },
+        "OsVersion": { "type": ["string", "null"], "maxLength": 64 },
+        "ClientVersion": { "type": ["string", "null"], "maxLength": 32 },
+        "TerminalConfigVersion": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "SyncRequest": {
+      "type": "object",
+      "title": "POST /api/v1/config/sync 请求体",
+      "required": ["StoreCode", "BaseConfigVersion", "PullReason", "Devices"],
+      "properties": {
+        "StoreCode": { "$ref": "#/$defs/StoreCode" },
+        "BaseConfigVersion": { "type": "integer", "minimum": 0, "description": "本地已应用的云端门店级配置版本（StoreConfig.StoreConfigVersion）；0=从未同步" },
+        "LocalDigest": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "本地云端管理面生效值规范化 JSON 的 SHA-256（DailyCheck 自愈对账用）" },
+        "PullReason": { "$ref": "#/$defs/PullReason" },
+        "AppliedConfigVersion": { "type": "integer", "minimum": 0 },
+        "Devices": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/DeviceSnapshot" }
+        },
+        "WaitSeconds": { "type": "integer", "minimum": 0, "maximum": 50, "description": "长轮询等待秒数（0=纯短轮询；云端 capabilities.ConfigSync.SupportsLongPoll=false 时忽略）" }
+      },
+      "additionalProperties": false
+    },
+    "SnapshotObject": {
+      "type": "object",
+      "description": "FullSnapshot=true 时返回：云端管理面（Shared+Cloud）的生效值全量。不含 Local 字段、不含部署环境、不含 HqStoreToken",
+      "properties": {
+        "StoreConfig": {
+          "type": ["object", "null"],
+          "description": "键 = StoreConfig 同步字段名（field-catalog.json 中 Syncable=true 的字段），值 = 生效值",
+          "additionalProperties": true
+        },
+        "Terminals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["TerminalCode"],
+            "properties": {
+              "TerminalCode": { "$ref": "#/$defs/TerminalCode" },
+              "Fields": { "type": "object", "additionalProperties": true }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "Notice": {
+      "type": "object",
+      "required": ["Code"],
+      "properties": {
+        "Code": {
+          "type": "string",
+          "enum": [
+            "REPORT_REJECTED",
+            "REPORT_OVERWRITTEN",
+            "REPORT_CONFLICT",
+            "DEVICE_UNBOUND",
+            "DEVICE_ENABLED",
+            "FULL_SNAPSHOT_REQUIRED",
+            "DUPLICATE_STORE_INSTANCE",
+            "TOKEN_ROTATION_PENDING"
+          ]
+        },
+        "Message": { "type": ["string", "null"] },
+        "Table": { "type": ["string", "null"] },
+        "RecordKey": { "type": ["string", "null"] },
+        "Field": { "type": ["string", "null"] },
+        "At": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "additionalProperties": true
+    },
+    "SyncResponse": {
+      "type": "object",
+      "title": "POST /api/v1/config/sync 响应体（宽松：允许云端追加字段）",
+      "required": ["ServerTime", "StoreCode", "StoreConfigVersion", "UpToDate", "FullSnapshot", "BootstrapLocked"],
+      "properties": {
+        "ServerTime": { "type": "string", "format": "date-time" },
+        "StoreCode": { "$ref": "#/$defs/StoreCode" },
+        "StoreConfigVersion": { "type": "integer", "minimum": 0, "description": "云端当前门店级配置版本（权威）" },
+        "UpToDate": { "type": "boolean" },
+        "FullSnapshot": { "type": "boolean" },
+        "CloudDigest": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "Changes": { "type": "array", "items": { "$ref": "#/$defs/ConfigChange" } },
+        "Snapshot": {
+          "anyOf": [{ "$ref": "#/$defs/SnapshotObject" }, { "type": "null" }]
+        },
+        "RemovedTerminals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["TerminalCode", "Reason"],
+            "properties": {
+              "TerminalCode": { "$ref": "#/$defs/TerminalCode" },
+              "Reason": { "type": "string" },
+              "At": { "type": ["string", "null"], "format": "date-time" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "BootstrapLocked": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "首次握手成功后被云端锁定的引导字段清单（如 HqEndpoint / HqStoreToken / HqUploadEnabled / HqInsecureTransportAllowed）；此后本地只读"
+        },
+        "Notices": { "type": "array", "items": { "$ref": "#/$defs/Notice" } }
+      },
+      "additionalProperties": true
+    },
+    "ConfigReport": {
+      "type": "object",
+      "title": "POST /api/v1/config/report 请求体（严格）",
+      "required": ["MessageId", "StoreCode", "BaseConfigVersion", "Snapshot", "ReportedAt", "Changes"],
+      "properties": {
+        "MessageId": { "type": "string", "format": "uuid", "description": "= 请求头 X-Batch-Id；云端按此幂等去重" },
+        "StoreCode": { "$ref": "#/$defs/StoreCode" },
+        "BaseConfigVersion": { "type": "integer", "minimum": 0, "description": "本地当前对齐的云端门店级版本（= 本地 StoreConfig.StoreConfigVersion）" },
+        "LocalChangeSeq": { "type": ["integer", "null"], "minimum": 0, "description": "本地改动序号（仅本地排序/去重；不参与跨端时间比较）" },
+        "Snapshot": { "type": "boolean", "description": "false=增量上报（StoreConfig 实时）；true=按需快照上报（TerminalConfig 共享字段全量）" },
+        "ReportedAt": { "type": "string", "format": "date-time", "description": "门店本地时间，仅留痕；绝不作 LWW 依据" },
+        "Changes": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/ReportChange" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AcceptedItem": {
+      "type": "object",
+      "required": ["Table", "RecordKey", "Field", "FieldVersion"],
+      "properties": {
+        "Table": { "$ref": "#/$defs/TableName" },
+        "RecordKey": { "type": "string" },
+        "Field": { "type": "string" },
+        "FieldVersion": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": true
+    },
+    "RejectedItem": {
+      "type": "object",
+      "required": ["Table", "RecordKey", "Field", "Reason"],
+      "properties": {
+        "Table": { "$ref": "#/$defs/TableName" },
+        "RecordKey": { "type": "string" },
+        "Field": { "type": "string" },
+        "Reason": { "$ref": "#/$defs/ErrorCode" },
+        "CloudValue": {},
+        "LocalValue": {}
+      },
+      "additionalProperties": true
+    },
+    "OverwrittenItem": {
+      "type": "object",
+      "required": ["Table", "RecordKey", "Field", "Reason"],
+      "properties": {
+        "Table": { "$ref": "#/$defs/TableName" },
+        "RecordKey": { "type": "string" },
+        "Field": { "type": "string" },
+        "Reason": { "$ref": "#/$defs/ErrorCode" },
+        "CloudValue": {},
+        "LocalValue": {}
+      },
+      "additionalProperties": true
+    },
+    "ConflictItem": {
+      "type": "object",
+      "required": ["Table", "RecordKey", "Field", "CloudValue", "LocalValue", "Winner", "ResolutionBasis"],
+      "properties": {
+        "Table": { "$ref": "#/$defs/TableName" },
+        "RecordKey": { "type": "string" },
+        "Field": { "type": "string" },
+        "CloudValue": {},
+        "LocalValue": {},
+        "Winner": { "type": "string", "enum": ["Cloud", "Local"] },
+        "ResolutionBasis": { "type": "string", "enum": ["LwwReceiveTime", "VersionMonotonic"], "description": "LwwReceiveTime=同基线双改（增量上报，云端接收时间晚者赢=Local）；VersionMonotonic=云端该字段在门店本轮拉取之后已被改（快照上报，云端赢）" },
+        "ResolvedAt": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "additionalProperties": true
+    },
+    "ConfigConflictResult": {
+      "type": "object",
+      "title": "POST /api/v1/config/report 响应体",
+      "required": ["MessageId", "ReportMessageId", "StoreCode", "StoreConfigVersion", "Accepted", "Rejected", "Overwritten", "Conflicts", "ReceivedAt"],
+      "properties": {
+        "MessageId": { "type": "string", "format": "uuid" },
+        "ReportMessageId": { "type": "string", "format": "uuid" },
+        "StoreCode": { "$ref": "#/$defs/StoreCode" },
+        "StoreConfigVersion": { "type": "integer", "minimum": 0, "description": "仲裁后的云端门店级版本" },
+        "Accepted": { "type": "array", "items": { "$ref": "#/$defs/AcceptedItem" } },
+        "Rejected": { "type": "array", "items": { "$ref": "#/$defs/RejectedItem" } },
+        "Overwritten": { "type": "array", "items": { "$ref": "#/$defs/OverwrittenItem" } },
+        "Conflicts": { "type": "array", "items": { "$ref": "#/$defs/ConflictItem" } },
+        "ReceivedAt": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": true
+    },
+    "FailedField": {
+      "type": "object",
+      "required": ["Table", "RecordKey", "Field", "Reason"],
+      "properties": {
+        "Table": { "$ref": "#/$defs/TableName" },
+        "RecordKey": { "type": "string" },
+        "Field": { "type": "string" },
+        "Reason": { "$ref": "#/$defs/ErrorCode" }
+      },
+      "additionalProperties": false
+    },
+    "AckRequest": {
+      "type": "object",
+      "title": "POST /api/v1/config/ack 请求体（严格）",
+      "required": ["StoreCode", "ConfigVersion", "AppliedAt", "FailedFields"],
+      "properties": {
+        "StoreCode": { "$ref": "#/$defs/StoreCode" },
+        "ConfigVersion": { "type": "integer", "minimum": 1, "description": "已应用的云端门店级配置版本（StoreConfig.StoreConfigVersion）" },
+        "AppliedAt": { "type": "string", "format": "date-time", "description": "本地应用完成时刻（门店时钟，仅留痕）" },
+        "FailedFields": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/FailedField" } }
+      },
+      "additionalProperties": false
+    },
+    "AckResponse": {
+      "type": "object",
+      "required": ["ErrorCode", "StoreCode", "ConfigVersion"],
+      "properties": {
+        "ErrorCode": { "type": "string", "enum": ["OK"] },
+        "StoreCode": { "$ref": "#/$defs/StoreCode" },
+        "ConfigVersion": { "type": "integer" },
+        "RecordedAt": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": true
+    },
+    "CapabilitiesConfigSync": {
+      "type": "object",
+      "description": "GET /api/v1/ingest/capabilities 响应中新增的 ConfigSync 能力块（云端不支持时省略或 Supported=false，Master 即降级为不上云配置、只做上报）",
+      "required": ["Supported"],
+      "properties": {
+        "Supported": { "type": "boolean" },
+        "MinPullIntervalSeconds": { "type": "integer", "minimum": 15 },
+        "MaxPullIntervalSeconds": { "type": "integer", "maximum": 3600 },
+        "MaxChangesPerPush": { "type": "integer", "minimum": 1 },
+        "MaxDevicesPerSync": { "type": "integer", "minimum": 1 },
+        "ChangeLogRetentionDays": { "type": "integer", "minimum": 1 },
+        "SupportsLongPoll": { "type": "boolean" },
+        "LongPollMaxSeconds": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "SupportsFieldOverrides": { "type": "boolean", "description": "是否支持总部全局模板 + 门店覆盖（本契约要求 true）" },
+        "SupportsTerminalSnapshot": { "type": "boolean", "description": "是否支持 TerminalConfig 按需快照（本契约要求 true）" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

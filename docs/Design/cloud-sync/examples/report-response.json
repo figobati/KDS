@@ -1,0 +1,42 @@
+{
+  "ErrorCode": "OK",
+  "MessageId": "0b6a2c1e-9d8f-4a7b-8c6d-5e4f3a2b1c0d",
+  "ReportMessageId": "6f1c2a7e-3b4d-4c5e-8f9a-0b1c2d3e4f5a",
+  "StoreCode": "SZ001",
+  "StoreConfigVersion": 13,
+  "Accepted": [
+    { "Table": "StoreConfig", "RecordKey": "SZ001", "Field": "LogLevel", "FieldVersion": 3 }
+  ],
+  "Rejected": [
+    {
+      "Table": "StoreConfig",
+      "RecordKey": "SZ001",
+      "Field": "PasswordMinLength",
+      "Reason": "CONFIG_FIELD_NOT_AUTHORITATIVE",
+      "CloudValue": 8,
+      "LocalValue": 6
+    },
+    {
+      "Table": "TerminalConfig",
+      "RecordKey": "TERM-001",
+      "Field": "StationIds",
+      "Reason": "CONFIG_SCOPE_VIOLATION",
+      "CloudValue": null,
+      "LocalValue": ",a,b,"
+    }
+  ],
+  "Overwritten": [],
+  "Conflicts": [
+    {
+      "Table": "StoreConfig",
+      "RecordKey": "SZ001",
+      "Field": "DefaultTotalTimeoutSeconds",
+      "CloudValue": 900,
+      "LocalValue": 1200,
+      "Winner": "Local",
+      "ResolutionBasis": "LwwReceiveTime",
+      "ResolvedAt": "2026-12-19T10:05:00+08:00"
+    }
+  ],
+  "ReceivedAt": "2026-12-19T10:05:00+08:00"
+}

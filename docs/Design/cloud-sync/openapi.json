@@ -1,0 +1,258 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "KDS 配置同步接口（云端实现）",
+    "version": "1.0.0-draft",
+    "description": "卡 t_9d2718d7 交付物：云端「系统设置模块」需实现的 KDS 配置同步接口契约（云端 → 门店 Master 下发通道，门店主拉模型）。\n\n约定：\n- 认证：Authorization: Bearer <HqStoreToken>（门店密钥；云端只存其 SHA-256 哈希，不存明文）；X-Store-Id 必须与 token 所属门店一致，否则 403 STORE_SCOPE_FORBIDDEN；X-Api-Version 必须为受支持主版本（1），否则 401/400。\n- 幂等：所有 POST 带 X-Batch-Id（GUID）。/config/report 以 X-Batch-Id = MessageId 去重（重复到达回放首次结果，不重复仲裁）；/config/sync 本身幂等（拉取 + 设备快照 upsert）；/config/ack 幂等（同版本重复 Ack 覆盖为最新结果）。\n- 传输：HTTPS（必须）；内部/VPN 明文 HTTP 仅当门店配置 HqInsecureTransportAllowed=1，且云端按门店策略校验。\n- 压缩：请求与响应均支持 Content-Encoding: gzip（> 32KB 时 Master 强制压缩）；云端返回 gzip 时带 Content-Encoding: gzip。\n- JSON：PascalCase；时间 ISO 8601 带时区（+08:00 或 Z）；所有成功的响应体带 ErrorCode=\"OK\"（SyncResponse/ConfigConflictResult/AckResponse 允许补充 ErrorCode 字段，均为宽松出站）。\n- 错误模型：{ErrorCode, ErrorMessage, Reason}；HTTP 状态映射见各响应。\n- 字段权威与类型：见 docs/Design/cloud-sync/field-catalog.json（Syncable=true 的字段才允许出现在 Changes/Snapshot 中）。\n- 详细设计（拓扑/合并/冲突/设备台账/权限）见 docs/Design/config-cloud-sync.md。"
+  },
+  "servers": [
+    { "url": "https://hq.example.com/kds", "description": "云端基址（门店 StoreConfig.HqEndpoint）" }
+  ],
+  "security": [{ "storeBearer": [] }],
+  "tags": [
+    { "name": "capabilities", "description": "能力协商（§14.2.2，扩展 ConfigSync 能力块）" },
+    { "name": "config-sync", "description": "KDS 配置同步（下发 / 上报 / 回执）" }
+  ],
+  "paths": {
+    "/api/v1/ingest/capabilities": {
+      "get": {
+        "tags": ["capabilities"],
+        "operationId": "getCapabilities",
+        "summary": "能力协商（KDS 启动时 + 每日一次）",
+        "description": "沿用 KDS-11 §14.2.2 的既有能力响应；本契约要求在响应中新增 ConfigSync 能力块。云端不支持配置同步时省略 ConfigSync 或 Supported=false —— Master 必须显式降级为「只上报、不拉取配置」并告警（HQ_CAPABILITY_DOWNGRADED），不得静默。",
+        "parameters": [
+          { "$ref": "#/components/parameters/ApiVersion" },
+          { "$ref": "#/components/parameters/StoreId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "能力协商结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ServerVersion", "ApiVersions", "SupportedDataTypes", "MaxBatchRecords", "MaxRequestBytes", "SupportsGzip", "ServerTime"],
+                  "properties": {
+                    "ServerVersion": { "type": "string" },
+                    "ApiVersions": { "type": "array", "items": { "type": "string" } },
+                    "SupportedDataTypes": { "type": "array", "items": { "type": "string", "enum": ["DailyStat", "Order", "ArchiveVolume"] } },
+                    "MaxBatchRecords": { "type": "integer" },
+                    "MaxRequestBytes": { "type": "integer" },
+                    "SupportsGzip": { "type": "boolean" },
+                    "SupportsChunkedUpload": { "type": "boolean" },
+                    "ChunkSizeBytes": { "type": "integer" },
+                    "ServerTime": { "type": "string", "format": "date-time" },
+                    "ConfigSync": { "$ref": "./config-sync.schema.json#/$defs/CapabilitiesConfigSync" }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/api/v1/config/sync": {
+      "post": {
+        "tags": ["config-sync"],
+        "operationId": "syncConfig",
+        "summary": "门店 Master 定时拉取（轮询）—— 下发通道唯一入口",
+        "description": "门店 Master 主动出站调用（云端绝不反向拨入门店）。一次调用 = 心跳 + 拉取下发 + 上报设备快照。\n\n语义：\n1. 若请求 BaseConfigVersion == 云端 StoreConfigVersion 且 LocalDigest 一致（无变化）→ 返回 UpToDate=true（空 Changes，~200 字节）。\n2. 若 0 < 云端 StoreConfigVersion − BaseConfigVersion 且变更日志仍保留 → 返回 UpToDate=false、FullSnapshot=false、Changes=[自 Base+1 起的所有变更按版本序合并，同字段后者覆盖前者]。\n3. 若 BaseConfigVersion == 0（首次接入 / 换库）或变更日志已截断 → 返回 UpToDate=false、FullSnapshot=true、Snapshot=云端管理面生效值全量。\n4. DailyCheck 且 LocalDigest != CloudDigest（版本号相同但内容漂移）→ 返回 FullSnapshot=true + Notices[FULL_SNAPSHOT_REQUIRED]。\n5. Devices 数组按 (StoreCode, TerminalCode) upsert 进云端现有设备台账表：更新 设备名称 / 工作模式 / 操作系统 / 系统版本 / 客户端版本 / 终端配置版本 / 在线状态（Online 且本时刻 ≤ 阈值内则在线）；新建未登记设备按其状态策略自动建账或标记待认领（以云端现有台账模块规则为准）。\n6. 本请求会把「该店已拉取到 StoreConfigVersion」的 KdsConfigPush 行置 Delivered（若最新版本尚未 Ack 则保持 Pending→Delivered 状态机）。",
+        "parameters": [
+          { "$ref": "#/components/parameters/ApiVersion" },
+          { "$ref": "#/components/parameters/StoreId" },
+          { "$ref": "#/components/parameters/BatchIdOptional" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "./config-sync.schema.json#/$defs/SyncRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "同步结果（宽松：允许追加字段；客户端忽略未知字段）",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./config-sync.schema.json#/$defs/SyncResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/api/v1/config/report": {
+      "post": {
+        "tags": ["config-sync"],
+        "operationId": "reportConfig",
+        "summary": "门店 Master 上报本地配置改动（增量 StoreConfig / 快照 TerminalConfig）",
+        "description": "由门店 Master 的 Outbox（TargetKind=Hq, EventType=Config.Report）发送器调用。\n\n仲裁规则（字段级）：\n- Scope=Local 的字段 → 记 Rejected（CONFIG_SCOPE_VIOLATION），云端不落库，记 Warning。\n- Scope=Cloud 的字段 → 记 Rejected（CONFIG_FIELD_NOT_AUTHORITATIVE），回 CloudValue。\n- Snapshot=false（增量）：若 LocalChangeSeq <= 该字段已接受的 LastLocalChangeSeq → 记 Overwritten（CONFIG_VERSION_STALE，同店乱序旧报文）；否则接受（LWW：以云端接收时间，本次到达即最新）。若该字段的云端最后变更版本 > 报文 BaseConfigVersion（同基线双改）→ 同时记入 Conflicts（Winner=Local, ResolutionBasis=LwwReceiveTime），仍接受；HasConflict=1。\n- Snapshot=true（终端快照）：若云端该字段的最后变更版本 > 报文 BaseConfigVersion → 记 Overwritten（CONFIG_VERSION_STALE，云端赢 VersionMonotonic，记入 Conflicts）；否则接受。快照只能改已存在的 (StoreCode, TerminalCode) 行，不得新增/删除 TerminalConfig 行（CONFIG_TARGET_NOT_FOUND）。\n- 每接受一个字段：FieldVersion+1；写 KdsConfigPush(Origin=StoreReport)（新版本）并同步 KdsStoreConfig.StoreConfigVersion+1 / 更新列；整条报文的全部处理在一个事务内。\n- 重复 MessageId → 回放首次结果，不重复仲裁（幂等）。\n- 上报到达后云端按「该店已有 Pending 的 KdsConfigPush 视为已被本店拉取」？不：仅当随后 sync 的 BaseConfigVersion >= 该版本才置 Delivered。",
+        "parameters": [
+          { "$ref": "#/components/parameters/ApiVersion" },
+          { "$ref": "#/components/parameters/StoreId" },
+          { "$ref": "#/components/parameters/BatchId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "./config-sync.schema.json#/$defs/ConfigReport" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "仲裁回执（四类结果分开列：Accepted / Rejected / Overwritten / Conflicts）",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./config-sync.schema.json#/$defs/ConfigConflictResult" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": {
+            "description": "BATCH_CONFLICT：同一 MessageId 幂等命中但请求体内容不同（报文被篡改或本地重算不一致）→ Master 转 DeadLetter 并告警，不自动重试",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./config-sync.schema.json#/$defs/ApiError" }
+              }
+            }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    },
+    "/api/v1/config/ack": {
+      "post": {
+        "tags": ["config-sync"],
+        "operationId": "ackConfig",
+        "summary": "门店 Master 回执：版本已应用（含失败字段清单）",
+        "description": "Master 在一次 sync 的 Changes/Snapshot 应用完成后立即调用；同时把本地 StoreConfig.StoreConfigVersion 推进到应用到的版本。\n- 云端把 KdsConfigPush(StoreCode, ConfigVersion) 置 Applied（FailedFields 为空）或 PartialFailed（有失败字段），记录 AckAt/AckedConfigVersion/FailedFieldsJson。\n- 应用失败（FailedFields 非空）不允许静默：云端在门店详情置「下发失败字段」提示（CONFIG_PUSH_APPLY_FAILED）。\n- Ack 丢失不影响收敛：下一次 sync 的 BaseConfigVersion 隐含了 Ack（云端可据此补置 Applied，FailedFields 未知时保留原文由后续 Ack 覆盖）。\n- 幂等：同 ConfigVersion 重复 Ack 以最后一次为准（AppliedAt 取云端 ReceivedAt）。",
+        "parameters": [
+          { "$ref": "#/components/parameters/ApiVersion" },
+          { "$ref": "#/components/parameters/StoreId" },
+          { "$ref": "#/components/parameters/BatchId" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "./config-sync.schema.json#/$defs/AckRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "回执已记录",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./config-sync.schema.json#/$defs/AckResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "500": { "$ref": "#/components/responses/ServerError" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "storeBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Authorization: Bearer <HqStoreToken>（门店级密钥；云端只存 TokenHash=SHA-256 hex，不存明文）"
+      }
+    },
+    "parameters": {
+      "ApiVersion": {
+        "name": "X-Api-Version",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "enum": ["1"] },
+        "description": "契约主版本（§14.2.1）。云端不受理该主版本时返回 401 UNAUTHORIZED（Reason=API_VERSION_UNSUPPORTED），Master 停止同步并告警 HQ_API_VERSION_UNSUPPORTED"
+      },
+      "StoreId": {
+        "name": "X-Store-Id",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "maxLength": 32 },
+        "description": "门店业务标识（沿用 §14.2.1 既有头）；必须与 token 所属门店一致，否则 403 STORE_SCOPE_FORBIDDEN"
+      },
+      "BatchId": {
+        "name": "X-Batch-Id",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string", "format": "uuid" },
+        "description": "幂等键（GUID，KDS 生成）；report 必须等于请求体 MessageId"
+      },
+      "BatchIdOptional": {
+        "name": "X-Batch-Id",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "format": "uuid" },
+        "description": "sync 幂等（可选，仅用于链路追踪；同值重复调用返回等价结果）"
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "VALIDATION_FAILED — 载荷校验失败（严格入站：未知字段 / 类型不符 / 超出范围）",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./config-sync.schema.json#/$defs/ApiError" }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "UNAUTHORIZED — store token 缺失/无效/已轮换；Master 停止同步并告警 HQ_TOKEN_INVALID（Error），本地继续营业",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./config-sync.schema.json#/$defs/ApiError" }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "STORE_DISABLED（门店在云端被停用）/ STORE_SCOPE_FORBIDDEN（X-Store-Id 与 token 门店不一致）/ CONFIG_LOCKED_BY_CLOUD（该字段/接口被云端锁定）",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./config-sync.schema.json#/$defs/ApiError" }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "RATE_LIMITED — 读 Retry-After 后重试（Master 退避不立即重试）",
+        "headers": {
+          "Retry-After": { "schema": { "type": "integer" } }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./config-sync.schema.json#/$defs/ApiError" }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "SERVER_ERROR — 云端内部错误；Master 按指数退避重试，绝不阻塞营业",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "./config-sync.schema.json#/$defs/ApiError" }
+          }
+        }
+      }
+    }
+  }
+}

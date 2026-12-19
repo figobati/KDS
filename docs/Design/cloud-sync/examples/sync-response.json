@@ -1,0 +1,37 @@
+{
+  "ErrorCode": "OK",
+  "ServerTime": "2026-12-19T10:00:00+08:00",
+  "StoreCode": "SZ001",
+  "StoreConfigVersion": 12,
+  "UpToDate": false,
+  "FullSnapshot": false,
+  "CloudDigest": "3a7c9e1b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c",
+  "Changes": [
+    {
+      "Table": "StoreConfig",
+      "RecordKey": "SZ001",
+      "Field": "DefaultTotalTimeoutSeconds",
+      "OldValue": 1200,
+      "NewValue": 900,
+      "ChangedAt": "2026-12-19T09:58:12+08:00",
+      "ChangedBy": "hq-ops",
+      "Origin": "HqTemplate",
+      "FieldVersion": 4
+    },
+    {
+      "Table": "TerminalConfig",
+      "RecordKey": "TERM-002",
+      "Field": "IsEnabled",
+      "OldValue": true,
+      "NewValue": false,
+      "ChangedAt": "2026-12-19T09:59:01+08:00",
+      "ChangedBy": "hq-ops",
+      "Origin": "DeviceUnbind",
+      "FieldVersion": 2
+    }
+  ],
+  "Snapshot": null,
+  "RemovedTerminals": [],
+  "BootstrapLocked": ["HqEndpoint", "HqStoreToken", "HqUploadEnabled", "HqInsecureTransportAllowed"],
+  "Notices": []
+}
