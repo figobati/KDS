@@ -1998,15 +1998,16 @@ document.addEventListener('click',e=>{
     const n=parseInt(v,10);
     S.set.cardRowN=(n>=1&&n<=4)?String(n):'自动';
     saveSettings();render();
-    /* 屏幕级配置：写回服务端 TerminalConfig.CardRows（管理端窄写端点，需管理端会话）；
-       写失败不打断本屏 —— 本屏已生效，toast 告知服务端未改 */
+    /* 屏幕级配置：写回服务端 TerminalConfig.CardRows（屏端窄写端点 PUT /api/Terminal/{terminalId}/CardRows，
+       无需管理端会话；deviceKey 非空时由 pushCardRows 带 X-Kds-DeviceKey）。
+       写失败由 pushCardRows 回滚到服务端最后确认值并重绘，这里只 toast 告知，本屏不留本地分叉 */
     if(window.KDS_CLIENT&&window.KDS_CLIENT.setCardRows){
       try{
         window.KDS_CLIENT.setCardRows(S.set.cardRowN==='自动'?0:parseInt(S.set.cardRowN,10)||0).then(function(r){
-          if(r&&r.ok)showToast('每卡行数已保存到本屏配置','',1600);
-          else showToast('本屏已生效，写回服务端失败：'+((r&&r.reason)||'未知原因'),'',2400);
+          if(r&&r.ok)showToast('每卡行数已保存','ok',1600);
+          else showToast('保存失败：'+((r&&r.reason)||'未知原因'),'bad',2400);
         });
-      }catch(e){}
+      }catch(e){ showToast('保存失败：'+String((e&&e.message)||e),'bad',2400); }
     }
   }
   else if(a==='set:gift'){S.set.gift=!(S.set.gift!==false);saveSettings();render()}
@@ -2420,9 +2421,11 @@ function watchFlow(){
     }
   }
 
-  /* Hub 推送 ConfigChanged：只认本终端的载荷（防串屏），字段 PascalCase */
+  /* Hub 推送 ConfigChanged：只认本终端的载荷（防串屏），字段 PascalCase。
+     版本护栏：payload.ConfigVersion < 本屏已应用版本 → 滞后推送，忽略（防旧值盖新值）；>= 才应用 */
   function onConfigChanged(payload) {
     if (!payload || payload.TerminalId !== KDS_API.terminal) { return; }
+    if (Number(payload.ConfigVersion) < uiConfig.configVersion) { return; }
     if (payload.ConfigVersion != null) { uiConfig.configVersion = Number(payload.ConfigVersion); }
     uiConfig.enableScreenWindowControls = !!payload.EnableScreenWindowControls;
     if (payload.CardRows != null) { uiConfig.cardRows = normCardRows(payload.CardRows); }
@@ -2430,28 +2433,37 @@ function watchFlow(){
     if (payload.CardRows != null) { applyCardRows(uiConfig.cardRows); }
   }
 
-  /* 本屏设置页改「每卡行数」→ 写回 TerminalConfig.CardRows（窄写端点 PUT /api/Admin/terminals/{uid}/CardRows）。
-     需要管理端会话（Cookie）：401/403 时本屏已生效但服务端未改，把原因返回给调用方提示，不抛错。 */
+  /* 本屏设置页改「每卡行数」→ 写本屏 TerminalConfig.CardRows（屏端窄写端点 PUT /api/Terminal/{terminalId}/CardRows）。
+     不依赖管理端会话（credentials:'omit'），该终端配了 DeviceKey 时带 X-Kds-DeviceKey；不按 __KDS_HOST__ 门控。
+     响应顶层即 TerminalConfigResponse（不是 body.Item.*）：成功以响应值重绘；任何失败回滚到 uiConfig.cardRows
+     （服务端最后确认值）并重绘，把原因返回给调用方 toast，不保留本地新值。 */
   async function pushCardRows(n) {
     var value = normCardRows(n);
+    function rollback() { applyCardRows(uiConfig.cardRows); }
     try {
-      var response = await fetch(fullUrl('/api/Admin/terminals/' + encodeURIComponent(KDS_API.terminal) + '/CardRows'), {
+      var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+      if (KDS_API.deviceKey) { headers['X-Kds-DeviceKey'] = KDS_API.deviceKey; }
+      var response = await fetch(fullUrl(terminalPath('/CardRows')), {
         method: 'PUT',
-        credentials: 'same-origin',
+        credentials: 'omit',
         cache: 'no-store',
-        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Kds-Request': '1' },
+        headers: headers,
         body: JSON.stringify({ CardRows: value })
       });
       var body = null;
       try { body = await response.json(); } catch (e) { body = null; }
-      if (response.ok && body && body.ErrorCode === 'OK' && body.Item) {
-        uiConfig.cardRows = normCardRows(body.Item.CardRows);
-        if (body.Item.ConfigVersion != null) { uiConfig.configVersion = Number(body.Item.ConfigVersion); }
+      if (response.ok && body && body.ErrorCode === 'OK' && body.TerminalId === KDS_API.terminal) {
+        uiConfig.cardRows = normCardRows(body.CardRows);
+        uiConfig.configVersion = Number(body.ConfigVersion);
         applyCardRows(uiConfig.cardRows);
         return { ok: true, cardRows: uiConfig.cardRows };
       }
-      return { ok: false, status: response.status, reason: (body && (body.Reason || body.ErrorMessage || body.ErrorCode)) || ('HTTP ' + response.status) };
+      rollback();
+      var reason = (body && (body.Reason || body.ErrorMessage || body.ErrorCode)) || ('HTTP ' + response.status);
+      if (response.ok && body && body.ErrorCode === 'OK') { reason = 'TerminalIdMismatch'; }
+      return { ok: false, status: response.status, reason: reason };
     } catch (err) {
+      rollback();
       return { ok: false, reason: String((err && err.message) || err) };
     }
   }
