@@ -1,5 +1,7 @@
 namespace Kds.Api.Contracts;
 
+using System.Text.Json.Serialization;
+
 /// <summary>
 /// <c>GET /api/Terminal/{terminalId}/Config</c> 响应（本卡最小子集：窗口控制开关；PRD §10.5 其余 Config 字段后续卡增量补）。
 /// </summary>
@@ -16,6 +18,24 @@ public sealed record TerminalConfigResponse(
     bool IsEnabled,
     bool EnableScreenWindowControls,
     int CardRows);
+
+/// <summary><c>PUT /api/Terminal/{terminalId}/CardRows</c> 请求：作业屏写本屏「每卡行数」，只改这一列。</summary>
+/// <remarks>
+/// 字段缺失 / <see langword="null"/> → <c>VALIDATION_FAILED</c>（<c>CardRowsRequired</c>），不得把缺失当 <see langword="0"/>；
+/// 越界（不在 <c>0..4</c>）→ <c>VALIDATION_FAILED</c>（<c>CardRowsOutOfRange</c>）。
+/// 形状与 <see cref="AdminTerminalCardRowsRequest"/> 逐字段相同（JSON 形状与 <c>Reason</c> 串不得变）。
+/// </remarks>
+public sealed class TerminalCardRowsRequest
+{
+    /// <summary>每卡行数（必填，int：<c>0</c> = 自动按卡片高度算，<c>1~4</c> = 固定行数）。</summary>
+    /// <remarks>
+    /// 显式 <see cref="JsonNumberHandling.Strict"/>：宿主 JsonOptions 基于 Web 默认（允许数字字符串），
+    /// 本端点契约要求 <c>"2"</c> / <c>2.5</c> 这类非整数 JSON 一律绑定失败 400（不得静默转换）；
+    /// 属性级标注只作用于本请求类型，不改全局 JsonOptions 与既有管理端端点的绑定口径。
+    /// </remarks>
+    [JsonNumberHandling(JsonNumberHandling.Strict)]
+    public int? CardRows { get; init; }
+}
 
 /// <summary>
 /// <c>GET /api/Terminal/{terminalId}/ActiveItems</c> 响应（PRD 08 §10.5：明细行 + <c>CardSummaries[]</c> + <c>Revision</c> + <c>ServerNow</c>）。

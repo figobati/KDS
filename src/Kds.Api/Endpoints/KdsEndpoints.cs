@@ -66,6 +66,25 @@ public static class KdsEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             });
 
+        // 屏端窄写本屏「每卡行数」（屏端可写策略：无管理端会话，凭 X-Kds-DeviceKey 鉴权，口径对齐 Hub 接入闸门）
+        app.MapPut(
+            "/api/Terminal/{terminalId:guid}/CardRows",
+            async (
+                Guid terminalId,
+                TerminalCardRowsRequest request,
+                HttpRequest httpRequest,
+                AdminCommandService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var header = httpRequest.Headers["X-Kds-DeviceKey"];
+                var deviceKeyHeader = header.Count == 0 ? null : header.ToString();
+                var outcome = await service
+                    .UpdateTerminalCardRowsFromScreenAsync(terminalId, request, deviceKeyHeader, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
         // 已完成视图（PRD 06 §181 ③ / 08 §10.5.5）：唯一允许的非热路径读，走 Dapper 分页查询
         app.MapGet(
             "/api/Terminal/{terminalId:guid}/Completed",
