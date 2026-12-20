@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Kds.Api.Contracts;
+using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
 using Kds.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
@@ -464,6 +465,333 @@ public sealed class TerminalCardRowsTests
         Assert.Equal(0, typed.CardRows);
     }
 
+    [Fact]
+    public async Task Screen_put_card_rows_without_session_succeeds_when_terminal_has_no_device_key()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (aUid, aConfigVersion) = await ResolveTerminalAsync(host, PrepScreenCode);
+        using var screen = host.CreateAnonymousClient(); // 无 Cookie、无 X-Kds-Request
+
+        var (status, body) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":2}""");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("\"ErrorCode\":\"OK\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"CardRows\":2", body, StringComparison.Ordinal);
+        var written = KdsApiTestHost.Parse<TerminalConfigResponse>(body);
+        Assert.Equal("OK", written.ErrorCode);
+        Assert.Equal(aUid, written.TerminalId);
+        Assert.Equal(aConfigVersion + 1, written.ConfigVersion);
+        Assert.Equal(2, written.CardRows);
+        Assert.True(written.IsEnabled);
+        Assert.False(written.EnableScreenWindowControls);
+
+        // 读端点与写响应同形：GET /Config 返回新值（读端点不要求 deviceKey）
+        var config = await host.GetAsync<TerminalConfigResponse>($"/api/Terminal/{aUid}/Config");
+        Assert.Equal(2, config.CardRows);
+        Assert.Equal(aConfigVersion + 1, config.ConfigVersion);
+
+        // 落库：UpdatedBy=Terminal，UpdatedAt 秒级精度
+        await using var db = host.CreateDbContext();
+        var row = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == aUid);
+        Assert.Equal(2, row.CardRows);
+        Assert.Equal(aConfigVersion + 1, row.ConfigVersion);
+        Assert.Equal("Terminal", row.UpdatedBy);
+        Assert.Equal(TimeSpan.Zero, TimeSpan.FromTicks(row.UpdatedAt.Ticks % TimeSpan.TicksPerSecond));
+    }
+
+    [Fact]
+    public async Task Screen_put_card_rows_requires_matching_device_key_when_configured()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (aUid, aConfigVersion) = await ResolveTerminalAsync(host, PrepScreenCode);
+        await SetDeviceKeyAndReloadAsync(host, aUid, "k3y");
+        using var screen = host.CreateAnonymousClient();
+
+        // 缺失 / 错值 / 空白 / 大小写不等（Ordinal）→ 401 DeviceKeyMismatch
+        foreach (var header in new string?[] { null, "k3X", "   ", "K3Y" })
+        {
+            var (status, body) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":2}""", header);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, status);
+            var error = KdsApiTestHost.Parse<ApiError>(body);
+            Assert.Equal("UNAUTHORIZED", error.ErrorCode);
+            Assert.Equal("DeviceKeyMismatch", error.Reason);
+        }
+
+        // 拒绝时无副作用
+        var unchanged = await host.GetAsync<TerminalConfigResponse>($"/api/Terminal/{aUid}/Config");
+        Assert.Equal(0, unchanged.CardRows);
+        Assert.Equal(aConfigVersion, unchanged.ConfigVersion);
+
+        // 正确头 → 200 正常写入
+        var (okStatus, okBody) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":2}""", "k3y");
+        Assert.Equal(HttpStatusCode.OK, okStatus);
+        var written = KdsApiTestHost.Parse<TerminalConfigResponse>(okBody);
+        Assert.Equal(2, written.CardRows);
+        Assert.Equal(aConfigVersion + 1, written.ConfigVersion);
+
+        // 终端 DeviceKey 为空白（视为未配置）→ 不带头也放行（与 KdsHubAccess IsNullOrWhiteSpace 同口径）
+        await SetDeviceKeyAndReloadAsync(host, aUid, "   ");
+        var (blankKeyStatus, blankKeyBody) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":1}""");
+        Assert.Equal(HttpStatusCode.OK, blankKeyStatus);
+        Assert.Equal(1, KdsApiTestHost.Parse<TerminalConfigResponse>(blankKeyBody).CardRows);
+    }
+
+    [Fact]
+    public async Task Screen_put_card_rows_unknown_disabled_or_deleted_terminal_is_rejected()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (aUid, _) = await ResolveTerminalAsync(host, PrepScreenCode);
+        using var screen = host.CreateAnonymousClient();
+
+        // 未知 terminalId → 401 TerminalNotFound
+        var (unknownStatus, unknownBody) = await PutScreenJsonAsync(screen, Guid.NewGuid(), """{"CardRows":2}""");
+        Assert.Equal(HttpStatusCode.Unauthorized, unknownStatus);
+        var unknownError = KdsApiTestHost.Parse<ApiError>(unknownBody);
+        Assert.Equal("UNAUTHORIZED", unknownError.ErrorCode);
+        Assert.Equal("TerminalNotFound", unknownError.Reason);
+
+        // 停用终端（即使 deviceKey 正确）→ 403 TERMINAL_DISABLED，Reason=null；顺序：停用先于 deviceKey
+        await SetDeviceKeyAndReloadAsync(host, aUid, "k3y");
+        using (var disable = await host.Client.DeleteAsync($"/api/Admin/terminals/{aUid}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, disable.StatusCode);
+        }
+
+        int disabledVersion;
+        await using (var db = host.CreateDbContext())
+        {
+            var disabled = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == aUid);
+            disabledVersion = disabled.ConfigVersion;
+            Assert.False(disabled.IsEnabled);
+        }
+
+        var (disabledStatus, disabledBody) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":2}""", "k3y");
+        Assert.Equal(HttpStatusCode.Forbidden, disabledStatus);
+        var disabledError = KdsApiTestHost.Parse<ApiError>(disabledBody);
+        Assert.Equal("TERMINAL_DISABLED", disabledError.ErrorCode);
+        Assert.Null(disabledError.Reason);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var row = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == aUid);
+            Assert.Equal(0, row.CardRows);
+            Assert.Equal(disabledVersion, row.ConfigVersion);
+        }
+
+        // 软删（不在快照）→ 401 TerminalNotFound（与 GET /Config 同口径）
+        var (bUid, bConfigVersion) = await ResolveTerminalAsync(host, ExpoScreenCode);
+        await using (var db = host.CreateDbContext())
+        {
+            var row = await db.TerminalConfigs.SingleAsync(x => x.Uid == bUid);
+            row.IsDeleted = true;
+            await db.SaveChangesAsync();
+        }
+
+        await ReloadSnapshotAsync(host);
+        var (deletedStatus, deletedBody) = await PutScreenJsonAsync(screen, bUid, """{"CardRows":2}""");
+        Assert.Equal(HttpStatusCode.Unauthorized, deletedStatus);
+        var deletedError = KdsApiTestHost.Parse<ApiError>(deletedBody);
+        Assert.Equal("UNAUTHORIZED", deletedError.ErrorCode);
+        Assert.Equal("TerminalNotFound", deletedError.Reason);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var row = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == bUid);
+            Assert.Equal(0, row.CardRows);
+            Assert.Equal(bConfigVersion, row.ConfigVersion);
+        }
+    }
+
+    [Fact]
+    public async Task Screen_put_card_rows_validates_body_and_accepts_range_endpoints()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (aUid, aConfigVersion) = await ResolveTerminalAsync(host, PrepScreenCode);
+        using var screen = host.CreateAnonymousClient();
+
+        foreach (var payload in new[] { "{}", """{"CardRows":null}""" })
+        {
+            var (status, body) = await PutScreenJsonAsync(screen, aUid, payload);
+
+            Assert.Equal(HttpStatusCode.BadRequest, status);
+            var error = KdsApiTestHost.Parse<ApiError>(body);
+            Assert.Equal("VALIDATION_FAILED", error.ErrorCode);
+            Assert.Equal("CardRowsRequired", error.Reason);
+        }
+
+        foreach (var payload in new[] { """{"CardRows":-1}""", """{"CardRows":5}""", """{"CardRows":99}""" })
+        {
+            var (status, body) = await PutScreenJsonAsync(screen, aUid, payload);
+
+            Assert.Equal(HttpStatusCode.BadRequest, status);
+            var error = KdsApiTestHost.Parse<ApiError>(body);
+            Assert.Equal("VALIDATION_FAILED", error.ErrorCode);
+            Assert.Equal("CardRowsOutOfRange", error.Reason);
+        }
+
+        // 非整数类型 → 框架 JSON 绑定 400 VALIDATION_FAILED（不得静默转换）
+        foreach (var payload in new[] { """{"CardRows":"2"}""", """{"CardRows":2.5}""", """{"CardRows":true}""" })
+        {
+            var (status, body) = await PutScreenJsonAsync(screen, aUid, payload);
+
+            Assert.Equal(HttpStatusCode.BadRequest, status);
+            var error = KdsApiTestHost.Parse<ApiError>(body);
+            Assert.Equal("VALIDATION_FAILED", error.ErrorCode);
+        }
+
+        // 以上失败都不落库
+        var unchanged = await host.GetAsync<TerminalConfigResponse>($"/api/Terminal/{aUid}/Config");
+        Assert.Equal(0, unchanged.CardRows);
+        Assert.Equal(aConfigVersion, unchanged.ConfigVersion);
+
+        // 闭区间两端：4 与 0 都合法
+        var (fourStatus, fourBody) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":4}""");
+        Assert.Equal(HttpStatusCode.OK, fourStatus);
+        var four = KdsApiTestHost.Parse<TerminalConfigResponse>(fourBody);
+        Assert.Equal(4, four.CardRows);
+        Assert.Equal(aConfigVersion + 1, four.ConfigVersion);
+
+        var (zeroStatus, zeroBody) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":0}""");
+        Assert.Equal(HttpStatusCode.OK, zeroStatus);
+        var zero = KdsApiTestHost.Parse<TerminalConfigResponse>(zeroBody);
+        Assert.Equal(0, zero.CardRows);
+        Assert.Equal(aConfigVersion + 2, zero.ConfigVersion);
+    }
+
+    [Fact]
+    public async Task Screen_put_card_rows_only_affects_that_terminal_and_pushes_config_changed_to_its_group_only()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (aUid, aConfigVersion) = await ResolveTerminalAsync(host, PrepScreenCode);
+        var (bUid, bConfigVersion) = await ResolveTerminalAsync(host, ExpoScreenCode);
+        using var screen = host.CreateAnonymousClient();
+
+        await using var clientA = await SignalRWebSocketClient.ConnectAsync(host.Client.BaseAddress!, aUid);
+        await using var clientB = await SignalRWebSocketClient.ConnectAsync(host.Client.BaseAddress!, bUid);
+        await Task.Delay(300);
+
+        var (status, body) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":3}""");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var written = KdsApiTestHost.Parse<TerminalConfigResponse>(body);
+        Assert.Equal("OK", written.ErrorCode);
+        Assert.Equal(aUid, written.TerminalId);
+        Assert.Equal(3, written.CardRows);
+        Assert.Equal(aConfigVersion + 1, written.ConfigVersion);
+        Assert.False(written.EnableScreenWindowControls);
+
+        // 只有 A 组收到 ConfigChanged；载荷含 CardRows 且取自刷新后快照
+        var frame = await clientA.WaitForInvocationAsync("ConfigChanged", TimeSpan.FromSeconds(20));
+        Assert.NotNull(frame);
+        using var document = JsonDocument.Parse(frame!);
+        Assert.Equal("ConfigChanged", document.RootElement.GetProperty("target").GetString());
+        var payload = document.RootElement.GetProperty("arguments")[0];
+        Assert.Equal(aUid, payload.GetProperty("TerminalId").GetGuid());
+        Assert.Equal(aConfigVersion + 1, payload.GetProperty("ConfigVersion").GetInt32());
+        Assert.Equal(3, payload.GetProperty("CardRows").GetInt32());
+        Assert.False(payload.GetProperty("EnableScreenWindowControls").GetBoolean());
+
+        // B 组不得收到任何 ConfigChanged
+        Assert.Null(await clientB.WaitForInvocationAsync("ConfigChanged", TimeSpan.FromSeconds(2)));
+
+        // 多屏隔离：B 的 CardRows / ConfigVersion 零变化
+        var configA = await host.GetAsync<TerminalConfigResponse>($"/api/Terminal/{aUid}/Config");
+        Assert.Equal(3, configA.CardRows);
+        Assert.Equal(aConfigVersion + 1, configA.ConfigVersion);
+
+        var configB = await host.GetAsync<TerminalConfigResponse>($"/api/Terminal/{bUid}/Config");
+        Assert.Equal(0, configB.CardRows);
+        Assert.Equal(bConfigVersion, configB.ConfigVersion);
+
+        await using var db = host.CreateDbContext();
+        var rowA = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == aUid);
+        var rowB = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == bUid);
+        Assert.Equal(3, rowA.CardRows);
+        Assert.Equal("Terminal", rowA.UpdatedBy);
+        Assert.Equal(aConfigVersion + 1, rowA.ConfigVersion);
+        Assert.Equal(0, rowB.CardRows);
+        Assert.Equal(bConfigVersion, rowB.ConfigVersion);
+
+        var terminals = await host.GetAsync<AdminListResponse<AdminTerminalDto>>("/api/Admin/terminals");
+        Assert.Equal(3, terminals.Items.Single(x => x.Uid == aUid).CardRows);
+        Assert.Equal(0, terminals.Items.Single(x => x.Uid == bUid).CardRows);
+    }
+
+    [Fact]
+    public async Task Repeated_screen_put_with_same_card_rows_is_idempotent()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (aUid, aConfigVersion) = await ResolveTerminalAsync(host, PrepScreenCode);
+        using var screen = host.CreateAnonymousClient();
+
+        var (firstStatus, firstBody) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":2}""");
+        Assert.Equal(HttpStatusCode.OK, firstStatus);
+        var first = KdsApiTestHost.Parse<TerminalConfigResponse>(firstBody);
+        Assert.Equal(aConfigVersion + 1, first.ConfigVersion);
+
+        var snapshot = host.Services.GetRequiredService<MasterSnapshot>();
+        var revisionAfterFirst = snapshot.Revision;
+
+        await using var client = await SignalRWebSocketClient.ConnectAsync(host.Client.BaseAddress!, aUid);
+        await Task.Delay(300);
+
+        // 同值再 PUT：200 返回当前状态；ConfigVersion 不变；不重载投影；无推送
+        var (secondStatus, secondBody) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":2}""");
+        Assert.Equal(HttpStatusCode.OK, secondStatus);
+        var second = KdsApiTestHost.Parse<TerminalConfigResponse>(secondBody);
+        Assert.Equal("OK", second.ErrorCode);
+        Assert.Equal(2, second.CardRows);
+        Assert.Equal(aConfigVersion + 1, second.ConfigVersion);
+        Assert.Equal(revisionAfterFirst, snapshot.Revision);
+        Assert.Null(await client.WaitForInvocationAsync("ConfigChanged", TimeSpan.FromSeconds(2)));
+
+        await using var db = host.CreateDbContext();
+        var row = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == aUid);
+        Assert.Equal(2, row.CardRows);
+        Assert.Equal(aConfigVersion + 1, row.ConfigVersion);
+    }
+
+    [Fact]
+    public async Task Screen_written_card_rows_is_preserved_when_admin_full_put_omits_it()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (aUid, aConfigVersion) = await ResolveTerminalAsync(host, PrepScreenCode);
+        using var screen = host.CreateAnonymousClient();
+
+        var (screenStatus, _) = await PutScreenJsonAsync(screen, aUid, """{"CardRows":3}""");
+        Assert.Equal(HttpStatusCode.OK, screenStatus);
+
+        // 整块 PUT 省略 CardRows（只改名称）→ 屏端设的 3 保持，不重置为 0
+        var (keepStatus, keepBody) = await PutJsonAsync(
+            host,
+            $"/api/Admin/terminals/{aUid}",
+            $$"""
+            {
+              "TerminalCode": "{{PrepScreenCode}}",
+              "TerminalName": "切配屏1-改名",
+              "TerminalType": "Station",
+              "Role": "Prep",
+              "VisibleStages": ["Prep"],
+              "EnableOperate": true,
+              "IsEnabled": true
+            }
+            """);
+
+        Assert.Equal(HttpStatusCode.OK, keepStatus);
+        var kept = KdsApiTestHost.Parse<AdminWriteResponse<AdminTerminalDto>>(keepBody);
+        Assert.Equal(3, kept.Item.CardRows);
+        Assert.Equal(aConfigVersion + 2, kept.Item.ConfigVersion);
+
+        await using var db = host.CreateDbContext();
+        var row = await db.TerminalConfigs.AsNoTracking().SingleAsync(x => x.Uid == aUid);
+        Assert.Equal(3, row.CardRows);
+
+        var config = await host.GetAsync<TerminalConfigResponse>($"/api/Terminal/{aUid}/Config");
+        Assert.Equal(3, config.CardRows);
+        Assert.Equal(aConfigVersion + 2, config.ConfigVersion);
+    }
+
     private static async Task<(Guid Uid, int ConfigVersion)> ResolveTerminalAsync(KdsApiTestHost host, string terminalCode)
     {
         var terminals = await host.GetAsync<AdminListResponse<AdminTerminalDto>>("/api/Admin/terminals");
@@ -480,6 +808,49 @@ public sealed class TerminalCardRowsTests
         using var response = await host.Client.PutAsync(path, content);
         var body = await response.Content.ReadAsStringAsync();
         return (response.StatusCode, body);
+    }
+
+    /// <summary>屏端写：用传入客户端（可为无会话匿名客户端）发 PUT，可带 <c>X-Kds-DeviceKey</c> 头。</summary>
+    private static async Task<(HttpStatusCode Status, string Body)> PutScreenJsonAsync(
+        HttpClient client,
+        Guid terminalId,
+        string rawJson,
+        string? deviceKeyHeader = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/Terminal/{terminalId}/CardRows")
+        {
+            Content = new StringContent(rawJson, Encoding.UTF8, "application/json"),
+        };
+        if (deviceKeyHeader is not null)
+        {
+            request.Headers.TryAddWithoutValidation("X-Kds-DeviceKey", deviceKeyHeader);
+        }
+
+        using var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, body);
+    }
+
+    private static async Task SetDeviceKeyAndReloadAsync(KdsApiTestHost host, Guid terminalId, string? deviceKey)
+    {
+        await using (var db = host.CreateDbContext())
+        {
+            var row = await db.TerminalConfigs.SingleAsync(x => x.Uid == terminalId);
+            row.DeviceKey = deviceKey;
+            await db.SaveChangesAsync();
+        }
+
+        await ReloadSnapshotAsync(host);
+    }
+
+    private static async Task ReloadSnapshotAsync(KdsApiTestHost host)
+    {
+        var snapshot = host.Services.GetRequiredService<MasterSnapshot>();
+        var journal = host.Services.GetRequiredService<RevisionJournal>();
+        await using var db = host.CreateDbContext();
+        var data = await SnapshotLoader.LoadAsync(db, DateTimeOffset.Now);
+        snapshot.Load(data);
+        journal.Reset(snapshot.Revision);
     }
 
     private static KdsDbContext CreateContext(string connectionString)

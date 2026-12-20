@@ -290,32 +290,117 @@ public sealed class AdminCommandService(
             return Fail(ErrorCode.ValidationFailed, "CardRowsOutOfRange");
         }
 
+        var outcome = await ApplyTerminalCardRowsAsync(uid, cardRows, OperatorName, now, cancellationToken).ConfigureAwait(false);
+        return outcome switch
+        {
+            CardRowsApplyOutcome.NotFound => Fail(ErrorCode.ValidationFailed, $"TerminalNotFound:{FormatGuid(uid)}"),
+            CardRowsApplyOutcome.ConstraintViolation => Fail(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(uid)}"),
+            _ => OkTerminal(uid),
+        };
+    }
+
+    /// <summary>
+    /// 窄写每卡行数（屏端入口 <c>PUT /api/Terminal/{terminalId}/CardRows</c>）：作业屏无管理端会话，
+    /// 凭终端 <c>deviceKey</c> 写本屏这一列（校验口径与 <c>KdsHubAccess</c> 一致）。
+    /// </summary>
+    /// <remarks>
+    /// 校验顺序：快照存在性（401 <c>UNAUTHORIZED</c> <c>TerminalNotFound</c>）→ 启用（403 <c>TERMINAL_DISABLED</c>）→
+    /// <c>deviceKey</c>（终端 <c>DeviceKey</c> 未配置放行；否则请求头 <c>X-Kds-DeviceKey</c> 必须 <see cref="StringComparison.Ordinal"/> 相等，
+    /// 缺失/空白/不等 → 401 <c>UNAUTHORIZED</c> <c>DeviceKeyMismatch</c>）→ body 必填/范围（400 <c>VALIDATION_FAILED</c>）→
+    /// 共享写路径 <see cref="ApplyTerminalCardRowsAsync"/>（<c>UpdatedBy="Terminal"</c>）。成功返回刷新后快照的
+    /// <see cref="TerminalConfigResponse"/>（与 <c>GET .../Config</c> 同形）。头值不落日志。
+    /// </remarks>
+    /// <param name="terminalId">终端 <c>Uid</c>（即本屏）。</param>
+    /// <param name="request">每卡行数（字段必填）。</param>
+    /// <param name="deviceKeyHeader">请求头 <c>X-Kds-DeviceKey</c> 原值（缺失 = <see langword="null"/>）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<TerminalConfigResponse>> UpdateTerminalCardRowsFromScreenAsync(
+        Guid terminalId,
+        TerminalCardRowsRequest request,
+        string? deviceKeyHeader,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!snapshot.TryGetTerminal(terminalId, out var terminal))
+        {
+            logger.LogWarning("屏端写 CardRows 拒绝：terminalId={TerminalId} 不存在", terminalId);
+            return FailConfig(ErrorCode.Unauthorized, "TerminalNotFound");
+        }
+
+        if (!terminal.IsEnabled)
+        {
+            logger.LogWarning("屏端写 CardRows 拒绝：terminalId={TerminalId} 已停用", terminalId);
+            return FailConfig(ErrorCode.TerminalDisabled);
+        }
+
+        if (!string.IsNullOrWhiteSpace(terminal.DeviceKey)
+            && (string.IsNullOrWhiteSpace(deviceKeyHeader)
+                || !string.Equals(terminal.DeviceKey, deviceKeyHeader, StringComparison.Ordinal)))
+        {
+            logger.LogWarning("屏端写 CardRows 拒绝：terminalId={TerminalId} 的 deviceKey 不匹配", terminalId);
+            return FailConfig(ErrorCode.Unauthorized, "DeviceKeyMismatch");
+        }
+
+        if (request.CardRows is not { } cardRows)
+        {
+            return FailConfig(ErrorCode.ValidationFailed, "CardRowsRequired");
+        }
+
+        if (!IsValidCardRows(cardRows))
+        {
+            return FailConfig(ErrorCode.ValidationFailed, "CardRowsOutOfRange");
+        }
+
+        var outcome = await ApplyTerminalCardRowsAsync(terminalId, cardRows, "Terminal", now, cancellationToken).ConfigureAwait(false);
+        return outcome switch
+        {
+            CardRowsApplyOutcome.NotFound => FailConfig(ErrorCode.Unauthorized, "TerminalNotFound"),
+            CardRowsApplyOutcome.ConstraintViolation => FailConfig(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(terminalId)}"),
+            _ => OkConfig(terminalId),
+        };
+    }
+
+    /// <summary>
+    /// 每卡行数共享写路径（管理端 / 屏端唯一一份实现）：值变化才写库 + <c>ConfigVersion + 1</c> →
+    /// <see cref="ReloadProjectionAsync"/> → <see cref="PushConfigChangedAsync"/>（只推 <c>terminal:{uid:N}</c> 组）；
+    /// 同值幂等（不写库 / 不递增 / 不重载 / 不推送）。调用方随后从刷新后快照读响应。
+    /// </summary>
+    private async Task<CardRowsApplyOutcome> ApplyTerminalCardRowsAsync(
+        Guid uid,
+        int cardRows,
+        string updatedBy,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
         var entity = await db.TerminalConfigs
             .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
             .ConfigureAwait(false);
         if (entity is null)
         {
-            return Fail(ErrorCode.ValidationFailed, $"TerminalNotFound:{FormatGuid(uid)}");
+            return CardRowsApplyOutcome.NotFound;
         }
 
         if (entity.CardRows == cardRows)
         {
             // 幂等：值未变化时不写库、不递增、不重载投影、不推送
-            return OkTerminal(uid);
+            return CardRowsApplyOutcome.Unchanged;
         }
 
         entity.CardRows = cardRows;
         entity.ConfigVersion += 1;
         entity.UpdatedAt = TruncateToSeconds(now);
-        entity.UpdatedBy = OperatorName;
+        entity.UpdatedBy = updatedBy;
         if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
         {
-            return Fail(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(uid)}");
+            return CardRowsApplyOutcome.ConstraintViolation;
         }
 
         await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
         await PushConfigChangedAsync(uid, cancellationToken).ConfigureAwait(false);
-        return OkTerminal(uid);
+        return CardRowsApplyOutcome.Applied;
     }
 
     /// <summary>停用屏（<c>DELETE /api/Admin/terminals/{uid}</c>）：软删（<c>IsEnabled=false</c>）。</summary>
@@ -1089,6 +1174,42 @@ public sealed class AdminCommandService(
             ? Fail(ErrorCode.InternalError, $"TerminalNotInSnapshot:{FormatGuid(uid)}")
             : ApiOutcome<AdminWriteResponse<AdminTerminalDto>>.Ok(
                 new AdminWriteResponse<AdminTerminalDto>(ErrorCode.Ok.ToWireName(), item));
+    }
+
+    /// <summary>屏端写响应：读刷新后的内存快照（<c>GET .../Config</c> 同形，0 查库）。</summary>
+    private ApiOutcome<TerminalConfigResponse> OkConfig(Guid uid)
+    {
+        if (!snapshot.TryGetTerminal(uid, out var terminal))
+        {
+            return FailConfig(ErrorCode.Unauthorized, "TerminalNotFound");
+        }
+
+        return ApiOutcome<TerminalConfigResponse>.Ok(new TerminalConfigResponse(
+            ErrorCode.Ok.ToWireName(),
+            terminal.Uid,
+            terminal.ConfigVersion,
+            terminal.IsEnabled,
+            terminal.EnableScreenWindowControls,
+            terminal.CardRows));
+    }
+
+    private static ApiOutcome<TerminalConfigResponse> FailConfig(ErrorCode code, string? reason = null)
+        => ApiOutcome<TerminalConfigResponse>.Fail(code, reason);
+
+    /// <summary>每卡行数共享写路径的结果（管理端 / 屏端按各自契约翻译成错误码）。</summary>
+    private enum CardRowsApplyOutcome
+    {
+        /// <summary>值变化已落库、重载投影并推送。</summary>
+        Applied,
+
+        /// <summary>同值幂等：不写库 / 不递增 / 不重载 / 不推送。</summary>
+        Unchanged,
+
+        /// <summary>库行不存在或已软删（极端竞态）。</summary>
+        NotFound,
+
+        /// <summary>唯一约束兜底命中（<c>TrySaveAsync</c> false）。</summary>
+        ConstraintViolation,
     }
 
     private ApiOutcome<AdminWriteResponse<AdminStationDto>> OkStation(Guid uid)
