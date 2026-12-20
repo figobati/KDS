@@ -8,12 +8,14 @@ namespace Kds.Api.Contracts;
 /// <param name="ConfigVersion">该屏当前配置版本。</param>
 /// <param name="IsEnabled">该屏是否启用。</param>
 /// <param name="EnableScreenWindowControls">该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认 <see langword="false"/> = kiosk 固定屏）。</param>
+/// <param name="CardRows">每卡行数（屏级独立：<c>0</c> = 自动按卡片高度算（默认），<c>1~4</c> = 固定行数）。</param>
 public sealed record TerminalConfigResponse(
     string ErrorCode,
     Guid TerminalId,
     int ConfigVersion,
     bool IsEnabled,
-    bool EnableScreenWindowControls);
+    bool EnableScreenWindowControls,
+    int CardRows);
 
 /// <summary>
 /// <c>GET /api/Terminal/{terminalId}/ActiveItems</c> 响应（PRD 08 §10.5：明细行 + <c>CardSummaries[]</c> + <c>Revision</c> + <c>ServerNow</c>）。

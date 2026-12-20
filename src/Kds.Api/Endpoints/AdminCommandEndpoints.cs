@@ -64,6 +64,17 @@ internal static class AdminCommandEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
+        // 每卡行数（窄写端点）：只改 TerminalConfig.CardRows 一列；幂等；值变化才递增 ConfigVersion + 推 ConfigChanged
+        app.MapPut(
+            "/api/Admin/terminals/{uid:guid}/CardRows",
+            async (Guid uid, AdminTerminalCardRowsRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .UpdateTerminalCardRowsAsync(uid, request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
         app.MapPost(
             "/api/Admin/stations",
             async (AdminStationRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>

@@ -36,6 +36,7 @@ public sealed class TerminalConfigService(MasterSnapshot snapshot)
             terminal.Uid,
             terminal.ConfigVersion,
             terminal.IsEnabled,
-            terminal.EnableScreenWindowControls));
+            terminal.EnableScreenWindowControls,
+            terminal.CardRows));
     }
 }

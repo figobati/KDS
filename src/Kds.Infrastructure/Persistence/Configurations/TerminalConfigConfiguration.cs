@@ -38,6 +38,7 @@ public sealed class TerminalConfigConfiguration : IEntityTypeConfiguration<Termi
         builder.Property(x => x.TableView_SortMode).IsRequired().HasMaxLength(32).HasDefaultValue("TableOrder");
         builder.Property(x => x.FixDishPosition).HasDefaultValue(false);
         builder.Property(x => x.CardSize).IsRequired().HasMaxLength(4).HasDefaultValue("S");
+        builder.Property(x => x.CardRows).HasDefaultValue(0);
         builder.Property(x => x.DishSortMode).IsRequired().HasMaxLength(16).HasDefaultValue("OrderSeq");
         builder.Property(x => x.ShowCompleted).HasDefaultValue(true);
         builder.Property(x => x.ConfirmWholeTable).HasDefaultValue(true);

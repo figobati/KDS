@@ -48,10 +48,11 @@ public sealed class AdminAccessGateTests
             }
         }
 
-        // 17 个既有写端点 + Login + Logout + AdminAccess = 20
-        Assert.Equal(20, guarded.Count);
+        // 17 个既有写端点（含 WindowControls）+ CardRows + Login + Logout + AdminAccess = 21
+        Assert.Equal(21, guarded.Count);
         Assert.Contains("POST /api/Admin/terminals", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/WindowControls", guarded);
+        Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/CardRows", guarded);
         Assert.Contains("POST /api/Admin/stations", guarded);
         Assert.Contains("POST /api/Admin/tables", guarded);
         Assert.Contains("POST /api/Admin/dishes", guarded);
@@ -95,6 +96,10 @@ public sealed class AdminAccessGateTests
         var windowPolicy = FindPolicy(endpoints, "/api/Admin/terminals/{uid:guid}/WindowControls", "PUT");
         Assert.NotNull(windowPolicy);
         Assert.Equal(AdminPermission.ConfigEdit, windowPolicy!.Permission);
+
+        var cardRowsPolicy = FindPolicy(endpoints, "/api/Admin/terminals/{uid:guid}/CardRows", "PUT");
+        Assert.NotNull(cardRowsPolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, cardRowsPolicy!.Permission);
 
         var voidPolicy = FindPolicy(endpoints, "/api/Admin/voids", "POST");
         Assert.NotNull(voidPolicy);
@@ -212,6 +217,15 @@ public sealed class AdminAccessGateTests
         {
             Assert.Equal(HttpStatusCode.Forbidden, viewerWindow.StatusCode);
             var error = KdsApiTestHost.Parse<ApiError>(await viewerWindow.Content.ReadAsStringAsync());
+            Assert.Equal("MissingPermission:CONFIG_EDIT", error.Reason);
+        }
+
+        using (var viewerCardRows = await viewer.PutAsync(
+            $"/api/Admin/terminals/{Guid.NewGuid()}/CardRows",
+            JsonContent.Create(new { CardRows = 2 })))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, viewerCardRows.StatusCode);
+            var error = KdsApiTestHost.Parse<ApiError>(await viewerCardRows.Content.ReadAsStringAsync());
             Assert.Equal("MissingPermission:CONFIG_EDIT", error.Reason);
         }
 

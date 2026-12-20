@@ -29,6 +29,7 @@ public sealed class AdminQueryService(MasterSnapshot snapshot, TerminalPresenceS
                 terminal.EnableOperate,
                 terminal.IsEnabled,
                 terminal.EnableScreenWindowControls,
+                terminal.CardRows,
                 terminal.ConfigVersion,
                 presence.IsOnline(terminal.Uid)));
         }

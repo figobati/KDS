@@ -30,6 +30,7 @@ public sealed class TerminalConfig
     public string TableView_SortMode { get; set; } = null!;
     public bool FixDishPosition { get; set; }
     public string CardSize { get; set; } = null!;
+    public int CardRows { get; set; }
     public string DishSortMode { get; set; } = null!;
     public bool ShowCompleted { get; set; }
     public bool ConfirmWholeTable { get; set; }
