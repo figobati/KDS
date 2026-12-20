@@ -84,6 +84,7 @@ Object.assign(KDS_I18N,{
     compile("总 {n} · 匹配 {m} · 已选 {k}",["總 {n} · 匹配 {m} · 已揀 {k}","Total {n} · match {m} · picked {k}","Gesamt {n} · Treffer {m} · gewählt {k}","Всего {n} · совпало {m} · выбрано {k}","الإجمالي {n} · مطابق {m} · محدد {k}"]),
     compile("「{n}」窗口按钮已开启",["「{n}」窗口按鈕已開啟","'{n}' window buttons enabled","Fenster-Schaltflächen für '{n}' aktiviert","Кнопки окна для «{n}» включены","أزرار النافذة لـ «{n}» مفعّلة"]),
     compile("「{n}」窗口按钮已关闭",["「{n}」窗口按鈕已關閉","'{n}' window buttons disabled","Fenster-Schaltflächen für '{n}' deaktiviert","Кнопки окна для «{n}» выключены","أزرار النافذة لـ «{n}» معطّلة"]),
+    compile("「{n}」每卡行数已设为 {v}",["「{n}」每卡行數已設為 {v}","'{n}' rows per card set to {v}","Zeilen pro Karte für '{n}' auf {v} gesetzt","Строк в карточке для «{n}»: {v}","صفوف كل بطاقة لـ «{n}» صارت {v}"]),
     compile("账号或密码错误，请 {t} 后再试",["帳號或密碼錯誤，請 {t} 後再試","Incorrect account or password. Try again in {t}.","Konto oder Passwort falsch. Erneut versuchen in {t}.","Неверная учётная запись или пароль. Повторите через {t}.","الحساب أو كلمة المرور غير صحيحة. أعد المحاولة بعد {t}."])
   );
 })();
@@ -277,6 +278,8 @@ const LANG_TAG={zh:'zh-CN',yue:'zh-TW',en:'en',de:'de',ru:'ru',ar:'ar'};
 /* 本页新增短标签的六语补充：i18n.js 是作业屏与管理端共用词典（只换显示文本），
    这里仅注入词典尚未收录、且属于管理端导航 / 卡片折叠的新词，不改共用文件。 */
 const ADM_WIN_TIP='该屏顶栏显示最小化 / 关闭按钮（默认关 = 固定屏）';
+/* 每卡行数（屏级独立配置 TerminalConfig.CardRows）：0 = 自动按卡片高度算，1~4 = 固定行数 */
+const ADM_CARD_ROWS_LABELS=['自动','1','2','3','4'];
 const ADM_I18N_EXTRA={
   '概览':    {yue:'概覽',   en:'Overview',      de:'Übersicht',     ru:'Обзор',        ar:'نظرة عامة'},
   '门店概览':{yue:'門店概覽',en:'Store overview',de:'Filialübersicht',ru:'Обзор филиала',ar:'نظرة عامة على الفرع'},
@@ -314,6 +317,8 @@ const ADM_I18N_EXTRA={
   '概览数据加载失败':{yue:'概覽資料載入失敗',en:'Failed to load overview',de:'Übersicht konnte nicht geladen werden',ru:'Не удалось загрузить обзор',ar:'فشل تحميل النظرة العامة'},
   '刷新失败':{yue:'重新整理失敗',en:'Refresh failed',de:'Aktualisierung fehlgeschlagen',ru:'Ошибка обновления',ar:'فشل التحديث'},
   /* 终端卡「窗口按钮」开关（六语）：标签 / 开关 title 提示 / 保存失败 toast */
+  '每卡行数':{yue:'每卡行數',en:'Rows per card',de:'Zeilen pro Karte',ru:'Строк в карточке',ar:'صفوف لكل بطاقة'},
+  '自动':{yue:'自動',en:'Auto',de:'Auto',ru:'Авто',ar:'تلقائي'},
   '窗口按钮':{yue:'窗口按鈕',en:'Window buttons',de:'Fenster-Schaltflächen',ru:'Кнопки окна',ar:'أزرار النافذة'},
   [ADM_WIN_TIP]:{yue:'該屏頂欄顯示最小化 / 關閉按鈕（預設關 = 固定屏）',en:"Show minimize / close buttons in this screen's top bar (default off = fixed screen)",de:'Minimieren-/Schließen-Schaltflächen in der oberen Leiste dieses Bildschirms anzeigen (Standard aus = fester Bildschirm)',ru:'Показывать кнопки свернуть / закрыть в верхней панели экрана (по умолчанию выкл. = фиксированный экран)',ar:'إظهار أزرار التصغير / الإغلاق في الشريط العلوي لهذه الشاشة (افتراضي إيقاف = شاشة ثابتة)'},
   '保存失败':{yue:'儲存失敗',en:'Save failed',de:'Speichern fehlgeschlagen',ru:'Ошибка сохранения',ar:'فشل الحفظ'},
@@ -339,6 +344,8 @@ const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',
   termEdit:null,stEdit:null,termStage:{},modal:null,confirm:null,
   /* 终端卡「窗口按钮」开关：保存中标记（终端 id → true，防重复点击 + 禁用开关） */
   termWinSaving:{},
+  /* 终端卡「每卡行数」下拉：保存中标记（终端 id → true，防重复提交 + 禁用下拉） */
+  termCardSaving:{},
   routing:{kw:'',abnormalOnly:false},comp:{day:'2026/11/26',kw:'',mine:true,page:1,size:10},
   /* 概览看板 B-03：时间控件（range=today|5d|7d|30d|3m，date=自选单日）+ 服务端数据 */
   ov:{range:'today',date:'',data:null,state:'loading',error:''}};
@@ -945,6 +952,11 @@ function viewTerminals(){
         <button class="btn sm ghost" data-act="term:detail" data-id="${t.id}" aria-expanded="${open}">
           ${open?'收起':'详情'} <span class="mono">${open?'−':'+'}</span></button>
         <span class="sp"></span>
+        <span class="lbl">每卡行数</span>
+        <select class="adm-inp" data-sel="term:cardRows" data-id="${t.id}" aria-label="每卡行数"
+          style="width:78px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termCardSaving[t.id]?' disabled':''}>
+          ${ADM_CARD_ROWS_LABELS.map((n,i)=>`<option value="${i}" ${(t.cardRows||0)===i?'selected':''}>${n}</option>`).join('')}
+        </select>
         <span class="lbl">窗口按钮</span>${sw(!!t.winControls,'term:winControls',
           `data-id="${t.id}" title="${esc(ADM_WIN_TIP)}"`+(S.termWinSaving[t.id]?' disabled':''))}
         <span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
@@ -1902,6 +1914,28 @@ document.addEventListener('change',e=>{
     if(t){t.role=el.value;t.stages=[...(ROLE_DEFAULT_STAGES[t.role]||ALL_STAGES)];
       toast(`「${t.name}」角色已设为 ${ROLE_NAME[t.role]}`,'ok');render()}return;
   }
+  /* 终端卡「每卡行数」下拉：即时窄写 PUT /api/Admin/terminals/{uid}/CardRows，成功回填 / 失败回滚 + toast */
+  if(sel==='term:cardRows'){
+    const t=termById(el.dataset.id);if(!t)return;
+    const next=Math.max(0,Math.min(4,parseInt(el.value,10)||0));
+    if(S.termCardSaving[t.id]||(t.cardRows||0)===next)return;
+    S.termCardSaving[t.id]=true;render();
+    (async()=>{
+      try{
+        const res=await admSendJson('PUT','/api/Admin/terminals/'+encodeURIComponent(t.id)+'/CardRows',{CardRows:next});
+        t.cardRows=Number(res.Item.CardRows)||0;
+        t.cfgVer=res.Item.ConfigVersion;
+        toast(admTx('「'+t.name+'」每卡行数已设为 '+ADM_CARD_ROWS_LABELS[t.cardRows]),'ok');
+      }catch(err){
+        if(err&&err.SessionLost)return;          /* 401 AUTH_REQUIRED：已回登录页，不再弹失败 */
+        const reason=(err&&(err.Reason||err.ErrorMessage||err.message))||String(err);
+        toast(admTx('保存失败')+'：'+reason,'bad');   /* 失败不改 t.cardRows，重绘后下拉回到原值 */
+      }finally{
+        delete S.termCardSaving[t.id];render();
+      }
+    })();
+    return;
+  }
   if(pick==='tbl'){
     const tr=termById(S.tbl.screen)||DATA.terminals[0];tr.tableIds=tr.tableIds||[];
     toggleArr(tr.tableIds,el.value);S.tbl.limited=true;render();return;
@@ -2077,6 +2111,8 @@ function admMapTerminals(res){
     stations:(t.StationIds||[]).slice(),
     stages:(t.VisibleStages||[]).slice(),
     operate:!!t.EnableOperate,enabled:!!t.IsEnabled,winControls:!!t.EnableScreenWindowControls,
+    /* 每卡行数（TerminalConfig.CardRows）：0 = 自动，1~4 = 固定行数 */
+    cardRows:(Number(t.CardRows)>=1&&Number(t.CardRows)<=4)?Number(t.CardRows):0,
     /* 接口未下发：DeviceKey / 屏账号 / PIN */
     deviceKey:'',account:'',pin:'',
     /* 在线状态：只来自服务端 IsOnline（SignalR 连接存在即在线），渲染层照旧吃 t.online === true */
