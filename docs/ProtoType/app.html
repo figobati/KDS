@@ -52,6 +52,9 @@ Object.assign(KDS_I18N,{
    en/de/ru/ar 时屏上会留一块中文。数字一律单独成节点，坏不进词条。
    ============================================================================ */
 const APP_I18N_EXTRA={
+  /* 设置页「每卡行数」（桌台卡卡内行数，独立于列×行网格维度） */
+  '每卡行数':{yue:'每卡行數',en:'Rows per card',de:'Zeilen pro Karte',ru:'Строк в карточке',ar:'صفوف لكل بطاقة'},
+  '自动':{yue:'自動',en:'Auto',de:'Auto',ru:'Авто',ar:'تلقائي'},
   '订单类型':{yue:'訂單類型',en:'Order type',de:'Bestellart',ru:'Тип заказа',ar:'نوع الطلب'},
   '双击快速划单':{yue:'雙擊快速劃菜',en:'Double-click to bump',de:'Doppelklick zum Abhaken',
     ru:'Двойной щелчок — отметить',ar:'انقر مرتين للتأشير'},
@@ -491,7 +494,7 @@ TABLES.forEach(t=>t.dishes.forEach(d=>d.st=D_ST[d.d]||'st_hot'));
 const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dtype:'all',sel:TABLES[0].no,expand:false,
   stage:'待切配', completed:null, marks:{},
   pg:1, cols:2, rows:2, railCollapsed:false, detailCollapsed:false, kbCollapsed:false,
-  dpg:1, dRows:6, kbAlpha:false, cardPg:{}, cardRows:3, cardNarrow:false,
+  dpg:1, dRows:6, kbAlpha:false, cardPg:{}, cardRows:3, cardRowPx:0, cardNarrow:false,
   /* 右栏：pick 勾选的行 id（换卡 / 换工序即作废）、cf 全部划的二次确认、dsort 明细排序 */
   pick:[], cf:false, dsort:'table',
   q:'',kb:false,login:{emp:'',pin:'',err:'',fails:0,lockUntil:0,back:false},
@@ -509,6 +512,8 @@ const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dty
      等业务配置一律不在此（改错会漏单，只在管理端配）。 */
   set:{cols:'2',rows:'2',singleCols:'3',singleRows:'2',theme:'b',lang:'zh',
        scale:1,contrast:'标准',auto:true,lines:1,gift:true,
+       /* 每卡行数（桌台卡卡内行数）：'自动' = 按卡片高度动态算（现状）；'1'~'4' = 固定 N 行、行高＝可用高度/N */
+       cardRowN:'自动',
        sndNew:true,sndFire:true,sndRemind:true,sndBump:true,sndCall:true,
        call:true,callRepeat:1}};
 /* 初始演示态：每桌「卡头 △ x/y 里的 y」道菜视为已在待切配划过单，
@@ -818,7 +823,13 @@ function tableCard(t){
   const tone=t.tone==='timeout'?'tone-late':t.tone==='warn'?'tone-warn':t.tone==='cross'?'tone-hold':'';
   /* v2 active()：待处理视角只列还没划的（划一道就消失），已切配视角只列划过单的 */
   const rows=cardRowsOf(t);
-  const size=Math.max(1,S.cardRows),pages=Math.max(1,Math.ceil(rows.length/size));
+  /* 每卡行数：「自动」沿用 syncCardRows 按卡高算出的 S.cardRows；固定 N 行＝每卡切 N 行 */
+  const fixedN=fixedCardRowN();
+  const size=Math.max(1,fixedN||S.cardRows),pages=Math.max(1,Math.ceil(rows.length/size));
+  /* 固定行数模式：行高＝卡片可用高度/N（syncCardRows 倒推好的 px），行不撑高、少菜留白。
+     内联样式盖掉 v2 卡 .wk-row 的 flex:1 撑高与 max-height 上限（只作用于桌台卡 .v2card） */
+  const fixedRowStyle=(fixedN&&S.cardRowPx>0)
+    ?` style="flex:0 0 ${S.cardRowPx}px;height:${S.cardRowPx}px;min-height:${S.cardRowPx}px;max-height:${S.cardRowPx}px"`:'';
   const pg=Math.max(1,Math.min(pages,S.cardPg[t.no]||1));
   const start=(pg-1)*size,page=rows.slice(start,start+size);
   const note=t.note||`${t.meals.join(' / ')}市 · ${(t.flags||[]).map(f=>FLAG[f]||f).join(' · ')||'无特殊备注'}`;
@@ -852,7 +863,7 @@ function tableCard(t){
          已切配＝撤销（行随即退回待处理列表），与 v2 的行点击一一对应 */
       const act=`data-act="${completedView()?'unmark':'mark'}" data-v="${esc(t.no)}" data-i="${idx}" role="button" tabindex="0" aria-pressed="${done}" title="${completedView()?'撤销划菜':'划单'}：${name}"`;
       /* 对齐 v2 .drow：数量 + 单位（.rqty::after 的内容）+ 菜名与角标 + 做法第二行 + 时长 */
-      return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}>
+      return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}${fixedRowStyle}>
         <span class="wk-qty">${d.q}<i class="wk-unit">${esc(d.u||'份')}</i>${d.q>1?'<span class="wk-qchev">'+kdsIcon('chevronDown')+'</span>':''}</span>
         <span class="wk-nm"><span class="ln"><b>${name}</b>${dishTags(d,tableUrge)}</span>
           ${sub?`<small>${esc(sub)}</small>`:''}</span>
@@ -1316,7 +1327,7 @@ function kbdockHTML(){
    让作业屏首帧就是配置效果，不用等 rAF 收敛。 */
 const SET_KEY='kds.v3.app.settings';
 const SET_FIELDS=['cols','rows','singleCols','singleRows','theme','lang','scale','auto',
-  'contrast','lines','gift','sndNew','sndFire','sndRemind','sndBump','sndCall','call','callRepeat'];
+  'contrast','lines','gift','cardRowN','sndNew','sndFire','sndRemind','sndBump','sndCall','call','callRepeat'];
 function loadSettings(){
   try{
     const raw=localStorage.getItem(SET_KEY);if(!raw)return;
@@ -1428,6 +1439,7 @@ function renderBoard(){
 }
 /* 容器尺寸变化时（含导轨折叠）重算列×行并重绘；token 防止与交互重绘竞态 */
 let __fitToken=0;
+let __fitSyncDepth=0;   /* renderBoardContent 里同步收敛「每卡行数」的重绘层数上限，防互相触发 */
 function refit(){
   const flow=$('.wk-flow'),grid=$('.wk-cards');
   if(!flow||!grid)return;
@@ -1453,7 +1465,11 @@ function refit(){
   /* 列宽 <400 时收紧卡头与菜品字号；写成渲染状态，避免每次 render 重建 .wk 时 class 被冲掉 */
   const cardW=(cw-(cols-1)*gap)/cols,narrow=cardW<400;
   const cardNarrow=S.cardNarrow;
-  if(cols===S.cols&&rows===S.rows&&narrow===cardNarrow)return;
+  if(cols===S.cols&&rows===S.rows&&narrow===cardNarrow){
+    /* 列×行没变但卡高可能变了（如窗口高度变化）：固定每卡行数时行高＝可用高度/N 要跟着重算 */
+    if(fixedCardRowN()){const px=S.cardRowPx;syncCardRows();if(px!==S.cardRowPx)renderBoard();}
+    return;
+  }
   S.cardNarrow=narrow;
   const token=++__fitToken;
   S.cols=cols;S.rows=rows;
@@ -1463,13 +1479,28 @@ function refit(){
 }
 /* 每卡显示几行由实测卡高决定：行高固定、chrome 实测，绝不靠 flex 压扁内容造成重叠 */
 const CARD_EDGE=2;
+/* 设置项「每卡行数」：'自动' → 0（按卡片高度动态算，现状行为）；'1'~'4' → 固定 N 行。
+   它只作用于桌台卡（.v2card）的**卡内行数**，跟「列数×行数」的网格密度是两套独立维度。 */
+function fixedCardRowN(){
+  const v=S.set.cardRowN;
+  if(v==='自动'||v==='auto'||v==null||v==='')return 0;
+  const n=parseInt(v,10);
+  return (n>=1&&n<=4)?n:0;
+}
 /* 每卡行数：卡高 = (网格高 - (行数-1)*间距)/行数，由 grid 决定、不会被内容撑高，
    所以直接量已渲染卡片的固定 chrome 与行高是安全的（不会形成 cqh 那种自反馈循环）。
    旧版用保守固定 chrome=145/112，在 2×3 布局里把本可放 2~3 行的卡片压成 1 行、
-   留下大片空白；首帧无 DOM 时才用与 CSS 同源的公式兜底。 */
+   留下大片空白；首帧无 DOM 时才用与 CSS 同源的公式兜底。
+   固定行数模式（设置页「每卡行数」＝1~4）：行数锁成 N，行高倒推＝卡片可用高度/N，
+   所有卡片每行同一高度；行不撑高（内联 flex:0 0 Npx 盖掉 CSS 的 flex:1），菜少时底部留白。 */
 function syncCardRows(){
   if(S.page!=='board')return;
   const grid=$('.wk-cards');if(!grid)return;
+  const fixedN=fixedCardRowN();
+  /* 回到「自动」时先摘掉固定模式写在行上的内联高度，否则量到的 min-height 是固定值、不是 CSS 下限 */
+  if(!fixedN)grid.querySelectorAll('.wk-row').forEach(r=>{
+    ['flex','height','min-height','max-height'].forEach(p=>r.style.removeProperty(p));
+  });
   const gap=parseFloat(getComputedStyle(grid).rowGap)||12;
   const cardH=(grid.clientHeight-(S.rows-1)*gap)/S.rows;
   const narrow=S.cardNarrow;
@@ -1492,6 +1523,21 @@ function syncCardRows(){
   if(!(rowH>0))rowH=narrow?Math.min(46,Math.max(38,innerHeight*0.042))
                          :Math.min(52,Math.max(40,innerHeight*0.046));
   if(!(chrome>0))chrome=narrow?112:128;
+  if(fixedN){
+    /* 固定 N 行：行高＝可用高度/N（首帧无 DOM 时卡身留白 / 行距用 CSS 同源兜底值） */
+    const pad=bdPad>0?bdPad:8,g=bdGap>0?bdGap:6;
+    const usable=cardH-chrome-pad-CARD_EDGE;
+    S.cardRows=fixedN;
+    S.cardRowPx=Math.max(1,Math.floor((usable-(fixedN-1)*g)/fixedN));
+    grid.querySelectorAll('.wk-row').forEach(r=>{
+      r.style.flex=`0 0 ${S.cardRowPx}px`;
+      r.style.height=S.cardRowPx+'px';
+      r.style.minHeight=S.cardRowPx+'px';
+      r.style.maxHeight=S.cardRowPx+'px';
+    });
+    return;
+  }
+  S.cardRowPx=0;
   /* n 行占高 = n*rowH + (n-1)*gap  ⇒  n ≤ (可用 + gap) / (rowH + gap) */
   const usable=cardH-chrome-bdPad-CARD_EDGE;
   S.cardRows=Math.max(1,Math.min(4,Math.floor((usable+bdGap)/(rowH+bdGap))));
@@ -1531,11 +1577,21 @@ function renderBoardContent(shown,paged,pages){
   watchFlow();
   fitDetail();
   syncMergeNav();
+  /* 新 DOM 一落地先同步收敛一次「每卡行数」：后台标签页 / 最小化窗口里 rAF 会被节流不触发，
+     只靠 rAF 的话固定行数（每卡行数＝1~4）的行高要等到下一次轮询才生效。值不变则不重绘，避免循环 */
+  const fitKey=()=>S.cols+'x'+S.rows+'/'+S.cardRows+'@'+(S.cardRowPx||0);
+  const fitBefore=fitKey();
+  syncCardRows();
+  if(fitBefore!==fitKey()&&__fitSyncDepth<2){
+    __fitSyncDepth++;
+    try{renderBoard()}finally{__fitSyncDepth--}
+    return;
+  }
   /* 新 DOM 尺寸稳定后再收敛一次列×行与每卡行数；值不变则不重绘，避免循环 */
   requestAnimationFrame(()=>{
-    const before=S.cols+'x'+S.rows+'/'+S.cardRows;
+    const before=fitKey();
     refit();syncCardRows();
-    if(before!==S.cols+'x'+S.rows+'/'+S.cardRows)renderBoard();
+    if(before!==fitKey())renderBoard();
   });
 }
 
@@ -1654,6 +1710,8 @@ function renderSettings(){
   const fill=Math.max(0,Math.min(100,((S.set.scale||1)-0.75)/(1.35-0.75)*100));
   const view=S.view==='table'?'桌台':'菜品';
   const lines=+S.set.lines===2?'两行截断':'单行省略';
+  /* 每卡行数（桌台卡卡内行数）：高亮显示当前配置值，'自动' 或 '1'~'4' */
+  const rowN=fixedCardRowN()?String(fixedCardRowN()):'自动';
   /* 主题高亮读 <html data-theme> 而不是 S.set.theme：URL 深链可强制覆盖本机设置，
      否则用 ?theme=a 进来，实际是夜航、按钮却亮着「晨光」。 */
   const themeName=document.documentElement.dataset.theme==='a'?'夜航':'晨光';
@@ -1694,6 +1752,7 @@ function renderSettings(){
           ${card('行数',nums('set:rows',curR,['1','2','3','4'],curM))}
           ${card(`字号缩放 <b id="setpgPct">${pct}%</b>`,rangeCtl)}
           ${card('桌台卡菜名',seg('set:lines',lines,['单行省略','两行截断']))}
+          ${card('每卡行数',seg('set:cardRowN',rowN,['自动','1','2','3','4']))}
           ${card('显示赠菜徽标',sw('set:gift',S.set.gift!==false,'显示赠菜徽标'))}
           ${modeTip}
         </div>
@@ -1933,6 +1992,23 @@ document.addEventListener('click',e=>{
     applyLayoutCfg();render();
   }
   else if(a==='set:lines'){S.set.lines=(v==='两行截断')?2:1;saveSettings();render()}
+  else if(a==='set:cardRowN'){
+    /* 每卡行数：自动 / 1 / 2 / 3 / 4 —— 桌台卡卡内行数，独立于「列数×行数」的网格维度。
+       固定 N 行＝行高由卡片可用高度/N 倒推、不撑高；'自动' 保持按卡片高度动态算的现状行为。 */
+    const n=parseInt(v,10);
+    S.set.cardRowN=(n>=1&&n<=4)?String(n):'自动';
+    saveSettings();render();
+    /* 屏幕级配置：写回服务端 TerminalConfig.CardRows（管理端窄写端点，需管理端会话）；
+       写失败不打断本屏 —— 本屏已生效，toast 告知服务端未改 */
+    if(window.KDS_CLIENT&&window.KDS_CLIENT.setCardRows){
+      try{
+        window.KDS_CLIENT.setCardRows(S.set.cardRowN==='自动'?0:parseInt(S.set.cardRowN,10)||0).then(function(r){
+          if(r&&r.ok)showToast('每卡行数已保存到本屏配置','',1600);
+          else showToast('本屏已生效，写回服务端失败：'+((r&&r.reason)||'未知原因'),'',2400);
+        });
+      }catch(e){}
+    }
+  }
   else if(a==='set:gift'){S.set.gift=!(S.set.gift!==false);saveSettings();render()}
   else if(a==='set:contrast'){S.set.contrast=v;saveSettings();render()}
   else if(a==='set:lang'){applyLangCfg(v);saveSettings();render()}
@@ -2280,7 +2356,29 @@ function watchFlow(){
 
   /* ---------- 4.5 顶栏窗口控件：宿主存在 && 非 windowed && 本终端配置开启 三条件同时满足才显示 ---------- */
   var KDS_HOST = (window.__KDS_HOST__ && window.__KDS_HOST__.App === 'Kds.App') ? window.__KDS_HOST__ : null;
-  var uiConfig = { configVersion: 0, enableScreenWindowControls: false };
+  var uiConfig = { configVersion: 0, enableScreenWindowControls: false, cardRows: 0 };
+
+  /* 每卡行数（屏级配置 TerminalConfig.CardRows）：0 = 自动按卡片高度算；1~4 = 固定行数 */
+  function normCardRows(v) {
+    var n = Number(v);
+    return (n >= 1 && n <= 4) ? Math.floor(n) : 0;
+  }
+  function cardRowsLabel(n) { return n ? String(n) : '自动'; }
+  /* 服务端下发的每卡行数落到本屏设置（S.set.cardRowN + 本机缓存）。
+     不走 saveSettings()：它内部 applyLayoutCfg 会把 S.pg 归 1，推送到达时不该把用户翻到第一页 */
+  function applyCardRows(n) {
+    var v = cardRowsLabel(normCardRows(n));
+    if (S.set.cardRowN === v) { return; }
+    S.set.cardRowN = v;
+    try {
+      var o = null;
+      try { o = JSON.parse(localStorage.getItem(SET_KEY) || 'null'); } catch (e) { o = null; }
+      o = (o && typeof o === 'object') ? o : {};
+      o.cardRowN = v;
+      localStorage.setItem(SET_KEY, JSON.stringify(o));
+    } catch (e) {}
+    if (S.page === 'board') { renderBoard(); } else if (S.page === 'settings') { render(); }
+  }
 
   function windowControlsAllowed(serverEnabled) {
     return !!(KDS_HOST && KDS_HOST.Windowed !== true && serverEnabled === true);
@@ -2311,9 +2409,12 @@ function watchFlow(){
       if (!response.ok || !body || body.ErrorCode !== 'OK') { return; }
       uiConfig = {
         configVersion: Number(body.ConfigVersion),
-        enableScreenWindowControls: body.EnableScreenWindowControls === true
+        enableScreenWindowControls: body.EnableScreenWindowControls === true,
+        cardRows: body.CardRows != null ? normCardRows(body.CardRows) : uiConfig.cardRows
       };
       applyWindowControls();
+      /* 旧服务端不下发 CardRows 时保留本屏当前值（不回退成「自动」）；新服务端 int 恒在（0=自动） */
+      if (body.CardRows != null) { applyCardRows(uiConfig.cardRows); }
     } catch (err) {
       /* 静默失败：保留上一次值（初始 false） */
     }
@@ -2324,7 +2425,35 @@ function watchFlow(){
     if (!payload || payload.TerminalId !== KDS_API.terminal) { return; }
     if (payload.ConfigVersion != null) { uiConfig.configVersion = Number(payload.ConfigVersion); }
     uiConfig.enableScreenWindowControls = !!payload.EnableScreenWindowControls;
+    if (payload.CardRows != null) { uiConfig.cardRows = normCardRows(payload.CardRows); }
     applyWindowControls();
+    if (payload.CardRows != null) { applyCardRows(uiConfig.cardRows); }
+  }
+
+  /* 本屏设置页改「每卡行数」→ 写回 TerminalConfig.CardRows（窄写端点 PUT /api/Admin/terminals/{uid}/CardRows）。
+     需要管理端会话（Cookie）：401/403 时本屏已生效但服务端未改，把原因返回给调用方提示，不抛错。 */
+  async function pushCardRows(n) {
+    var value = normCardRows(n);
+    try {
+      var response = await fetch(fullUrl('/api/Admin/terminals/' + encodeURIComponent(KDS_API.terminal) + '/CardRows'), {
+        method: 'PUT',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Kds-Request': '1' },
+        body: JSON.stringify({ CardRows: value })
+      });
+      var body = null;
+      try { body = await response.json(); } catch (e) { body = null; }
+      if (response.ok && body && body.ErrorCode === 'OK' && body.Item) {
+        uiConfig.cardRows = normCardRows(body.Item.CardRows);
+        if (body.Item.ConfigVersion != null) { uiConfig.configVersion = Number(body.Item.ConfigVersion); }
+        applyCardRows(uiConfig.cardRows);
+        return { ok: true, cardRows: uiConfig.cardRows };
+      }
+      return { ok: false, status: response.status, reason: (body && (body.Reason || body.ErrorMessage || body.ErrorCode)) || ('HTTP ' + response.status) };
+    } catch (err) {
+      return { ok: false, reason: String((err && err.message) || err) };
+    }
   }
 
   /* ---------- 5. 服务端行 → 原型行结构 ---------- */
@@ -3371,7 +3500,8 @@ function watchFlow(){
     undo: undoOperations,
     poll: pollOnce,
     connectHub: startHub,
-    chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls } }; },
+    setCardRows: pushCardRows,
+    chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls, cardRows: uiConfig.cardRows } }; },
     hub: function () { return { state: hub.state, error: hub.error, applied: hub.applied, lastAt: hub.lastAt }; }
   };
 })();
