@@ -148,7 +148,10 @@ public sealed class CompletedQueryService(KdsDbContext db, MasterSnapshot snapsh
         WHERE d.WorkflowStage = 'Closed' AND d.IsDeleted = 0 AND h.IsDeleted = 0 AND d.BusinessDate = @BusinessDate
         """;
 
-    /// <summary>该明细最近的划单操作（实时可撤销性判定用；按 <c>OccurredAt DESC, CreatedAt DESC</c> 取第一条）。</summary>
+    /// <summary>
+    /// 该明细最近的划单操作（实时可撤销性判定用；按 <c>OccurredAt DESC, CAST(VersionAt AS INTEGER) DESC</c> 取第一条）。
+    /// 时间戳秒级截断，同秒多划时须用逐次递增的 <c>VersionAt</c> 作数值化决胜键，否则返回顺序不定会取到前一划。
+    /// </summary>
     private const string OperationSql = """
         SELECT
             Uid AS Uid,
@@ -161,7 +164,7 @@ public sealed class CompletedQueryService(KdsDbContext db, MasterSnapshot snapsh
             OccurredAt AS OccurredAt
         FROM OperationLog
         WHERE Action = 'StageComplete' AND Result = 'Success' AND DetailId IN @DetailIds
-        ORDER BY OccurredAt DESC, CreatedAt DESC
+        ORDER BY OccurredAt DESC, CAST(VersionAt AS INTEGER) DESC
         """;
 
     /// <summary>查询已完成视图（分页）。</summary>
