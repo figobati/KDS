@@ -100,6 +100,7 @@ public sealed class AdminCommandService(
             TableView_SortMode = "TableOrder",
             FixDishPosition = false,
             CardSize = "S",
+            CardRows = fields.CardRows ?? 0,
             DishSortMode = "OrderSeq",
             ShowCompleted = true,
             ConfirmWholeTable = true,
@@ -189,6 +190,12 @@ public sealed class AdminCommandService(
         entity.TableAreaIds = fields.TableAreaIds;
         entity.EnableOperate = fields.EnableOperate;
         entity.IsEnabled = fields.IsEnabled;
+        if (fields.CardRows is { } cardRows)
+        {
+            // 整块 PUT 省略 CardRows 时保持原值（不重置仅由窄写端点维护的屏级配置）
+            entity.CardRows = cardRows;
+        }
+
         entity.ConfigVersion += 1;
         entity.UpdatedAt = TruncateToSeconds(now);
         entity.UpdatedBy = OperatorName;
@@ -240,6 +247,64 @@ public sealed class AdminCommandService(
         }
 
         entity.EnableScreenWindowControls = windowControls;
+        entity.ConfigVersion += 1;
+        entity.UpdatedAt = TruncateToSeconds(now);
+        entity.UpdatedBy = OperatorName;
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Fail(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(uid)}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        await PushConfigChangedAsync(uid, cancellationToken).ConfigureAwait(false);
+        return OkTerminal(uid);
+    }
+
+    /// <summary>
+    /// 窄写每卡行数（<c>PUT /api/Admin/terminals/{uid}/CardRows</c>）：只碰
+    /// <c>CardRows</c> 一列，值变化时 <c>ConfigVersion + 1</c> → 重载投影 → 推 <c>ConfigChanged</c>（只推本终端组）。
+    /// </summary>
+    /// <remarks>
+    /// 口径：<c>0</c> = 自动按卡片高度算（默认）；<c>1~4</c> = 固定行数；其它值 <c>VALIDATION_FAILED</c>（<c>CardRowsOutOfRange</c>）。
+    /// 同值重复 PUT 幂等：不写库、不递增、不重载、不推送，直接返回当前 <see cref="AdminTerminalDto"/>。
+    /// </remarks>
+    /// <param name="uid">终端 <c>Uid</c>。</param>
+    /// <param name="request">每卡行数（字段必填）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminTerminalDto>>> UpdateTerminalCardRowsAsync(
+        Guid uid,
+        AdminTerminalCardRowsRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.CardRows is not { } cardRows)
+        {
+            return Fail(ErrorCode.ValidationFailed, "CardRowsRequired");
+        }
+
+        if (!IsValidCardRows(cardRows))
+        {
+            return Fail(ErrorCode.ValidationFailed, "CardRowsOutOfRange");
+        }
+
+        var entity = await db.TerminalConfigs
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return Fail(ErrorCode.ValidationFailed, $"TerminalNotFound:{FormatGuid(uid)}");
+        }
+
+        if (entity.CardRows == cardRows)
+        {
+            // 幂等：值未变化时不写库、不递增、不重载投影、不推送
+            return OkTerminal(uid);
+        }
+
+        entity.CardRows = cardRows;
         entity.ConfigVersion += 1;
         entity.UpdatedAt = TruncateToSeconds(now);
         entity.UpdatedBy = OperatorName;
@@ -985,7 +1050,7 @@ public sealed class AdminCommandService(
         try
         {
             await hub.Clients.Group(KdsHub.GroupFor(terminal.Uid))
-                .SendAsync("ConfigChanged", new ConfigChangedDto(terminal.Uid, terminal.ConfigVersion, terminal.EnableScreenWindowControls), cancellationToken)
+                .SendAsync("ConfigChanged", new ConfigChangedDto(terminal.Uid, terminal.ConfigVersion, terminal.EnableScreenWindowControls, terminal.CardRows), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -1114,6 +1179,11 @@ public sealed class AdminCommandService(
             return ParseResult<ParsedTerminal>.Fail("TerminalTypeRequired");
         }
 
+        if (request.CardRows is { } requestedCardRows && !IsValidCardRows(requestedCardRows))
+        {
+            return ParseResult<ParsedTerminal>.Fail("CardRowsOutOfRange");
+        }
+
         Stage? role = null;
         if (request.Role is { } requestedRole)
         {
@@ -1201,7 +1271,8 @@ public sealed class AdminCommandService(
             FormatGuidList(tableIds),
             areaNames.Count == 0 ? null : string.Join(",", areaNames),
             request.EnableOperate,
-            request.IsEnabled));
+            request.IsEnabled,
+            request.CardRows));
     }
 
     /// <summary>档口校验 + 归一化（失败返回 Reason，全部走 <c>VALIDATION_FAILED</c>）。</summary>
@@ -1323,6 +1394,9 @@ public sealed class AdminCommandService(
 
     private static string FormatGuid(Guid id) => id.ToString("D", CultureInfo.InvariantCulture);
 
+    /// <summary>每卡行数合法取值：<c>0</c> = 自动按卡片高度算；<c>1~4</c> = 固定行数。</summary>
+    private static bool IsValidCardRows(int cardRows) => cardRows is >= 0 and <= 4;
+
     /// <summary>写库时间统一秒级精度（双引擎约定）。</summary>
     private static DateTimeOffset TruncateToSeconds(DateTimeOffset value)
     {
@@ -1341,7 +1415,8 @@ public sealed class AdminCommandService(
         string? TableIds,
         string? TableAreaIds,
         bool EnableOperate,
-        bool IsEnabled);
+        bool IsEnabled,
+        int? CardRows);
 
     private sealed record ParsedStation(
         string StationCode,

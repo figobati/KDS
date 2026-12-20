@@ -2751,6 +2751,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(1);
 
+                    b.Property<int>("CardRows")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("CardSize")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

@@ -301,6 +301,7 @@ public static class SnapshotLoader
             terminal.ConfigVersion,
             ParseViewMode(terminal.DefaultView),
             terminal.EnableScreenWindowControls,
+            terminal.CardRows,
             terminal.DeviceKey);
     }
 
