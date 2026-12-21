@@ -608,6 +608,385 @@ public sealed class PosMasterDataSyncTests
     }
 
     [Fact]
+    public async Task Menu_sync_full_mode_soft_deletes_missing_items_and_revives_listed()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        Guid revivedDishId;
+        await using (var db = host.CreateDbContext())
+        {
+            var revived = await db.DishItems.SingleAsync(item => item.ItemCode == "d_rice");
+            revived.IsDeleted = true;
+            revived.IsEnabled = false;
+            await db.SaveChangesAsync();
+            revivedDishId = revived.Uid;
+        }
+
+        var before = DateTimeOffset.Now.AddSeconds(-2);
+        var eventId = Guid.NewGuid();
+        var menuSync = BuildEnvelope(
+            eventId,
+            "Menu.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["SyncMode"] = "Full",
+                ["Items"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["ItemCode"] = "d_kungpao",
+                        ["ItemName"] = new JsonObject { ["zh-CN"] = "宫保鸡丁" },
+                    },
+                    new JsonObject
+                    {
+                        ["ItemCode"] = "d_rice",
+                        ["ItemName"] = new JsonObject { ["zh-CN"] = "米饭" },
+                        ["IsEnabled"] = true,
+                    },
+                },
+            });
+
+        var (status, body) = await PostEventAsync(host, menuSync.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal(2, response.DetailCount);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var all = await db.DishItems.AsNoTracking().Where(item => item.StoreId == storeId).ToListAsync();
+            // 只软删不硬删：本店品项行数不变
+            Assert.Equal(12, all.Count);
+
+            // 清单内项：保留 / 复活（IsDeleted=false）
+            var kept = all.Single(item => item.ItemCode == "d_kungpao");
+            Assert.False(kept.IsDeleted);
+            Assert.Equal("PosEvent:Menu.Sync", kept.UpdatedBy);
+            var revived = all.Single(item => item.Uid == revivedDishId);
+            Assert.False(revived.IsDeleted);
+            Assert.True(revived.IsEnabled);
+
+            // 清单外项：IsDeleted=true + UpdatedAt/UpdatedBy 由本次同步写入
+            var deleted = all.Where(item => item.ItemCode is not ("d_kungpao" or "d_rice")).ToList();
+            Assert.Equal(10, deleted.Count);
+            Assert.All(deleted, item =>
+            {
+                Assert.True(item.IsDeleted);
+                Assert.Equal("PosEvent:Menu.Sync", item.UpdatedBy);
+                Assert.True(item.UpdatedAt >= before);
+            });
+
+            var eventLog = await db.EventLogs.AsNoTracking().SingleAsync(log => log.EventId == eventId);
+            Assert.Equal("Processed", eventLog.ProcessStatus);
+        }
+    }
+
+    [Fact]
+    public async Task Menu_sync_incremental_or_default_mode_does_not_delete_missing_items()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        // 显式 Incremental：清单只含 d_kungpao，其余品项不得被删
+        var incremental = BuildEnvelope(
+            Guid.NewGuid(),
+            "Menu.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["SyncMode"] = "Incremental",
+                ["Items"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["ItemCode"] = "d_kungpao",
+                        ["ItemName"] = new JsonObject { ["zh-CN"] = "宫保鸡丁(增量)" },
+                    },
+                },
+            });
+        var (incrementalStatus, _) = await PostEventAsync(host, incremental.ToJsonString());
+        Assert.Equal(HttpStatusCode.OK, incrementalStatus);
+
+        // 缺省 SyncMode（默认 Incremental）：清单只含 d_waterfish，其余品项仍不得被删
+        var defaultMode = BuildEnvelope(
+            Guid.NewGuid(),
+            "Menu.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["Items"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["ItemCode"] = "d_waterfish",
+                        ["ItemName"] = new JsonObject { ["zh-CN"] = "水煮鱼(缺省模式)" },
+                    },
+                },
+            });
+        var (defaultStatus, _) = await PostEventAsync(host, defaultMode.ToJsonString());
+        Assert.Equal(HttpStatusCode.OK, defaultStatus);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var all = await db.DishItems.AsNoTracking().Where(item => item.StoreId == storeId).ToListAsync();
+            Assert.Equal(12, all.Count);
+            Assert.All(all, item => Assert.False(item.IsDeleted));
+
+            // 未被本次清单触及的品项保持原样
+            var untouched = all.Single(item => item.ItemCode == "d_cauliflower");
+            Assert.Equal("SeedData", untouched.UpdatedBy);
+        }
+    }
+
+    [Fact]
+    public async Task DiningTable_sync_full_mode_soft_deletes_missing_tables_and_revives_listed()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        Guid revivedTableId;
+        Guid keptTableId;
+        await using (var db = host.CreateDbContext())
+        {
+            var revived = await db.DiningTables.SingleAsync(item => item.TableCode == "ka001");
+            revived.IsDeleted = true;
+            keptTableId = (await db.DiningTables.AsNoTracking().SingleAsync(item => item.TableCode == "ka003")).Uid;
+            await db.SaveChangesAsync();
+            revivedTableId = revived.Uid;
+        }
+
+        var before = DateTimeOffset.Now.AddSeconds(-2);
+        var tableSync = BuildEnvelope(
+            Guid.NewGuid(),
+            "DiningTable.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["SyncMode"] = "Full",
+                ["Tables"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["TableId"] = revivedTableId.ToString("D"),
+                        ["TableCode"] = "ka001",
+                        ["TableName"] = new JsonObject { ["zh-CN"] = "A 区 1 号桌" },
+                    },
+                    new JsonObject
+                    {
+                        ["TableId"] = keptTableId.ToString("D"),
+                        ["TableCode"] = "ka003",
+                        ["TableName"] = new JsonObject { ["zh-CN"] = "A 区 3 号桌(改)" },
+                    },
+                },
+            });
+
+        var (status, body) = await PostEventAsync(host, tableSync.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal(2, response.DetailCount);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var all = await db.DiningTables.AsNoTracking().Where(item => item.StoreId == storeId).ToListAsync();
+            // 只软删不硬删：12 张种子桌台行数不变
+            Assert.Equal(12, all.Count);
+
+            var revived = all.Single(item => item.Uid == revivedTableId);
+            Assert.False(revived.IsDeleted);
+            var kept = all.Single(item => item.Uid == keptTableId);
+            Assert.False(kept.IsDeleted);
+            Assert.Contains("A 区 3 号桌(改)", kept.TableName, StringComparison.Ordinal);
+
+            var deleted = all.Where(item => item.Uid != revivedTableId && item.Uid != keptTableId).ToList();
+            Assert.Equal(10, deleted.Count);
+            Assert.All(deleted, item =>
+            {
+                Assert.True(item.IsDeleted);
+                Assert.Equal("PosEvent:DiningTable.Sync", item.UpdatedBy);
+                Assert.True(item.UpdatedAt >= before);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task DiningTable_sync_incremental_mode_does_not_delete_missing_tables()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        var tableSync = BuildEnvelope(
+            Guid.NewGuid(),
+            "DiningTable.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["SyncMode"] = "Incremental",
+                ["Tables"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["TableId"] = Guid.NewGuid().ToString("D"),
+                        ["TableCode"] = "ka003",
+                        ["TableName"] = new JsonObject { ["zh-CN"] = "A 区 3 号桌(增量)" },
+                    },
+                },
+            });
+
+        var (status, _) = await PostEventAsync(host, tableSync.ToJsonString());
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var all = await db.DiningTables.AsNoTracking().Where(item => item.StoreId == storeId).ToListAsync();
+            Assert.Equal(12, all.Count);
+            Assert.All(all, item => Assert.False(item.IsDeleted));
+            var untouched = all.Single(item => item.TableCode == "ka001");
+            Assert.Equal("SeedData", untouched.UpdatedBy);
+        }
+    }
+
+    [Fact]
+    public async Task Station_sync_full_mode_soft_deletes_missing_stations_and_revives_listed()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        Guid revivedStationId;
+        await using (var db = host.CreateDbContext())
+        {
+            var revived = await db.Stations.SingleAsync(item => item.StationCode == "ST-BAR01");
+            revived.IsDeleted = true;
+            await db.SaveChangesAsync();
+            revivedStationId = revived.Uid;
+        }
+
+        var before = DateTimeOffset.Now.AddSeconds(-2);
+        var stationSync = BuildEnvelope(
+            Guid.NewGuid(),
+            "Station.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["SyncMode"] = "Full",
+                ["Stations"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["StationCode"] = "ST-HTC01",
+                        ["Name"] = new JsonObject { ["zh-CN"] = "热菜制作1" },
+                        ["Role"] = "Cook",
+                    },
+                    new JsonObject
+                    {
+                        ["StationCode"] = "ST-BAR01",
+                        ["Name"] = new JsonObject { ["zh-CN"] = "吧台" },
+                        ["Role"] = "Cook",
+                    },
+                },
+            });
+
+        var (status, body) = await PostEventAsync(host, stationSync.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal(2, response.DetailCount);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var all = await db.Stations.AsNoTracking().Where(item => item.StoreId == storeId).ToListAsync();
+            // 只软删不硬删：7 个种子档口行数不变
+            Assert.Equal(7, all.Count);
+
+            var kept = all.Single(item => item.StationCode == "ST-HTC01");
+            Assert.False(kept.IsDeleted);
+            var revived = all.Single(item => item.Uid == revivedStationId);
+            Assert.False(revived.IsDeleted);
+
+            var deleted = all.Where(item => item.StationCode is not ("ST-HTC01" or "ST-BAR01")).ToList();
+            Assert.Equal(5, deleted.Count);
+            Assert.All(deleted, item =>
+            {
+                Assert.True(item.IsDeleted);
+                Assert.Equal("PosEvent:Station.Sync", item.UpdatedBy);
+                Assert.True(item.UpdatedAt >= before);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Station_sync_default_mode_does_not_delete_missing_stations()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        // 缺省 SyncMode 等同 Incremental
+        var stationSync = BuildEnvelope(
+            Guid.NewGuid(),
+            "Station.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["Stations"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["StationCode"] = "ST-HTC01",
+                        ["Name"] = new JsonObject { ["zh-CN"] = "热菜制作1(缺省模式)" },
+                        ["Role"] = "Cook",
+                    },
+                },
+            });
+
+        var (status, _) = await PostEventAsync(host, stationSync.ToJsonString());
+        Assert.Equal(HttpStatusCode.OK, status);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var all = await db.Stations.AsNoTracking().Where(item => item.StoreId == storeId).ToListAsync();
+            Assert.Equal(7, all.Count);
+            Assert.All(all, item => Assert.False(item.IsDeleted));
+            var untouched = all.Single(item => item.StationCode == "ST-HTC02");
+            Assert.Equal("SeedData", untouched.UpdatedBy);
+        }
+    }
+
+    [Fact]
+    public async Task Menu_sync_with_invalid_sync_mode_is_rejected_by_schema()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        var menuSync = BuildEnvelope(
+            Guid.NewGuid(),
+            "Menu.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["SyncMode"] = "Delta",
+                ["Items"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["ItemCode"] = "d_kungpao",
+                        ["ItemName"] = new JsonObject { ["zh-CN"] = "宫保鸡丁" },
+                    },
+                },
+            });
+
+        var (status, body) = await PostEventAsync(host, menuSync.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        var error = KdsApiTestHost.Parse<ApiError>(body);
+        Assert.Equal("VALIDATION_FAILED", error.ErrorCode);
+    }
+
+    [Fact]
     public async Task Menu_sync_with_unknown_field_is_rejected_by_strict_schema()
     {
         await using var host = await KdsApiTestHost.StartAsync();
