@@ -1,9 +1,12 @@
 namespace Kds.Api.Tests;
 
+using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kds.Api.Contracts;
+using Kds.Core.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -377,6 +380,231 @@ public sealed class PosOrderCreateTests
         });
     }
 
+    [Fact]
+    public async Task Order_create_for_archived_pos_order_no_returns_404_order_archived_without_inserting()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+
+        // 先下一张正常单，再把主库该行置为 Archived（主库存在同单号归档行）
+        var (firstStatus, firstBody) = await PostEventAsync(host, BuildEvent(Guid.NewGuid(), refs).ToJsonString());
+        Assert.Equal(HttpStatusCode.OK, firstStatus);
+        var first = KdsApiTestHost.Parse<PosEventResponse>(firstBody);
+        await using (var db = host.CreateDbContext())
+        {
+            var header = await db.OrderHeaders.SingleAsync(order => order.OrderId == first.OrderId);
+            header.OrderStatus = OrderStatus.Archived;
+            await db.SaveChangesAsync();
+        }
+
+        // 补推甄别 E1：同 PosOrderNo 命中主库归档行 + 新 EventId → 404 ORDER_NOT_FOUND（Reason=OrderArchived），不 500
+        var resendEventId = Guid.NewGuid();
+        var (status, body) = await PostEventAsync(host, BuildEvent(resendEventId, refs).ToJsonString());
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        var error = KdsApiTestHost.Parse<ApiError>(body);
+        Assert.Equal("ORDER_NOT_FOUND", error.ErrorCode);
+        Assert.Contains("OrderArchived", error.Reason, StringComparison.Ordinal);
+        Assert.False(string.IsNullOrWhiteSpace(error.ErrorMessage));
+
+        await using (var verifyDb = host.CreateDbContext())
+        {
+            // 不新增订单（仍只有 1 张），归档行状态不被改写
+            Assert.Equal(1, await verifyDb.OrderHeaders.AsNoTracking().CountAsync(order => order.PosOrderNo == "T20261215001"));
+            var archived = await verifyDb.OrderHeaders.AsNoTracking().SingleAsync(order => order.OrderId == first.OrderId);
+            Assert.Equal(OrderStatus.Archived, archived.OrderStatus);
+
+            // 失败路径入队 Error 回执：ErrorCode=ORDER_NOT_FOUND、Payload.EventId=原事件 EventId
+            var receipt = await verifyDb.OutboxMessages.AsNoTracking().SingleAsync(row => row.EventType == "Error");
+            Assert.StartsWith($"Error:{resendEventId:N}:ORDER_NOT_FOUND:", receipt.IdempotencyKey, StringComparison.Ordinal);
+            using var receiptPayload = JsonDocument.Parse(receipt.Payload);
+            Assert.Equal("ORDER_NOT_FOUND", receiptPayload.RootElement.GetProperty("ErrorCode").GetString());
+            Assert.Equal(resendEventId, receiptPayload.RootElement.GetProperty("EventId").GetGuid());
+            Assert.Contains("OrderArchived", receiptPayload.RootElement.GetProperty("ErrorMessage").GetString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Order_create_for_archived_pos_order_no_reports_order_archived_even_when_create_time_is_too_old()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+
+        var (firstStatus, firstBody) = await PostEventAsync(host, BuildEvent(Guid.NewGuid(), refs).ToJsonString());
+        Assert.Equal(HttpStatusCode.OK, firstStatus);
+        var first = KdsApiTestHost.Parse<PosEventResponse>(firstBody);
+        await using (var archiveDb = host.CreateDbContext())
+        {
+            var header = await archiveDb.OrderHeaders.SingleAsync(order => order.OrderId == first.OrderId);
+            header.OrderStatus = OrderStatus.Archived;
+            await archiveDb.SaveChangesAsync();
+        }
+
+        // 归档行重放通常也是老单：E1（归档）优先于 E2（超龄），仍报 OrderArchived
+        var resendEventId = Guid.NewGuid();
+        var (status, body) = await PostEventAsync(
+            host,
+            BuildEvent(resendEventId, refs, orderCreateTime: DateTimeOffset.Now.AddHours(-97)).ToJsonString());
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        var error = KdsApiTestHost.Parse<ApiError>(body);
+        Assert.Equal("ORDER_NOT_FOUND", error.ErrorCode);
+        Assert.Contains("OrderArchived", error.Reason, StringComparison.Ordinal);
+
+        await using var db = host.CreateDbContext();
+        Assert.Equal(1, await db.OrderHeaders.AsNoTracking().CountAsync(order => order.PosOrderNo == "T20261215001"));
+    }
+
+    [Theory]
+    [InlineData(-96.1)]
+    [InlineData(-97.0)]
+    public async Task Order_create_older_than_96_hours_is_rejected_with_404_order_too_old_and_writes_nothing(double hoursAgo)
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+        var eventId = Guid.NewGuid();
+
+        // 基线行数（种子库自带演示订单，按「前后不变」断言更稳）
+        int headerCount;
+        int detailCount;
+        int relCount;
+        int operationCount;
+        await using (var before = host.CreateDbContext())
+        {
+            headerCount = await before.OrderHeaders.AsNoTracking().CountAsync();
+            detailCount = await before.OrderDetails.AsNoTracking().CountAsync();
+            relCount = await before.OrderTableRels.AsNoTracking().CountAsync();
+            operationCount = await before.OperationLogs.AsNoTracking().CountAsync();
+        }
+
+        var (status, body) = await PostEventAsync(
+            host,
+            BuildEvent(
+                eventId,
+                refs,
+                posOrderNo: "T20261215021",
+                orderCreateTime: DateTimeOffset.Now.AddHours(hoursAgo)).ToJsonString());
+
+        Assert.Equal(HttpStatusCode.NotFound, status);
+        var error = KdsApiTestHost.Parse<ApiError>(body);
+        Assert.Equal("ORDER_NOT_FOUND", error.ErrorCode);
+        Assert.Contains("OrderTooOld", error.Reason, StringComparison.Ordinal);
+
+        await using var db = host.CreateDbContext();
+        // 不建单：Header / Detail / TableRel / OperationLog / EventLog 一律不落
+        Assert.Equal(headerCount, await db.OrderHeaders.AsNoTracking().CountAsync());
+        Assert.Equal(detailCount, await db.OrderDetails.AsNoTracking().CountAsync());
+        Assert.Equal(relCount, await db.OrderTableRels.AsNoTracking().CountAsync());
+        Assert.Equal(operationCount, await db.OperationLogs.AsNoTracking().CountAsync());
+        Assert.Equal(0, await db.OrderHeaders.AsNoTracking().CountAsync(order => order.PosOrderNo == "T20261215021"));
+        Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(log => log.ClientEventId == eventId));
+        Assert.Equal(0, await db.EventLogs.AsNoTracking().CountAsync(log => log.EventId == eventId));
+
+        // 失败路径入队 Error 回执：ErrorCode=ORDER_NOT_FOUND、Payload.EventId=原事件 EventId
+        var receipt = await db.OutboxMessages.AsNoTracking().SingleAsync(row => row.EventType == "Error");
+        Assert.StartsWith($"Error:{eventId:N}:ORDER_NOT_FOUND:", receipt.IdempotencyKey, StringComparison.Ordinal);
+        using var receiptPayload = JsonDocument.Parse(receipt.Payload);
+        Assert.Equal("ORDER_NOT_FOUND", receiptPayload.RootElement.GetProperty("ErrorCode").GetString());
+        Assert.Equal(eventId, receiptPayload.RootElement.GetProperty("EventId").GetGuid());
+        Assert.Contains("OrderTooOld", receiptPayload.RootElement.GetProperty("ErrorMessage").GetString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(-95.9)]
+    [InlineData(-95.0)]
+    public async Task Order_create_within_96_hours_is_accepted(double hoursAgo)
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+        var eventId = Guid.NewGuid();
+        var orderCreateTime = DateTimeOffset.Now.AddHours(hoursAgo);
+
+        var (status, body) = await PostEventAsync(
+            host,
+            BuildEvent(
+                eventId,
+                refs,
+                posOrderNo: "T20261215022",
+                orderCreateTime: orderCreateTime).ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal("T20261215022", response.PosOrderNo);
+
+        await using var db = host.CreateDbContext();
+        var header = await db.OrderHeaders.AsNoTracking().SingleAsync(order => order.OrderId == response.OrderId);
+        Assert.Equal(OrderStatus.Normal, header.OrderStatus);
+        Assert.Equal(orderCreateTime.ToUnixTimeSeconds(), header.OrderCreateTime.ToUnixTimeSeconds());
+        Assert.Equal(0, await db.OutboxMessages.AsNoTracking().CountAsync(row => row.EventType == "Error"));
+    }
+
+    [Fact]
+    public async Task Duplicate_event_id_replay_is_idempotent_before_archived_and_too_old_guards()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+        var eventId = Guid.NewGuid();
+        var json = BuildEvent(eventId, refs).ToJsonString();
+
+        var (firstStatus, firstBody) = await PostEventAsync(host, json);
+        Assert.Equal(HttpStatusCode.OK, firstStatus);
+
+        // 归档该单（E1 条件成立）后同 EventId 原报文重投 → 先命中幂等返回首次结果（200 OK），不因 E1 改写成 404
+        await using (var db = host.CreateDbContext())
+        {
+            var header = await db.OrderHeaders.SingleAsync(order => order.PosOrderNo == "T20261215001");
+            header.OrderStatus = OrderStatus.Archived;
+            await db.SaveChangesAsync();
+        }
+
+        var (replayStatus, replayBody) = await PostEventAsync(host, json);
+        Assert.Equal(HttpStatusCode.OK, replayStatus);
+        Assert.Equal(firstBody, replayBody);
+        Assert.Equal("OK", KdsApiTestHost.Parse<PosEventResponse>(replayBody).ErrorCode);
+
+        await using (var verifyDb = host.CreateDbContext())
+        {
+            Assert.Equal(1, await verifyDb.OrderHeaders.AsNoTracking().CountAsync(order => order.PosOrderNo == "T20261215001"));
+            Assert.Equal(1, await verifyDb.EventLogs.AsNoTracking().CountAsync(log => log.EventId == eventId));
+            Assert.Equal(0, await verifyDb.OutboxMessages.AsNoTracking().CountAsync(row => row.EventType == "Error"));
+        }
+    }
+
+    [Fact]
+    public async Task Too_old_order_create_duplicate_event_id_keeps_returning_order_too_old_without_creating_anything()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var refs = await LoadRefsAsync(host);
+        var eventId = Guid.NewGuid();
+        var json = BuildEvent(
+            eventId,
+            refs,
+            posOrderNo: "T20261215023",
+            orderCreateTime: DateTimeOffset.Now.AddHours(-97)).ToJsonString();
+
+        var (firstStatus, firstBody) = await PostEventAsync(host, json);
+        var (secondStatus, secondBody) = await PostEventAsync(host, json);
+
+        Assert.Equal(HttpStatusCode.NotFound, firstStatus);
+        Assert.Equal(HttpStatusCode.NotFound, secondStatus);
+        Assert.Equal(firstBody, secondBody);
+        var error = KdsApiTestHost.Parse<ApiError>(secondBody);
+        Assert.Equal("ORDER_NOT_FOUND", error.ErrorCode);
+        Assert.Contains("OrderTooOld", error.Reason, StringComparison.Ordinal);
+
+        await using var db = host.CreateDbContext();
+        Assert.Equal(0, await db.OrderHeaders.AsNoTracking().CountAsync(order => order.PosOrderNo == "T20261215023"));
+        var receipts = await db.OutboxMessages.AsNoTracking().Where(row => row.EventType == "Error").ToListAsync();
+        Assert.Equal(2, receipts.Count);
+        Assert.All(
+            receipts,
+            receipt => Assert.StartsWith(
+                $"Error:{eventId:N}:ORDER_NOT_FOUND:",
+                receipt.IdempotencyKey,
+                StringComparison.Ordinal));
+    }
+
     private static async Task<SeedRefs> LoadRefsAsync(KdsApiTestHost host)
     {
         await using var db = host.CreateDbContext();
@@ -395,15 +623,22 @@ public sealed class PosOrderCreateTests
             table.TableCode);
     }
 
+    private static string ToIso(DateTimeOffset value) =>
+        value.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture);
+
     private static JsonObject BuildEvent(
         Guid eventId,
         SeedRefs refs,
         string posOrderNo = "T20261215001",
         string? tableCode = null,
-        Guid? tableId = null)
+        Guid? tableId = null,
+        DateTimeOffset? orderCreateTime = null)
     {
         var resolvedTableId = tableId ?? refs.TableId;
         var resolvedTableCode = tableCode ?? refs.TableCode;
+
+        // OrderCreateTime 必须落在接收时刻 96h 内（补推甄别 E2），默认取当前时刻前 1h；信封 Timestamp 保持原固定值。
+        var createTimeIso = ToIso(orderCreateTime ?? DateTimeOffset.Now.AddHours(-1));
 
         return new JsonObject
         {
@@ -418,7 +653,7 @@ public sealed class PosOrderCreateTests
                 ["PosOrderNo"] = posOrderNo,
                 ["OrderType"] = "DineIn",
                 ["GuestCount"] = 4,
-                ["OrderCreateTime"] = "2026-12-15T10:30:00+08:00",
+                ["OrderCreateTime"] = createTimeIso,
                 ["IsSharedTable"] = false,
                 ["Remark"] = new JsonObject { ["zh-CN"] = "客人过生日" },
                 ["Tables"] = new JsonArray(

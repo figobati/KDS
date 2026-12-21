@@ -1,5 +1,6 @@
 namespace Kds.Api.Tests;
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -18,7 +19,8 @@ using Xunit;
 /// </remarks>
 public sealed class PosMasterDataSyncTests
 {
-    private const string Timestamp = "2026-12-16T10:00:00+08:00";
+    // 夹具时间取当前时刻前 1h：Order.Create 的 OrderCreateTime 必须落在接收时刻 96h 内（补推甄别 E2）。
+    private static string Timestamp => DateTimeOffset.Now.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture);
 
     [Fact]
     public async Task Menu_sync_upserts_items_creates_type_and_workflow_refreshes_projection_and_is_idempotent()

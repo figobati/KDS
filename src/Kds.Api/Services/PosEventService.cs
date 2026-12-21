@@ -116,6 +116,12 @@ public sealed class PosEventService(
     private const string DefaultStagePath = "Prep,Cook,Expo";
     private const string DefaultUnit = "份";
 
+    /// <summary>
+    /// 补推甄别 E2 拒收阈值：<c>Order.Create</c> 的 <c>OrderCreateTime</c> 早于接收时刻超过 96h → 404 <c>ORDER_NOT_FOUND</c>（Reason=OrderTooOld）。
+    /// 契约常量（docs/POS-补推甄别契约.md §4 <c>Kds:RejectAgeHours = 96</c> = 72h 补推上限 + 24h 时钟宽容）；不进 StoreConfig、不改 DDL。
+    /// </summary>
+    private static readonly TimeSpan RejectOrderAge = TimeSpan.FromHours(96);
+
     /// <summary>LocalizedText 落库序列化口径：中文原样 UTF-8（不做 \u 转义，PRD 07 §9.16 / SeedData 同口径）。</summary>
     private static readonly JsonSerializerOptions LocalizedTextWriteOptions = new()
     {
@@ -344,19 +350,35 @@ public sealed class PosEventService(
             preparedLines.Add(new PreparedLine(line, giftQty));
         }
 
-        // 同 PosOrderNo 未归档订单已存在 → 不新建（合并/更新归 Order.Update，本卡不猜着做合并）。
-        var orderExists = await db.OrderHeaders
+        // 补推甄别 E1（docs/POS-补推甄别契约.md §6.2）：同 PosOrderNo 取主库「任意状态」订单（不再排除 Archived）。
+        // 命中已归档 → 404 ORDER_NOT_FOUND（Reason=OrderArchived），不再撞 UX_OrderHeader_Store_PosNo 抛 500；
+        // 命中非归档 → 维持 400 VALIDATION_FAILED（PosOrderNoAlreadyExists，合并/更新归 Order.Update）。
+        var existingOrder = await db.OrderHeaders
             .AsNoTracking()
-            .AnyAsync(
-                order => !order.IsDeleted
-                    && order.PosOrderNo == posOrderNo
-                    && order.OrderStatus != OrderStatus.Archived,
-                cancellationToken)
+            .Where(order => !order.IsDeleted && order.PosOrderNo == posOrderNo)
+            .OrderBy(order => order.OrderId)
+            .Select(order => new { order.OrderStatus })
+            .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
-        if (orderExists)
+        if (existingOrder is not null)
         {
+            if (existingOrder.OrderStatus == OrderStatus.Archived)
+            {
+                return ApiOutcome<PosEventResponse>.Fail(
+                    ApiError.From(ErrorCode.OrderNotFound, "OrderArchived"));
+            }
+
             return ApiOutcome<PosEventResponse>.Fail(
                 ApiError.From(ErrorCode.ValidationFailed, "PosOrderNoAlreadyExists:" + posOrderNo));
+        }
+
+        // 补推甄别 E2（契约 §6.2）：OrderCreateTime 早于接收时刻 96h → 404 ORDER_NOT_FOUND（Reason=OrderTooOld）。
+        // 落点：EventId 幂等查重之后、任何业务写之前；不建单、不落 OrderHeader/OrderDetail/OrderTableRel/OperationLog。
+        // 严格「>」：恰好 96h 不拒；now 按接收时刻秒级截断后比较（全服务统一秒级精度，OrderCreateTime 已截断）。
+        if (TruncateToSeconds(now) - orderCreateTime > RejectOrderAge)
+        {
+            return ApiOutcome<PosEventResponse>.Fail(
+                ApiError.From(ErrorCode.OrderNotFound, "OrderTooOld"));
         }
 
         // 叠台校验（PRD 08 §10.6）：同桌台已有 Active 关联且未声明拼桌 → TABLE_OCCUPIED。
