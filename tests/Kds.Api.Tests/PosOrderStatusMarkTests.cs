@@ -21,6 +21,25 @@ public sealed class PosOrderStatusMarkTests
 {
     private const string PosOrderNo = "T20261215003";
 
+    /// <summary>
+    /// 相对时间线锚点：补推甄别 E2 要求 <c>Order.Create</c> 的 <c>OrderCreateTime</c> 落在接收时刻 96h 内，
+    /// 故把原固定时间线（2026-12-15T10:30 起）整体平移到「类初始化时刻前 60 分钟」为 10:30 锚点：
+    /// <see cref="At"/> 的 10:30 = 前 60 分钟、10:35 = 前 55 分钟 …… 10:55 = 前 35 分钟（全部早于当前时刻且相对差不变）。
+    /// </summary>
+    private static readonly DateTimeOffset TimelineOrigin = new(
+        DateTimeOffset.Now.Year,
+        DateTimeOffset.Now.Month,
+        DateTimeOffset.Now.Day,
+        DateTimeOffset.Now.Hour,
+        DateTimeOffset.Now.Minute,
+        DateTimeOffset.Now.Second,
+        DateTimeOffset.Now.Offset);
+
+    private static string At(int hour, int minute) =>
+        TimelineOrigin
+            .AddMinutes(((hour - 10) * 60) + (minute - 30) - 60)
+            .ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture);
+
     [Fact]
     public async Task Remind_marks_all_non_terminal_lines_and_is_visible_on_screen()
     {
@@ -208,7 +227,7 @@ public sealed class PosOrderStatusMarkTests
         Assert.Equal(HttpStatusCode.OK, removeStatus);
 
         var before = await host.GetAsync<ActiveItemsResponse>($"/api/Terminal/{refs.PrepTerminalId}/ActiveItems");
-        var heldAt = "2026-12-15T10:35:00+08:00";
+        var heldAt = At(10, 35);
         var eventId = Guid.NewGuid();
         var hold = BuildHoldEvent(eventId, refs, occurredAt: heldAt, reason: "客人未到");
 
@@ -285,11 +304,11 @@ public sealed class PosOrderStatusMarkTests
         var created = await CreateOrderAsync(host, refs, Line(1, 2m, "宫保鸡丁", "d_kungpao"));
         var detailId = created.DetailIds[0];
 
-        var first = BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:35:00+08:00");
+        var first = BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: At(10, 35));
         var (firstStatus, _) = await PostEventAsync(host, first.ToJsonString());
         Assert.Equal(HttpStatusCode.OK, firstStatus);
 
-        var second = BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:40:00+08:00");
+        var second = BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: At(10, 40));
         var (secondStatus, secondBody) = await PostEventAsync(host, second.ToJsonString());
         Assert.Equal(HttpStatusCode.OK, secondStatus);
         Assert.Equal("OK", KdsApiTestHost.Parse<PosEventResponse>(secondBody).ErrorCode);
@@ -301,7 +320,7 @@ public sealed class PosOrderStatusMarkTests
         Assert.Equal(1, detail.HoldCount);
         Assert.Equal(3, detail.Version);
         Assert.Equal(
-            DateTimeOffset.Parse("2026-12-15T10:40:00+08:00", CultureInfo.InvariantCulture),
+            DateTimeOffset.Parse(At(10, 40), CultureInfo.InvariantCulture),
             detail.StatusUpdatedAt);
     }
 
@@ -315,7 +334,7 @@ public sealed class PosOrderStatusMarkTests
 
         var (holdStatus, _) = await PostEventAsync(
             host,
-            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:35:00+08:00").ToJsonString());
+            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: At(10, 35)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, holdStatus);
 
         // OccurredAt 取当前时刻（截断到秒），验证起菜后计时从该点重新开始
@@ -374,12 +393,12 @@ public sealed class PosOrderStatusMarkTests
         // 先到 Hold(T2=10:45)
         var (holdStatus, _) = await PostEventAsync(
             host,
-            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:45:00+08:00").ToJsonString());
+            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: At(10, 45)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, holdStatus);
 
         // 后到 Release 但 OccurredAt 更早（T1=10:40 < 10:45）→ 旧事件不覆盖新状态
         var staleEventId = Guid.NewGuid();
-        var staleRelease = BuildReleaseEvent(staleEventId, refs, occurredAt: "2026-12-15T10:40:00+08:00");
+        var staleRelease = BuildReleaseEvent(staleEventId, refs, occurredAt: At(10, 40));
         var (staleStatus, staleBody) = await PostEventAsync(host, staleRelease.ToJsonString());
         Assert.Equal(HttpStatusCode.OK, staleStatus);
         Assert.Equal("OK", KdsApiTestHost.Parse<PosEventResponse>(staleBody).ErrorCode);
@@ -391,7 +410,7 @@ public sealed class PosOrderStatusMarkTests
             Assert.True(detail.IsHold);
             Assert.Equal(1, detail.HoldCount);
             Assert.Equal(
-                DateTimeOffset.Parse("2026-12-15T10:30:00+08:00", CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(At(10, 30), CultureInfo.InvariantCulture),
                 detail.LastFireAt);
 
             // 过期事件仍受理并留档（可重放排查），但不改业务状态
@@ -404,7 +423,7 @@ public sealed class PosOrderStatusMarkTests
         var releaseEventId = Guid.NewGuid();
         var (releaseStatus, _) = await PostEventAsync(
             host,
-            BuildReleaseEvent(releaseEventId, refs, occurredAt: "2026-12-15T10:50:00+08:00").ToJsonString());
+            BuildReleaseEvent(releaseEventId, refs, occurredAt: At(10, 50)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, releaseStatus);
 
         await using (var db = host.CreateDbContext())
@@ -413,7 +432,7 @@ public sealed class PosOrderStatusMarkTests
             Assert.Equal((int)NotifyState.Fired, detail.NotifyState);
             Assert.False(detail.IsHold);
             Assert.Equal(
-                DateTimeOffset.Parse("2026-12-15T10:50:00+08:00", CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(At(10, 50), CultureInfo.InvariantCulture),
                 detail.LastFireAt);
         }
 
@@ -421,7 +440,7 @@ public sealed class PosOrderStatusMarkTests
         var staleHoldEventId = Guid.NewGuid();
         var (staleHoldStatus, _) = await PostEventAsync(
             host,
-            BuildHoldEvent(staleHoldEventId, refs, occurredAt: "2026-12-15T10:45:00+08:00").ToJsonString());
+            BuildHoldEvent(staleHoldEventId, refs, occurredAt: At(10, 45)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, staleHoldStatus);
 
         await using (var db = host.CreateDbContext())
@@ -436,7 +455,7 @@ public sealed class PosOrderStatusMarkTests
         // 新 Hold(T4=10:55 > 10:50) → 再次等叫生效，HoldCount 从非等叫进入等叫 +1
         var (newHoldStatus, _) = await PostEventAsync(
             host,
-            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:55:00+08:00").ToJsonString());
+            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: At(10, 55)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, newHoldStatus);
 
         await using (var db = host.CreateDbContext())
@@ -468,7 +487,7 @@ public sealed class PosOrderStatusMarkTests
                 refs,
                 lineNo: 1,
                 notifyState: (int)NotifyState.Fired,
-                occurredAt: "2026-12-15T10:35:00+08:00",
+                occurredAt: At(10, 35),
                 flags: (int)NotifyFlags.Remind).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, firedStatus);
         var firedResponse = KdsApiTestHost.Parse<PosEventResponse>(firedBody);
@@ -489,7 +508,7 @@ public sealed class PosOrderStatusMarkTests
             Assert.True(details[0].IsRemind);
             Assert.Equal((int)NotifyFlags.Remind, details[0].NotifyFlags);
             Assert.Equal(
-                DateTimeOffset.Parse("2026-12-15T10:35:00+08:00", CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(At(10, 35), CultureInfo.InvariantCulture),
                 details[0].LastFireAt);
             Assert.Equal(2, details[0].Version);
 
@@ -506,7 +525,7 @@ public sealed class PosOrderStatusMarkTests
                 refs,
                 lineNo: 1,
                 notifyState: (int)NotifyState.Held,
-                occurredAt: "2026-12-15T10:40:00+08:00").ToJsonString());
+                occurredAt: At(10, 40)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, heldStatus);
 
         var screenHeld = await host.GetAsync<ActiveItemsResponse>($"/api/Terminal/{refs.PrepTerminalId}/ActiveItems");
@@ -524,7 +543,7 @@ public sealed class PosOrderStatusMarkTests
                 refs,
                 lineNo: 1,
                 notifyState: (int)NotifyState.Fired,
-                occurredAt: "2026-12-15T10:45:00+08:00").ToJsonString());
+                occurredAt: At(10, 45)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, refireStatus);
 
         // 20 → 40（出品）：定格 ProducedSeconds = 10:50 − 10:45 = 300 秒
@@ -536,7 +555,7 @@ public sealed class PosOrderStatusMarkTests
                 refs,
                 lineNo: 1,
                 notifyState: (int)NotifyState.Produced,
-                occurredAt: "2026-12-15T10:50:00+08:00").ToJsonString());
+                occurredAt: At(10, 50)).ToJsonString());
         Assert.Equal(HttpStatusCode.OK, producedStatus);
 
         await using (var db = host.CreateDbContext())
@@ -546,10 +565,10 @@ public sealed class PosOrderStatusMarkTests
             Assert.False(detail.IsHold);
             Assert.Equal(1, detail.HoldCount);
             Assert.Equal(
-                DateTimeOffset.Parse("2026-12-15T10:45:00+08:00", CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(At(10, 45), CultureInfo.InvariantCulture),
                 detail.LastFireAt);
             Assert.Equal(
-                DateTimeOffset.Parse("2026-12-15T10:50:00+08:00", CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(At(10, 50), CultureInfo.InvariantCulture),
                 detail.ProducedAt);
             Assert.Equal(300, detail.ProducedSeconds);
             Assert.Equal("PosEvent:Item.Notify", detail.UpdatedBy);
@@ -575,7 +594,7 @@ public sealed class PosOrderStatusMarkTests
             refs,
             lineNo: 1,
             notifyState: 77,
-            occurredAt: "2026-12-15T10:35:00+08:00",
+            occurredAt: At(10, 35),
             remark: "POS 新状态预留值");
         var (status, body) = await PostEventAsync(host, notify.ToJsonString());
 
@@ -630,11 +649,11 @@ public sealed class PosOrderStatusMarkTests
         extraRush["Payload"]!.AsObject()["UnexpectedField"] = true;
         await AssertValidationFailedAsync(host, extraRush, "UnexpectedField");
 
-        var extraHold = BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:35:00+08:00");
+        var extraHold = BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: At(10, 35));
         extraHold["Payload"]!.AsObject()["UnexpectedField"] = true;
         await AssertValidationFailedAsync(host, extraHold, "UnexpectedField");
 
-        var extraRelease = BuildReleaseEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:35:00+08:00");
+        var extraRelease = BuildReleaseEvent(Guid.NewGuid(), refs, occurredAt: At(10, 35));
         extraRelease["Payload"]!.AsObject()["UnexpectedField"] = true;
         await AssertValidationFailedAsync(host, extraRelease, "UnexpectedField");
 
@@ -643,7 +662,7 @@ public sealed class PosOrderStatusMarkTests
             refs,
             lineNo: 1,
             notifyState: 30,
-            occurredAt: "2026-12-15T10:35:00+08:00");
+            occurredAt: At(10, 35));
         extraNotify["Payload"]!.AsObject()["UnexpectedField"] = true;
         await AssertValidationFailedAsync(host, extraNotify, "UnexpectedField");
 
@@ -653,7 +672,7 @@ public sealed class PosOrderStatusMarkTests
             refs,
             lineNo: 1,
             notifyState: 30,
-            occurredAt: "2026-12-15T10:35:00+08:00");
+            occurredAt: At(10, 35));
         missingOccurredAt["Payload"]!.AsObject().Remove("OccurredAt");
         await AssertValidationFailedAsync(host, missingOccurredAt, "OccurredAt");
 
@@ -662,7 +681,7 @@ public sealed class PosOrderStatusMarkTests
             refs,
             lineNo: 1,
             notifyState: -1,
-            occurredAt: "2026-12-15T10:35:00+08:00");
+            occurredAt: At(10, 35));
         await AssertValidationFailedAsync(host, negativeState, "NotifyState");
 
         // 订单不存在 → 404 ORDER_NOT_FOUND（五个事件同口径）
@@ -670,14 +689,14 @@ public sealed class PosOrderStatusMarkTests
         {
             BuildRemindEvent(Guid.NewGuid(), refs, posOrderNo: "T-NOT-EXIST"),
             BuildRushEvent(Guid.NewGuid(), refs, posOrderNo: "T-NOT-EXIST"),
-            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:35:00+08:00", posOrderNo: "T-NOT-EXIST"),
-            BuildReleaseEvent(Guid.NewGuid(), refs, occurredAt: "2026-12-15T10:35:00+08:00", posOrderNo: "T-NOT-EXIST"),
+            BuildHoldEvent(Guid.NewGuid(), refs, occurredAt: At(10, 35), posOrderNo: "T-NOT-EXIST"),
+            BuildReleaseEvent(Guid.NewGuid(), refs, occurredAt: At(10, 35), posOrderNo: "T-NOT-EXIST"),
             BuildNotifyEvent(
                 Guid.NewGuid(),
                 refs,
                 lineNo: 1,
                 notifyState: 20,
-                occurredAt: "2026-12-15T10:35:00+08:00",
+                occurredAt: At(10, 35),
                 posOrderNo: "T-NOT-EXIST"),
         };
         foreach (var evt in notFoundEvents)
@@ -708,14 +727,14 @@ public sealed class PosOrderStatusMarkTests
             ["EventType"] = "Order.Create",
             ["PosSource"] = "SelfPos01",
             ["StoreId"] = refs.StoreId,
-            ["Timestamp"] = "2026-12-15T10:30:00+08:00",
+            ["Timestamp"] = At(10, 30),
             ["ProtocolVersion"] = "1.0",
             ["Payload"] = new JsonObject
             {
                 ["PosOrderNo"] = PosOrderNo,
                 ["OrderType"] = "DineIn",
                 ["GuestCount"] = 2,
-                ["OrderCreateTime"] = "2026-12-15T10:30:00+08:00",
+                ["OrderCreateTime"] = At(10, 30),
                 ["IsSharedTable"] = false,
                 ["Tables"] = new JsonArray(
                     new JsonObject
@@ -782,7 +801,7 @@ public sealed class PosOrderStatusMarkTests
         int? lineNo = null,
         int? count = null,
         string posOrderNo = PosOrderNo,
-        string timestamp = "2026-12-15T10:35:00+08:00")
+        string? timestamp = null)
     {
         var payload = new JsonObject { ["PosOrderNo"] = posOrderNo };
         if (lineNo is { } no)
@@ -795,7 +814,7 @@ public sealed class PosOrderStatusMarkTests
             payload["Count"] = c;
         }
 
-        return BuildEnvelope(eventId, refs, "Order.Remind", timestamp, payload);
+        return BuildEnvelope(eventId, refs, "Order.Remind", timestamp ?? At(10, 35), payload);
     }
 
     private static JsonObject BuildRushEvent(
@@ -803,7 +822,7 @@ public sealed class PosOrderStatusMarkTests
         SeedRefs refs,
         int? lineNo = null,
         string posOrderNo = PosOrderNo,
-        string timestamp = "2026-12-15T10:36:00+08:00")
+        string? timestamp = null)
     {
         var payload = new JsonObject { ["PosOrderNo"] = posOrderNo };
         if (lineNo is { } no)
@@ -811,7 +830,7 @@ public sealed class PosOrderStatusMarkTests
             payload["LineNo"] = no;
         }
 
-        return BuildEnvelope(eventId, refs, "Order.Rush", timestamp, payload);
+        return BuildEnvelope(eventId, refs, "Order.Rush", timestamp ?? At(10, 36), payload);
     }
 
     private static JsonObject BuildHoldEvent(
@@ -820,7 +839,7 @@ public sealed class PosOrderStatusMarkTests
         string? occurredAt = null,
         string? reason = null,
         string posOrderNo = PosOrderNo,
-        string timestamp = "2026-12-15T10:35:00+08:00")
+        string? timestamp = null)
     {
         var payload = new JsonObject { ["PosOrderNo"] = posOrderNo };
         if (occurredAt is not null)
@@ -833,7 +852,7 @@ public sealed class PosOrderStatusMarkTests
             payload["Reason"] = reason;
         }
 
-        return BuildEnvelope(eventId, refs, "Order.Hold", timestamp, payload);
+        return BuildEnvelope(eventId, refs, "Order.Hold", timestamp ?? At(10, 35), payload);
     }
 
     private static JsonObject BuildReleaseEvent(
@@ -841,7 +860,7 @@ public sealed class PosOrderStatusMarkTests
         SeedRefs refs,
         string? occurredAt = null,
         string posOrderNo = PosOrderNo,
-        string timestamp = "2026-12-15T10:35:00+08:00")
+        string? timestamp = null)
     {
         var payload = new JsonObject { ["PosOrderNo"] = posOrderNo };
         if (occurredAt is not null)
@@ -849,7 +868,7 @@ public sealed class PosOrderStatusMarkTests
             payload["OccurredAt"] = occurredAt;
         }
 
-        return BuildEnvelope(eventId, refs, "Order.Release", timestamp, payload);
+        return BuildEnvelope(eventId, refs, "Order.Release", timestamp ?? At(10, 35), payload);
     }
 
     private static JsonObject BuildNotifyEvent(
@@ -861,7 +880,7 @@ public sealed class PosOrderStatusMarkTests
         int? flags = null,
         string? remark = null,
         string posOrderNo = PosOrderNo,
-        string timestamp = "2026-12-15T10:35:00+08:00")
+        string? timestamp = null)
     {
         var payload = new JsonObject
         {
@@ -881,7 +900,7 @@ public sealed class PosOrderStatusMarkTests
             payload["Remark"] = remark;
         }
 
-        return BuildEnvelope(eventId, refs, "Item.Notify", timestamp, payload);
+        return BuildEnvelope(eventId, refs, "Item.Notify", timestamp ?? At(10, 35), payload);
     }
 
     private static JsonObject BuildRemoveEvent(
@@ -894,7 +913,7 @@ public sealed class PosOrderStatusMarkTests
             eventId,
             refs,
             "Item.Remove",
-            "2026-12-15T10:32:00+08:00",
+            At(10, 32),
             new JsonObject
             {
                 ["PosOrderNo"] = posOrderNo,

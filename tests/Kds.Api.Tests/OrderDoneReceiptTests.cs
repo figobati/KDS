@@ -1,5 +1,6 @@
 namespace Kds.Api.Tests;
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -210,7 +211,7 @@ public sealed class OrderDoneReceiptTests
                 ["PosOrderNo"] = posOrderNo,
                 ["OrderType"] = "DineIn",
                 ["GuestCount"] = 2,
-                ["OrderCreateTime"] = "2026-12-15T10:30:00+08:00",
+                ["OrderCreateTime"] = DateTimeOffset.Now.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
                 ["IsSharedTable"] = false,
                 ["Tables"] = new JsonArray(
                     new JsonObject

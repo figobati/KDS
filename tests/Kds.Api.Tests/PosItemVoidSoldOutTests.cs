@@ -1,5 +1,6 @@
 namespace Kds.Api.Tests;
 
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -19,7 +20,8 @@ using Xunit;
 public sealed class PosItemVoidSoldOutTests
 {
     private const string PosOrderNo = "T20261216009";
-    private const string Timestamp = "2026-12-15T10:30:00+08:00";
+    // 夹具时间取当前时刻前 1h：Order.Create 的 OrderCreateTime 必须落在接收时刻 96h 内（补推甄别 E2）。
+    private static string Timestamp => DateTimeOffset.Now.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture);
 
     [Fact]
     public async Task Void_partial_increases_void_qty_keeps_line_on_screen_and_is_idempotent()
