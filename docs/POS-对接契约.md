@@ -102,6 +102,11 @@
 
 > 四个 Sync 的数组元素字段较多，精确 schema 见 `docs/Prd/schema/inbound.schema.json` 的对应 `$defs`（`MenuSync` / `DiningTableSync` / `StationSync` / `StaffSync`）。
 
+**`SyncMode` 口径**（`Menu.Sync` / `DiningTable.Sync` / `Station.Sync` 可选、缺省 `Incremental`；`Staff.Sync` 必填）：
+- `Incremental`（缺省）：只 upsert 变化项，向后兼容现状语义。
+- `Full`：POS 推全量快照；KDS 先 upsert 清单内项（含 `IsDeleted=false` 复活），收尾把「本店不在清单里」的项软删（`IsDeleted=true`，不硬删，历史订单仍能解析）。
+- `IsEnabled=false` 表「临时停用」，与 `IsDeleted`（删除）区分。
+
 ## 4. 出站回执（KDS → POS，9 个）
 
 **投递格式**（KDS 主动 POST 到 POS 回执地址）：
@@ -145,6 +150,7 @@ POS 侧收到后按 `X-Idempotency-Key`（或 body 里 `IdempotencyKey`）去重
 | `SoldOutType` | `UntilManual`(手动恢复) `UntilTime`(到时恢复) `LimitedQty`(限量) |
 | `SoldOutStatus` | `Requested` `Active` `Rejected` `Ended` |
 | `MealPeriod` | `Breakfast` `Lunch` `Dinner` `LateNight` `Closed` |
+| `SyncMode` | `Full`(全量快照+软删清单外项) `Incremental`(增量，缺省) |
 
 ## 6. 错误码（入站响应 / ErrorResponse）
 
