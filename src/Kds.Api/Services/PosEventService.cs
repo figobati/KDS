@@ -2892,7 +2892,7 @@ public sealed class PosEventService(
     }
 
     /// <summary><c>Menu.Sync</c>：品项基础资料同步（按 <c>ItemCode</c> upsert <c>DishItem</c>，<c>TypeCode</c> 缺失则建 <c>DishType</c>，<c>StagePath</c> 写 <c>Workflow(Scope=Item)</c>）。</summary>
-    /// <remarks>不改进行中订单的快照明细（红线：快照字段以订单明细现成值为准）；提交后整体重载内存投影。</remarks>
+    /// <remarks>不改进行中订单的快照明细（红线：快照字段以订单明细现成值为准）；提交后整体重载内存投影。<c>SyncMode=Full</c> 时先 upsert 清单内项（含 <c>IsDeleted=false</c> 复活），收尾软删本店清单外项（<c>IsDeleted=true</c>）；缺省 / <c>Incremental</c> 仅 upsert 清单内项。</remarks>
     private async Task<ApiOutcome<PosEventResponse>> ProcessMenuSyncAsync(
         JsonElement root,
         DateTimeOffset now,
@@ -2913,6 +2913,7 @@ public sealed class PosEventService(
             return replay;
         }
 
+        var syncMode = OptionalString(payload, "SyncMode");
         var items = payload.GetProperty("Items");
         var writtenAt = TruncateToSeconds(now);
         const string updatedBy = "PosEvent:Menu.Sync";
@@ -2952,6 +2953,7 @@ public sealed class PosEventService(
         }
 
         var affectedIds = new List<Guid>(items.GetArrayLength());
+        var seenDishIds = new HashSet<Guid>();
         foreach (var item in items.EnumerateArray())
         {
             var itemCode = item.GetProperty("ItemCode").GetString()!;
@@ -3091,6 +3093,22 @@ public sealed class PosEventService(
             {
                 affectedIds.Add(dish.Uid);
             }
+
+            seenDishIds.Add(dish.Uid);
+        }
+
+        // Full 模式：本店不在本次清单内的品项 → 软删（IsDeleted=true，不硬删，历史订单快照仍可解析）
+        if (string.Equals(syncMode, "Full", StringComparison.Ordinal))
+        {
+            foreach (var dish in allDishes)
+            {
+                if (!seenDishIds.Contains(dish.Uid) && !dish.IsDeleted)
+                {
+                    dish.IsDeleted = true;
+                    dish.UpdatedAt = writtenAt;
+                    dish.UpdatedBy = updatedBy;
+                }
+            }
         }
 
         var response = new PosEventResponse(
@@ -3131,6 +3149,7 @@ public sealed class PosEventService(
     /// 匹配顺序：<c>ExternalTableId</c> → <c>TableId</c>（Uid）→ <c>TableCode</c>（认领本地补录 / 自动创建行，回填
     /// <c>ExternalTableId</c>，Uid 不变）→ 新建（Uid = <c>TableId</c>）；禁止先删后插。
     /// 同步后刷新关联 <c>OrderTableRel</c> 的快照字段；改桌号不改挂明细（关联 UID 未变，PRD 08 §10.3）。
+    /// <c>SyncMode=Full</c> 时先 upsert 清单内项（含 <c>IsDeleted=false</c> 复活），收尾软删本店清单外项（<c>IsDeleted=true</c>）。
     /// </remarks>
     private async Task<ApiOutcome<PosEventResponse>> ProcessDiningTableSyncAsync(
         JsonElement root,
@@ -3152,6 +3171,7 @@ public sealed class PosEventService(
             return replay;
         }
 
+        var syncMode = OptionalString(payload, "SyncMode");
         var tables = payload.GetProperty("Tables");
         var writtenAt = TruncateToSeconds(now);
         const string updatedBy = "PosEvent:DiningTable.Sync";
@@ -3281,6 +3301,20 @@ public sealed class PosEventService(
             }
         }
 
+        // Full 模式：本店不在本次清单内的桌台 → 软删（IsDeleted=true，不硬删，历史关联快照仍可解析）
+        if (string.Equals(syncMode, "Full", StringComparison.Ordinal))
+        {
+            foreach (var table in allTables)
+            {
+                if (!touchedTables.ContainsKey(table.Uid) && !table.IsDeleted)
+                {
+                    table.IsDeleted = true;
+                    table.UpdatedAt = writtenAt;
+                    table.UpdatedBy = updatedBy;
+                }
+            }
+        }
+
         // 刷新关联快照字段（不改明细：关联 UID 未变，不触发明细重投影）
         if (touchedTables.Count > 0)
         {
@@ -3341,6 +3375,7 @@ public sealed class PosEventService(
     /// <remarks>
     /// <c>Role</c> 是 schema 必填但 <c>Station</c> 表自 v7.13 已删该列（角色只属于屏幕 <c>TerminalConfig.Role</c> / <c>VisibleStages</c>），
     /// 此处只校验不落库。反选三字段按逗号分隔 GUID 规范格式 <c>,g1,g2,</c> 原样落库（投影时解析成 HashSet）。
+    /// <c>SyncMode=Full</c> 时先 upsert 清单内项（含 <c>IsDeleted=false</c> 复活），收尾软删本店清单外项（<c>IsDeleted=true</c>）。
     /// </remarks>
     private async Task<ApiOutcome<PosEventResponse>> ProcessStationSyncAsync(
         JsonElement root,
@@ -3362,6 +3397,7 @@ public sealed class PosEventService(
             return replay;
         }
 
+        var syncMode = OptionalString(payload, "SyncMode");
         var stations = payload.GetProperty("Stations");
         var writtenAt = TruncateToSeconds(now);
         const string updatedBy = "PosEvent:Station.Sync";
@@ -3378,6 +3414,7 @@ public sealed class PosEventService(
         }
 
         var affectedIds = new List<Guid>(stations.GetArrayLength());
+        var seenStationIds = new HashSet<Guid>();
         foreach (var item in stations.EnumerateArray())
         {
             var stationCode = item.GetProperty("StationCode").GetString()!;
@@ -3438,6 +3475,22 @@ public sealed class PosEventService(
             if (!affectedIds.Contains(station.Uid))
             {
                 affectedIds.Add(station.Uid);
+            }
+
+            seenStationIds.Add(station.Uid);
+        }
+
+        // Full 模式：本店不在本次清单内的档口 → 软删（IsDeleted=true，不硬删）
+        if (string.Equals(syncMode, "Full", StringComparison.Ordinal))
+        {
+            foreach (var station in allStations)
+            {
+                if (!seenStationIds.Contains(station.Uid) && !station.IsDeleted)
+                {
+                    station.IsDeleted = true;
+                    station.UpdatedAt = writtenAt;
+                    station.UpdatedBy = updatedBy;
+                }
             }
         }
 
