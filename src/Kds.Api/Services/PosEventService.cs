@@ -433,7 +433,10 @@ public sealed class PosEventService(
 
         // ---- 组装聚合：OrderHeader + OrderTableRel + OrderDetail ----
         var writtenAt = TruncateToSeconds(now);
-        var businessDate = BusinessDateOf(writtenAt, businessDayStartHour);
+        // 营业日 / 餐段快照按「下单时间」计算（PRD 03 §2.13.2 规则 1-2、§2.13.3），不按接收时刻：
+        // 停机补推 / 跨零点场景按 ReceivedAt 会把昨天单记进今天日报。
+        var businessDate = BusinessDateOf(orderCreateTime, businessDayStartHour);
+        var mealPeriod = ResolveMealPeriod(orderCreateTime, businessDayStartHour, storeConfig?.MealPeriods);
         var orderId = Guid.NewGuid();
         const string createdBy = "PosEvent:Order.Create";
 
@@ -472,6 +475,7 @@ public sealed class PosEventService(
             OrderCreateTime = orderCreateTime,
             ReceivedAt = writtenAt,
             BusinessDate = businessDate,
+            MealPeriod = mealPeriod,
             Remark = remark,
             OrderStatus = OrderStatus.Normal,
             Version = 1,
@@ -5289,6 +5293,123 @@ public sealed class PosEventService(
         var local = at.LocalDateTime;
         var date = DateOnly.FromDateTime(local);
         return local.Hour < businessDayStartHour ? date.AddDays(-1) : date;
+    }
+
+    /// <summary>餐段快照：按 <c>OrderCreateTime</c> 落入 <c>StoreConfig.MealPeriods</c> 定义的营业日分区（PRD 03 §2.13.3）。</summary>
+    /// <remarks>
+    /// 区间左闭右开、以 <paramref name="businessDayStartHour"/> 为营业日零点折算到 <c>[0, 86400)</c>；
+    /// 跨零点时段（如 21:30–06:00）终点不大于起点时视为环绕到次日。
+    /// 配置缺失 / 非法 / 无命中返回 <see langword="null"/>（不凭空猜餐段）。
+    /// </remarks>
+    private static MealPeriod? ResolveMealPeriod(DateTimeOffset at, int businessDayStartHour, string? mealPeriodsJson)
+    {
+        if (string.IsNullOrWhiteSpace(mealPeriodsJson))
+        {
+            return null;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(mealPeriodsJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var local = at.LocalDateTime;
+            var timeOfDay = (int)local.TimeOfDay.TotalSeconds;
+            var dayStart = businessDayStartHour * 3600;
+            var offset = ((timeOfDay - dayStart) % 86400 + 86400) % 86400;
+
+            foreach (var segment in document.RootElement.EnumerateArray())
+            {
+                if (segment.ValueKind != JsonValueKind.Object
+                    || !segment.TryGetProperty("Code", out var codeElement) || codeElement.ValueKind != JsonValueKind.String
+                    || !segment.TryGetProperty("Start", out var startElement) || startElement.ValueKind != JsonValueKind.String
+                    || !segment.TryGetProperty("End", out var endElement) || endElement.ValueKind != JsonValueKind.String)
+                {
+                    continue;
+                }
+
+                var code = codeElement.GetString();
+                if (string.IsNullOrWhiteSpace(code)
+                    || !Enum.TryParse<MealPeriod>(code, ignoreCase: true, out var mealPeriod)
+                    || !Enum.IsDefined(mealPeriod))
+                {
+                    continue;
+                }
+
+                if (!TryParseClockSeconds(startElement.GetString(), out var startSeconds)
+                    || !TryParseClockSeconds(endElement.GetString(), out var endSeconds))
+                {
+                    continue;
+                }
+
+                var start = ((startSeconds - dayStart) % 86400 + 86400) % 86400;
+                var end = ((endSeconds - dayStart) % 86400 + 86400) % 86400;
+                if (end <= start)
+                {
+                    end += 86400;
+                }
+
+                if (offset >= start && offset < end)
+                {
+                    return mealPeriod;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool TryParseClockSeconds(string? value, out int seconds)
+    {
+        seconds = 0;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        var parts = value.Split(':');
+        if (parts.Length is < 2 or > 3)
+        {
+            return false;
+        }
+
+        if (!int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hours)
+            || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minutes))
+        {
+            return false;
+        }
+
+        var secs = 0;
+        if (parts.Length == 3
+            && !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out secs))
+        {
+            return false;
+        }
+
+        if (hours is < 0 or > 24 || minutes is < 0 or > 59 || secs is < 0 or > 59)
+        {
+            return false;
+        }
+
+        if (hours == 24 && (minutes != 0 || secs != 0))
+        {
+            return false;
+        }
+
+        seconds = (hours * 3600) + (minutes * 60) + secs;
+        return true;
     }
 
     /// <summary>写库时间统一秒级精度（AGENTS.md 双引擎约定）。</summary>
