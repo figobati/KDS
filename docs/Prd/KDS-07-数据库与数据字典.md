@@ -703,7 +703,7 @@ Kds.Infrastructure/
 | ~~`TableNo`~~ | — | — | — | **不落库（v6.95）**：桌号显示值由 `OrderTableRel` + `DiningTable` **运行时拼装**（联台为逗号拼接 `A05,A06`），避免快照与主数据不一致；**不参与分组** |
 | `OrderType` | Enum | 否 | `DineIn` | `DineIn`（堂食）/ `Takeaway`（外卖）/ `Pickup`（自提）——**值域以 `schema/common.schema.json` 为准（v7.13 对账）**；`Banquet`（宴会）**等 V2 再加**（枚举只增不改）。外卖/自提单无桌台时 `TableId` 填 `Guid.Empty` |
 | `GuestCount` | int | 是 | — | 用餐人数（外卖为空） |
-| `OrderCreateTime` | datetimeoffset | 否 | — | POS 下单时间，**仅用于排序**（计时以 Master 时钟为准，见 §4.4.1） |
+| `OrderCreateTime` | datetimeoffset | 否 | — | POS 下单时间，**用于排序与 `BusinessDate` / `MealPeriod` 归属**（v7.15 口径收口：`BusinessDate` 按本列计算、**不得按 `ReceivedAt`**，见 03 §2.13.2）；计时与 96h 超龄判定仍以 Master 时钟为准（见 §4.4.1 / 08 §10.3） |
 | `OrderStatus` | Enum | 否 | `Normal` | `Normal`（正常）/ `PartlyCancelled`（部分退）/ `AllCancelled`（全退）/ `Archived`（归档） |
 | `Remark` | nvarchar(MAX) | 是 | — | 订单备注（LocalizedText JSON，见 §9.16） |
 | `PosSource` | nvarchar(64) | 是 | — | POS 来源标识 |
@@ -1186,6 +1186,8 @@ StationIndex（单例，配置变更时重建）：
 - **7 天后**：理论上可能生成一条重复回执。
 
 **为什么可以接受**：入站事件幂等由 `EventLog.EventId` 保证（30 天），重复的**入站事件**根本不会产生新的划单，因此也不会产生新的回执；**只有"同一个划单动作被重复提交"才可能触发**，而那有 `OrderDetail.Version` 乐观锁兜底（第二次提交`VERSION_CONFLICT`）。所以 7 天窗口 + 两道前置幂等，实际不会漏。
+
+> **补推旁注（v7.15）**：POS 补推上限 72h（`Kds:BackfillMaxAgeHours`，见 `docs/POS-补推甄别契约.md` §5.6）< 7 天回执幂等窗口 / 30 天 `EventLog` 保留期 → 72h 内的补推/重放必命中 `EventLog.EventId` 幂等（返回首次结果，不重复建单/退菜），不会因 7 天窗口失效产生重复回执。
 
 ### 9.15a VoiceTemplate 语音播报模板表（可编辑）
 

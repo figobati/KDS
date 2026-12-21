@@ -46,7 +46,7 @@
 
 | `EventType` | 说明 | 幂等语义 |
 |-------------|------|----------|
-| `Order.Create` | 新建订单（含全部明细） | 同 `EventId` 幂等；同 `PosOrderNo` 且未归档时**合并/更新**而非新建 |
+| `Order.Create` | 新建订单（含全部明细） | 同 `EventId` 幂等；同 `PosOrderNo` 且未归档时**合并/更新**而非新建；同 `PosOrderNo` 已归档（`OrderStatus=Archived`）→ `404 ORDER_NOT_FOUND`（`Reason=OrderArchived`）；`OrderCreateTime` 早于接收时刻 96h → `404 ORDER_NOT_FOUND`（`Reason=OrderTooOld`，恰 96h 归拒收侧、`>` 才拒）（v7.15） |
 | `Order.Update` | 改单（加菜 / 改备注 / 改数量 / 改规格） | 明细按 `LineNo` 匹配：存在则更新（**行全量覆盖**），不存在则新增。**加菜必须用新 `LineNo`**（§4.6.1）；同 `LineNo` 增大 `Qty` 视为改数量（记 `Warning`）。**改 `Qty` 必须同时带 `GiftQty`**（覆盖语义下缺省 `GiftQty` 按兼容规则解析为 0，而非保留旧值）。**联台期间加菜同样走本事件、`PosOrderNo` 不变**（联台即同一订单，v6.98），新增行**必须带 `SourceTableId`** 指明归属桌台 |
 | `Item.Remove` | 退菜（**按份**，`Payload.Qty` = 本次退份数） | 幂等键 `EventId`；`CancelledQty` 累加；超退返回 `CANCEL_EXCEEDS_REMAINING`；整行退幂等（`CancelledQty = Qty` 后重复事件忽略） |
 | `Item.Rename` | 临时菜改名 | 更新 `OrderDetail.DishName`（进行中明细），历史归档不改 |
@@ -130,7 +130,8 @@
 2. **顺序**：同 `PosOrderNo` 事件进同一分片串行处理（§6）；跨订单并行；
 3. **时钟**：一切时长以 Master `ReceivedAt` 为基准，`Timestamp` 仅用于排序；
 4. **落库优先**：先写 `EventLog` 再执行业务，保证可重放；
-5. **失败可重试**：业务失败返回明确错误码，POS 可安全重试（幂等保证不重复生效）。
+5. **失败可重试**：业务失败返回明确错误码，POS 可安全重试（幂等保证不重复生效）；
+6. **补推/重放顺序**（v7.15）：同 `PosOrderNo` 事件须按 POS 侧入队顺序到达（`Order.Create` 先于 `Order.Update` / `Item.Remove` / `Order.Cancel` 等，POS 侧见 `docs/POS-补推甄别契约.md` §5.2）；乱序会让后序事件对未建单/已归档单命中 `ORDER_NOT_FOUND`，等同丢事件。
 
 ### 10.4 出站回执（KDS → POS）
 
@@ -537,7 +538,7 @@
 | **`NOTHING_TO_BUMP`** | 409 | **整桌划时该卡该工序已无可划行**（他人刚划完，v7.5） | 静默刷新，不提示用户 |
 | **`STAGE_NOT_VISIBLE`** | 403 | **请求的工序不在这块屏的 `VisibleStages` 内**（工序 Tab 越权，v7.5） | 刷新配置、隐藏该 Tab；管理端检查终端可见工序配置 |
 | **`SEARCH_INDEX_STALE`** | 200 | **检索索引落后于 `MenuRevision`**（v7.5，**非错误**，仅提示） | 客户端后台刷新索引，不打断输入 |
-| `ORDER_NOT_FOUND` | 404 | 订单不存在 | 检查 `PosOrderNo` |
+| `ORDER_NOT_FOUND` | 404 | 订单不存在（入站 `Reason` 可为 `OrderArchived` / `OrderTooOld`，v7.15） | 检查 `PosOrderNo`；POS 补推场景视为终态信号，终止重试（`KdsOutbox.Status=4`）（v7.15） |
 | `DETAIL_NOT_FOUND` | 404 | 明细不存在（退菜 / 改单无法定位） | 检查 `LineNo` / `DetailId` |
 | `STAGE_MISMATCH` | 409 | 阶段不匹配（如已推进到 Cook 却提交 Prep 完成） | 终端应刷新全量 |
 | `DETAIL_ALREADY_COMPLETED` | 409 | 明细该阶段已完成 | 视为成功并刷新 |
@@ -554,6 +555,8 @@
 | `TERMINAL_DISABLED` | 403 | 终端已在管理端停用（`IsEnabled = 0`） | 屏上提示"本终端已被停用，请联系管理员" |
 | `WORKFLOW_DISABLED` | 409 | 流转未开启却提交阶段操作 | 降级为二态划单 |
 | `INTERNAL_ERROR` | 500 | 服务内部错误 | 可重试（幂等保证） |
+
+> **v7.15 补注（补推甄别）**：不新增错误码——归档单号重放与超龄订单均复用 `ORDER_NOT_FOUND`，差异只在 `Reason`（`OrderArchived` / `OrderTooOld`）；POS 侧对它置 `KdsOutbox.Status=4`（无需推送）并终止重试（`docs/POS-补推甄别契约.md` §5.4）。
 
 ### 10.7 并发与一致性要求（V1 必须实现）
 
