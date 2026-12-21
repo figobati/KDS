@@ -1,7 +1,8 @@
-# KDS ↔ POS 接口契约（对接文档 v1）
+# KDS ↔ POS 接口契约（对接文档 v1.1）
 
 > 本文档是 POS 端对接 KDS 厨房显示系统的唯一契约依据。JSON 字段一律 **PascalCase**。
 > 权威 schema 在仓库 `docs/Prd/schema/`（`common.schema.json` / `inbound.schema.json` / `outbound.schema.json`），本文档与 schema 冲突时以 schema 为准。
+> **v1.1（2026-12-21）**：新增 §9「补推甄别（Backfill Screening）」，完整正文与边界用例见 [`docs/POS-补推甄别契约.md`](POS-补推甄别契约.md)。信封 / 载荷 / schema 零变更，`ProtocolVersion` 仍 `1.0`。
 
 ---
 
@@ -232,3 +233,64 @@ POS 侧收到后按 `X-Idempotency-Key`（或 body 里 `IdempotencyKey`）去重
 3. 其余事件按需逐步接入。
 4. 幂等务必做：入站同 `EventId` 重放返回首次结果；出站按 `X-Idempotency-Key` 去重。
 5. 时间一律带时区偏移，否则 `POS_CLOCK_SKEW` / 校验失败。
+
+---
+
+## 9. 补推甄别（Backfill Screening，v1.1 新增，ProtocolVersion 仍 1.0）
+
+> 适用：KDS 长时间停机后 POS 将 `KdsOutbox` 积压的历史事件补推给 KDS。**甄别主责在 POS**（订单终态权威方），KDS 保留归档 + `ORDER_NOT_FOUND` 兜底拒收。完整规则、伪代码、验收点见 [`docs/POS-补推甄别契约.md`](POS-补推甄别契约.md)；本节为可直接落进 POS 实现卡的规范条款。
+
+### 9.1 作用域与分组
+
+- **参与甄别**（按 `Payload.PosOrderNo` 归组，组键 = POS `KdsOutbox.OrderID`）：`Order.Create` / `Order.Update` / `Order.Cancel` / `Order.Split`、`Item.Remove` / `Item.Rename` / `Item.Notify` / `Item.Void`、`Order.Remind` / `Order.Rush` / `Order.Hold` / `Order.Release`。
+- **不参与**（始终投递）：`Item.SoldOut`、`Menu.Sync`、`DiningTable.Sync`、`Station.Sync`、`Staff.Sync`；`OrderID` 为空/空白的行。
+- 甄别在发送器**每次取到期行之后、投递之前**执行（常驻，不是仅恢复瞬间执行一次）；人工重放（死信）必须先过同一甄别。
+
+### 9.2 订单终态判据（POS 权威；按序首个命中）
+
+| 顺序 | 终态 | 判据（语义） |
+|:-:|---|---|
+| 1 | `OrderGone` | `OrderInfo` 与 `HisOrderInfo` 均无该 `PosOrderNo` |
+| 2 | `OrderSettled` | 已结账（已迁 `HisOrderInfo` 或 `OrderInfo.OrderStatus = 1`） |
+| 3 | `OrderCancelled` | 订单作废/整单取消（或全部已送单明细退净且订单已结束） |
+| 4 | `OrderAllDispatched` | `DishStatusID=1` 且未退净的明细全部已划单（`IsHuaCai=1`；套餐子项 `IfHuaCai=1` 且主菜完成）；无此类明细同样命中 |
+| 5 | `Active` | 以上均不命中 |
+
+- `hasKdsSeen` = `EXISTS(SELECT 1 FROM KdsOutbox WHERE OrderID = :orderId AND Status = 1)`（KDS 是否已确认收到过该单）。
+- `minAddTime` = 该订单本次待推集合的最早 `KdsOutbox.AddTime`。
+
+### 9.3 决策规则（命中即停）
+
+| 规则 | 条件 | 动作 | Outbox 归宿 / `LastError` |
+|---|---|---|---|
+| **R1** | `now − minAddTime > Kds:BackfillMaxAgeHours`（默认 72h） | 整单跳过 | `Status=4` / `SKIP:BackfillMaxAge` |
+| **R2** | 非 R1、终态、`hasKdsSeen=false` | 整单跳过（KDS 从未见过，不补建历史单） | `Status=4` / `SKIP:<终态>` |
+| **R3** | 非 R1、终态、`hasKdsSeen=true` | 收敛集 `{Order.Cancel, Item.Remove, Item.Void}` 投递；其余跳过 | 投递走正常结果；跳过 `Status=4` / `SKIP:OrderTerminalNoop` |
+| **R4** | 非 R1、`Active` | 整单投递（不按明细行剔除） | 正常结果 |
+
+- `SKIP:<终态>` ∈ `SKIP:OrderGone` / `SKIP:OrderSettled` / `SKIP:OrderCancelled` / `SKIP:OrderAllDispatched`。
+- 粒度：**只有整单跳过 / 整单投递**；`Order.Create` / `Order.Update` 的 `Lines[]` 原样全量，不剔行。
+- `Status=4` = **无需推送**（新增枚举值，不加列、不改索引）：不进死信告警、不自动复活、不自动重试；与 `Status=1` 同规则 30 天后清理（`Status IN (1,4)`）。
+
+### 9.4 顺序、幂等与响应
+
+- **同订单严格有序**：同 `OrderID` 按 `AddTime ASC, EventId ASC` 投递；存在更早的未完成行（`Status IN (0,2)`）时后序行顺延，不得跳序（`Order.Update`/`Item.Remove` 先于 `Order.Create` 到达会被 KDS `404 ORDER_NOT_FOUND` 丢掉）。
+- **`EventId` 不变**：重试/回线救援/人工重放投递原始 `EventId` 与原始 `PayloadJson`；同 `EventId` 的 `PayloadJson` 一经生成不得再改（待发复用合并只在 `Status=0 AND RetryCount=0 AND LastHttpStatus IS NULL` 时允许；已尝试过的行，新增量必须新 `EventId` 新行）。
+- **响应**：2xx → `Status=1`（不变）；**404 `ORDER_NOT_FOUND` → `Status=4`、`LastError=SKIP:KdsOrderNotFound`**（不重试、不进死信）；其它 4xx → `Status=3`（不变）；408/429/5xx/网络 → 退避重试，超限 `Status=3`（不变）。
+- **回线补推**：连接类死信（`Status=3 AND (LastHttpStatus IS NULL OR >=500 OR IN (408,429))`）在探测 `GET {Kds:Host}/` 收到任意 HTTP 响应后批量重置为 `Status=0, RetryCount=0, NextRetryTime=now`（探测间隔 60s，超时 5s），再走 §9.3 甄别；4xx 类死信不自动复活。
+
+### 9.5 契约常量与 POS 配置键
+
+| 项 | 位置 | 默认 | 说明 |
+|---|---|---|---|
+| 补推年龄上限 | KDS 契约常量 | **72h** | 语义定死，不可放宽 |
+| KDS 拒收阈值（E2） | KDS 契约常量 | **96h**（`ReceivedAt − OrderCreateTime`） | 72h + 24h 时钟宽容；超限 `Order.Create` 回 `404 ORDER_NOT_FOUND`（`Reason=OrderTooOld`） |
+| 归档单号（E1） | KDS 行为 | — | `Order.Create` 命中主库已归档同 `PosOrderNo` → `404 ORDER_NOT_FOUND`（`Reason=OrderArchived`） |
+| `Kds:BackfillScreenEnabled` | POS `BaseSystemConfig` | `1` | `0` 仅排障回退（不甄别、不跳过） |
+| `Kds:BackfillMaxAgeHours` | POS `BaseSystemConfig` | `72` | 允许 `1..72`，>72 按 72 封顶；只可收紧 |
+
+### 9.6 与既有条款的关系
+
+- §3 / §4 / 第 5 节事件表与字段：**不变**。
+- §6 错误码：**不新增**；`ORDER_NOT_FOUND`(404) 在补推场景作为终态信号使用；`DUPLICATE_EVENT`(200) 视为成功。
+- 时间窗 < KDS `EventLog` 30 天保留 / POS `Status=1` 30 天保留 / KDS 回执 Outbox 幂等键 7 天 → 72h 内同 `EventId` 重放必命中幂等，不重复生效。
