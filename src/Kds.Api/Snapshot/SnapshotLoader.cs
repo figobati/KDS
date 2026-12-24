@@ -228,7 +228,13 @@ public static class SnapshotLoader
                 DishItemId: detail.DishItemId,
                 IsTimeoutNow: isTimeoutNow,
                 StageBeginTime: detail.StageBeginTime,
-                StageCompleteTime: detail.StageCompleteTime);
+                StageCompleteTime: detail.StageCompleteTime,
+                ItemNoticeName: detail.NoticeName,
+                OrderNoticeName: order is not null
+                    && order.OrderStatus != OrderStatus.Archived
+                    && order.OrderStatus != OrderStatus.AllCancelled
+                    ? order.NoticeName
+                    : null);
         }
 
         return new MasterSnapshotData(

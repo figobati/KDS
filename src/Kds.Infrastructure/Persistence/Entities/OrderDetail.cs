@@ -33,6 +33,8 @@ public sealed class OrderDetail
     public bool IsHold { get; set; }
     public bool IsFire { get; set; }
     public string? SpecialFlags { get; set; }
+    public string? NoticeName { get; set; }
+    public DateTimeOffset? NoticeAt { get; set; }
     public bool IsComboItem { get; set; }
     public string? ComboNo { get; set; }
     public string? ComboName { get; set; }

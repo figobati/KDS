@@ -1,0 +1,14 @@
+{
+  "EventId": "3f8c2a11-9d4e-4b6a-8c1e-7f2a3b4c5d70",
+  "EventType": "Item.Notice",
+  "PosSource": "SelfPos01",
+  "StoreId": "123",
+  "Timestamp": "2026-12-16T10:30:00+08:00",
+  "ProtocolVersion": "1.0",
+  "Payload": {
+    "PosOrderNo": "T20261216001",
+    "LineNo": 1,
+    "NoticeName": "先做微辣（不要葱蒜）",
+    "OccurredAt": "2026-12-16T10:30:00+08:00"
+  }
+}

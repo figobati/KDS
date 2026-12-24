@@ -853,6 +853,7 @@ function tableCard(t){
       <span class="wait">${kdsIcon('clock')}${mins(t.wait)}</span>
     </div>
     <div class="wk-card-note">整单备注：${esc(note)}</div>
+    ${t.notice?`<div class="wk-card-notice" title="${esc(t.notice)}"><b>通知</b><span>${esc(t.notice)}</span></div>`:''}
     <div class="wk-card-bd">${page.map(({d,idx})=>{
       const done=rowIsDone(t.no,idx);
       const hot=tableUrge||d.tone==='timeout'||d.flag==='b_timeout'||d.flag==='b_urge'||d.flag==='b_rush'||d.flag==='b_urgent';
@@ -866,7 +867,8 @@ function tableCard(t){
       return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}${fixedRowStyle}>
         <span class="wk-qty">${d.q}<i class="wk-unit">${esc(d.u||'份')}</i>${d.q>1?'<span class="wk-qchev">'+kdsIcon('chevronDown')+'</span>':''}</span>
         <span class="wk-nm"><span class="ln"><b>${name}</b>${dishTags(d,tableUrge)}</span>
-          ${sub?`<small>${esc(sub)}</small>`:''}</span>
+          ${sub?`<small>${esc(sub)}</small>`:''}
+          ${d.notice?`<small class="wk-row-notice" title="${esc(d.notice)}">${esc(d.notice)}</small>`:''}</span>
         <span class="wk-tm">${mins(d.w)}</span></div>`;
     }).join('')}</div>
     <div class="wk-card-ft">
@@ -961,6 +963,7 @@ function singleCard(x){
       <div class="sdname">${esc(DISH[x.d]||x.d)}</div>
       ${flags?`<div class="single-labels">${flags}</div>`:''}
       ${sub?`<div class="sway">${esc(sub)}</div>`:''}
+      ${x.notice?`<div class="sway wk-row-notice" title="${esc(x.notice)}">${esc(x.notice)}</div>`:''}
     </div>
     <div class="sft"><span class="swait">${esc(x.w)}</span>
       <span class="sqty">${x.q}<i class="wk-unit">份</i></span></div>
@@ -972,7 +975,7 @@ function comboCard(x){
     <div class="wk-card-hd"><span class="st-badge">${ST[x.st]||x.st}</span>
       <span class="no">${esc(x.tb)}</span>${x.gift?'<span class="tag add gift-tag">赠</span>':''}${x.cross?'<span class="tag">跨日</span>':''}
       <span class="wait">${esc(x.w)}</span></div>
-    <div class="wk-card-bd"><div class="wk-dish"><span class="nm"><b>${esc(DISH[x.d]||x.d)}</b>${x.tags&&x.tags.length?`<small>${x.tags.map(t=>TAG[t]||t).join('·')}</small>`:''}</span>
+    <div class="wk-card-bd"><div class="wk-dish"><span class="nm"><b>${esc(DISH[x.d]||x.d)}</b>${x.tags&&x.tags.length?`<small>${x.tags.map(t=>TAG[t]||t).join('·')}</small>`:''}${x.notice?`<small class="wk-row-notice" title="${esc(x.notice)}">${esc(x.notice)}</small>`:''}</span>
       <span class="q">×${x.q}</span><span class="w">${esc(x.w)}</span></div></div>
   </div>`;
 }
@@ -1081,7 +1084,7 @@ function mergeRowHTML(l){
       <span class="mrd-l1"><b class="mrd-tb${l.type==='take'?' take':''}">${esc(l.tb)}</b>
         <i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>
         <span class="mrd-q">×<b>${l.q}</b><i>份</i></span></span>
-      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}</span>
+      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
         <span class="mrd-w${l.tone==='timeout'?' late':''}">${esc(l.w)}</span></span>
     </span>
     <button type="button" class="mrd-kick" data-act="mkick" data-v="${esc(id)}"
@@ -1508,9 +1511,10 @@ function syncCardRows(){
   const card=$('.wk-card.v2card');
   if(card){
     const hd=card.querySelector('.wk-card-hd'),note=card.querySelector('.wk-card-note'),
+          noticeEl=card.querySelector('.wk-card-notice'),
           ft=card.querySelector('.wk-card-ft'),row=card.querySelector('.wk-row'),
           bd=card.querySelector('.wk-card-bd');
-    chrome=[hd,note,ft].filter(Boolean).reduce((s,n)=>s+n.getBoundingClientRect().height,0);
+    chrome=[hd,note,noticeEl,ft].filter(Boolean).reduce((s,n)=>s+n.getBoundingClientRect().height,0);
     /* 行是 flex:1 会撑高，量实际高度会得到「已撑满」的假值 → 行数永远算成 1。
        行高只取 CSS 给的下限（min-height 解析成 px），它是内容的真实高度。 */
     if(row)rowH=parseFloat(getComputedStyle(row).minHeight)||0;
@@ -2195,6 +2199,14 @@ function watchFlow(){
 /* 桌台卡「外卖」角标：外卖单进桌台模式后与堂食桌台卡区分（复用 .bdg 胶囊尺寸） */
 .wk-card.v2card .bdg-take{background:var(--brand-tint);color:var(--brand-ink);
   border-color:color-mix(in srgb,var(--brand) 26%,transparent)}
+/* 通用通知（Order.Notice / Item.Notice）：订单卡整桌通知 + 菜品行单品通知；原样显示，超长截断 */
+.wk-card-notice{display:flex;align-items:center;gap:6px;min-width:0;margin:0 0 4px;padding:2px 8px;
+  border:1px solid color-mix(in srgb,var(--brand) 26%,transparent);border-radius:4px;
+  background:var(--brand-tint);color:var(--brand-ink);font-size:var(--fs-sm);font-weight:700}
+.wk-card-notice b{flex:none;font-weight:700;opacity:.72}
+.wk-card-notice span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk-row-notice{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:var(--brand-ink);font-size:var(--fs-xs);font-weight:700}
 /* 管理端登录弹窗（权限门禁 §3.11）：遮罩 + 卡片，挂在 body 上不随作业屏重绘 */
 .kds-adm-mask{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;
   padding:16px;background:rgba(8,12,18,.52)}
@@ -2490,6 +2502,20 @@ function watchFlow(){
     return apiRank(row.Stage) === view.rank && Number(row.RemainingQty) > 0;
   }
 
+  /* 通用通知（Item.Notice / Order.Notice，显示专用）：NoticeName 原样显示，不解析、不映射
+     - 单品通知（菜品行）：明细 Done（终态行已不在下发集合）或剩余 0 时隐藏；
+     - 整桌通知（订单卡）：订单 Closed 后整单行已不在下发集合，卡自然消失。 */
+  function rowNoticeOf(row) {
+    if (String(row.Stage || '') === 'Done') { return ''; }
+    if (Number(row.RemainingQty) <= 0) { return ''; }
+    return row.NoticeName || '';
+  }
+  function tableNoticeOf(list) {
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].OrderNoticeName) { return list[i].OrderNoticeName; }
+    }
+    return '';
+  }
   function dishOf(row, view, pending) {
     /* 做法行（tags）：首项写工序，满足「屏上看得见这道菜处在哪道工序」；
        其余是 POS 下发的规格 / 口味 / 做法，原型把它们显示在菜名下方小字。 */
@@ -2503,6 +2529,7 @@ function watchFlow(){
       tone: toneOf(row),
       tags: tags,
       flag: flagOf(row),
+      notice: rowNoticeOf(row),
       st: view.st,
       __kds: row
     };
@@ -2551,7 +2578,7 @@ function watchFlow(){
         no: no, orderType: take ? 'take' : 'dine', ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
         wait: mmss(waitMax),
         tone: hasTimeout ? 'timeout' : (hasWarn ? 'warn' : ''),
-        flags: [], note: '', dishes: dishes
+        flags: [], note: '', notice: tableNoticeOf(list), dishes: dishes
       });
 
       dishes.forEach(function (dish, index) {
@@ -2562,12 +2589,12 @@ function watchFlow(){
           tb: no, idx: index, type: take ? 'take' : 'dine', sort: tableIndex + 1,
           d: dish.d, q: dish.q, w: dish.w, tone: dish.tone, tags: dish.tags, flag: dish.flag,
           spec: row.Spec || '', st: dish.st, flags: row.IsRush ? ['b_rush'] : [],
-          __kds: row
+          notice: dish.notice, __kds: row
         });
 
         /* 单菜 / 综合屏两种形态（深链进入）用同一批行，份数同样是剩余份数 */
-        SINGLES.push({ tb: no, d: dish.d, q: dish.q, tags: dish.tags, w: dish.w, tone: dish.tone, st: dish.st, __kds: row });
-        COMBOS.push({ tb: no, d: dish.d, q: dish.q, st: dish.st, w: dish.w, tone: dish.tone, tags: dish.tags, __kds: row });
+        SINGLES.push({ tb: no, d: dish.d, q: dish.q, tags: dish.tags, w: dish.w, tone: dish.tone, st: dish.st, notice: dish.notice, __kds: row });
+        COMBOS.push({ tb: no, d: dish.d, q: dish.q, st: dish.st, w: dish.w, tone: dish.tone, tags: dish.tags, notice: dish.notice, __kds: row });
       });
     });
 

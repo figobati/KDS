@@ -706,6 +706,8 @@ Kds.Infrastructure/
 | `OrderCreateTime` | datetimeoffset | 否 | — | POS 下单时间，**用于排序与 `BusinessDate` / `MealPeriod` 归属**（v7.15 口径收口：`BusinessDate` 按本列计算、**不得按 `ReceivedAt`**，见 03 §2.13.2）；计时与 96h 超龄判定仍以 Master 时钟为准（见 §4.4.1 / 08 §10.3） |
 | `OrderStatus` | Enum | 否 | `Normal` | `Normal`（正常）/ `PartlyCancelled`（部分退）/ `AllCancelled`（全退）/ `Archived`（归档） |
 | `Remark` | nvarchar(MAX) | 是 | — | 订单备注（LocalizedText JSON，见 §9.16） |
+| **`NoticeName`** | nvarchar(200) | 是 | — | **整桌通知名**（`Order.Notice` 最近一条，POS 自定义、原样显示不解析；订单关闭/归档后屏上隐藏；不参与状态机与计时） |
+| **`NoticeAt`** | datetimeoffset | 是 | — | **整桌通知发生时刻**（`Order.Notice.OccurredAt`；只用于「显示最新」比较，不参与计时） |
 | `PosSource` | nvarchar(64) | 是 | — | POS 来源标识 |
 | `IsHeld` | bit | 否 | 0 | 是否等叫（Hold）状态（§4.4.1-4） |
 | `IsSharedTable` | bit | 否 | 0 | **是否为拼桌单**（POS 声明）。同桌已有进行中订单时，只有该标记为 1 才允许再建 `OrderTableRel`，否则返回 `TABLE_OCCUPIED`（§10.7） |
@@ -775,6 +777,8 @@ Kds.Infrastructure/
 | `IsHold` | bit | 否 | 0 | **派生**：`NotifyState = 30`（等叫中） |
 | `IsFire` | bit | 否 | 0 | **派生**：`NotifyState = 20`（已起菜） |
 | `SpecialFlags` | nvarchar(MAX) | 是 | — | 特殊标记（如过敏原），JSON 数组字符串 |
+| **`NoticeName`** | nvarchar(200) | 是 | — | **单品通知名**（`Item.Notice` 最近一条，POS 自定义、原样显示不解析；明细 `Done` 后屏上隐藏；不参与状态机与计时） |
+| **`NoticeAt`** | datetimeoffset | 是 | — | **单品通知发生时刻**（`Item.Notice.OccurredAt`；只用于「显示最新」比较，不参与计时） |
 | `WorkflowStage` | Enum | 否 | `Pending` | 流转阶段：`Pending` / `Prep` / `Cook` / `Expo` / `Done` / `Cancelled` / `Void` / **`Closed`（跨营业日清理关闭，§2.14）**（**仅 `EnableWorkflowState=1` 时取中间值**） |
 | `IsCrossDay` | bit | 否 | 0 | **跨营业日标记**（§2.14）：`BusinessDate < 当前营业日` 且未终态时为 1 |
 | `CrossDayDays` | int | 否 | 0 | **已跨营业日天数**（当前营业日 - `BusinessDate`），屏幕显示"跨日 N 天" |

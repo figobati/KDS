@@ -389,6 +389,8 @@ CREATE TABLE OrderHeader (
     BusinessDate                    date             NOT NULL,
     MealPeriod                      nvarchar(16)     NULL,
     Remark                          nvarchar(max)    NULL,
+    NoticeName                      nvarchar(200)    NULL,        -- 整桌通知名（Order.Notice 最近一条原样显示；不参与状态机/计时）
+    NoticeAt                        datetimeoffset   NULL,        -- 整桌通知发生时刻（只用于「显示最新」）
     OrderStatus                     nvarchar(32)     NOT NULL CONSTRAINT DF_OrderHeader_Os DEFAULT N'Normal',   -- Normal / PartlyCancelled / AllCancelled / Archived
     Version                         int              NOT NULL CONSTRAINT DF_OrderHeader_V DEFAULT 0,
     HqUploadedAt                    datetimeoffset   NULL,
@@ -429,6 +431,8 @@ CREATE TABLE OrderDetail (
     IsHold                          bit              NOT NULL CONSTRAINT DF_OrderDetail_Iho DEFAULT 0,
     IsFire                          bit              NOT NULL CONSTRAINT DF_OrderDetail_If DEFAULT 0,
     SpecialFlags                    nvarchar(max)    NULL,
+    NoticeName                      nvarchar(200)    NULL,        -- 单品通知名（Item.Notice 最近一条原样显示；不参与状态机/计时）
+    NoticeAt                        datetimeoffset   NULL,        -- 单品通知发生时刻（只用于「显示最新」）
     IsComboItem                     bit              NOT NULL CONSTRAINT DF_OrderDetail_Ici DEFAULT 0,
     ComboNo                         nvarchar(64)     NULL,
     ComboName                       nvarchar(200)    NULL,

@@ -8,7 +8,7 @@
 ```
 fixtures/
 ├── inbound/
-│   ├── valid/    入站合法样例（POS → KDS，17 事件各 1+ 例）
+│   ├── valid/    入站合法样例（POS → KDS，19 事件各 1+ 例）
 │   └── invalid/  入站非法样例（应被 KDS 拒收 4xx）
 └── outbound/
     ├── valid/    出站合法样例（KDS → POS，9 事件各 1+ 例）
@@ -27,7 +27,7 @@ npx ajv-cli validate -s ../inbound.schema.json -r ../common.schema.json -d "inbo
 npx ajv-cli validate -s ../inbound.schema.json -r ../common.schema.json -d "inbound/invalid/*.json" --spec=draft2020
 ```
 
-> 校验结果：入站合法 18/18 通过、非法 9/9 被拒；出站合法 10/10 通过、非法 3/3 被拒（jsonschema 4.26 实测）。
+> 校验结果：入站合法 20/20 通过、非法 9/9 被拒；出站合法 10/10 通过、非法 3/3 被拒（jsonschema 4.26 实测）。
 
 ## 样例约定（统一值）
 
@@ -62,6 +62,8 @@ npx ajv-cli validate -s ../inbound.schema.json -r ../common.schema.json -d "inbo
 | `diningtable.sync.json` | DiningTable.Sync | 桌台同步 |
 | `station.sync.json` | Station.Sync | 档口同步 |
 | `staff.sync.json` | Staff.Sync | 员工同步 |
+| `item.notice.json` | Item.Notice | 通用单品通知（自定义 NoticeName） |
+| `order.notice.json` | Order.Notice | 通用整桌通知（自定义 NoticeName） |
 
 ## 出站样例清单（valid/）
 

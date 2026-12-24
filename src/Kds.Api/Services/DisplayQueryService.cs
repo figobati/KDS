@@ -287,7 +287,9 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             snapshotLine.TotalTimeoutSeconds,
             waitSeconds,
             row.CurrentKey.Value,
-            isSoldOut);
+            isSoldOut,
+            line.ItemNoticeName,
+            line.OrderNoticeName);
     }
 
     private static CardSummaryDto ToDto(DisplayCard card)
