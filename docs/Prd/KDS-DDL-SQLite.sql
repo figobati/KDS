@@ -425,6 +425,8 @@ CREATE TABLE OrderHeader (
     MealPeriod                      TEXT,
     -- 备注
     Remark                          TEXT,                       -- LocalizedText JSON
+    NoticeName                      TEXT,                       -- 整桌通知名（Order.Notice 最近一条原样显示；不参与状态机/计时）
+    NoticeAt                        TEXT,                       -- 整桌通知发生时刻（只用于「显示最新」，不参与计时）
     OrderStatus                     TEXT    NOT NULL DEFAULT 'Normal', -- Normal / PartlyCancelled / AllCancelled / Archived
     Version                         INTEGER NOT NULL DEFAULT 0,
     -- 上云回执（§14.1.2）
@@ -469,6 +471,8 @@ CREATE TABLE OrderDetail (
     IsHold                          INTEGER NOT NULL DEFAULT 0,      -- 派生：NotifyState = 30
     IsFire                          INTEGER NOT NULL DEFAULT 0,      -- 派生：NotifyState = 20
     SpecialFlags                    TEXT,
+    NoticeName                      TEXT,                       -- 单品通知名（Item.Notice 最近一条原样显示；不参与状态机/计时）
+    NoticeAt                        TEXT,                       -- 单品通知发生时刻（只用于「显示最新」，不参与计时）
     -- 套餐（§2.12）
     IsComboItem                     INTEGER NOT NULL DEFAULT 0,
     ComboNo                         TEXT,

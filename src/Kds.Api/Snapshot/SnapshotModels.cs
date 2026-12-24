@@ -185,6 +185,8 @@ public sealed record TableState(
 /// <param name="IsTimeoutNow">实时超时判定（不是落库位 <c>IsTimeout</c>）。</param>
 /// <param name="StageBeginTime">进入当前工序的时刻（阶段耗时基准，落库位 <c>OrderDetail.StageBeginTime</c>）。</param>
 /// <param name="StageCompleteTime">当前工序完成时刻（未完成/部分划单为 <see langword="null"/>）。</param>
+/// <param name="ItemNoticeName">单品通知名（<c>Item.Notice</c> 最近一条，原样显示；只用于屏显，不参与任何判定）。</param>
+/// <param name="OrderNoticeName">整桌通知名（<c>Order.Notice</c> 最近一条，原样显示；只用于屏显，不参与任何判定）。</param>
 public sealed record LineState(
     LineSnapshot Line,
     MergeKeyInput Merge,
@@ -198,7 +200,9 @@ public sealed record LineState(
     Guid? DishItemId,
     bool IsTimeoutNow,
     DateTimeOffset? StageBeginTime,
-    DateTimeOffset? StageCompleteTime)
+    DateTimeOffset? StageCompleteTime,
+    string? ItemNoticeName = null,
+    string? OrderNoticeName = null)
 {
     /// <summary>明细行主键。</summary>
     public Guid DetailId => Line.DetailId;

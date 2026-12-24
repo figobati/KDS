@@ -67,6 +67,12 @@ public sealed class InboundSchemaValidator
     /// <summary>沽清状态结果事件类型（POS → KDS：Active / Rejected / Ended）。</summary>
     public const string ItemSoldOut = "Item.SoldOut";
 
+    /// <summary>通用单品通知事件类型（显示专用：NoticeName 原样显示，不碰状态机）。</summary>
+    public const string ItemNotice = "Item.Notice";
+
+    /// <summary>通用整桌通知事件类型（显示专用：NoticeName 原样显示，不碰状态机）。</summary>
+    public const string OrderNotice = "Order.Notice";
+
     private const string InboundDocument = "inbound.schema.json";
 
     private readonly JsonSchemaSet _schemas;
@@ -87,6 +93,8 @@ public sealed class InboundSchemaValidator
     private readonly JsonElement _staffSyncSchema;
     private readonly JsonElement _itemVoidSchema;
     private readonly JsonElement _itemSoldOutSchema;
+    private readonly JsonElement _itemNoticeSchema;
+    private readonly JsonElement _orderNoticeSchema;
 
     private InboundSchemaValidator(JsonSchemaSet schemas)
     {
@@ -108,6 +116,8 @@ public sealed class InboundSchemaValidator
         _staffSyncSchema = schemas.ResolveRef(InboundDocument, "#/$defs/StaffSync");
         _itemVoidSchema = schemas.ResolveRef(InboundDocument, "#/$defs/ItemVoid");
         _itemSoldOutSchema = schemas.ResolveRef(InboundDocument, "#/$defs/ItemSoldOut");
+        _itemNoticeSchema = schemas.ResolveRef(InboundDocument, "#/$defs/ItemNotice");
+        _orderNoticeSchema = schemas.ResolveRef(InboundDocument, "#/$defs/OrderNotice");
     }
 
     /// <summary>加载 schema（自动探测 schema 目录）。</summary>
@@ -219,6 +229,18 @@ public sealed class InboundSchemaValidator
     /// <returns>全部违规项（空 = 通过）。</returns>
     public IReadOnlyList<SchemaViolation> ValidateItemSoldOut(JsonElement root)
         => _schemas.Validate(root, _itemSoldOutSchema, InboundDocument);
+
+    /// <summary>按 <c>Item.Notice</c> 变体校验整份事件（信封 + const EventType + Payload，严格口径同 Order.Create）。</summary>
+    /// <param name="root">事件根 JSON。</param>
+    /// <returns>全部违规项（空 = 通过）。</returns>
+    public IReadOnlyList<SchemaViolation> ValidateItemNotice(JsonElement root)
+        => _schemas.Validate(root, _itemNoticeSchema, InboundDocument);
+
+    /// <summary>按 <c>Order.Notice</c> 变体校验整份事件（信封 + const EventType + Payload，严格口径同 Order.Create）。</summary>
+    /// <param name="root">事件根 JSON。</param>
+    /// <returns>全部违规项（空 = 通过）。</returns>
+    public IReadOnlyList<SchemaViolation> ValidateOrderNotice(JsonElement root)
+        => _schemas.Validate(root, _orderNoticeSchema, InboundDocument);
 
     /// <summary>把违规项压成写给 POS 看的简短原因（首条 + 计数）。</summary>
     /// <param name="violations">违规项。</param>

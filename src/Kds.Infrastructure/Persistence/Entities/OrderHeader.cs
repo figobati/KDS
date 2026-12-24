@@ -23,6 +23,8 @@ public sealed class OrderHeader
     public DateOnly BusinessDate { get; set; }
     public MealPeriod? MealPeriod { get; set; }
     public string? Remark { get; set; }
+    public string? NoticeName { get; set; }
+    public DateTimeOffset? NoticeAt { get; set; }
     public OrderStatus OrderStatus { get; set; }
     public int Version { get; set; }
     public DateTimeOffset? HqUploadedAt { get; set; }

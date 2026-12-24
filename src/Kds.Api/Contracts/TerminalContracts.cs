@@ -89,7 +89,9 @@ public sealed record DetailRowDto(
     int TotalTimeoutSeconds,
     int WaitSeconds,
     string MergeKey,
-    bool IsSoldOut = false);
+    bool IsSoldOut = false,
+    string? NoticeName = null,
+    string? OrderNoticeName = null);
 
 /// <summary>卡片摘要（桌台模式带 <c>OrderId</c>/<c>TableId</c>；菜品模式带 <c>DishName</c>/<c>Stage</c>/<c>MergeKey</c>）。</summary>
 public sealed record CardSummaryDto(

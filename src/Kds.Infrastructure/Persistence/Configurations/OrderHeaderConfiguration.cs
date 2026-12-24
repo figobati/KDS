@@ -31,6 +31,8 @@ public sealed class OrderHeaderConfiguration : IEntityTypeConfiguration<OrderHea
         builder.Property(x => x.BusinessDate);
         builder.Property(x => x.MealPeriod).HasConversion<string>().HasMaxLength(16);
         builder.Property(x => x.Remark);
+        builder.Property(x => x.NoticeName).HasMaxLength(200);
+        builder.Property(x => x.NoticeAt);
         builder.Property(x => x.OrderStatus).HasConversion<string>().IsRequired().HasMaxLength(32).HasDefaultValue(OrderStatus.Normal);
         builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(0);
         builder.Property(x => x.HqUploadedAt);

@@ -1201,6 +1201,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("NoticeAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NoticeName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("NotifyFlags")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -1513,6 +1520,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("MealPeriod")
                         .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NoticeAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NoticeName")
+                        .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("OrderCreateTime")

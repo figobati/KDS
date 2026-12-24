@@ -40,6 +40,8 @@ public sealed class OrderDetailConfiguration : IEntityTypeConfiguration<OrderDet
         builder.Property(x => x.IsHold).HasDefaultValue(false);
         builder.Property(x => x.IsFire).HasDefaultValue(false);
         builder.Property(x => x.SpecialFlags);
+        builder.Property(x => x.NoticeName).HasMaxLength(200);
+        builder.Property(x => x.NoticeAt);
         builder.Property(x => x.IsComboItem).HasDefaultValue(false);
         builder.Property(x => x.ComboNo).HasMaxLength(64);
         builder.Property(x => x.ComboName).HasMaxLength(200);

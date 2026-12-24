@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kds.local/schema/v1/inbound.schema.json",
   "title": "KDS 入站事件 v1（POS → KDS）",
-  "description": "17 个入站事件。每个变体都是『信封 + const EventType + 具体 Payload』。入站额外字段一律拒绝（additionalProperties: false）——POS 多发字段说明理解有偏差。",
+  "description": "19 个入站事件。每个变体都是『信封 + const EventType + 具体 Payload』。入站额外字段一律拒绝（additionalProperties: false）——POS 多发字段说明理解有偏差。",
   "$ref": "common.schema.json",
   "oneOf": [
     {
@@ -55,6 +55,12 @@
     },
     {
       "$ref": "#/$defs/StaffSync"
+    },
+    {
+      "$ref": "#/$defs/ItemNotice"
+    },
+    {
+      "$ref": "#/$defs/OrderNotice"
     }
   ],
   "$defs": {
@@ -1006,6 +1012,84 @@
                   }
                 }
               }
+            }
+          }
+        }
+      }
+    },
+    "ItemNotice": {
+      "description": "通用单品通知（显示专用）：NoticeName 由 POS 自定义（任意条 BaseDictionary DicType=6），KDS 原样显示、不解析、不映射固定语义、不白名单丢弃；不动计时 / NotifyState / WorkflowStage / CompletedQty / VoidQty",
+      "allOf": [
+        {
+          "$ref": "#/$defs/Base"
+        }
+      ],
+      "properties": {
+        "EventType": {
+          "const": "Item.Notice"
+        },
+        "Payload": {
+          "type": "object",
+          "required": [
+            "PosOrderNo",
+            "LineNo",
+            "NoticeName",
+            "OccurredAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "PosOrderNo": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "LineNo": {
+              "$ref": "common.schema.json#/$defs/LineNo"
+            },
+            "NoticeName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "自定义通知名（POS 原样下发）；未知值照收照显示，不白名单丢弃"
+            },
+            "OccurredAt": {
+              "$ref": "common.schema.json#/$defs/DateTimeOffset"
+            }
+          }
+        }
+      }
+    },
+    "OrderNotice": {
+      "description": "通用整桌通知（显示专用）：NoticeName 原样显示在订单卡，不碰状态机与计时",
+      "allOf": [
+        {
+          "$ref": "#/$defs/Base"
+        }
+      ],
+      "properties": {
+        "EventType": {
+          "const": "Order.Notice"
+        },
+        "Payload": {
+          "type": "object",
+          "required": [
+            "PosOrderNo",
+            "NoticeName",
+            "OccurredAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "PosOrderNo": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "NoticeName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "自定义通知名（POS 原样下发）；未知值照收照显示，不白名单丢弃"
+            },
+            "OccurredAt": {
+              "$ref": "common.schema.json#/$defs/DateTimeOffset"
             }
           }
         }
