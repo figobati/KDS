@@ -55,6 +55,25 @@ public sealed class LayoutLocalizedText
         && (_values is null || _values.Count == 0);
 
     /// <summary>
+    /// 枚举该本地化文本的全部字面值（纯字符串输入为单值；多语言字典为所有非空取值，按 key 字典序）。
+    /// <para>
+    /// 供渲染模式裁决检查「快照任一字面文本含 GB18030 无法编码字符」（设计 §7.2 <c>ForcedByEncoding</c>）。
+    /// </para>
+    /// </summary>
+    public IReadOnlyList<string> AllValues()
+    {
+        if (_plain is not null)
+            return [_plain];
+        if (_values is null || _values.Count == 0)
+            return [];
+
+        var list = new List<string>(_values.Count);
+        foreach (var key in _values.Keys.OrderBy(k => k, StringComparer.Ordinal))
+            list.Add(_values[key]);
+        return list;
+    }
+
+    /// <summary>
     /// 主语言解析（§6.2）：
     /// <c>json[PrimaryLang]</c> → <c>json[StoreMainLang]</c> → <c>json[StoreDefaultLang]</c> →
     /// 按 key 字典序第一个非空 → <c>""</c>。
