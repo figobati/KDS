@@ -3481,7 +3481,8 @@ public sealed class PosEventService(
     /// 匹配顺序：<c>ExternalTableId</c> → <c>TableId</c>（Uid）→ <c>TableCode</c>（认领本地补录 / 自动创建行，回填
     /// <c>ExternalTableId</c>，Uid 不变）→ 新建（Uid = <c>TableId</c>）；禁止先删后插。
     /// 同步后刷新关联 <c>OrderTableRel</c> 的快照字段；改桌号不改挂明细（关联 UID 未变，PRD 08 §10.3）。
-    /// <c>SyncMode=Full</c> 时先 upsert 清单内项（含 <c>IsDeleted=false</c> 复活），收尾软删本店清单外项（<c>IsDeleted=true</c>）。
+    /// <c>SyncMode=Full</c> 时先 upsert 清单内项（含 <c>IsDeleted=false</c> 复活），收尾软删本店清单外项（<c>IsDeleted=true</c>）；
+    /// 仍被进行中订单引用（Active <c>OrderTableRel</c>）的桌台收尾跳过、不置删。
     /// </remarks>
     private async Task<ApiOutcome<PosEventResponse>> ProcessDiningTableSyncAsync(
         JsonElement root,
@@ -3633,17 +3634,31 @@ public sealed class PosEventService(
             }
         }
 
-        // Full 模式：本店不在本次清单内的桌台 → 软删（IsDeleted=true，不硬删，历史关联快照仍可解析）
+        // Full 模式：本店不在本次清单内的桌台 → 软删（IsDeleted=true，不硬删，历史关联快照仍可解析）；
+        // 例外：仍被进行中订单引用（OrderTableRel !IsDeleted && Status=Active）的桌台跳过、不置删，避免进行中订单看板卡受影响。
         if (string.Equals(syncMode, "Full", StringComparison.Ordinal))
         {
+            var listedTableIds = touchedTables.Keys.ToHashSet();
+            // 铁律 7：循环外一次取全量，收尾循环内只做内存判断、不发 SQL
+            var activeRelationTableIds = (await db.OrderTableRels
+                    .AsNoTracking()
+                    .Where(relation => !relation.IsDeleted && relation.Status == "Active")
+                    .Select(relation => relation.TableId)
+                    .Distinct()
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false))
+                .ToHashSet();
+
             foreach (var table in allTables)
             {
-                if (!touchedTables.ContainsKey(table.Uid) && !table.IsDeleted)
+                if (listedTableIds.Contains(table.Uid) || table.IsDeleted || activeRelationTableIds.Contains(table.Uid))
                 {
-                    table.IsDeleted = true;
-                    table.UpdatedAt = writtenAt;
-                    table.UpdatedBy = updatedBy;
+                    continue;
                 }
+
+                table.IsDeleted = true;
+                table.UpdatedAt = writtenAt;
+                table.UpdatedBy = updatedBy;
             }
         }
 
