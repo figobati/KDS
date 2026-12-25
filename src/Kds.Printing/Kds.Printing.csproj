@@ -18,6 +18,8 @@
   <ItemGroup>
     <!-- 读路径：快照裁剪的一次批量读（设计 §9.1 / §9.3 末，禁 N+1）走 Dapper 只读 SQL；与 Kds.Api 同一版本 -->
     <PackageReference Include="Dapper" Version="2.1.72" />
+    <!-- 队列执行器宿主抽象（IHostedService / BackgroundService / ILogger，设计 §3.1 PrintDispatcher）：与 Api 同一 10.0.0 -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
     <!-- 软字体位图渲染器：SkiaSharp 3.x（MIT）；版本写死在本文件，不浮动（设计 §3.2 / D1） -->
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.1" />
@@ -26,6 +28,13 @@
   <ItemGroup>
     <!-- 随包字体（Noto Sans SC/TC/Latin，SIL OFL 1.1，设计 §5.1）：拷到输出目录 Resources/Fonts（FontResolver 第 3 探测点） -->
     <Content Include="Resources\Fonts\**\*" Link="Resources\Fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 打印语言包内嵌（离线红线：不读外网/云，断外网照常出单；设计 §9.9 三语，单一真源 docs/Design/lang/*.json） -->
+    <EmbeddedResource Include="..\..\docs\Design\lang\zh-CN.json" Link="Resources\Lang\zh-CN.json" LogicalName="Kds.Printing.Resources.Lang.zh-CN.json" />
+    <EmbeddedResource Include="..\..\docs\Design\lang\zh-TW.json" Link="Resources\Lang\zh-TW.json" LogicalName="Kds.Printing.Resources.Lang.zh-TW.json" />
+    <EmbeddedResource Include="..\..\docs\Design\lang\en-US.json" Link="Resources\Lang\en-US.json" LogicalName="Kds.Printing.Resources.Lang.en-US.json" />
   </ItemGroup>
 
 </Project>

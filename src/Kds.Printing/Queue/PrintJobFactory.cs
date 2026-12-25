@@ -13,11 +13,17 @@ using Kds.Printing.Rules;
 using Kds.Printing.Snapshot;
 using Kds.Printing.Templates;
 
-/// <summary><c>PrintJob.Status</c> 值（设计 §8.1；本卡只写 <c>Pending</c> / <c>Cancelled</c>，其余状态由队列执行卡推进）。</summary>
+/// <summary>
+/// <c>PrintJob.Status</c> 值（设计 §8.1 状态机：<c>Pending → Printing → Success | Failed →(退避到期) Pending | DeadLetter</c>；
+/// <c>Undo/Void/清空队列 → Cancelled</c>）。
+/// </summary>
 public static class PrintJobStatuses
 {
-    /// <summary>待执行（入队初始态）。</summary>
+    /// <summary>待执行（入队初始态；退避到期 / 备打切换后回到该态）。</summary>
     public const string Pending = "Pending";
+
+    /// <summary>已领取执行中（<c>LeaseUntil = now + 120s</c>；租约过期由 sweep 回收）。</summary>
+    public const string Printing = "Printing";
 
     /// <summary>执行失败（可退避重试 / 备打切换；作废口径里与 <c>Pending</c> 同视为「未打印」）。</summary>
     public const string Failed = "Failed";
@@ -27,6 +33,9 @@ public static class PrintJobStatuses
 
     /// <summary>已成功（作废口径下不再动）。</summary>
     public const string Success = "Success";
+
+    /// <summary>死信（<c>RetryCount</c> 达到上限 5，不再重试；人工处置，不自动清理）。</summary>
+    public const string DeadLetter = "DeadLetter";
 }
 
 /// <summary>任务级 <c>PrintJob.ErrorCode</c>（§9.8 独立域，只增不改）。</summary>
@@ -34,6 +43,36 @@ public static class PrintJobErrorCodes
 {
     /// <summary>源动作撤销（<c>StageUndo</c> / <c>Item.Void</c> 使未打印任务作废）。</summary>
     public const string SourceRevoked = "SOURCE_REVOKED";
+
+    /// <summary>清空队列：<c>CreatedAt &lt; QueueClearedAt</c> 的 <c>Pending</c> 在 claim 时就地作废。</summary>
+    public const string QueueCleared = "QUEUE_CLEARED";
+
+    /// <summary>租约过期（<c>Printing</c> 且 <c>LeaseUntil &lt; now</c> 被 sweep 回收）。</summary>
+    public const string LeaseExpired = "LEASE_EXPIRED";
+
+    /// <summary>打印机不可用（配置缺失 / 停用 / 软删 / MasterDirect 不支持的连接类型）。</summary>
+    public const string PrinterUnavailable = "PRINTER_UNAVAILABLE";
+
+    /// <summary>打印机离线（TCP 连接失败 / 连接超时）。</summary>
+    public const string PrinterOffline = "PRINTER_OFFLINE";
+
+    /// <summary>缺纸（终端回执白名单值）。</summary>
+    public const string PaperOut = "PAPER_OUT";
+
+    /// <summary>开盖（终端回执白名单值）。</summary>
+    public const string CoverOpen = "COVER_OPEN";
+
+    /// <summary>打印机忙（终端回执白名单值）。</summary>
+    public const string Busy = "BUSY";
+
+    /// <summary>写入超时（单块 5s / 整单 30s）。</summary>
+    public const string WriteTimeout = "WRITE_TIMEOUT";
+
+    /// <summary>IO 错误（socket / 写入异常）。</summary>
+    public const string IoError = "IO_ERROR";
+
+    /// <summary>未知错误（兜底；含渲染异常等 MasterDirect 内部失败）。</summary>
+    public const string Unknown = "UNKNOWN";
 }
 
 /// <summary>聚合拆单的幂等键口径（设计 §9.2，≤160 字符）。</summary>
