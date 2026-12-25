@@ -34,10 +34,15 @@ public static class SnapshotReader
     /// <summary>批量读（一条多结果集命令）。</summary>
     /// <param name="connection">库连接（调用方传 <c>KdsDbContext</c> 的连接：有活动事务时自动参与）。</param>
     /// <param name="query">查询参数。</param>
+    /// <param name="transaction">
+    /// 当前事务（<c>DbContext.Database.CurrentTransaction?.GetDbTransaction()</c>）：
+    /// 划单写事务内调用时 <c>Microsoft.Data.Sqlite</c> 要求命令显式挂事务，否则抛「requires the command to have a transaction」。
+    /// </param>
     /// <param name="cancellationToken">取消令牌。</param>
     public static async Task<SnapshotRows> ReadAsync(
         DbConnection connection,
         SnapshotQuery query,
+        DbTransaction? transaction = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -49,7 +54,7 @@ public static class SnapshotReader
         var parameters = new DynamicParameters();
         parameters.Add("OrderIds", orderIds);
 
-        var command = new CommandDefinition(BatchSql, parameters, cancellationToken: cancellationToken);
+        var command = new CommandDefinition(BatchSql, parameters, transaction, cancellationToken: cancellationToken);
         await using var multi = await connection.QueryMultipleAsync(command).ConfigureAwait(false);
 
         var stores = (await multi.ReadAsync<SnapshotStoreRow>().ConfigureAwait(false)).AsList();

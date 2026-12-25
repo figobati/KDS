@@ -8,6 +8,7 @@ using Kds.Printing.Snapshot;
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 /// <summary>
 /// 打印任务入队实现（<see cref="IPrintTaskSink"/>，设计 §9.1 / §D10 / §C5）：
@@ -51,9 +52,13 @@ public sealed class PrintTaskSink : IPrintTaskSink
         if (hints.Count == 0)
             return;
 
-        // ① 一次批量读（禁 N+1，红线 7）：同一连接（活动事务内自动参与）
+        // ① 一次批量读（禁 N+1，红线 7）：同一连接 + 当前事务（划单写事务内必须显式挂事务）
         var rows = await SnapshotReader
-            .ReadAsync(_db.Database.GetDbConnection(), SnapshotQuery.FromHints(hints), cancellationToken)
+            .ReadAsync(
+                _db.Database.GetDbConnection(),
+                SnapshotQuery.FromHints(hints),
+                _db.Database.CurrentTransaction?.GetDbTransaction(),
+                cancellationToken)
             .ConfigureAwait(false);
 
         // ② 纯内存：路由 → 拆单/聚合 → 裁剪快照 → RenderMode 裁决 → 幂等键

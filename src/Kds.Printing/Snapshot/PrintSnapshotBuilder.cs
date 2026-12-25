@@ -174,16 +174,24 @@ public sealed class PrintSnapshotBuilder
         }
 
         // ---- Meta：桌台显示名（联台 A05+A06）----
-        var metaTableNo = JoinDisplays(itemTables, mainLang);
+        // PRD KDS-12 §16.5 显示优先级：DiningTable.TableName → DiningTable.TableCode → OrderTableRel.TableCodeSnapshot。
+        // 联台（同单多条 Active 关联）→ 按关联排序把各桌显示名用 '+' 连接（TableNo 与 TableNos 同值，TableNos 仅联台非空）。
         var activeRels = rels
             .Where(rel => rel.OrderId == SnapshotRowValues.GuidOrNull(crop.Order.OrderId)
                 && string.Equals(rel.Row.Status, "Active", StringComparison.Ordinal))
+            .OrderBy(rel => SnapshotRowValues.IntOr(rel.Row.SortOrderSnapshot))
+            .ThenBy(rel => rel.TableId!.Value)
             .ToList();
-        var tableNos = activeRels.Count > 1
-            ? JoinDisplays(
-                activeRels.Select(rel => DisplayOfTable(rel.TableId!.Value, null, rel.Row, tables, mainLang)).ToList(),
-                mainLang)
-            : null;
+        var orderTableDisplays = activeRels
+            .Select(rel => DisplayOfTable(rel.TableId!.Value, null, rel.Row, tables, mainLang))
+            .ToList();
+        var isMultiTable = activeRels.Count > 1;
+        var metaTableNo = isMultiTable
+            ? JoinDisplays(orderTableDisplays, mainLang)
+            : itemTables.Count > 0
+                ? JoinDisplays(itemTables, mainLang)
+                : JoinDisplays(orderTableDisplays, mainLang);
+        var tableNos = isMultiTable ? metaTableNo : null;
 
         // ---- Meta：档口名 ----
         var stationRow = crop.Rows.Stations
@@ -335,7 +343,10 @@ public sealed class PrintSnapshotBuilder
         return DisplayOfTable(tableId, detail, rel, tables, mainLang);
     }
 
-    /// <summary>桌台显示名：<c>TableName</c>（本地化）→ <c>TableCodeSnapshot</c> → 明细 <c>TableNo</c> → <c>TableCode</c>。</summary>
+    /// <summary>
+    /// 桌台显示名（PRD KDS-12 §16.5 写死优先级）：<c>DiningTable.TableName</c>（本地化）→
+    /// <c>DiningTable.TableCode</c> → <c>OrderTableRel.TableCodeSnapshot</c> → 明细 <c>TableNo</c>（POS 快照兜底）。
+    /// </summary>
     private static IReadOnlyDictionary<string, string> DisplayOfTable(
         Guid? tableId,
         SnapshotOrderDetailRow? detail,
@@ -351,11 +362,11 @@ public sealed class PrintSnapshotBuilder
         if (name is not null)
             return name;
 
-        var code = !string.IsNullOrWhiteSpace(rel?.TableCodeSnapshot)
-            ? rel!.TableCodeSnapshot
-            : !string.IsNullOrWhiteSpace(detail?.TableNo)
-                ? detail!.TableNo
-                : table?.TableCode;
+        var code = !string.IsNullOrWhiteSpace(table?.TableCode)
+            ? table!.TableCode
+            : !string.IsNullOrWhiteSpace(rel?.TableCodeSnapshot)
+                ? rel!.TableCodeSnapshot
+                : detail?.TableNo;
         return string.IsNullOrWhiteSpace(code)
             ? SnapshotValues.EmptyLocalized
             : new Dictionary<string, string>(1, StringComparer.Ordinal) { [mainLang] = code! };
@@ -587,6 +598,11 @@ internal static class SnapshotLocalizedValues
         }
         catch (JsonException)
         {
+            return null;
+        }
+        catch (InvalidOperationException)
+        {
+            // 非法 UTF-16（孤立代理项）无法按 string 读出 → 整份当纯文本兜底（不抛异常、不中断划单事务）
             return null;
         }
     }
