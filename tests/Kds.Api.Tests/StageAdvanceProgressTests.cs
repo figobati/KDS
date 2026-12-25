@@ -1,10 +1,12 @@
 namespace Kds.Api.Tests;
 
 using System.Net;
+using System.Text.Json;
 using Kds.Api.Contracts;
 using Kds.Core.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 /// <summary>
 /// 口径 A 回归锁：三态阶段推进 <c>CompletedQty</c> 归零 + 撤销回滚（修复「第二工序无法划单」）。
@@ -13,8 +15,10 @@ using Xunit;
 /// 走真宿主（真 Kestrel + 真 SQLite + 真种子），构造与断言全部走真实 API，落库断言直连同一个 SQLite 文件。
 /// 种子演示订单：Cook 屏 3 行（宫保鸡丁 2 份 / 水煮鱼 1 份 / 清蒸鲈鱼 1 份），Expo 屏起初 0 行。
 /// </remarks>
-public sealed class StageAdvanceProgressTests
+public sealed class StageAdvanceProgressTests(ITestOutputHelper output)
 {
+    private readonly ITestOutputHelper _output = output;
+
     /// <summary>种子里的制作屏（可见工序 Cook）。</summary>
     private const string CookScreenCode = "SCR-COOK-01";
 
@@ -243,6 +247,34 @@ public sealed class StageAdvanceProgressTests
             Assert.Equal(StageStatus.Waiting, persisted.StageStatus);
             Assert.Equal(0m, persisted.CompletedQty);
             Assert.Equal(undone.Version, persisted.Version);
+        }
+
+        // 撤销回执 Item.Undo（POS 消费的那条）：UndoStage 按 common.schema.json#/$defs/Stage 只能是
+        // Prep|Cook|Expo —— 撤销「已划满(Done)」的行发最后业务阶段 Expo，不得再发越界的 Done
+        await using (var db = host.CreateDbContext())
+        {
+            var undoReceipt = await db.OutboxMessages
+                .AsNoTracking()
+                .SingleAsync(message => message.EventType == "Item.Undo");
+
+            using var payload = JsonDocument.Parse(undoReceipt.Payload);
+            var root = payload.RootElement;
+            var undoStage = root.GetProperty("UndoStage").GetString();
+            Assert.Equal("Expo", undoStage);
+            Assert.Contains(undoStage, new[] { "Prep", "Cook", "Expo" });
+            Assert.NotEqual("Done", undoStage);
+            Assert.Equal("Expo", root.GetProperty("RestoredStage").GetString());
+            Assert.Equal(2m, root.GetProperty("Qty").GetDecimal());
+            Assert.Equal(target.LineNo, root.GetProperty("LineNo").GetInt32());
+            Assert.False(string.IsNullOrWhiteSpace(root.GetProperty("PosOrderNo").GetString()));
+
+            // 幂等键结构不变：Item.Undo:{DetailId}:{UndoStage}:{operationUid}（UndoStage 段 = Expo）
+            Assert.Equal(
+                $"Item.Undo:{target.DetailId:N}:Expo:{done.OperationUid:N}",
+                undoReceipt.IdempotencyKey);
+
+            _output.WriteLine("Item.Undo Payload=" + undoReceipt.Payload);
+            _output.WriteLine("Item.Undo IdempotencyKey=" + undoReceipt.IdempotencyKey);
         }
 
         // 死态回归锁：撤销后再次整行划完 → 仍能落 Done，CompletedQty=2

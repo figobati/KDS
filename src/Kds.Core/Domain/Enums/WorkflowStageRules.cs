@@ -67,6 +67,33 @@ public static class WorkflowStageRules
     };
 
     /// <summary>
+    /// 撤销回执 <c>Item.Undo.UndoStage</c> 的唯一取值规则：被撤销操作**实际到达的最后业务阶段**。
+    /// </summary>
+    /// <param name="stage">被撤销操作当时到达的主状态（<c>OperationLog.ToStage</c>）。</param>
+    /// <remarks>
+    /// <para>
+    /// 回执字段按 <c>docs/Prd/schema/outbound.schema.json#/$defs/ItemUndo</c> 引用
+    /// <c>common.schema.json#/$defs/Stage</c>，枚举<b>只有 Prep | Cook | Expo</b>。
+    /// <b><c>Done</c> 不是可发阶段</b>：它是末段（Expo）划满后的终态，不是工序；
+    /// 撤销 Done 行 = 撤销「传菜划满」那一手 → 回执阶段发最后业务阶段 <see cref="Stage.Expo"/>。
+    /// 二态模式一步到位（…→Done）同理发 Expo。
+    /// </para>
+    /// <para>
+    /// 返回值类型是 <see cref="Stage"/>（三值枚举），编译期就发不出 <c>Done</c> / <c>Pending</c> 这类越界值。
+    /// </para>
+    /// </remarks>
+    public static Stage ToUndoReceiptStage(WorkflowStage stage) => stage switch
+    {
+        WorkflowStage.Prep => Stage.Prep,
+        WorkflowStage.Cook => Stage.Cook,
+        WorkflowStage.Expo => Stage.Expo,
+        WorkflowStage.Done => Stage.Expo,
+        // Pending（毫秒级瞬时态）/ Cancelled / Void / Closed（终态已被撤销门禁 StageGuards.CheckUndoStage 拦下）
+        // 都不是「划单到达的业务阶段」；兜底按末段 Expo，保证 UndoStage 恒落在 schema 枚举内。
+        _ => Stage.Expo,
+    };
+
+    /// <summary>
     /// 工序在系统序中的位置（Prep &lt; Cook &lt; Expo &lt; Done）：用于「只许向前」的推进判定。
     /// </summary>
     internal static int ForwardRank(WorkflowStage stage) => stage switch

@@ -79,6 +79,29 @@ public sealed class WorkflowStageRulesTests
     }
 
     [Fact]
+    public void ToUndoReceiptStage_DoneIsNotAStage_LastBusinessStageIsExpo()
+    {
+        // 契约 common.schema.json#/$defs/Stage 只有 Prep|Cook|Expo（无 Done）：
+        // 撤销回执 UndoStage 对 Done 行发最后业务阶段 Expo
+        Assert.Equal(Stage.Prep, WorkflowStageRules.ToUndoReceiptStage(WorkflowStage.Prep));
+        Assert.Equal(Stage.Cook, WorkflowStageRules.ToUndoReceiptStage(WorkflowStage.Cook));
+        Assert.Equal(Stage.Expo, WorkflowStageRules.ToUndoReceiptStage(WorkflowStage.Expo));
+        Assert.Equal(Stage.Expo, WorkflowStageRules.ToUndoReceiptStage(WorkflowStage.Done));
+    }
+
+    [Fact]
+    public void ToUndoReceiptStage_NeverLeavesContractStageEnum()
+    {
+        // 穷举全部主状态：返回值必须是 schema Stage 枚举内定义的三值之一（编译期类型已是 Stage，仍逐一锁死）
+        foreach (var stage in Enum.GetValues<WorkflowStage>())
+        {
+            var receiptStage = WorkflowStageRules.ToUndoReceiptStage(stage);
+            Assert.True(Enum.IsDefined(receiptStage), $"{stage} → {receiptStage} 不在 Stage 枚举内");
+            Assert.Contains(receiptStage, Enum.GetValues<Stage>());
+        }
+    }
+
+    [Fact]
     public void EnumNumericValues_AreFixedByContract()
     {
         // 设计 §2.1 号段写死（枚举存 TEXT，但号段本身仍不允许改）

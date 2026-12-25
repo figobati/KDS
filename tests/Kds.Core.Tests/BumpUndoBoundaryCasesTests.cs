@@ -227,6 +227,8 @@ public sealed class BumpUndoBoundaryCasesTests
         Assert.Equal(WorkflowStage.Prep, plan.ToStage);
         Assert.Equal(StageStatus.Waiting, plan.ToStatus);
         Assert.Equal(WorkflowStage.Cook, plan.FromStage);
+        // 合法阶段上的撤销不受 Done→Expo 映射影响：Prep→Cook 撤销仍发 Cook
+        Assert.Equal(Stage.Cook, plan.UndoStage);
     }
 
     [Fact]
@@ -443,8 +445,68 @@ public sealed class BumpUndoBoundaryCasesTests
         var plan = decision.Plan!;
         Assert.Equal(WorkflowStage.Expo, plan.ToStage);
         Assert.Equal(StageStatus.Waiting, plan.ToStatus);
-        Assert.Equal(WorkflowStage.Done, plan.UndoStage);      // Item.Undo(UndoStage=Done, ...)
+
+        // Item.Undo 的 UndoStage 按 common.schema.json#/$defs/Stage 只能发 Prep|Cook|Expo——
+        // Done 不是可发阶段（越界值），撤销 Done 行发最后业务阶段 Expo。
+        Assert.Equal(Stage.Expo, plan.UndoStage);
         Assert.Equal(WorkflowStage.Expo, plan.RestoredStage);  // RestoredStage=Expo
+    }
+
+    [Fact]
+    public void B26b_UndoOfDoneLine_UndoStageStaysInsideContractStageEnum()
+    {
+        // 撤销 Done 行 → UndoStage ∈ {Prep,Cook,Expo}（绝不发 Done / Pending）
+        var decision = UndoPlanPolicy.Decide(
+            TestData.Command(),
+            TestData.Operation(WorkflowStage.Expo, WorkflowStage.Done),
+            TestData.Line(WorkflowStage.Done, StageStatus.Completed, completedQty: 3m),
+            TestData.Options(),
+            TestData.Now);
+
+        Assert.True(decision.IsAllowed);
+        var plan = decision.Plan!;
+        Assert.Contains(plan.UndoStage, Enum.GetValues<Stage>());
+        Assert.NotEqual(nameof(WorkflowStage.Done), plan.UndoStage.ToString());
+        Assert.Equal(Stage.Expo, plan.UndoStage);
+    }
+
+    [Fact]
+    public void B26c_UndoOfSkipBumpToDone_ReceiptsExpoAndRestoresFromStage()
+    {
+        // 越级撤销：Prep→Done 一手（跳了 Cook/Expo）→ UndoStage 仍发最后业务阶段 Expo，
+        // RestoredStage 回本手 FromStage=Prep（不是「上一格」），SkippedStages 一并清空
+        var decision = UndoPlanPolicy.Decide(
+            TestData.Command(),
+            TestData.Operation(WorkflowStage.Prep, WorkflowStage.Done),
+            TestData.Line(WorkflowStage.Done, StageStatus.Completed, completedQty: 3m),
+            TestData.Options(),
+            TestData.Now);
+
+        Assert.True(decision.IsAllowed);
+        var plan = decision.Plan!;
+        Assert.Equal(Stage.Expo, plan.UndoStage);
+        Assert.Equal(WorkflowStage.Prep, plan.RestoredStage);
+        Assert.Equal(WorkflowStage.Prep, plan.ToStage);
+        Assert.True(plan.ClearsSkippedStages);
+    }
+
+    [Fact]
+    public void B26d_UndoOfTwoStateBumpToDone_ReceiptsExpoAndRestoredPendingIsLegal()
+    {
+        // 二态模式：Pending→Done 一步到位（无工序）→ UndoStage 仍发 Expo（schema 无 Pending 可发），
+        // RestoredStage=Pending 属 schema 允许的「Stage 或 Pending」
+        var decision = UndoPlanPolicy.Decide(
+            TestData.Command(),
+            TestData.Operation(WorkflowStage.Pending, WorkflowStage.Done),
+            TestData.Line(WorkflowStage.Done, StageStatus.Completed, completedQty: 3m),
+            TestData.Options(),
+            TestData.Now);
+
+        Assert.True(decision.IsAllowed);
+        var plan = decision.Plan!;
+        Assert.Equal(Stage.Expo, plan.UndoStage);
+        Assert.Equal(WorkflowStage.Pending, plan.RestoredStage);
+        Assert.Contains(plan.UndoStage, Enum.GetValues<Stage>());
     }
 
     [Fact]

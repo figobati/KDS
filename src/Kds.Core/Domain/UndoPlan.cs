@@ -59,8 +59,14 @@ public sealed record UndoPlan
     /// <summary>被撤操作所属明细行。</summary>
     public required Guid DetailId { get; init; }
 
-    /// <summary>回执 <c>Item.Undo.UndoStage</c>（= 被撤操作的 <c>ToStage</c>）。</summary>
-    public WorkflowStage UndoStage => FromStage;
+    /// <summary>
+    /// 回执 <c>Item.Undo.UndoStage</c>（= 被撤操作实际到达的最后业务阶段，<see cref="Stage"/> 三值）。
+    /// </summary>
+    /// <remarks>
+    /// <c>Done</c> 不是可发阶段（schema <c>Stage</c> 只有 Prep | Cook | Expo），
+    /// 撤销 Done 行按 <see cref="WorkflowStageRules.ToUndoReceiptStage"/> 映射为 <see cref="Stage.Expo"/>。
+    /// </remarks>
+    public Stage UndoStage => WorkflowStageRules.ToUndoReceiptStage(FromStage);
 
     /// <summary>回执 <c>Item.Undo.RestoredStage</c>（= 被撤操作的 <c>FromStage</c>）。</summary>
     public WorkflowStage RestoredStage => ToStage;

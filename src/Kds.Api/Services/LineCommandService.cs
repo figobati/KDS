@@ -479,11 +479,13 @@ public sealed class LineCommandService(
             .ConfigureAwait(false);
 
         // 撤销回执（Item.Undo）同事务落 Outbox：POS 要把这道菜的出餐状态退回一格（PRD 08 §10.4）
+        // UndoStage 必须落在 common.schema.json#/$defs/Stage（Prep|Cook|Expo）——Done 不是可发阶段：
+        // 撤销「已划满(Done)」的行发最后业务阶段 Expo，映射只此一处（WorkflowStageRules.ToUndoReceiptStage）。
         db.OutboxMessages.Add(PosReceipts.ItemUndo(
             snapshot.Store.StoreId,
             line.Line,
             await ResolvePosOrderNoAsync(line.Line.OrderId, cancellationToken).ConfigureAwait(false),
-            (operation.ToStage ?? operation.Stage ?? restoredStage).ToString(),
+            WorkflowStageRules.ToUndoReceiptStage(operation.ToStage ?? operation.Stage ?? restoredStage).ToString(),
             restoredStage.ToString(),
             qty,
             request.OperationUid,
