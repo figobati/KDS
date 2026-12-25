@@ -527,37 +527,24 @@ public static class SeedData
         return added;
     }
 
-    /// <summary>打印模板（3 条，变量取自 PRD 12 §16.5 三类模板的必用变量）。</summary>
+    /// <summary>
+    /// 打印模板（3 条默认模板，每类一条；口径取自设计 <c>docs/Design/print-subsystem.md</c> §4.2 三棵种子树）。
+    /// <para>
+    /// 模板语言无关（<c>Lang</c> 列已删）：按 <c>(StoreId, TemplateKind)</c> 且 <c>IsDefault &amp; !IsDeleted</c> 判存在，
+    /// 避免撞过滤唯一索引 <c>UX_PrintTemplate_Default</c>。已有默认模板（无论正文是模板树还是旧版 HTML）一律不动。
+    /// </para>
+    /// </summary>
     private static async Task<int> SeedPrintTemplatesAsync(
         KdsDbContext db,
         string storeId,
         DateTimeOffset timestamp,
         CancellationToken cancellationToken)
     {
-        (string Kind, string Name, string BodyHtml, string Variables)[] templates =
-        [
-            (
-                "ItemSlip",
-                "划菜单（单条明细）",
-                "<div class=\"slip\"><div class=\"table\">{{TableName}} · {{PosOrderNo}}</div><div class=\"dish\">{{DishNameWithTaste}} ×{{Qty}}{{Unit}}</div><div class=\"combo\">{{ComboLabel}}</div><div class=\"foot\">{{OperatorName}} {{PrintTime}} 第{{PrintIndex}}次</div></div>",
-                "TableName,PosOrderNo,DishNameWithTaste,Qty,Unit,ComboLabel,OperatorName,PrintTime,PrintIndex"),
-            (
-                "ItemSummary",
-                "品项汇总单",
-                "<div class=\"summary\"><div class=\"dish\">{{DishName}} ({{TotalQty}})</div>{{Items}}<div class=\"foot\">{{ItemCount}} 个 · {{PrintTime}}</div></div>",
-                "DishName,TotalQty,Items,ItemCount,PrintTime"),
-            (
-                "OrderSummary",
-                "整单汇总单",
-                "<div class=\"summary\"><div class=\"table\">{{TableName}} · {{PosOrderNo}}</div>{{Items}}<div class=\"foot\">{{ItemCount}} 个 · {{PrintTime}}</div></div>",
-                "TableName,PosOrderNo,Items,ItemCount,PrintTime"),
-        ];
-
         var added = 0;
-        foreach (var (kind, name, bodyHtml, variables) in templates)
+        foreach (var seed in PrintTemplateSeeds.All)
         {
             if (await db.PrintTemplates.AnyAsync(
-                    x => x.StoreId == storeId && x.TemplateKind == kind && x.Lang == DefaultLang,
+                    x => x.StoreId == storeId && x.TemplateKind == seed.TemplateKind && x.IsDefault && !x.IsDeleted,
                     cancellationToken))
             {
                 continue;
@@ -565,14 +552,18 @@ public static class SeedData
 
             db.PrintTemplates.Add(new PrintTemplate
             {
-                Uid = SeedIdentifiers.PrintTemplate(kind, DefaultLang),
+                Uid = SeedIdentifiers.PrintTemplate(seed.TemplateKind),
                 StoreId = storeId,
-                TemplateName = name,
-                TemplateKind = kind,
-                TasteLayout = "OwnLine",
-                Lang = DefaultLang,
-                BodyHtml = bodyHtml,
-                Variables = variables,
+                TemplateName = seed.TemplateName,
+                TemplateKind = seed.TemplateKind,
+                TasteLayout = PrintTemplateSeeds.TasteLayout,
+                BodyJson = seed.BodyJson,
+                FontBindingsJson = PrintTemplateSeeds.FontBindingsJsonDefault,
+                LangMode = PrintTemplateSeeds.LangModeDefault,
+                PrimaryLang = null,
+                SecondaryLang = null,
+                DualLayout = PrintTemplateSeeds.DualLayoutDefault,
+                Variables = seed.Variables,
                 Version = 1,
                 IsDefault = true,
                 CreatedAt = timestamp,

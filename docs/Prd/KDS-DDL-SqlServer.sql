@@ -316,11 +316,13 @@ CREATE TABLE PrinterConfig (
     PrinterPort                     int              NULL CONSTRAINT DF_PrinterConfig_Pp DEFAULT 9100,
     ExecutorTerminalId              uniqueidentifier NULL,
     OwnerStationId                  uniqueidentifier NULL,
-    PaperWidth                      nvarchar(8)      NOT NULL CONSTRAINT DF_PrinterConfig_Pw DEFAULT N'Mm58',
+    FallbackPrinterId               uniqueidentifier NULL, -- 备打打印机（§16.6）；同表自引用，不建外键
+    PaperWidth                      nvarchar(8)      NOT NULL CONSTRAINT DF_PrinterConfig_Pw DEFAULT N'Mm58', -- Mm58 / Mm76 / Mm80
     Encoding                        nvarchar(32)     NOT NULL CONSTRAINT DF_PrinterConfig_Enc DEFAULT N'GB18030',
     RenderMode                      nvarchar(16)     NOT NULL CONSTRAINT DF_PrinterConfig_Rm DEFAULT N'Image',
     IsEnabled                       bit              NOT NULL CONSTRAINT DF_PrinterConfig_En DEFAULT 1,
     LastSeenAt                      datetimeoffset   NULL,
+    QueueClearedAt                  datetimeoffset   NULL, -- 清空队列时间点（按打印机，§16.6）
     CreatedAt                       datetimeoffset   NOT NULL,
     CreatedBy                       nvarchar(64)     NULL,
     UpdatedAt                       datetimeoffset   NOT NULL,
@@ -330,15 +332,19 @@ CREATE TABLE PrinterConfig (
 CREATE INDEX IX_PrinterConfig_Station ON PrinterConfig (StoreId, OwnerStationId);
 CREATE INDEX IX_PrinterConfig_Executor ON PrinterConfig (ExecutorTerminalId);
 
--- §9.19 打印模板
+-- §9.19 打印模板（模板语言无关：语言模式 / 字体按语言绑定都在本行，见设计 §4.1）
 CREATE TABLE PrintTemplate (
     Uid                             uniqueidentifier NOT NULL CONSTRAINT PK_PrintTemplate PRIMARY KEY,
     StoreId                         uniqueidentifier NOT NULL,
     TemplateName                    nvarchar(200)    NOT NULL,
     TemplateKind                    nvarchar(32)     NOT NULL CONSTRAINT DF_PrintTemplate_Tk DEFAULT N'ItemSlip',
     TasteLayout                     nvarchar(16)     NOT NULL CONSTRAINT DF_PrintTemplate_Tl DEFAULT N'OwnLine',
-    Lang                            nvarchar(16)     NOT NULL CONSTRAINT DF_PrintTemplate_Lang DEFAULT N'zh-CN',
-    BodyHtml                        nvarchar(max)    NOT NULL,
+    BodyJson                        nvarchar(max)    NOT NULL, -- 模板树 JSON（SchemaVersion 1；原 BodyHtml 更名）
+    FontBindingsJson                nvarchar(max)    NOT NULL CONSTRAINT DF_PrintTemplate_Fb DEFAULT N'{}',
+    LangMode                        nvarchar(8)      NOT NULL CONSTRAINT DF_PrintTemplate_Lm DEFAULT N'Single',
+    PrimaryLang                     nvarchar(16)     NULL, -- 空 ⇒ StoreConfig.MainLang
+    SecondaryLang                   nvarchar(16)     NULL, -- LangMode=Dual 必填，且 ≠ 生效 PrimaryLang
+    DualLayout                      nvarchar(16)     NOT NULL CONSTRAINT DF_PrintTemplate_Dl DEFAULT N'SecondLine',
     Variables                       nvarchar(max)    NULL,
     Version                         int              NOT NULL CONSTRAINT DF_PrintTemplate_V DEFAULT 1,
     IsDefault                       bit              NOT NULL CONSTRAINT DF_PrintTemplate_Def DEFAULT 0,
@@ -348,7 +354,8 @@ CREATE TABLE PrintTemplate (
     UpdatedBy                       nvarchar(64)     NULL,
     IsDeleted                       bit              NOT NULL CONSTRAINT DF_PrintTemplate_Del DEFAULT 0
 );
-CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind, Lang);
+CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
+CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind) WHERE IsDefault = 1 AND IsDeleted = 0;
 
 -- §9.21 屏内分区（V1.1 预留）
 -- TerminalPane：V1.1 功能预留表。V1 照建（结构即终态，避免后续迁移），但不开放配置入口，
@@ -663,6 +670,7 @@ CREATE TABLE PrintJob (
     TemplateId                      uniqueidentifier NULL,
     TemplateVersion                 int              NULL,
     RenderMode                      nvarchar(16)     NOT NULL CONSTRAINT DF_PrintJob_Rm DEFAULT N'Image',
+    RenderModeSource                nvarchar(24)     NOT NULL CONSTRAINT DF_PrintJob_Rms DEFAULT N'Printer', -- Printer / ForcedByFont / ForcedByLang / ForcedByEncoding / ForcedByGraphics
     ContentSnapshot                 nvarchar(max)    NOT NULL,
     PrintIndex                      int              NOT NULL CONSTRAINT DF_PrintJob_Pi DEFAULT 1,
     IdempotencyKey                  nvarchar(160)    NOT NULL,
@@ -670,7 +678,14 @@ CREATE TABLE PrintJob (
     Priority                        int              NOT NULL CONSTRAINT DF_PrintJob_Pr DEFAULT 0,
     RetryCount                      int              NOT NULL CONSTRAINT DF_PrintJob_Rc DEFAULT 0,
     LeaseUntil                      datetimeoffset   NULL,
+    ErrorCode                       nvarchar(32)     NULL, -- 任务级错误码（§9.8；独立域，不是 HTTP 错误码）
     ErrorMessage                    nvarchar(max)    NULL,
+    LastPrinterId                   uniqueidentifier NULL, -- 实际执行者（备打切换后；PrinterId 恒为路由目标）
+    ElapsedMs                       int              NULL, -- 单次执行耗时（ms，执行端回执）
+    SourceJobId                     uniqueidentifier NULL, -- 补打溯源（被补打任务 Uid；原自动任务为空）
+    TableId                         uniqueidentifier NULL, -- 桌台 Uid
+    TableCodeSnapshot               nvarchar(64)     NULL, -- 桌台号快照
+    ItemNameSnapshot                nvarchar(200)    NULL, -- 品项名快照
     CompletedAt                     datetimeoffset   NULL,
     CreatedAt                       datetimeoffset   NOT NULL,
     UpdatedAt                       datetimeoffset   NOT NULL
@@ -679,6 +694,8 @@ CREATE INDEX IX_PrintJob_Queue ON PrintJob (ExecutorTerminalId, Status, Priority
 CREATE UNIQUE INDEX UX_PrintJob_Idempotency ON PrintJob (IdempotencyKey, PrintIndex);
 CREATE INDEX IX_PrintJob_Printer ON PrintJob (PrinterId, Status);
 CREATE INDEX IX_PrintJob_Created ON PrintJob (CreatedAt);
+CREATE INDEX IX_PrintJob_Source ON PrintJob (SourceJobId);
+CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
 -- §9.15b 沽清记录
 CREATE TABLE SoldOutLog (
@@ -927,3 +944,45 @@ CREATE UNIQUE INDEX UX_ArchiveVolume_Month ON ArchiveVolume (StoreId, VolumeMont
 -- ⑥ 时钟：全部 datetimeoffset，应用层统一换算门店时区，不依赖 DB 时区函数。
 -- ⑦ 版本底线：SQL Server 2016+。2000/2005/2008 缺少 datetimeoffset、nvarchar(max)、
 --    ROW_NUMBER、筛选索引、EF Core 支持，**不可用**（§8.3）。
+
+-- ============================================================================
+-- 升级迁移脚本（存量库 → 本文件 CREATE TABLE 终态）
+-- 来源：docs/Design/print-subsystem.md §9.4「打印子系统数据模型增量」（打印子系统 4 表）
+-- 新库：只跑上面的 CREATE TABLE / CREATE INDEX，不跑本段。
+-- 存量库：先备份库；EF 迁移在 SQLite 侧自动执行，SQL Server 侧按本段手写脚本同口径升级。
+-- 索引净额：删 1（IX_PrintTemplate_Kind 旧三列）建 1 + 新建 3 = 72 → 75；表数仍 29。
+-- ============================================================================
+-- >>> KDS-UPGRADE-SCRIPT-BEGIN（本行之上 = 新库建表契约；本行之下 = 存量库升级脚本）
+
+-- PrinterConfig（+2 列；PaperWidth 值域扩 Mm76 只改校验/文档，列定义不变）
+ALTER TABLE PrinterConfig ADD FallbackPrinterId uniqueidentifier NULL;
+ALTER TABLE PrinterConfig ADD QueueClearedAt    datetimeoffset   NULL;
+
+-- PrintTemplate（更名 1 / 删 1 / 增 5 / 索引 3 处）
+EXEC sp_rename 'PrintTemplate.BodyHtml', 'BodyJson', 'COLUMN';
+DROP INDEX IX_PrintTemplate_Kind ON PrintTemplate;
+ALTER TABLE PrintTemplate DROP COLUMN Lang;
+ALTER TABLE PrintTemplate ADD FontBindingsJson nvarchar(max) NOT NULL CONSTRAINT DF_PrintTemplate_Fb DEFAULT N'{}';
+ALTER TABLE PrintTemplate ADD LangMode         nvarchar(8)   NOT NULL CONSTRAINT DF_PrintTemplate_Lm DEFAULT N'Single';
+ALTER TABLE PrintTemplate ADD PrimaryLang      nvarchar(16)  NULL;
+ALTER TABLE PrintTemplate ADD SecondaryLang    nvarchar(16)  NULL;
+ALTER TABLE PrintTemplate ADD DualLayout       nvarchar(16)  NOT NULL CONSTRAINT DF_PrintTemplate_Dl DEFAULT N'SecondLine';
+CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
+CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind)
+    WHERE IsDefault = 1 AND IsDeleted = 0;
+
+-- PrintJob（+8 列 / 索引 +2）
+ALTER TABLE PrintJob ADD SourceJobId       uniqueidentifier NULL;
+ALTER TABLE PrintJob ADD LastPrinterId     uniqueidentifier NULL;
+ALTER TABLE PrintJob ADD ErrorCode         nvarchar(32)     NULL;
+ALTER TABLE PrintJob ADD ElapsedMs         int              NULL;
+ALTER TABLE PrintJob ADD RenderModeSource  nvarchar(24)     NOT NULL CONSTRAINT DF_PrintJob_Rms DEFAULT N'Printer';
+ALTER TABLE PrintJob ADD TableId           uniqueidentifier NULL;
+ALTER TABLE PrintJob ADD TableCodeSnapshot nvarchar(64)     NULL;
+ALTER TABLE PrintJob ADD ItemNameSnapshot  nvarchar(200)    NULL;
+CREATE INDEX IX_PrintJob_Source ON PrintJob (SourceJobId);
+CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
+
+-- PrintRule：零列变更；Stage 值域扩 `*`（二态门店 EnableWorkflowState=false 时匹配 Stage=NULL 的划单），
+--           唯一索引 UX_PrintRule_Station_Stage 不变，校验在应用层（Kds.Printing.Rules.PrintRuleStage）。
+-- <<< KDS-UPGRADE-SCRIPT-END

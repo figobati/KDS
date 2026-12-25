@@ -24,6 +24,8 @@
     <ProjectReference Include="..\Kds.Core\Kds.Core.csproj" />
     <ProjectReference Include="..\Kds.Workflow\Kds.Workflow.csproj" />
     <ProjectReference Include="..\Kds.Infrastructure\Kds.Infrastructure.csproj" />
+    <!-- 打印子系统：Master 内嵌服务端在进程内渲染/出单（设计 D8：渲染只在 Master） -->
+    <ProjectReference Include="..\Kds.Printing\Kds.Printing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

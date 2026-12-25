@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Kds.Printing.Tests</RootNamespace>
+    <!-- AGENTS.md 工程铁律：零警告；测试代码同样不放行警告 -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- 仅 x64：SkiaSharp 原生库只随 win-x64 分发（与 Kds.App 同一 RID 口径），顺带验证原生库真能加载 -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kds.Printing\Kds.Printing.csproj" />
+  </ItemGroup>
+
+</Project>

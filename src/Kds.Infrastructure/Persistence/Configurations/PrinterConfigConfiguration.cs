@@ -24,11 +24,13 @@ public sealed class PrinterConfigConfiguration : IEntityTypeConfiguration<Printe
         builder.Property(x => x.PrinterPort).HasDefaultValue(9100);
         builder.Property(x => x.ExecutorTerminalId);
         builder.Property(x => x.OwnerStationId);
+        builder.Property(x => x.FallbackPrinterId);
         builder.Property(x => x.PaperWidth).IsRequired().HasMaxLength(8).HasDefaultValue("Mm58");
         builder.Property(x => x.Encoding).IsRequired().HasMaxLength(32).HasDefaultValue("GB18030");
         builder.Property(x => x.RenderMode).IsRequired().HasMaxLength(16).HasDefaultValue("Image");
         builder.Property(x => x.IsEnabled).HasDefaultValue(true);
         builder.Property(x => x.LastSeenAt);
+        builder.Property(x => x.QueueClearedAt);
         builder.Property(x => x.CreatedAt);
         builder.Property(x => x.CreatedBy).HasMaxLength(64);
         builder.Property(x => x.UpdatedAt);

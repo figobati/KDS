@@ -188,7 +188,19 @@ public sealed class SeedDataTests
             ["ItemSlip", "ItemSummary", "OrderSummary"],
             printTemplates.Select(x => x.TemplateKind).ToList());
         Assert.All(printTemplates, t => Assert.True(t.IsDefault));
-        Assert.Contains("{{DishNameWithTaste}}", printTemplates.Single(t => t.TemplateKind == "ItemSlip").BodyHtml, StringComparison.Ordinal);
+        Assert.All(printTemplates, t => Assert.Equal(1, t.Version));
+        Assert.All(printTemplates, t => Assert.Equal("Single", t.LangMode));
+        Assert.All(printTemplates, t => Assert.Equal("SecondLine", t.DualLayout));
+        Assert.All(printTemplates, t => Assert.Equal("{}", t.FontBindingsJson));
+        Assert.All(printTemplates, t => Assert.Null(t.PrimaryLang));
+        Assert.All(printTemplates, t => Assert.Null(t.SecondaryLang));
+
+        // BodyJson = 设计 §4.2 的三棵种子树（SchemaVersion 1 + Root Column），照抄原样落库、本卡不解析
+        Assert.All(printTemplates, t => Assert.Contains("\"SchemaVersion\": 1", t.BodyJson, StringComparison.Ordinal));
+        Assert.All(printTemplates, t => Assert.Contains("\"Root\": { \"Type\": \"Column\"", t.BodyJson, StringComparison.Ordinal));
+        Assert.Contains("print.title.itemSlip", printTemplates.Single(t => t.TemplateKind == "ItemSlip").BodyJson, StringComparison.Ordinal);
+        Assert.Contains("print.title.itemSummary", printTemplates.Single(t => t.TemplateKind == "ItemSummary").BodyJson, StringComparison.Ordinal);
+        Assert.Contains("print.title.orderSummary", printTemplates.Single(t => t.TemplateKind == "OrderSummary").BodyJson, StringComparison.Ordinal);
     }
 
     [Fact]

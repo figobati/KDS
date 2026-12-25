@@ -1746,6 +1746,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("DetailId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ElapsedMs")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ErrorMessage")
                         .HasColumnType("TEXT");
 
@@ -1755,6 +1762,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
                         .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ItemNameSnapshot")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LastPrinterId")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset?>("LeaseUntil")
@@ -1783,10 +1797,20 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Image");
 
+                    b.Property<string>("RenderModeSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Printer");
+
                     b.Property<int>("RetryCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
+
+                    b.Property<Guid?>("SourceJobId")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Stage")
                         .HasMaxLength(16)
@@ -1805,6 +1829,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("StoreId")
                         .IsRequired()
                         .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TableCodeSnapshot")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("TableId")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("TemplateId")
@@ -1829,6 +1860,10 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasIndex(new[] { "ExecutorTerminalId", "Status", "Priority", "CreatedAt" }, "IX_PrintJob_Queue")
                         .IsDescending(false, false, true, false);
+
+                    b.HasIndex(new[] { "SourceJobId" }, "IX_PrintJob_Source");
+
+                    b.HasIndex(new[] { "Status", "CreatedAt" }, "IX_PrintJob_Status");
 
                     b.HasIndex(new[] { "IdempotencyKey", "PrintIndex" }, "UX_PrintJob_Idempotency")
                         .IsUnique();
@@ -1911,7 +1946,7 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("BodyHtml")
+                    b.Property<string>("BodyJson")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
@@ -1921,6 +1956,19 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<string>("CreatedBy")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("DualLayout")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("SecondLine");
+
+                    b.Property<string>("FontBindingsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("{}");
 
                     b.Property<bool>("IsDefault")
                         .ValueGeneratedOnAdd()
@@ -1932,12 +1980,20 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(false);
 
-                    b.Property<string>("Lang")
+                    b.Property<string>("LangMode")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
+                        .HasMaxLength(8)
                         .HasColumnType("TEXT")
-                        .HasDefaultValue("zh-CN");
+                        .HasDefaultValue("Single");
+
+                    b.Property<string>("PrimaryLang")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SecondaryLang")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("StoreId")
                         .IsRequired()
@@ -1980,7 +2036,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasKey("Uid");
 
-                    b.HasIndex(new[] { "StoreId", "TemplateKind", "Lang" }, "IX_PrintTemplate_Kind");
+                    b.HasIndex(new[] { "StoreId", "TemplateKind" }, "IX_PrintTemplate_Kind");
+
+                    b.HasIndex(new[] { "StoreId", "TemplateKind" }, "UX_PrintTemplate_Default")
+                        .IsUnique()
+                        .HasFilter("IsDefault = 1 AND IsDeleted = 0");
 
                     b.ToTable("PrintTemplate", (string)null);
                 });
@@ -2013,6 +2073,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasDefaultValue("GB18030");
 
                     b.Property<Guid?>("ExecutorTerminalId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("FallbackPrinterId")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsDeleted")
@@ -2055,6 +2118,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(9100);
+
+                    b.Property<DateTimeOffset?>("QueueClearedAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("RenderMode")
                         .IsRequired()

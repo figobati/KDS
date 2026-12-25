@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 /// <summary>
-/// 建库契约测试：迁移产物必须与 <c>docs/Prd/KDS-DDL-SQLite.sql</c> 对齐（29 表 / 72 索引），且模型不漂移。
+/// 建库契约测试：迁移产物必须与 <c>docs/Prd/KDS-DDL-SQLite.sql</c> 对齐（29 表 / 75 索引），且模型不漂移。
 /// </summary>
 public sealed class SchemaContractTests
 {
@@ -25,7 +25,7 @@ public sealed class SchemaContractTests
     }
 
     [Fact]
-    public async Task Migrate_CreatesExactly72Indexes_MatchingDdl()
+    public async Task Migrate_CreatesExactly75Indexes_MatchingDdl()
     {
         using var database = new SqliteTestDatabase();
         await using var context = database.CreateContext();
@@ -35,7 +35,7 @@ public sealed class SchemaContractTests
         var actual = SqliteTestDatabase.ReadUserIndexNames(context).Order(StringComparer.Ordinal).ToList();
         var expected = DdlContract.IndexNames.Order(StringComparer.Ordinal).ToList();
 
-        Assert.Equal(72, expected.Count);
+        Assert.Equal(75, expected.Count);
         Assert.Equal(expected, actual);
     }
 
