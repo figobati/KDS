@@ -802,14 +802,131 @@ public sealed class PosMasterDataSyncTests
             Assert.False(kept.IsDeleted);
             Assert.Contains("A 区 3 号桌(改)", kept.TableName, StringComparison.Ordinal);
 
-            var deleted = all.Where(item => item.Uid != revivedTableId && item.Uid != keptTableId).ToList();
-            Assert.Equal(10, deleted.Count);
+            var deleted = all.Where(item => item.Uid != revivedTableId && item.Uid != keptTableId
+                && item.TableCode != "ka002").ToList();
+            Assert.Equal(9, deleted.Count);
             Assert.All(deleted, item =>
             {
                 Assert.True(item.IsDeleted);
                 Assert.Equal("PosEvent:DiningTable.Sync", item.UpdatedBy);
                 Assert.True(item.UpdatedAt >= before);
             });
+
+            // ka002 有演示订单的 Active OrderTableRel 引用：收尾跳过、不置删、行保持原样
+            var skipped = all.Single(item => item.TableCode == "ka002");
+            Assert.False(skipped.IsDeleted);
+            Assert.Equal("SeedData", skipped.UpdatedBy);
+        }
+    }
+
+    [Fact]
+    public async Task DiningTable_sync_full_mode_skips_tables_with_active_order_rel_only()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var storeId = await LoadStoreIdAsync(host);
+
+        Guid activeTableId;
+        Guid closedRelTableId;
+        Guid deletedRelTableId;
+        Guid plainTableId;
+        await using (var db = host.CreateDbContext())
+        {
+            // 演示订单（DemoOrderSeeder）在种子桌台上已有 Active 关联，取其中一张作为「有进行中订单引用」样本
+            var activeRel = await db.OrderTableRels.AsNoTracking()
+                .FirstAsync(rel => !rel.IsDeleted && rel.Status == "Active");
+            activeTableId = activeRel.TableId;
+
+            var now = DateTimeOffset.Now;
+            var closedTable = await db.DiningTables.AsNoTracking().SingleAsync(t => t.TableCode == "ka004");
+            closedRelTableId = closedTable.Uid;
+            db.OrderTableRels.Add(new OrderTableRel
+            {
+                Uid = Guid.NewGuid(),
+                OrderId = activeRel.OrderId,
+                TableId = closedTable.Uid,
+                TableCodeSnapshot = closedTable.TableCode,
+                Status = "Closed",
+                CreatedAt = now,
+                CreatedBy = "Test",
+                UpdatedAt = now,
+                UpdatedBy = "Test",
+            });
+
+            // 已软删的 Active 关联 ≠ 进行中订单引用：仍应被置删
+            var deletedRelTable = await db.DiningTables.AsNoTracking().SingleAsync(t => t.TableCode == "ka005");
+            deletedRelTableId = deletedRelTable.Uid;
+            db.OrderTableRels.Add(new OrderTableRel
+            {
+                Uid = Guid.NewGuid(),
+                OrderId = activeRel.OrderId,
+                TableId = deletedRelTable.Uid,
+                TableCodeSnapshot = deletedRelTable.TableCode,
+                Status = "Active",
+                IsDeleted = true,
+                CreatedAt = now,
+                CreatedBy = "Test",
+                UpdatedAt = now,
+                UpdatedBy = "Test",
+            });
+
+            plainTableId = (await db.DiningTables.AsNoTracking().SingleAsync(t => t.TableCode == "ka006")).Uid;
+            await db.SaveChangesAsync();
+        }
+
+        var before = DateTimeOffset.Now.AddSeconds(-2);
+        var tableSync = BuildEnvelope(
+            Guid.NewGuid(),
+            "DiningTable.Sync",
+            storeId,
+            new JsonObject
+            {
+                ["SyncMode"] = "Full",
+                ["Tables"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["TableId"] = Guid.NewGuid().ToString("D"),
+                        ["TableCode"] = "ka003",
+                        ["TableName"] = new JsonObject { ["zh-CN"] = "A 区 3 号桌(收尾)" },
+                    },
+                },
+            });
+
+        var (status, body) = await PostEventAsync(host, tableSync.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        var response = KdsApiTestHost.Parse<PosEventResponse>(body);
+        Assert.Equal("OK", response.ErrorCode);
+        Assert.Equal(1, response.DetailCount);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var all = await db.DiningTables.AsNoTracking().Where(item => item.StoreId == storeId).ToListAsync();
+            // 只软删不硬删：12 张种子桌台行数不变
+            Assert.Equal(12, all.Count);
+
+            // 有 Active OrderTableRel 引用的桌台：收尾跳过、不置删、行保持原样
+            var active = all.Single(item => item.Uid == activeTableId);
+            Assert.False(active.IsDeleted);
+            Assert.NotEqual("PosEvent:DiningTable.Sync", active.UpdatedBy);
+
+            // 清单内桌台：保留
+            var listed = all.Single(item => item.TableCode == "ka003");
+            Assert.False(listed.IsDeleted);
+            Assert.Equal("PosEvent:DiningTable.Sync", listed.UpdatedBy);
+
+            // 非 Active 关联（Closed）/ 已软删关联 / 无关联：均被置删
+            foreach (var tableId in new[] { closedRelTableId, deletedRelTableId, plainTableId })
+            {
+                var deleted = all.Single(item => item.Uid == tableId);
+                Assert.True(deleted.IsDeleted);
+                Assert.Equal("PosEvent:DiningTable.Sync", deleted.UpdatedBy);
+                Assert.True(deleted.UpdatedAt >= before);
+            }
+
+            // 12 张 = 清单内 1 + Active 引用跳过 2（ka001/ka002）+ 置删 9
+            Assert.Equal(2, all.Count(item => !item.IsDeleted && item.Uid != all.Single(t => t.TableCode == "ka003").Uid));
+            Assert.Equal(9, all.Count(item => item.IsDeleted));
         }
     }
 
@@ -847,6 +964,8 @@ public sealed class PosMasterDataSyncTests
             Assert.All(all, item => Assert.False(item.IsDeleted));
             var untouched = all.Single(item => item.TableCode == "ka001");
             Assert.Equal("SeedData", untouched.UpdatedBy);
+            // ka001 有演示订单的 Active 引用：Incremental 路径不受收尾跳过规则影响（不置删、不写 UpdatedBy）
+            Assert.False(untouched.IsDeleted);
         }
     }
 
