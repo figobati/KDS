@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 模板卡（t_c757ff34）：测试 Kds.Printing.Tests 需直接读取种子模板树 PrintTemplateSeeds（internal） -->
+    <InternalsVisibleTo Include="Kds.Printing.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 写路径 EF Core（PRD §8.4）：SQLite 默认 / SQL Server 可选，双 provider 同一模型 -->
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />

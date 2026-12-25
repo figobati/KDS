@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kds.Printing\Kds.Printing.csproj" />
+    <!-- 种子模板树（PrintTemplateSeeds，internal）解析校验用（模板卡 t_c757ff34） -->
+    <ProjectReference Include="..\..\src\Kds.Infrastructure\Kds.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
