@@ -21,4 +21,9 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 随包字体（Noto Sans SC/TC/Latin，SIL OFL 1.1，设计 §5.1）：拷到输出目录 Resources/Fonts（FontResolver 第 3 探测点） -->
+    <Content Include="Resources\Fonts\**\*" Link="Resources\Fonts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
