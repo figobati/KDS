@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Kds.Core\Kds.Core.csproj" />
+    <!-- 打印子系统：快照裁剪 / PrintJobFactory（IPrintTaskSink 实现的路由、聚合、渲染模式裁决在 Kds.Printing） -->
+    <ProjectReference Include="..\Kds.Printing\Kds.Printing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

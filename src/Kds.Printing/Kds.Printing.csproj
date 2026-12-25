@@ -16,6 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 读路径：快照裁剪的一次批量读（设计 §9.1 / §9.3 末，禁 N+1）走 Dapper 只读 SQL；与 Kds.Api 同一版本 -->
+    <PackageReference Include="Dapper" Version="2.1.72" />
     <!-- 软字体位图渲染器：SkiaSharp 3.x（MIT）；版本写死在本文件，不浮动（设计 §3.2 / D1） -->
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.1" />
