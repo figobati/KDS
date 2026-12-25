@@ -108,9 +108,12 @@ internal sealed class SqliteTestDatabase : IDisposable
     }
 }
 
-/// <summary>DDL 契约来源：直接读 <c>docs/Prd/KDS-DDL-SQLite.sql</c>，避免在测试里重复抄一份 29 表 / 72 索引清单。</summary>
+/// <summary>DDL 契约来源：直接读 <c>docs/Prd/KDS-DDL-SQLite.sql</c>，避免在测试里重复抄一份 29 表 / 75 索引清单。</summary>
 internal static class DdlContract
 {
+    /// <summary>升级脚本起始标记：本行之下是存量库 ALTER 脚本，不属于新库建表契约（不参与表/索引计数）。</summary>
+    private const string UpgradeScriptMarker = "KDS-UPGRADE-SCRIPT-BEGIN";
+
     private static readonly Lazy<IReadOnlyList<string>> TableNamesLazy = new(() => Parse("CREATE TABLE "));
     private static readonly Lazy<IReadOnlyList<string>> IndexNamesLazy = new(() => ParseIndexes());
 
@@ -143,7 +146,7 @@ internal static class DdlContract
     private static IReadOnlyList<string> Parse(string prefix)
     {
         var names = new List<string>();
-        foreach (var line in File.ReadAllLines(DdlPath))
+        foreach (var line in ReadSchemaLines())
         {
             var trimmed = line.Trim();
             if (!trimmed.StartsWith(prefix, StringComparison.Ordinal))
@@ -162,7 +165,7 @@ internal static class DdlContract
     private static IReadOnlyList<string> ParseIndexes()
     {
         var names = new List<string>();
-        foreach (var line in File.ReadAllLines(DdlPath))
+        foreach (var line in ReadSchemaLines())
         {
             var trimmed = line.Trim();
             var index = trimmed.IndexOf(" INDEX ", StringComparison.Ordinal);
@@ -178,4 +181,8 @@ internal static class DdlContract
 
         return names;
     }
+
+    /// <summary>读 DDL 的「新库建表契约」段：到升级脚本起始标记行为止（之后是存量库 ALTER 脚本）。</summary>
+    private static IEnumerable<string> ReadSchemaLines()
+        => File.ReadAllLines(DdlPath).TakeWhile(line => !line.Contains(UpgradeScriptMarker, StringComparison.Ordinal));
 }

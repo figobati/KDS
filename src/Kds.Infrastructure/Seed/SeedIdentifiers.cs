@@ -97,11 +97,16 @@ public static class SeedIdentifiers
     /// <returns>稳定的 <c>Uid</c>。</returns>
     public static Guid VoiceTemplate(string templateKind, string lang) => Create($"voice-template:{templateKind}:{lang}");
 
-    /// <summary>打印模板 <c>Uid</c>。</summary>
+    /// <summary>
+    /// 打印模板 <c>Uid</c>（模板语言无关：一类模板一条默认种子）。
+    /// <para>
+    /// 派生键仍带 <c>:zh-CN</c> 后缀——旧版种子按 <c>print-template:{kind}:zh-CN</c> 派生，
+    /// 改键会让升级存量库时判不出「这是种子行」而重复插入，还会撞 <c>UX_PrintTemplate_Default</c>。
+    /// </para>
+    /// </summary>
     /// <param name="templateKind">模板类型，如 <c>ItemSlip</c>。</param>
-    /// <param name="lang">语言，如 <c>zh-CN</c>。</param>
     /// <returns>稳定的 <c>Uid</c>。</returns>
-    public static Guid PrintTemplate(string templateKind, string lang) => Create($"print-template:{templateKind}:{lang}");
+    public static Guid PrintTemplate(string templateKind) => Create($"print-template:{templateKind}:zh-CN");
 
     /// <summary>账号 <c>Uid</c>。</summary>
     /// <param name="userName">登录名，如 <c>admin</c>。</param>

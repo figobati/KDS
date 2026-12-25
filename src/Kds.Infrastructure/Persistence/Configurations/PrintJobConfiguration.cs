@@ -28,6 +28,7 @@ public sealed class PrintJobConfiguration : IEntityTypeConfiguration<PrintJob>
         builder.Property(x => x.TemplateId);
         builder.Property(x => x.TemplateVersion);
         builder.Property(x => x.RenderMode).IsRequired().HasMaxLength(16).HasDefaultValue("Image");
+        builder.Property(x => x.RenderModeSource).IsRequired().HasMaxLength(24).HasDefaultValue("Printer");
         builder.Property(x => x.ContentSnapshot).IsRequired();
         builder.Property(x => x.PrintIndex).HasDefaultValue(1);
         builder.Property(x => x.IdempotencyKey).IsRequired().HasMaxLength(160);
@@ -35,7 +36,14 @@ public sealed class PrintJobConfiguration : IEntityTypeConfiguration<PrintJob>
         builder.Property(x => x.Priority).HasDefaultValue(0);
         builder.Property(x => x.RetryCount).HasDefaultValue(0);
         builder.Property(x => x.LeaseUntil);
+        builder.Property(x => x.ErrorCode).HasMaxLength(32);
         builder.Property(x => x.ErrorMessage);
+        builder.Property(x => x.LastPrinterId);
+        builder.Property(x => x.ElapsedMs);
+        builder.Property(x => x.SourceJobId);
+        builder.Property(x => x.TableId);
+        builder.Property(x => x.TableCodeSnapshot).HasMaxLength(64);
+        builder.Property(x => x.ItemNameSnapshot).HasMaxLength(200);
         builder.Property(x => x.CompletedAt);
         builder.Property(x => x.CreatedAt);
         builder.Property(x => x.UpdatedAt);
@@ -44,5 +52,7 @@ public sealed class PrintJobConfiguration : IEntityTypeConfiguration<PrintJob>
         builder.HasIndex(x => new { x.IdempotencyKey, x.PrintIndex }, "UX_PrintJob_Idempotency").IsUnique();
         builder.HasIndex(x => new { x.PrinterId, x.Status }, "IX_PrintJob_Printer");
         builder.HasIndex(x => x.CreatedAt, "IX_PrintJob_Created");
+        builder.HasIndex(x => x.SourceJobId, "IX_PrintJob_Source");
+        builder.HasIndex(x => new { x.Status, x.CreatedAt }, "IX_PrintJob_Status");
     }
 }

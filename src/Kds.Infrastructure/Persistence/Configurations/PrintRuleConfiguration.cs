@@ -19,7 +19,10 @@ public sealed class PrintRuleConfiguration : IEntityTypeConfiguration<PrintRule>
 
         builder.Property(x => x.StoreId).IsRequired().HasMaxLength(StoreIdRules.DbMaxLength);
         builder.Property(x => x.StationId);
-        builder.Property(x => x.Stage).HasConversion<string>().IsRequired().HasMaxLength(16);
+
+        // Stage 值域 Prep / Cook / Expo / *（二态门店）；列定义不变（TEXT / nvarchar(16) NOT NULL），校验走 Kds.Printing.Rules.PrintRuleStage
+        builder.Property(x => x.Stage).IsRequired().HasMaxLength(16);
+
         builder.Property(x => x.Trigger).IsRequired().HasMaxLength(32).HasDefaultValue("OnStageComplete");
         builder.Property(x => x.TemplateId);
         builder.Property(x => x.PrinterId);

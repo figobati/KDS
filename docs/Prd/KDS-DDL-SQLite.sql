@@ -349,11 +349,13 @@ CREATE TABLE PrinterConfig (
     PrinterPort                     INTEGER DEFAULT 9100,
     ExecutorTerminalId              TEXT,
     OwnerStationId                  TEXT,
-    PaperWidth                      TEXT    NOT NULL DEFAULT 'Mm58',   -- Mm58 / Mm80
+    FallbackPrinterId               TEXT,                       -- 备打打印机（§16.6）；同表自引用，不建外键
+    PaperWidth                      TEXT    NOT NULL DEFAULT 'Mm58',   -- Mm58 / Mm76 / Mm80
     Encoding                        TEXT    NOT NULL DEFAULT 'GB18030',
     RenderMode                      TEXT    NOT NULL DEFAULT 'Image',   -- Image / EscPos
     IsEnabled                       INTEGER NOT NULL DEFAULT 1,
     LastSeenAt                      TEXT,
+    QueueClearedAt                  TEXT,                       -- 清空队列时间点（按打印机，§16.6）
     CreatedAt                       TEXT    NOT NULL,
     CreatedBy                       TEXT,
     UpdatedAt                       TEXT    NOT NULL,
@@ -363,15 +365,19 @@ CREATE TABLE PrinterConfig (
 CREATE INDEX IX_PrinterConfig_Station ON PrinterConfig (StoreId, OwnerStationId);
 CREATE INDEX IX_PrinterConfig_Executor ON PrinterConfig (ExecutorTerminalId);
 
--- §9.19 打印模板
+-- §9.19 打印模板（模板语言无关：语言模式 / 字体按语言绑定都在本行，见设计 §4.1）
 CREATE TABLE PrintTemplate (
     Uid                             TEXT    NOT NULL PRIMARY KEY,
     StoreId                         TEXT    NOT NULL,
     TemplateName                    TEXT    NOT NULL,
     TemplateKind                    TEXT    NOT NULL DEFAULT 'ItemSlip', -- OrderSummary / ItemSummary / ItemSlip
     TasteLayout                     TEXT    NOT NULL DEFAULT 'OwnLine', -- OwnLine / Column / Inline
-    Lang                            TEXT    NOT NULL DEFAULT 'zh-CN',
-    BodyHtml                        TEXT    NOT NULL,
+    BodyJson                        TEXT    NOT NULL,                   -- 模板树 JSON（SchemaVersion 1；原 BodyHtml 更名）
+    FontBindingsJson                TEXT    NOT NULL DEFAULT '{}',      -- 字体按语言绑定 JSON（键=语言码或 "*"，值=FontId）
+    LangMode                        TEXT    NOT NULL DEFAULT 'Single',  -- Single / Dual
+    PrimaryLang                     TEXT,                               -- 空 ⇒ StoreConfig.MainLang
+    SecondaryLang                   TEXT,                               -- LangMode=Dual 必填，且 ≠ 生效 PrimaryLang
+    DualLayout                      TEXT    NOT NULL DEFAULT 'SecondLine', -- SecondLine / Parenthesis
     Variables                       TEXT,
     Version                         INTEGER NOT NULL DEFAULT 1,
     IsDefault                       INTEGER NOT NULL DEFAULT 0,
@@ -381,7 +387,8 @@ CREATE TABLE PrintTemplate (
     UpdatedBy                       TEXT,
     IsDeleted                       INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind, Lang);
+CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
+CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind) WHERE IsDefault = 1 AND IsDeleted = 0;
 
 -- §9.21 屏内分区（V1.1 预留；V1 不建表亦可，此处一并给出）
 -- TerminalPane：V1.1 功能预留表。V1 照建（结构即终态，避免后续迁移），但不开放配置入口，
@@ -715,6 +722,7 @@ CREATE TABLE PrintJob (
     TemplateId                      TEXT,
     TemplateVersion                 INTEGER,
     RenderMode                      TEXT    NOT NULL DEFAULT 'Image',
+    RenderModeSource                TEXT    NOT NULL DEFAULT 'Printer', -- 裁决原因：Printer / ForcedByFont / ForcedByLang / ForcedByEncoding / ForcedByGraphics
     ContentSnapshot                 TEXT    NOT NULL,
     PrintIndex                      INTEGER NOT NULL DEFAULT 1,
     IdempotencyKey                  TEXT    NOT NULL,
@@ -722,7 +730,14 @@ CREATE TABLE PrintJob (
     Priority                        INTEGER NOT NULL DEFAULT 0,
     RetryCount                      INTEGER NOT NULL DEFAULT 0,
     LeaseUntil                      TEXT,
+    ErrorCode                       TEXT,                       -- 任务级错误码（§9.8；独立域，不是 HTTP 错误码）
     ErrorMessage                    TEXT,
+    LastPrinterId                   TEXT,                       -- 实际执行者（备打切换后；PrinterId 恒为路由目标）
+    ElapsedMs                       INTEGER,                    -- 单次执行耗时（ms，执行端回执）
+    SourceJobId                     TEXT,                       -- 补打溯源（被补打任务 Uid；原自动任务为空）
+    TableId                         TEXT,                       -- 桌台 Uid
+    TableCodeSnapshot               TEXT,                       -- 桌台号快照（打印记录按桌台查）
+    ItemNameSnapshot                TEXT,                       -- 品项名快照（打印记录按品项查）
     CompletedAt                     TEXT,
     CreatedAt                       TEXT    NOT NULL,
     UpdatedAt                       TEXT    NOT NULL
@@ -731,6 +746,8 @@ CREATE INDEX IX_PrintJob_Queue ON PrintJob (ExecutorTerminalId, Status, Priority
 CREATE UNIQUE INDEX UX_PrintJob_Idempotency ON PrintJob (IdempotencyKey, PrintIndex);
 CREATE INDEX IX_PrintJob_Printer ON PrintJob (PrinterId, Status);
 CREATE INDEX IX_PrintJob_Created ON PrintJob (CreatedAt);
+CREATE INDEX IX_PrintJob_Source ON PrintJob (SourceJobId);
+CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
 -- §9.15b 沽清记录
 CREATE TABLE SoldOutLog (
@@ -984,3 +1001,45 @@ CREATE UNIQUE INDEX UX_ArchiveVolume_Month ON ArchiveVolume (StoreId, VolumeMont
 --
 -- ⑤ 归档卷 schema：与本库同结构子集（OrderHeader / OrderDetail / OrderDetailStageLog /
 --    OperationLog 片段），索引见 §13.6.4 ⑤（封卷时一次性建好）。
+
+-- ============================================================================
+-- 升级迁移脚本（存量库 → 本文件 CREATE TABLE 终态）
+-- 来源：docs/Design/print-subsystem.md §9.4「打印子系统数据模型增量」（打印子系统 4 表）
+-- 新库：只跑上面的 CREATE TABLE / CREATE INDEX，不跑本段。
+-- 存量库：备份库文件后执行本段；SQLite 3.35+ 支持 RENAME COLUMN / DROP COLUMN。
+-- 索引净额：删 1（IX_PrintTemplate_Kind 旧三列）建 1 + 新建 3 = 72 → 75；表数仍 29。
+-- ============================================================================
+-- >>> KDS-UPGRADE-SCRIPT-BEGIN（本行之上 = 新库建表契约；本行之下 = 存量库升级脚本）
+
+-- PrinterConfig（+2 列；PaperWidth 值域扩 Mm76 只改校验/文档，列定义不变）
+ALTER TABLE PrinterConfig ADD COLUMN FallbackPrinterId TEXT NULL;
+ALTER TABLE PrinterConfig ADD COLUMN QueueClearedAt    TEXT NULL;
+
+-- PrintTemplate（更名 1 / 删 1 / 增 5 / 索引 3 处）
+ALTER TABLE PrintTemplate RENAME COLUMN BodyHtml TO BodyJson;
+DROP INDEX IF EXISTS IX_PrintTemplate_Kind;
+ALTER TABLE PrintTemplate DROP COLUMN Lang;
+ALTER TABLE PrintTemplate ADD COLUMN FontBindingsJson TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE PrintTemplate ADD COLUMN LangMode         TEXT NOT NULL DEFAULT 'Single';
+ALTER TABLE PrintTemplate ADD COLUMN PrimaryLang      TEXT NULL;
+ALTER TABLE PrintTemplate ADD COLUMN SecondaryLang    TEXT NULL;
+ALTER TABLE PrintTemplate ADD COLUMN DualLayout       TEXT NOT NULL DEFAULT 'SecondLine';
+CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
+CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind)
+    WHERE IsDefault = 1 AND IsDeleted = 0;
+
+-- PrintJob（+8 列 / 索引 +2）
+ALTER TABLE PrintJob ADD COLUMN SourceJobId         TEXT NULL;
+ALTER TABLE PrintJob ADD COLUMN LastPrinterId       TEXT NULL;
+ALTER TABLE PrintJob ADD COLUMN ErrorCode           TEXT NULL;
+ALTER TABLE PrintJob ADD COLUMN ElapsedMs           INTEGER NULL;
+ALTER TABLE PrintJob ADD COLUMN RenderModeSource    TEXT NOT NULL DEFAULT 'Printer';
+ALTER TABLE PrintJob ADD COLUMN TableId             TEXT NULL;
+ALTER TABLE PrintJob ADD COLUMN TableCodeSnapshot   TEXT NULL;
+ALTER TABLE PrintJob ADD COLUMN ItemNameSnapshot    TEXT NULL;
+CREATE INDEX IX_PrintJob_Source ON PrintJob (SourceJobId);
+CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
+
+-- PrintRule：零列变更；Stage 值域扩 `*`（二态门店 EnableWorkflowState=false 时匹配 Stage=NULL 的划单），
+--           唯一索引 UX_PrintRule_Station_Stage 不变，校验在应用层（Kds.Printing.Rules.PrintRuleStage）。
+-- <<< KDS-UPGRADE-SCRIPT-END
