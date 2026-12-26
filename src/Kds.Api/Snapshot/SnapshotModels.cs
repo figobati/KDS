@@ -29,6 +29,7 @@ using Kds.Workflow.Display;
 /// <param name="CallCooldownSeconds">同桌冷却秒数（<c>0</c> = 不冷却；负值按 0；默认 30）。</param>
 /// <param name="CallQuietHours">静音时段串（逗号分隔多段 <c>HH:mm-HH:mm</c>；<see langword="null"/> = 不静音）。</param>
 /// <param name="CallAutoOnAllExpo">自动叫号总开关（<c>AllDone</c>，默认 <see langword="false"/>）。</param>
+/// <param name="SoldOutMode">沽清分流模式（<c>PosConfirm</c>/<c>KdsDirect</c>/<c>PosOnly</c>；默认 <c>PosConfirm</c>；设计 sold-out-void §9.3）。</param>
 public sealed record StoreState(
     string StoreId,
     string StoreName,
@@ -49,7 +50,8 @@ public sealed record StoreState(
     int TtsRate = 0,
     int CallCooldownSeconds = 30,
     string? CallQuietHours = null,
-    bool CallAutoOnAllExpo = false)
+    bool CallAutoOnAllExpo = false,
+    string SoldOutMode = "PosConfirm")
 {
     /// <summary>空门店（库未初始化时的兜底；判定一律走保守默认）。</summary>
     public static StoreState Empty { get; } = new(
@@ -72,7 +74,8 @@ public sealed record StoreState(
         TtsRate: 0,
         CallCooldownSeconds: 30,
         CallQuietHours: null,
-        CallAutoOnAllExpo: false);
+        CallAutoOnAllExpo: false,
+        SoldOutMode: "PosConfirm");
 
     /// <summary>撤销配置（交给 <see cref="Kds.Core.UndoPolicy"/>）。</summary>
     public UndoOptions ToUndoOptions() => new(

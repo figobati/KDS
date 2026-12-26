@@ -40,8 +40,9 @@ public static class ErrorCodeHttpStatus
         "UNAUTHORIZED" or "AUTH_REQUIRED" or "AUTH_FAILED" => 401,
         "TERMINAL_NOT_ALLOWED" or "TERMINAL_NOT_BOUND" or "TERMINAL_DISABLED"
             or "STAGE_NOT_VISIBLE" or "UNDO_DISABLED" or "UNDO_NOT_OWN_ACTION" or "FORBIDDEN" => 403,
-        "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" => 404,
-        "VOICE_TEMPLATE_NO_PREVIOUS" => 409,
+        "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" or "SOLD_OUT_NOT_FOUND" => 404,
+        "VOICE_TEMPLATE_NO_PREVIOUS" or "SOLD_OUT_INVALID_TRANSITION" or "POS_CAPABILITY_UNSUPPORTED"
+            or "DETAIL_VOIDED" or "VOID_NOT_FOUND" => 409,
         "INTERNAL_ERROR" => 500,
         _ => 409,
     };
@@ -96,6 +97,11 @@ public static class ErrorCodeText
         ErrorCode.VoidExceedsCompleted => "报损份数超过已完成份数",
         ErrorCode.CallCooldown => "同桌冷却中，本次叫号忽略",
         ErrorCode.VoiceTemplateNoPrevious => "语音模板无可回滚的上一版",
+        ErrorCode.SoldOutNotFound => "沽清记录不存在",
+        ErrorCode.SoldOutInvalidTransition => "沽清记录当前状态不允许该操作",
+        ErrorCode.PosCapabilityUnsupported => "POS 未声明该能力",
+        ErrorCode.DetailVoided => "该明细已整行报损",
+        ErrorCode.VoidNotFound => "该明细没有报损可归因",
         _ => code.ToString(),
     };
 }
