@@ -20,6 +20,13 @@
   <ItemGroup>
     <!-- 模板卡（t_c757ff34）：测试 Kds.Printing.Tests 需直接读取种子模板树 PrintTemplateSeeds（internal） -->
     <InternalsVisibleTo Include="Kds.Printing.Tests" />
+    <!-- 语音叫号卡（t_49f1ca72）：测试 Kds.Infrastructure.Tests 需直接替换 SAPI 合成器 / 语音清单（internal） -->
+    <InternalsVisibleTo Include="Kds.Infrastructure.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 语音叫号（docs/Design/voice-call.md §3.2）：VoiceDispatchService : BackgroundService + AddHostedService -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,6 +36,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
     <!-- 设计时迁移工具（下一卡生成 Migrations 用） -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0" PrivateAssets="all" />
+    <!-- 语音叫号（docs/Design/voice-call.md §3.2/§3.3）：SAPI5 桌面语音，版本写死 10.0.x（与 .NET 10 主版本一致） -->
+    <PackageReference Include="System.Speech" Version="10.0.0" />
   </ItemGroup>
 
 </Project>
