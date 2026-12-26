@@ -1,0 +1,266 @@
+namespace Kds.Infrastructure.Tests.Voice;
+
+using Kds.Core.Ports.Voice;
+using Kds.Infrastructure.Voice;
+using Microsoft.Extensions.Logging;
+using Xunit;
+
+/// <summary>
+/// <see cref="VoiceSelfCheckService"/>（设计 §3.3）：ActiveProvider / EffectiveProvider / InstalledVoices / LangCoverage /
+/// QuietHoursValid / CooldownSeconds + 缺失项 Warn（不阻断启动）。
+/// </summary>
+public sealed class VoiceSelfCheckServiceTests
+{
+    private static readonly VoiceInstalledVoice[] ZhAndEnVoices =
+    [
+        new("Microsoft Huihui Desktop", "zh-CN", true),
+        new("Microsoft Zira Desktop", "en-US", true),
+    ];
+
+    [Fact]
+    public async Task ConsoleActive_IsEffectiveNone_WithNoItems_WhenVoicesCoverAllThreeLangs()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console", quietHours: null, cooldownSeconds: 30);
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("Console", result.ActiveProvider);
+        Assert.Equal(TtsProviderRegistry.NoneProvider, result.EffectiveProvider);
+        Assert.Equal(2, result.InstalledVoices.Count);
+        Assert.Equal(["zh-CN", "en-US", "zh-TW"], result.LangCoverage.Select(coverage => coverage.Lang));
+        Assert.All(result.LangCoverage, coverage => Assert.True(coverage.Available));
+        Assert.Equal("Microsoft Huihui Desktop", result.LangCoverage[0].VoiceName);
+        Assert.Equal("Microsoft Zira Desktop", result.LangCoverage[1].VoiceName);
+        Assert.Equal("Microsoft Huihui Desktop", result.LangCoverage[2].VoiceName); // zh-TW 无专音色 → 前缀回退 zh-CN
+        Assert.True(result.QuietHoursValid);
+        Assert.Equal(30, result.CooldownSeconds);
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public async Task LocalSapiActive_WithVoices_EffectiveIsLocalSapi_NoWarnings()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("LocalSapi", result.ActiveProvider);
+        Assert.Equal("LocalSapi", result.EffectiveProvider);
+        Assert.True(result.QuietHoursValid);
+        Assert.Equal(30, result.CooldownSeconds);
+        Assert.Empty(result.Items);
+        Assert.All(result.LangCoverage, coverage => Assert.True(coverage.Available));
+    }
+
+    [Fact]
+    public async Task MissingVoices_LangCoverageFalse_AndWarnsTtsVoiceUnavailable_PerMissingLang()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), []);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("LocalSapi", result.EffectiveProvider);
+        Assert.Empty(result.InstalledVoices);
+        Assert.All(result.LangCoverage, coverage =>
+        {
+            Assert.False(coverage.Available);
+            Assert.Null(coverage.VoiceName);
+        });
+
+        var voiceWarnings = result.Items.Where(item => item.Code.StartsWith("TtsVoiceUnavailable:", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(3, voiceWarnings.Length);
+        Assert.All(voiceWarnings, item => Assert.Equal(VoiceSelfCheckSeverities.Warn, item.Severity));
+        Assert.Equal(
+            ["TtsVoiceUnavailable:zh-CN", "TtsVoiceUnavailable:en-US", "TtsVoiceUnavailable:zh-TW"],
+            voiceWarnings.Select(item => item.Code));
+    }
+
+    [Fact]
+    public async Task PartialVoices_OnlyMissingLangsWarn_AndDisabledVoicesDoNotCount()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        await using var context = db.CreateContext();
+        VoiceInstalledVoice[] voices = [new("Microsoft Huihui Desktop", "zh-CN", false)];
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), voices);
+
+        var result = await service.CheckAsync();
+
+        Assert.All(result.LangCoverage, coverage => Assert.False(coverage.Available));
+        Assert.Equal(3, result.Items.Count(item => item.Code.StartsWith("TtsVoiceUnavailable:", StringComparison.Ordinal)));
+        Assert.Single(result.InstalledVoices); // 已装清单照实列出（含 Enabled=false），由 Enabled 区分可用性
+    }
+
+    [Theory]
+    [InlineData("Http")]
+    [InlineData("CustomWebhook")]
+    [InlineData("Bogus")]
+    public async Task UnregisteredProvider_WarnsProviderNotImplemented_AndEffectiveIsNone(string providerName)
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync(providerName);
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal(providerName, result.ActiveProvider);
+        Assert.Equal(TtsProviderRegistry.NoneProvider, result.EffectiveProvider);
+        var warn = Assert.Single(result.Items, item => item.Code.StartsWith("TTS_PROVIDER_NOT_IMPLEMENTED:", StringComparison.Ordinal));
+        Assert.Equal(VoiceSelfCheckSeverities.Warn, warn.Severity);
+        Assert.Equal("TTS_PROVIDER_NOT_IMPLEMENTED:" + providerName, warn.Code);
+        Assert.Contains("NoTts", warn.Message);
+    }
+
+    [Fact]
+    public async Task LocalSapiConfiguredButNotRegistered_WarnsProviderNotImplemented()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal(TtsProviderRegistry.NoneProvider, result.EffectiveProvider);
+        Assert.Contains(result.Items, item => item.Code == "TTS_PROVIDER_NOT_IMPLEMENTED:LocalSapi");
+    }
+
+    [Theory]
+    [InlineData("14:00~17:00")]
+    [InlineData("25:00-26:00")]
+    [InlineData("17:00-17:00")]
+    [InlineData("14:00-17:00,bad")]
+    public async Task InvalidQuietHours_IsError_VoiceQuietHoursInvalid(string quietHours)
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console", quietHours: quietHours);
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.False(result.QuietHoursValid);
+        var error = Assert.Single(result.Items, item => item.Code == "VoiceQuietHoursInvalid");
+        Assert.Equal(VoiceSelfCheckSeverities.Error, error.Severity);
+        Assert.Contains(quietHours, error.Message);
+    }
+
+    [Theory]
+    [InlineData("14:00-17:00")]
+    [InlineData("14:00-17:00,22:00-02:00")]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task ValidQuietHours_HasNoQuietHoursItems(string? quietHours)
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console", quietHours: quietHours);
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.True(result.QuietHoursValid);
+        Assert.DoesNotContain(result.Items, item => item.Code == "VoiceQuietHoursInvalid");
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-5, 0)]
+    public async Task ZeroOrNegativeCooldown_ClampedToZero_AndWarnsCallCooldownZero(int configured, int expected)
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console", cooldownSeconds: configured);
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal(expected, result.CooldownSeconds);
+        var warn = Assert.Single(result.Items, item => item.Code == "CallCooldownZero");
+        Assert.Equal(VoiceSelfCheckSeverities.Warn, warn.Severity);
+    }
+
+    [Fact]
+    public async Task NoStoreConfigRow_UsesDefaults_ConsoleAnd30Seconds()
+    {
+        using var db = await CreateDbAsync();
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("Console", result.ActiveProvider);
+        Assert.Equal(TtsProviderRegistry.NoneProvider, result.EffectiveProvider);
+        Assert.Equal(30, result.CooldownSeconds);
+        Assert.True(result.QuietHoursValid);
+        Assert.Equal(2, result.InstalledVoices.Count);
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public async Task VoiceEnumerationThrowing_IsTreatedAsEmpty_DoesNotThrow_LogsWarning()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        await using var context = db.CreateContext();
+        var logger = new ListLogger<VoiceSelfCheckService>();
+        var service = new VoiceSelfCheckService(
+            context,
+            CreateRegistry("Console", "LocalSapi"),
+            () => throw new InvalidOperationException("SAPI unavailable"),
+            logger);
+
+        var result = await service.CheckAsync();
+
+        Assert.Empty(result.InstalledVoices);
+        Assert.All(result.LangCoverage, coverage => Assert.False(coverage.Available));
+        Assert.Equal(3, result.Items.Count(item => item.Code.StartsWith("TtsVoiceUnavailable:", StringComparison.Ordinal)));
+        Assert.Contains(logger.Entries, entry => entry.Level == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task RealLocalSapiProvider_CheckNeverThrows_OnThisMachine()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        await using var context = db.CreateContext();
+        var sapi = new LocalSapiTtsProvider(new ListLogger<LocalSapiTtsProvider>());
+        var service = new VoiceSelfCheckService(
+            context,
+            CreateRegistry("Console", "LocalSapi"),
+            sapi,
+            new ListLogger<VoiceSelfCheckService>());
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("LocalSapi", result.EffectiveProvider);
+        Assert.Equal(3, result.LangCoverage.Count);
+        Assert.NotNull(result.InstalledVoices);
+    }
+
+    private static TtsProviderRegistry CreateRegistry(params string[] names)
+        => new(names.Select(name => (ITtsProvider)new RecordingTtsProvider(name)));
+
+    private static VoiceSelfCheckService CreateService(
+        Kds.Infrastructure.Persistence.KdsDbContext context,
+        TtsProviderRegistry registry,
+        IReadOnlyList<VoiceInstalledVoice> voices)
+        => new(context, registry, () => voices, new ListLogger<VoiceSelfCheckService>());
+
+    private static async Task<VoiceTestDb> CreateDbAsync()
+    {
+        var db = new VoiceTestDb();
+        await db.InitializeAsync();
+        return db;
+    }
+}
