@@ -131,6 +131,9 @@ public enum ErrorCode
 
     /// <summary>同桌冷却中，本次叫号忽略（HTTP 200 + <c>Ignored=true</c>，非错误；语音叫号设计 §6.12）。</summary>
     CallCooldown,
+
+    /// <summary>语音模板无可回滚的上一版（HTTP 409 <c>Reason=NoPreviousBody</c>；语音叫号设计 §6.6 / §6.12）。</summary>
+    VoiceTemplateNoPrevious,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>

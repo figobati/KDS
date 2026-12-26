@@ -41,6 +41,7 @@ public static class ErrorCodeHttpStatus
         "TERMINAL_NOT_ALLOWED" or "TERMINAL_NOT_BOUND" or "TERMINAL_DISABLED"
             or "STAGE_NOT_VISIBLE" or "UNDO_DISABLED" or "UNDO_NOT_OWN_ACTION" or "FORBIDDEN" => 403,
         "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" => 404,
+        "VOICE_TEMPLATE_NO_PREVIOUS" => 409,
         "INTERNAL_ERROR" => 500,
         _ => 409,
     };
@@ -94,6 +95,7 @@ public static class ErrorCodeText
         ErrorCode.UndoNotOwnAction => "该操作不是本终端 / 本操作人做的",
         ErrorCode.VoidExceedsCompleted => "报损份数超过已完成份数",
         ErrorCode.CallCooldown => "同桌冷却中，本次叫号忽略",
+        ErrorCode.VoiceTemplateNoPrevious => "语音模板无可回滚的上一版",
         _ => code.ToString(),
     };
 }
