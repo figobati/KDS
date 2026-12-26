@@ -18,6 +18,7 @@ using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 /// <summary>
 /// POS 入站事件服务：schema 严格校验 → <c>EventId</c> 幂等 → 落库（<c>EventLog</c> + 订单三表 + <c>OperationLog</c>）→ 进内存投影。
@@ -83,6 +84,7 @@ public sealed class PosEventService(
     KdsDbContext db,
     RevisionJournal journal,
     InboundSchemaValidator schemaValidator,
+    IOptions<PosCapabilities> posCapabilities,
     ILogger<PosEventService> logger)
 {
     private const string ActionOrderCreate = "OrderCreate";
@@ -121,6 +123,9 @@ public sealed class PosEventService(
     private const string WarningUnknownNotifyState = "UNKNOWN_NOTIFY_STATE";
     private const string WarningUnknownVoidReason = "UNKNOWN_VOID_REASON";
     private const string WarningUnknownSoldOutReason = "UNKNOWN_SOLDOUT_REASON";
+    private const string UpdatedByLimitReached = "PosEvent:LimitReached";
+    private const string SoldOutModePosOnly = "PosOnly";
+    private const string SoldOutModeDefault = "PosConfirm";
     private const string ProcessStatusProcessed = "Processed";
     private const string ProcessStatusFailed = "Failed";
     private const string ResultSuccess = "Success";
@@ -542,6 +547,29 @@ public sealed class PosEventService(
                 defaultTimeoutSeconds));
         }
 
+        // 限量扣减挂点（设计 §8.2）：按 DishItemId 汇总本次 Qty（含赠菜；退菜/报损不回补，D4）。
+        // 异常只记 Warning、不影响订单落库；outbox 与订单同一事务提交。
+        var createDeductionLines = new List<(Guid DishItemId, decimal Qty)>(builtDetails.Count);
+        var createSoldOutDishIds = new List<Guid>();
+        foreach (var built in builtDetails)
+        {
+            if (built.Detail.DishItemId is not { } builtDishId)
+            {
+                continue;
+            }
+
+            createDeductionLines.Add((builtDishId, built.Detail.Qty));
+            if (built.Dish is { IsSoldOut: true })
+            {
+                createSoldOutDishIds.Add(builtDishId);
+            }
+        }
+
+        var createSoldOutWarnings = createSoldOutDishIds.Distinct().ToList();
+        var createCrossingDishIds = await TryApplyLimitedQtyDeductionAsync(
+                storeId, createDeductionLines, storeConfig, writtenAt, cancellationToken)
+            .ConfigureAwait(false);
+
         var detailIds = builtDetails.Select(built => built.Detail.DetailId).ToList();
         var response = new PosEventResponse(
             ErrorCode.Ok.ToWireName(),
@@ -570,6 +598,18 @@ public sealed class PosEventService(
         eventLog.ErrorMessage = null;
         eventLog.ReceivedAt = writtenAt;
         eventLog.ProcessedAt = writtenAt;
+
+        // B29：沽清中菜下单 → 接受（绝不拒单）但 EventLog 记 Warning ITEM_SOLDOUT。
+        if (createSoldOutWarnings.Count > 0)
+        {
+            eventLog.ErrorCode = PosReceipts.AlertItemSoldOut;
+            eventLog.ErrorMessage = "ItemSoldOut:" + string.Join(",", createSoldOutWarnings.Select(id => id.ToString("N")));
+            logger.LogWarning(
+                "{WarningCode}：order={PosOrderNo} dishes={Dishes}（沽清中菜下单已接受）",
+                PosReceipts.AlertItemSoldOut,
+                posOrderNo,
+                string.Join(",", createSoldOutWarnings));
+        }
 
         var operationLog = new OperationLog
         {
@@ -652,6 +692,11 @@ public sealed class PosEventService(
                 now,
                 header.NoticeName);
             journal.Record(null, lineState, ActionLineAdded, writtenAt, snapshot.UpdateLine);
+        }
+
+        if (createCrossingDishIds.Count > 0 || createSoldOutWarnings.Count > 0)
+        {
+            await TryReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
         }
 
         logger.LogInformation(
@@ -875,6 +920,28 @@ public sealed class PosEventService(
             }
         }
 
+        // 限量扣减挂点（设计 §8.2）：Order.Update 只算新增（加菜）明细；改既有行数量不重复扣。
+        var updateDeductionLines = new List<(Guid DishItemId, decimal Qty)>();
+        var updateSoldOutDishIds = new List<Guid>();
+        foreach (var pending in pendingChanges)
+        {
+            if (!pending.IsNew || pending.Detail.DishItemId is not { } addedDishId)
+            {
+                continue;
+            }
+
+            updateDeductionLines.Add((addedDishId, pending.Detail.Qty));
+            if (pending.Dish is { IsSoldOut: true })
+            {
+                updateSoldOutDishIds.Add(addedDishId);
+            }
+        }
+
+        var updateSoldOutWarnings = updateSoldOutDishIds.Distinct().ToList();
+        var updateCrossingDishIds = await TryApplyLimitedQtyDeductionAsync(
+                storeId, updateDeductionLines, storeConfig, writtenAt, cancellationToken)
+            .ConfigureAwait(false);
+
         // ---- 订单头：GuestCount / Remark 仅当报文携带时覆盖 ----
         if (hasGuestCount)
         {
@@ -917,6 +984,18 @@ public sealed class PosEventService(
         eventLog.ErrorMessage = null;
         eventLog.ReceivedAt = writtenAt;
         eventLog.ProcessedAt = writtenAt;
+
+        // B29：沽清中加菜 → 接受但 EventLog 记 Warning ITEM_SOLDOUT。
+        if (updateSoldOutWarnings.Count > 0)
+        {
+            eventLog.ErrorCode = PosReceipts.AlertItemSoldOut;
+            eventLog.ErrorMessage = "ItemSoldOut:" + string.Join(",", updateSoldOutWarnings.Select(id => id.ToString("N")));
+            logger.LogWarning(
+                "{WarningCode}：order={PosOrderNo} dishes={Dishes}（沽清中菜下单已接受）",
+                PosReceipts.AlertItemSoldOut,
+                posOrderNo,
+                string.Join(",", updateSoldOutWarnings));
+        }
 
         var operationLog = new OperationLog
         {
@@ -1005,6 +1084,11 @@ public sealed class PosEventService(
                 header.NoticeName);
             var action = pending.IsNew ? ActionLineAdded : ActionLineUpdated;
             journal.Record(pending.Before, lineState, action, writtenAt, snapshot.UpdateLine);
+        }
+
+        if (updateCrossingDishIds.Count > 0 || updateSoldOutWarnings.Count > 0)
+        {
+            await TryReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
         }
 
         logger.LogInformation(
@@ -4882,6 +4966,182 @@ public sealed class PosEventService(
             affectedIds.Count,
             changedDishIds.Count);
         return ApiOutcome<PosEventResponse>.Ok(response);
+    }
+
+    /// <summary>
+    /// 限量扣减挂点（设计 <c>docs/Design/sold-out-void.md</c> §8.2）：按 <c>DishItemId</c> 汇总本次 <c>Qty</c>（含赠菜）
+    /// → 一次查 Active 限量记录（铁律 7：循环内 0 SQL）→ 内存累加 <c>SoldQty</c> → 跨线品项翻
+    /// <c>DishItem.IsSoldOut=true</c>（<c>UpdatedBy="PosEvent:LimitReached"</c>）并按需入队
+    /// <c>Item.SoldOutRequest(Mode=Notify)</c>（同事务）。任何异常只记 Warning，不影响订单落库。
+    /// </summary>
+    /// <param name="storeId">门店编号。</param>
+    /// <param name="lines">本次新增明细（<c>DishItemId</c>, <c>Qty</c>）。</param>
+    /// <param name="storeConfig">门店配置（取 <c>SoldOutMode</c>）。</param>
+    /// <param name="writtenAt">写入时刻（秒级截断）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>本次「跨线」的 <c>DishItemId</c>（无跨线为空）。</returns>
+    private async Task<List<Guid>> TryApplyLimitedQtyDeductionAsync(
+        string storeId,
+        IReadOnlyList<(Guid DishItemId, decimal Qty)> lines,
+        StoreConfig? storeConfig,
+        DateTimeOffset writtenAt,
+        CancellationToken cancellationToken)
+    {
+        // 汇总：含赠菜（GiftQty 已计入 Qty）；退菜/报损不回补（D4）。
+        var qtyByDish = new Dictionary<Guid, decimal>();
+        foreach (var (dishItemId, qty) in lines)
+        {
+            if (dishItemId == Guid.Empty || qty <= 0m)
+            {
+                continue;
+            }
+
+            qtyByDish[dishItemId] = qtyByDish.TryGetValue(dishItemId, out var existing)
+                ? existing + qty
+                : qty;
+        }
+
+        if (qtyByDish.Count == 0)
+        {
+            return [];
+        }
+
+        try
+        {
+            var dishIds = qtyByDish.Keys.ToList();
+
+            // 步骤 2：一次查询 Active 限量记录（铁律 7：循环内 0 SQL），按 Uid 稳定排序。
+            var logs = await db.SoldOutLogs
+                .Where(log => log.StoreId == storeId
+                    && !log.IsDeleted
+                    && log.Status == SoldOutRules.StatusActive
+                    && log.SoldOutType == SoldOutRules.TypeLimitedQty
+                    && dishIds.Contains(log.DishItemId))
+                .OrderBy(log => log.Uid)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (logs.Count == 0)
+            {
+                return [];
+            }
+
+            // 步骤 3：内存累加 SoldQty；记录「本次跨线」品项（before < LimitQty && after >= LimitQty）。
+            var pendingUpdates = new List<(SoldOutLog Log, decimal NewSoldQty)>(logs.Count);
+            var crossingLogByDish = new Dictionary<Guid, SoldOutLog>();
+            foreach (var log in logs)
+            {
+                var qty = qtyByDish[log.DishItemId];
+                var before = log.SoldQty;
+                var after = before + qty;
+                pendingUpdates.Add((log, after));
+                if (log.LimitQty is { } limit
+                    && before < limit
+                    && after >= limit
+                    && !crossingLogByDish.ContainsKey(log.DishItemId))
+                {
+                    crossingLogByDish[log.DishItemId] = log;
+                }
+            }
+
+            List<DishItem> crossingDishes = [];
+            OutboxMessage? receipt = null;
+            if (crossingLogByDish.Count > 0)
+            {
+                // 步骤 4：一次取跨线品项（tracked，不逐个查库）。
+                var crossingDishIds = crossingLogByDish.Keys.ToList();
+                crossingDishes = await db.DishItems
+                    .Where(dish => !dish.IsDeleted && crossingDishIds.Contains(dish.Uid))
+                    .OrderBy(dish => dish.Uid)
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                // 步骤 5：SupportsSoldOut=true 且 SoldOutMode != "PosOnly" → 入队 1 条 Item.SoldOutRequest(Mode=Notify)。
+                var soldOutMode = string.IsNullOrWhiteSpace(storeConfig?.SoldOutMode)
+                    ? SoldOutModeDefault
+                    : storeConfig.SoldOutMode.Trim();
+                if (crossingDishes.Count > 0
+                    && posCapabilities.Value.SupportsSoldOut
+                    && !string.Equals(soldOutMode, SoldOutModePosOnly, StringComparison.OrdinalIgnoreCase))
+                {
+                    var receiptItems = new List<SoldOutRequestItem>(crossingDishes.Count);
+                    foreach (var dish in crossingDishes)
+                    {
+                        var log = crossingLogByDish[dish.Uid];
+                        receiptItems.Add(new SoldOutRequestItem(
+                            DishItemId: dish.Uid,
+                            ItemCode: string.IsNullOrWhiteSpace(dish.ItemCode) ? null : dish.ItemCode,
+                            SoldOutType: SoldOutRules.TypeLimitedQty,
+                            LimitQty: log.LimitQty));
+                    }
+
+                    var firstLog = crossingLogByDish[crossingDishes[0].Uid];
+                    receipt = PosReceipts.ItemSoldOutRequest(
+                        storeId,
+                        PosReceipts.SoldOutModeNotify,
+                        receiptItems,
+                        posOrderNo: null,
+                        reasonCode: firstLog.ReasonCode,
+                        remark: null,
+                        requestedBy: null,
+                        requestedAt: writtenAt,
+                        operationUid: Guid.NewGuid(),
+                        createdAt: writtenAt);
+                }
+            }
+
+            // 到这里所有可能抛异常的步骤已完成 → 落变更（纯赋值，随订单同一事务提交）。
+            foreach (var (log, newSoldQty) in pendingUpdates)
+            {
+                log.SoldQty = newSoldQty;
+                log.UpdatedAt = writtenAt;
+            }
+
+            foreach (var dish in crossingDishes)
+            {
+                dish.IsSoldOut = true;
+                dish.UpdatedAt = writtenAt;
+                dish.UpdatedBy = UpdatedByLimitReached;
+            }
+
+            if (receipt is not null)
+            {
+                db.OutboxMessages.Add(receipt);
+            }
+
+            return crossingDishes.Select(dish => dish.Uid).ToList();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception,
+                "限量扣减失败（已忽略，不影响订单落库）：storeId={StoreId} dishes={Dishes}",
+                storeId,
+                qtyByDish.Count);
+            return [];
+        }
+    }
+
+    /// <summary>跨线沽清后重载内存投影（作业屏行 <c>IsSoldOut</c> 立即生效）；失败只记 Warning。</summary>
+    private async Task TryReloadProjectionAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var data = await SnapshotLoader.LoadAsync(db, now, cancellationToken).ConfigureAwait(false);
+            snapshot.Load(data);
+            journal.Reset(snapshot.Revision);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "沽清后重载投影失败（不影响订单落库）");
+        }
     }
 
     /// <summary>品项名快照（LocalizedText JSON → 主语言单串；非法 / 空回退原文，截断至 200，不抛异常）。</summary>
