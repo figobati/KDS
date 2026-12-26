@@ -9,6 +9,7 @@ using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
+using Kds.Api.Reporting;
 using Kds.Api.Seeding;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
@@ -173,6 +174,12 @@ public static class KdsApiHost
         // 沽清定时恢复 / 跨营业日失效（设计 sold-out-void §8.3 / D5）：每拍扫描到点恢复 / 跨日失效，周期 Kds:SoldOut:ExpiryScanSeconds（缺省 60s）
         builder.Services.AddSingleton<SoldOutExpiryHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<SoldOutExpiryHostedService>());
+
+        // 报表 L3 聚合（设计 reporting.md §4.1 / §4.3）：脏营业日登记（singleton）+ 聚合落库（scoped）+ 定时调度（每 60s 一拍）
+        builder.Services.AddSingleton<ReportDirtyTracker>();
+        builder.Services.AddScoped<ReportAggregator>();
+        builder.Services.AddSingleton<ReportAggregationHostedService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<ReportAggregationHostedService>());
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         if (options.FileLogEnabled)
