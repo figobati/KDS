@@ -35,7 +35,7 @@ public static class ErrorCodeHttpStatus
     /// <param name="wireCode">UPPER_SNAKE 线上码。</param>
     public static int Map(string wireCode) => wireCode switch
     {
-        "OK" or "DUPLICATE_EVENT" or "SEARCH_INDEX_STALE" => 200,
+        "OK" or "DUPLICATE_EVENT" or "SEARCH_INDEX_STALE" or "CALL_COOLDOWN" => 200,
         "VALIDATION_FAILED" or "GIFT_QTY_EXCEEDS_QTY" or "QTY_STEP_MISMATCH" => 400,
         "UNAUTHORIZED" or "AUTH_REQUIRED" or "AUTH_FAILED" => 401,
         "TERMINAL_NOT_ALLOWED" or "TERMINAL_NOT_BOUND" or "TERMINAL_DISABLED"
@@ -93,6 +93,7 @@ public static class ErrorCodeText
         ErrorCode.UndoDisabled => "门店未启用撤销",
         ErrorCode.UndoNotOwnAction => "该操作不是本终端 / 本操作人做的",
         ErrorCode.VoidExceedsCompleted => "报损份数超过已完成份数",
+        ErrorCode.CallCooldown => "同桌冷却中，本次叫号忽略",
         _ => code.ToString(),
     };
 }

@@ -128,6 +128,9 @@ public enum ErrorCode
 
     /// <summary>无权限或缺少 CSRF 头（403，权限门禁方案 D10）。</summary>
     Forbidden,
+
+    /// <summary>同桌冷却中，本次叫号忽略（HTTP 200 + <c>Ignored=true</c>，非错误；语音叫号设计 §6.12）。</summary>
+    CallCooldown,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>
