@@ -50,7 +50,10 @@ public sealed class AdminAccessGateTests
 
         // 17 个既有写端点（含 WindowControls）+ CardRows + Login + Logout + AdminAccess = 21
         // + 语音模板管理 4 个写端点（PUT/DELETE VoiceTemplates/{kind}/{lang} + Preview + Rollback）= 25
-        Assert.Equal(25, guarded.Count);
+        // + 沽清审批流 2 个写端点（Approve + Release）= 27
+        Assert.Equal(27, guarded.Count);
+        Assert.Contains("POST /api/Admin/SoldOuts/{uid:guid}/Approve", guarded);
+        Assert.Contains("POST /api/Admin/SoldOuts/{uid:guid}/Release", guarded);
         Assert.Contains("PUT /api/Admin/VoiceTemplates/{kind}/{lang}", guarded);
         Assert.Contains("DELETE /api/Admin/VoiceTemplates/{kind}/{lang}", guarded);
         Assert.Contains("POST /api/Admin/VoiceTemplates/Preview", guarded);
@@ -142,6 +145,24 @@ public sealed class AdminAccessGateTests
         var voidPolicy = FindPolicy(endpoints, "/api/Admin/voids", "POST");
         Assert.NotNull(voidPolicy);
         Assert.Equal(AdminPermission.VoidSoldOutRecover, voidPolicy!.Permission);
+
+        // 沽清审批流（设计 sold-out-void §5.3 / §5.4 / §5.7）：读端点 RequireAdminSession；两写端点 VoidSoldOutRecover + 会话
+        var soldOutListPolicy = FindPolicy(endpoints, "/api/Admin/SoldOuts", "GET");
+        Assert.NotNull(soldOutListPolicy);
+        Assert.True(soldOutListPolicy!.SessionRequired);
+        Assert.Null(soldOutListPolicy.Permission);
+
+        foreach (var route in new[]
+                 {
+                     "/api/Admin/SoldOuts/{uid:guid}/Approve",
+                     "/api/Admin/SoldOuts/{uid:guid}/Release",
+                 })
+        {
+            var policy = FindPolicy(endpoints, route, "POST");
+            Assert.NotNull(policy);
+            Assert.True(policy!.SessionRequired);
+            Assert.Equal(AdminPermission.VoidSoldOutRecover, policy.Permission);
+        }
 
         // 未知路由仍 404（中间件不对未知路由返 401）
         using var unknown = await host.Client.GetAsync("/api/Admin/does-not-exist");
