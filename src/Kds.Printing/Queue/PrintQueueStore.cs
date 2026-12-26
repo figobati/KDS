@@ -80,11 +80,28 @@ public sealed class PrintQueueStore : IPrintQueueStore
     }
 
     /// <inheritdoc />
-    public async Task<ClaimedPrintJob?> ClaimNextAsync(
+    public Task<ClaimedPrintJob?> ClaimNextAsync(
         string storeId,
         IReadOnlyList<PrintQueuePrinter> printers,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
+        => ClaimNextCoreAsync(storeId, terminalId: null, printers, now, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ClaimedPrintJob?> ClaimNextForTerminalAsync(
+        string storeId,
+        Guid terminalId,
+        IReadOnlyList<PrintQueuePrinter> printers,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+        => ClaimNextCoreAsync(storeId, terminalId, printers, now, cancellationToken);
+
+    private async Task<ClaimedPrintJob?> ClaimNextCoreAsync(
+        string storeId,
+        Guid? terminalId,
+        IReadOnlyList<PrintQueuePrinter> printers,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(storeId);
         ArgumentNullException.ThrowIfNull(printers);
@@ -96,8 +113,12 @@ public sealed class PrintQueueStore : IPrintQueueStore
         // ① 候选（SQL 内完成退避到期过滤 + 排序；QueueClearedAt 由 LEFT JOIN PrinterConfig 带入）
         var candidates = (await connection
             .QueryAsync<CandidateRow>(new CommandDefinition(
-                PrintClaimSql.SelectCandidates(dialect),
-                new { store = storeId, now },
+                terminalId is null
+                    ? PrintClaimSql.SelectCandidates(dialect)
+                    : PrintClaimSql.SelectCandidatesForTerminal(dialect),
+                terminalId is null
+                    ? new { store = storeId, now }
+                    : (object)new { store = storeId, now, terminalId = terminalId.Value },
                 cancellationToken: cancellationToken))
             .ConfigureAwait(false))
             .AsList();
@@ -314,6 +335,7 @@ public sealed class PrintQueueStore : IPrintQueueStore
             PrinterId = SnapshotRowValues.GuidOrEmpty(row.PrinterId),
             LastPrinterId = SnapshotRowValues.GuidOrNull(row.LastPrinterId),
             RenderMode = string.IsNullOrWhiteSpace(row.RenderMode) ? "Image" : row.RenderMode,
+            RenderModeSource = string.IsNullOrWhiteSpace(row.RenderModeSource) ? "Printer" : row.RenderModeSource,
             ContentSnapshot = row.ContentSnapshot ?? string.Empty,
             PrintIndex = SnapshotRowValues.IntOr(row.PrintIndex, 1),
             Trigger = row.Trigger ?? string.Empty,
@@ -364,6 +386,7 @@ public sealed class PrintQueueStore : IPrintQueueStore
         public string? PrinterId { get; set; }
         public string? LastPrinterId { get; set; }
         public string? RenderMode { get; set; }
+        public string? RenderModeSource { get; set; }
         public string? ContentSnapshot { get; set; }
         public string? PrintIndex { get; set; }
         public string? Trigger { get; set; }

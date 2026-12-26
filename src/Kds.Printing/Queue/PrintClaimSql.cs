@@ -100,7 +100,8 @@ public static class PrintClaimSql
     /// <summary>读取单条任务渲染/执行所需字段（两引擎同文；<c>"Trigger"</c> 是两引擎保留字，加双引号）。</summary>
     public const string ReadJob = """
         SELECT Uid AS Uid, StoreId AS StoreId, PrinterId AS PrinterId, LastPrinterId AS LastPrinterId,
-               RenderMode AS RenderMode, ContentSnapshot AS ContentSnapshot, PrintIndex AS PrintIndex,
+               RenderMode AS RenderMode, RenderModeSource AS RenderModeSource,
+               ContentSnapshot AS ContentSnapshot, PrintIndex AS PrintIndex,
                "Trigger" AS Trigger, RetryCount AS RetryCount, Priority AS Priority,
                CreatedAt AS CreatedAt, UpdatedAt AS UpdatedAt
         FROM PrintJob
@@ -155,8 +156,19 @@ public static class PrintClaimSql
     /// <para>不清空队列过滤：<c>CreatedAt &lt; QueueClearedAt</c> 的候选留给 claim 循环就地 <c>Cancelled</c> 再取下一候选（B14）。</para>
     /// </summary>
     /// <param name="dialect">目标方言。</param>
-    public static string SelectCandidates(PrintQueueDialect dialect) => dialect == PrintQueueDialect.Sqlite
-        ? """
+    public static string SelectCandidates(PrintQueueDialect dialect)
+        => SelectCandidatesCore(dialect, "j.ExecutorTerminalId IS NULL");
+
+    /// <summary>
+    /// 终端领取候选（设计 §9.5 E1）：本店 <c>Pending</c> 且 <c>ExecutorTerminalId = @terminalId</c>（TerminalDirect），
+    /// 退避到期 + 排序口径同 <see cref="SelectCandidates"/>。
+    /// </summary>
+    /// <param name="dialect">目标方言。</param>
+    public static string SelectCandidatesForTerminal(PrintQueueDialect dialect)
+        => SelectCandidatesCore(dialect, "j.ExecutorTerminalId = @terminalId");
+
+    private static string SelectCandidatesCore(PrintQueueDialect dialect, string executorPredicate) => dialect == PrintQueueDialect.Sqlite
+        ? $"""
           SELECT j.Uid AS Uid, j.PrinterId AS PrinterId, j.RetryCount AS RetryCount, j.Priority AS Priority,
                  j.CreatedAt AS CreatedAt, j.UpdatedAt AS UpdatedAt, j.LastPrinterId AS LastPrinterId,
                  p.QueueClearedAt AS QueueClearedAt
@@ -164,11 +176,11 @@ public static class PrintClaimSql
           LEFT JOIN PrinterConfig p ON p.Uid = j.PrinterId
           WHERE j.StoreId = @store
             AND j.Status = 'Pending'
-            AND j.ExecutorTerminalId IS NULL
+            AND {executorPredicate}
             AND datetime(j.UpdatedAt, '+' || CASE j.RetryCount WHEN 1 THEN 5 WHEN 2 THEN 15 WHEN 3 THEN 45 WHEN 4 THEN 120 WHEN 5 THEN 300 ELSE 0 END || ' seconds') <= datetime(@now)
           ORDER BY j.Priority DESC, j.CreatedAt ASC, j.Uid ASC
           """
-        : """
+        : $"""
           SELECT j.Uid AS Uid, j.PrinterId AS PrinterId, j.RetryCount AS RetryCount, j.Priority AS Priority,
                  j.CreatedAt AS CreatedAt, j.UpdatedAt AS UpdatedAt, j.LastPrinterId AS LastPrinterId,
                  p.QueueClearedAt AS QueueClearedAt
@@ -176,7 +188,7 @@ public static class PrintClaimSql
           LEFT JOIN PrinterConfig p ON p.Uid = j.PrinterId
           WHERE j.StoreId = @store
             AND j.Status = 'Pending'
-            AND j.ExecutorTerminalId IS NULL
+            AND {executorPredicate}
             AND DATEADD(second, CASE j.RetryCount WHEN 1 THEN 5 WHEN 2 THEN 15 WHEN 3 THEN 45 WHEN 4 THEN 120 WHEN 5 THEN 300 ELSE 0 END, j.UpdatedAt) <= @now
           ORDER BY j.Priority DESC, j.CreatedAt ASC, j.Uid ASC
           """;

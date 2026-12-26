@@ -127,6 +127,9 @@ public sealed record ClaimedPrintJob
     /// <summary>生效渲染模式（<c>Image</c> / <c>EscPos</c>，任务生成时裁决）。</summary>
     public required string RenderMode { get; init; }
 
+    /// <summary>渲染模式裁决原因（<c>Printer</c> / <c>ForcedByFont</c> / …，由 <c>PrintJobFactory</c> 落库）。</summary>
+    public string RenderModeSource { get; init; } = "Printer";
+
     /// <summary><c>ContentSnapshot</c> JSON（§9.3）。</summary>
     public required string ContentSnapshot { get; init; }
 
@@ -182,6 +185,24 @@ public interface IPrintQueueStore
     /// <returns>领到的任务；无候选返回 null。</returns>
     Task<ClaimedPrintJob?> ClaimNextAsync(
         string storeId,
+        IReadOnlyList<PrintQueuePrinter> printers,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 原子领取下一条「终端通道」任务（设计 §9.5 E1：<c>ExecutorTerminalId = terminalId</c> 的 <c>Pending</c>）：
+    /// 候选顺序 / 清空队列就地作废 / BusyKey 守卫 / 条件 UPDATE 定胜负 与 <see cref="ClaimNextAsync"/> 完全同口径，
+    /// 只是候选条件由 <c>ExecutorTerminalId IS NULL</c> 换成 <c>ExecutorTerminalId = terminalId</c>。
+    /// </summary>
+    /// <param name="storeId">门店标识。</param>
+    /// <param name="terminalId">执行终端 <c>Uid</c>。</param>
+    /// <param name="printers">本店打印机配置（算 <c>BusyKey</c> 用）。</param>
+    /// <param name="now">当前时刻（秒级）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>领到的任务；无候选返回 null。</returns>
+    Task<ClaimedPrintJob?> ClaimNextForTerminalAsync(
+        string storeId,
+        Guid terminalId,
         IReadOnlyList<PrintQueuePrinter> printers,
         DateTimeOffset now,
         CancellationToken cancellationToken = default);

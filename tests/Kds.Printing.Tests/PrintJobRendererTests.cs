@@ -144,6 +144,29 @@ public sealed class PrintJobRendererTests
     }
 
     [Fact]
+    public void Reprint_footer_is_injected_only_when_print_index_above_one()
+    {
+        var draft = PrintRenderTestData.BuildItemSlipDraft(PrinterPrimary, renderMode: "Image");
+        var renderer = PrintRenderTestData.CreateRenderer();
+
+        // 反：首打（PrintIndex=1）无补打标识
+        var first = renderer.BuildDocument(PrintRenderTestData.Input(draft) with { PrintIndex = 1, Trigger = "OnStageComplete" });
+        var firstRows = LayoutTestFixtures.RowTexts(LayoutTestFixtures.Engine.Layout(first));
+        Assert.DoesNotContain(firstRows, r => r.Contains("补打", StringComparison.Ordinal));
+
+        // 反：测试页（Trigger=Test, PrintIndex=1）不写补打标识（设计 §9.6 A3 末条）
+        var test = renderer.BuildDocument(PrintRenderTestData.Input(draft) with { PrintIndex = 1, Trigger = "Test" });
+        var testRows = LayoutTestFixtures.RowTexts(LayoutTestFixtures.Engine.Layout(test));
+        Assert.DoesNotContain(testRows, r => r.Contains("补打", StringComparison.Ordinal));
+
+        // 正：补打（PrintIndex=2）页脚注入 print.footer.reprint（第 2 次打印（补打））
+        var reprint = renderer.BuildDocument(PrintRenderTestData.Input(draft) with { PrintIndex = 2, Trigger = "OnStageComplete" });
+        var reprintRows = LayoutTestFixtures.RowTexts(LayoutTestFixtures.Engine.Layout(reprint));
+        Assert.Contains(reprintRows, r => r.Contains("** 第 2 次打印（补打）**", StringComparison.Ordinal));
+        Assert.Contains("补打", reprintRows[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Unknown_render_mode_or_broken_snapshot_throws()
     {
         var draft = PrintRenderTestData.BuildItemSlipDraft(PrinterPrimary, renderMode: "Image");

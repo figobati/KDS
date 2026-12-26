@@ -60,6 +60,12 @@ public sealed class PrintJobRenderer
     /// <summary>备打提示占位符名（<c>{printer}</c>）。</summary>
     public const string FallbackBannerArg = "printer";
 
+    /// <summary>补打标识行语言包 key（设计 §9.5 E2 / §9.9）。</summary>
+    public const string ReprintFooterKey = "print.footer.reprint";
+
+    /// <summary>补打标识占位符名（<c>{n}</c> = <c>PrintIndex</c>）。</summary>
+    public const string ReprintFooterArg = "n";
+
     private readonly FontResolver _resolver;
     private readonly LayoutLanguagePacks _languagePacks;
     private readonly LayoutEngine _layout;
@@ -104,7 +110,12 @@ public sealed class PrintJobRenderer
         if (!TemplateVocabulary.TryParseTemplateKind(snapshot.TemplateKind, out var kind))
             throw new InvalidOperationException($"未知模板类型：{snapshot.TemplateKind}");
 
-        var tree = input.IsFallback ? InjectFallbackBanner(parsed.Tree, input.ActualPrinterName) : parsed.Tree;
+        // 页首页脚注入（设计 §9.5 E2 / §8.1）：备打提示行 + 补打标识行（不进快照正文）
+        var tree = parsed.Tree;
+        if (input.IsFallback)
+            tree = InjectFallbackBanner(tree, input.ActualPrinterName);
+        if (input.PrintIndex > 1)
+            tree = InjectReprintFooter(tree, input.PrintIndex);
 
         var renderMode = ParseRenderMode(input.RenderMode);
 
@@ -258,32 +269,71 @@ public sealed class PrintJobRenderer
             SuppressWhenEmpty = false,
         };
 
-        PrintTemplateNode root;
-        if (tree.Root.Type == TemplateNodeType.Column)
-        {
-            var children = new List<PrintTemplateNode>(tree.Root.Children.Count + 1) { banner };
-            children.AddRange(tree.Root.Children);
-            root = new PrintTemplateNode
-            {
-                Type = TemplateNodeType.Column,
-                Children = children,
-                Size = tree.Root.Size,
-                Align = tree.Root.Align,
-                IndentCols = tree.Root.IndentCols,
-                SuppressWhenEmpty = tree.Root.SuppressWhenEmpty,
-                Dual = tree.Root.Dual,
-                GapDots = tree.Root.GapDots,
-            };
-        }
-        else
-        {
-            root = new PrintTemplateNode
-            {
-                Type = TemplateNodeType.Column,
-                Children = [banner, tree.Root],
-            };
-        }
-
-        return new TemplateTree(tree.SchemaVersion, root);
+        return PrependRootChild(tree, banner);
     }
+
+    /// <summary>
+    /// 补打标识行注入（页脚，设计 §9.5 E2）：<c>PrintIndex &gt; 1</c> 时在模板根 <c>Column</c> 末尾追加一条居中
+    /// <c>Text(Key=print.footer.reprint, Args={n: PrintIndex})</c>；根不是 <c>Column</c> 则外包一层 <c>Column</c>。
+    /// <para>
+    /// 测试页（<c>Trigger=Test</c> 且 <c>PrintIndex=1</c>）不注入补打标识（设计 §9.6 A3 末条：测试页不写补打标识）。
+    /// </para>
+    /// </summary>
+    private static TemplateTree InjectReprintFooter(TemplateTree tree, int printIndex)
+    {
+        var footer = new PrintTemplateNode
+        {
+            Type = TemplateNodeType.Text,
+            Key = ReprintFooterKey,
+            Args = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [ReprintFooterArg] = printIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            },
+            Align = TemplateAlign.Center,
+            SuppressWhenEmpty = false,
+        };
+
+        return AppendRootChild(tree, footer);
+    }
+
+    private static TemplateTree PrependRootChild(TemplateTree tree, PrintTemplateNode node)
+    {
+        if (tree.Root.Type != TemplateNodeType.Column)
+            return new TemplateTree(tree.SchemaVersion, new PrintTemplateNode
+            {
+                Type = TemplateNodeType.Column,
+                Children = [node, tree.Root],
+            });
+
+        var children = new List<PrintTemplateNode>(tree.Root.Children.Count + 1) { node };
+        children.AddRange(tree.Root.Children);
+        return new TemplateTree(tree.SchemaVersion, CloneColumn(tree.Root, children));
+    }
+
+    private static TemplateTree AppendRootChild(TemplateTree tree, PrintTemplateNode node)
+    {
+        if (tree.Root.Type != TemplateNodeType.Column)
+            return new TemplateTree(tree.SchemaVersion, new PrintTemplateNode
+            {
+                Type = TemplateNodeType.Column,
+                Children = [tree.Root, node],
+            });
+
+        var children = new List<PrintTemplateNode>(tree.Root.Children.Count + 1);
+        children.AddRange(tree.Root.Children);
+        children.Add(node);
+        return new TemplateTree(tree.SchemaVersion, CloneColumn(tree.Root, children));
+    }
+
+    private static PrintTemplateNode CloneColumn(PrintTemplateNode source, List<PrintTemplateNode> children) => new()
+    {
+        Type = TemplateNodeType.Column,
+        Children = children,
+        Size = source.Size,
+        Align = source.Align,
+        IndentCols = source.IndentCols,
+        SuppressWhenEmpty = source.SuppressWhenEmpty,
+        Dual = source.Dual,
+        GapDots = source.GapDots,
+    };
 }

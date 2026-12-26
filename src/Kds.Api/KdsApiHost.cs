@@ -154,11 +154,21 @@ public static class KdsApiHost
         // 打印子系统入队侧（设计 §9.1 / §D10）：IPrintTaskSink（scoped，与划单写事务同一个 KdsDbContext）
         builder.Services.AddKdsPrinting();
 
+        // 打印子系统端点侧（设计 §9.5–§9.8）：在线探针内存态 / 渲染字节 LRU / 样例快照 / 配置·任务·执行端服务
+        builder.Services.AddSingleton<PrintPrinterHealth>();
+        builder.Services.AddSingleton(_ => new PrintPayloadCache());
+        builder.Services.AddSingleton<PrintSampleSnapshots>();
+        builder.Services.AddScoped<PrintConfigService>();
+        builder.Services.AddScoped<PrintAdminJobService>();
+        builder.Services.AddScoped<PrintTerminalService>();
+        builder.Services.AddSingleton<PrintPrinterMonitor>();
+
         if (options.RunPrintQueue)
         {
             // 打印队列执行器（设计 §8.1 MasterDirect）：后台 claim → 渲染 → TCP 9100 发送 → 回执 + 每 15s sweep + 60 天清理
             builder.Services.AddHostedService(services => services.GetRequiredService<PrintDispatcher>());
             builder.Services.AddHostedService(services => services.GetRequiredService<PrintRetentionService>());
+            builder.Services.AddHostedService(services => services.GetRequiredService<PrintPrinterMonitor>());
         }
 
         // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）
@@ -211,6 +221,7 @@ public static class KdsApiHost
         app.MapKdsApi();
         app.MapAdminOutboxEndpoints();
         app.MapAuthEndpoints();
+        PrintEndpoints.MapPrintEndpoints(app);
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
         app.MapHub<KdsHub>(KdsHub.Path);

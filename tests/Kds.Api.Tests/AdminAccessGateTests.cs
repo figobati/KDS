@@ -49,7 +49,13 @@ public sealed class AdminAccessGateTests
         }
 
         // 17 个既有写端点（含 WindowControls）+ CardRows + Login + Logout + AdminAccess = 21
-        Assert.Equal(21, guarded.Count);
+        // + 打印子系统 13 个写端点（打印机 POST/PUT/DELETE + Test + ClearQueue、规则 POST/PUT/DELETE、
+        //   模板 POST/PUT/DELETE、Preview、Jobs/Reprint）= 34
+        Assert.Equal(34, guarded.Count);
+        Assert.Contains("POST /api/Admin/Print/Printers", guarded);
+        Assert.Contains("POST /api/Admin/Print/Printers/{uid:guid}/ClearQueue", guarded);
+        Assert.Contains("POST /api/Admin/Print/Jobs/{jobId:guid}/Reprint", guarded);
+        Assert.Contains("POST /api/Admin/Print/Preview", guarded);
         Assert.Contains("POST /api/Admin/terminals", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/WindowControls", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/CardRows", guarded);
@@ -104,6 +110,24 @@ public sealed class AdminAccessGateTests
         var voidPolicy = FindPolicy(endpoints, "/api/Admin/voids", "POST");
         Assert.NotNull(voidPolicy);
         Assert.Equal(AdminPermission.VoidSoldOutRecover, voidPolicy!.Permission);
+
+        // 打印子系统权限点（设计 §9.6）：配置写 = CONFIG_EDIT；补打 = REPRINT；预览 = 仅会话（读）
+        var printPrinterPolicy = FindPolicy(endpoints, "/api/Admin/Print/Printers", "POST");
+        Assert.NotNull(printPrinterPolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, printPrinterPolicy!.Permission);
+
+        var printClearQueuePolicy = FindPolicy(endpoints, "/api/Admin/Print/Printers/{uid:guid}/ClearQueue", "POST");
+        Assert.NotNull(printClearQueuePolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, printClearQueuePolicy!.Permission);
+
+        var printReprintPolicy = FindPolicy(endpoints, "/api/Admin/Print/Jobs/{jobId:guid}/Reprint", "POST");
+        Assert.NotNull(printReprintPolicy);
+        Assert.Equal(AdminPermission.Reprint, printReprintPolicy!.Permission);
+
+        var printPreviewPolicy = FindPolicy(endpoints, "/api/Admin/Print/Preview", "POST");
+        Assert.NotNull(printPreviewPolicy);
+        Assert.True(printPreviewPolicy!.SessionRequired);
+        Assert.Null(printPreviewPolicy.Permission);
 
         // 未知路由仍 404（中间件不对未知路由返 401）
         using var unknown = await host.Client.GetAsync("/api/Admin/does-not-exist");

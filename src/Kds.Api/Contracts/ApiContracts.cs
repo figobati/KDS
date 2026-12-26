@@ -40,7 +40,7 @@ public static class ErrorCodeHttpStatus
         "UNAUTHORIZED" or "AUTH_REQUIRED" or "AUTH_FAILED" => 401,
         "TERMINAL_NOT_ALLOWED" or "TERMINAL_NOT_BOUND" or "TERMINAL_DISABLED"
             or "STAGE_NOT_VISIBLE" or "UNDO_DISABLED" or "UNDO_NOT_OWN_ACTION" or "FORBIDDEN" => 403,
-        "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" => 404,
+        "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" or "PRINT_JOB_NOT_FOUND" => 404,
         "INTERNAL_ERROR" => 500,
         _ => 409,
     };
@@ -93,6 +93,10 @@ public static class ErrorCodeText
         ErrorCode.UndoDisabled => "门店未启用撤销",
         ErrorCode.UndoNotOwnAction => "该操作不是本终端 / 本操作人做的",
         ErrorCode.VoidExceedsCompleted => "报损份数超过已完成份数",
+        ErrorCode.PrintJobNotFound => "打印任务不存在",
+        ErrorCode.PrintJobStateInvalid => "打印任务状态不允许该操作",
+        ErrorCode.PrintConfigInUse => "打印配置正在被引用",
+        ErrorCode.PrinterUnreachable => "打印机不可达",
         _ => code.ToString(),
     };
 }
