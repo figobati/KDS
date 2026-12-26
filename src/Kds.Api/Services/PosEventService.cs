@@ -4109,7 +4109,8 @@ public sealed class PosEventService(
     /// <summary><c>Item.Void</c>：报损（已出品后作废；PRD 03 §2.17.4）。</summary>
     /// <remarks>
     /// 不变量：<c>VoidQty ≤ CompletedQty − 已报损份数</c>（只能报损已划单 / 已出品的份），越界 → 409
-    /// <c>VOID_EXCEEDS_COMPLETED</c>（不落库）。<c>VoidReasonCode</c> 可缺省（KDS 操作人补填）；填了合法序号直接采用；
+    /// <c>VOID_EXCEEDS_COMPLETED</c>（不落库）。<c>VoidReasonCode</c> 缺省保持 <c>OrderDetail.VoidReasonCode</c> 原值
+    /// （<c>null</c> = 待归因，不写 0/99）；填了合法序号直接采用；
     /// 未知序号归 <c>99 其他</c> + <c>EventLog.ErrorCode = UNKNOWN_VOID_REASON</c>（不拒收）。
     /// 全量报损（整行除已退外全部报完）→ <c>WorkflowStage = Void</c> 终态、<c>NotifyState = Voided(60)</c>，行从作业屏消失；
     /// 部分报损 → 行仍在屏上（剩余待制作份不变）。
@@ -4169,6 +4170,8 @@ public sealed class PosEventService(
 
         // 业务层不变量（PRD 03 §2.17.4）：VoidQty ≤ CompletedQty − 已报损份数；CompletedQty = 当前阶段已划份数
         // （Done 行即整行已出品份数 = Qty − CancelledQty）。Pending（CompletedQty = 0）不可报损。
+        // 已整行报损（WorkflowStage=Void）的行再次报损 → 下方 qty 守卫自然拦（VoidQty 已等于 CompletedQty → Voidable=0
+        // → 409 VOID_EXCEEDS_COMPLETED，不另设分支、沿用既有错误码与 Reason 口径，设计 §6.1）。
         var voidable = QtyMath.Normalize(detail.CompletedQty - detail.VoidQty);
         if (!QtyMath.IsPositive(voidable) || voidQty > voidable + QtyMath.Tolerance)
         {
@@ -4192,6 +4195,7 @@ public sealed class PosEventService(
         var warningCode = (string?)null;
         var warningMessage = (string?)null;
 
+        // VoidReasonCode 缺省 → 保持 OrderDetail.VoidReasonCode 原值（null = 待归因，不写 0/99；补归因走管理端端点）。
         if (payload.TryGetProperty("VoidReasonCode", out var reasonElement))
         {
             var rawReason = reasonElement.GetInt32();
@@ -4321,13 +4325,23 @@ public sealed class PosEventService(
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
 
-    /// <summary><c>Item.SoldOut</c>：沽清状态结果（POS → KDS；PRD 03 §2.18）。</summary>
+    /// <summary><c>Item.SoldOut</c>：沽清状态结果（POS → KDS；PRD 03 §2.18 / 设计 §6.2）。</summary>
     /// <remarks>
     /// 菜单动作不是订单动作（<c>PosOrderNo</c> 可缺省）；<c>Items[]</c> 批量，目标支持品项 / 品类
     /// （<c>DishItemId</c> / <c>ItemCode</c> / <c>DishTypeId</c> / <c>TypeCode</c>）。
-    /// 状态机 <c>Requested → Active → Ended</c>、<c>Requested</c> 被否决 → <c>Rejected</c>：
-    /// 写 <c>SoldOutLog</c>（一次沽清 = 一行；批复 <c>Requested</c> 复用原行）+ 更新 <c>DishItem.IsSoldOut</c>
-    /// （存在 Active 记录即为 true）+ 重载内存投影（作业屏行 <c>IsSoldOut</c> 标记立即可见）。
+    /// 对账矩阵（设计 docs/Design/sold-out-void.md §6.2）：
+    /// <list type="bullet">
+    /// <item><c>Active</c>：有 <c>Requested</c>（最早）→ 复用转 <c>Active</c>（<c>ApprovedAt=now</c>、<c>ApprovedBy</c> 只本次迁移写）；
+    /// 仅 <c>Active</c> → 复用最早行刷新（不覆盖 <c>ApprovedBy/ApprovedAt</c>）；无未结束记录 → 同店同日有 <c>Ended</c> 且
+    /// <c>ended.EndAt &gt; (item.StartAt ?? 信封 Timestamp)</c> → 迟到忽略 + <c>STALE_SOLDOUT_ACTIVE</c>，否则新建 <c>Active</c>。</item>
+    /// <item><c>Rejected</c>：有 <c>Requested</c> → 复用转 <c>Rejected</c>；无 <c>Requested</c> 时 <c>Active</c> 不动；
+    /// 同日已有 <c>Rejected</c> → <c>DUPLICATE_SOLDOUT_REJECTED</c>；同日 <c>Ended</c> 且 <c>ended.EndAt ≥ 信封 Timestamp</c> →
+    /// <c>STALE_SOLDOUT_REJECTED</c>；其它 → 新建 <c>Rejected</c> 留痕行。</item>
+    /// <item><c>Ended</c>：<c>cutoff = item.EndAt ?? 信封 Timestamp</c>；只收口 <c>StartAt ≤ cutoff</c> 的 <c>Requested/Active</c>
+    /// （<c>EndAt=cutoff</c>、<c>EndReason=item.EndReason ?? InferEndReason</c>），新沽清不被迟到回传误关。</item>
+    /// </list>
+    /// <c>DishItem.IsSoldOut</c> 重算 = <c>SoldOutRules.ShouldFlipIsSoldOut(未删除未结束 SoldOutLog)</c>（D3：限量未耗尽不算已沽清）；
+    /// 告警码只记 <c>EventLog.ErrorCode</c>（不进 HTTP <c>ErrorCode</c> 枚举）；提交后重载内存投影（作业屏行 <c>IsSoldOut</c> 立即可见）。
     /// </remarks>
     private async Task<ApiOutcome<PosEventResponse>> ProcessSoldOutAsync(
         JsonElement root,
@@ -4508,13 +4522,23 @@ public sealed class PosEventService(
             }
         }
 
-        // ② 一次取该批品项的全部未结束沽清记录（Requested / Active），循环内纯内存维护
+        // ② 一次取该批品项的全部未结束沽清记录（Requested / Active）+ 同店同日已结束记录（Ended / Rejected），
+        //    循环内纯内存维护（铁律 7：循环体内不发 SQL）。已结束记录供迟到/重复判定（设计 §6.2 A/B）。
         var affectedDishIds = steps.Select(step => step.Dish.Uid).Distinct().ToList();
         var openLogs = await db.SoldOutLogs
             .Where(log => !log.IsDeleted
                 && log.StoreId == storeId
                 && affectedDishIds.Contains(log.DishItemId)
                 && (log.Status == "Requested" || log.Status == "Active"))
+            .OrderBy(log => log.Uid)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var dayClosedLogs = await db.SoldOutLogs
+            .Where(log => !log.IsDeleted
+                && log.StoreId == storeId
+                && affectedDishIds.Contains(log.DishItemId)
+                && log.BusinessDate == businessDate
+                && (log.Status == "Ended" || log.Status == "Rejected"))
             .OrderBy(log => log.Uid)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -4532,6 +4556,8 @@ public sealed class PosEventService(
 
         var affectedIds = new List<Guid>();
         var changedDishIds = new HashSet<Guid>();
+        var warningCode = (string?)null;
+        var warningMessage = (string?)null;
         foreach (var step in steps)
         {
             var dish = step.Dish;
@@ -4550,40 +4576,13 @@ public sealed class PosEventService(
             {
                 case "Active":
                 {
-                    var log = open.FirstOrDefault(item => item.Status == "Requested")
-                        ?? open.FirstOrDefault(item => item.Status == "Active");
-                    if (log is null)
+                    // 匹配顺序（设计 §6.2 A）：Requested（最早）→ 仅 Active（最早，刷新）→ 无未结束记录时迟到判定 / 新建。
+                    var requestedLog = open.FirstOrDefault(item => item.Status == "Requested");
+                    var activeLog = requestedLog is null ? open.FirstOrDefault(item => item.Status == "Active") : null;
+                    var log = requestedLog ?? activeLog;
+                    if (log is not null)
                     {
-                        log = new SoldOutLog
-                        {
-                            Uid = Guid.NewGuid(),
-                            StoreId = storeId,
-                            DishItemId = dish.Uid,
-                            DishTypeId = dish.DishTypeId,
-                            DishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang),
-                            SoldOutType = step.SoldOutType,
-                            LimitQty = step.LimitQty,
-                            SoldQty = step.SoldQty ?? 0m,
-                            ReasonCode = payloadReasonCode ?? 0,
-                            Remark = remark,
-                            StartAt = step.StartAt ?? writtenAt,
-                            EndAt = step.EndAt,
-                            EndReason = step.EndReason,
-                            Status = "Active",
-                            RequestedBy = null,
-                            RequestedFrom = requestedFromExplicit ?? "Pos",
-                            ApprovedBy = approvedBy,
-                            ApprovedAt = writtenAt,
-                            BusinessDate = businessDate,
-                            CreatedAt = writtenAt,
-                            UpdatedAt = writtenAt,
-                            IsDeleted = false,
-                        };
-                        db.SoldOutLogs.Add(log);
-                        open.Add(log);
-                    }
-                    else
-                    {
+                        var isTransition = requestedLog is not null;
                         log.Status = "Active";
                         log.SoldOutType = step.SoldOutType;
                         if (step.LimitQty is not null)
@@ -4621,93 +4620,200 @@ public sealed class PosEventService(
                             log.Remark = remark;
                         }
 
-                        if (requestedFromExplicit is not null)
+                        if (isTransition)
                         {
-                            log.RequestedFrom = requestedFromExplicit;
+                            // ApprovedBy / ApprovedAt 只在 Requested → Active 这次迁移写；Active 刷新不覆盖（B37）。
+                            if (requestedFromExplicit is not null)
+                            {
+                                log.RequestedFrom = requestedFromExplicit;
+                            }
+
+                            if (approvedBy is not null)
+                            {
+                                log.ApprovedBy = approvedBy;
+                            }
+
+                            log.ApprovedAt = writtenAt;
                         }
 
-                        if (approvedBy is not null)
-                        {
-                            log.ApprovedBy = approvedBy;
-                        }
-
-                        log.ApprovedAt = writtenAt;
                         log.UpdatedAt = writtenAt;
+                        break;
                     }
 
+                    // 无未结束记录 → 迟到判定：同品项同店同日有 Ended 且 ended.EndAt > (item.StartAt ?? 信封 Timestamp)
+                    // → 忽略（不建行、不翻 IsSoldOut）+ STALE_SOLDOUT_ACTIVE 告警（B30）。
+                    var activeStartBoundary = step.StartAt ?? sourceTimestamp;
+                    var staleActive = dayClosedLogs.Any(item => item.DishItemId == dish.Uid
+                        && item.Status == "Ended"
+                        && item.EndAt is { } endedAt
+                        && endedAt > activeStartBoundary);
+                    if (staleActive)
+                    {
+                        if (warningCode is null)
+                        {
+                            warningCode = PosReceipts.AlertStaleSoldOutActive;
+                            warningMessage = $"StaleSoldOutActive:{dish.Uid:N}";
+                        }
+
+                        logger.LogWarning(
+                            "{WarningCode}：dishItemId={DishItemId} startAt={StartAt} timestamp={Timestamp}（忽略迟到 Active 回传）",
+                            PosReceipts.AlertStaleSoldOutActive,
+                            dish.Uid,
+                            activeStartBoundary,
+                            sourceTimestamp);
+                        break;
+                    }
+
+                    var createdLog = new SoldOutLog
+                    {
+                        Uid = Guid.NewGuid(),
+                        StoreId = storeId,
+                        DishItemId = dish.Uid,
+                        DishTypeId = dish.DishTypeId,
+                        DishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang),
+                        SoldOutType = step.SoldOutType,
+                        LimitQty = step.LimitQty,
+                        SoldQty = step.SoldQty ?? 0m,
+                        ReasonCode = payloadReasonCode ?? 0,
+                        Remark = remark,
+                        StartAt = step.StartAt ?? writtenAt,
+                        EndAt = step.EndAt,
+                        EndReason = step.EndReason,
+                        Status = "Active",
+                        RequestedBy = null,
+                        RequestedFrom = requestedFromExplicit ?? "Pos",
+                        ApprovedBy = approvedBy,
+                        ApprovedAt = writtenAt,
+                        BusinessDate = businessDate,
+                        CreatedAt = writtenAt,
+                        UpdatedAt = writtenAt,
+                        IsDeleted = false,
+                    };
+                    db.SoldOutLogs.Add(createdLog);
+                    open.Add(createdLog);
                     break;
                 }
 
                 case "Rejected":
                 {
-                    var log = open.FirstOrDefault(item => item.Status == "Requested") ?? open.FirstOrDefault();
-                    if (log is null)
+                    var requestedLog = open.FirstOrDefault(item => item.Status == "Requested");
+                    if (requestedLog is not null)
                     {
-                        db.SoldOutLogs.Add(new SoldOutLog
-                        {
-                            Uid = Guid.NewGuid(),
-                            StoreId = storeId,
-                            DishItemId = dish.Uid,
-                            DishTypeId = dish.DishTypeId,
-                            DishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang),
-                            SoldOutType = step.SoldOutType,
-                            LimitQty = step.LimitQty,
-                            SoldQty = step.SoldQty ?? 0m,
-                            ReasonCode = payloadReasonCode ?? 0,
-                            Remark = remark,
-                            StartAt = step.StartAt ?? writtenAt,
-                            EndAt = step.EndAt ?? writtenAt,
-                            EndReason = step.EndReason,
-                            Status = "Rejected",
-                            RequestedBy = null,
-                            RequestedFrom = requestedFromExplicit ?? "Pos",
-                            ApprovedBy = null,
-                            ApprovedAt = null,
-                            BusinessDate = businessDate,
-                            CreatedAt = writtenAt,
-                            UpdatedAt = writtenAt,
-                            IsDeleted = false,
-                        });
-                    }
-                    else
-                    {
-                        log.Status = "Rejected";
-                        log.EndAt = step.EndAt ?? writtenAt;
+                        requestedLog.Status = "Rejected";
+                        requestedLog.EndAt = step.EndAt ?? writtenAt;
                         if (step.EndReason is not null)
                         {
-                            log.EndReason = step.EndReason;
+                            requestedLog.EndReason = step.EndReason;
                         }
 
                         if (payloadReasonCode is not null)
                         {
-                            log.ReasonCode = payloadReasonCode.Value;
+                            requestedLog.ReasonCode = payloadReasonCode.Value;
                         }
 
                         if (remark is not null)
                         {
-                            log.Remark = remark;
+                            requestedLog.Remark = remark;
                         }
 
                         if (requestedFromExplicit is not null)
                         {
-                            log.RequestedFrom = requestedFromExplicit;
+                            requestedLog.RequestedFrom = requestedFromExplicit;
                         }
 
-                        log.UpdatedAt = writtenAt;
-                        open.Remove(log);
+                        requestedLog.UpdatedAt = writtenAt;
+                        open.Remove(requestedLog);
+                        break;
                     }
 
+                    // 无 Requested：Active 行不动（否决只对申请有效，B35）→ 同日已有 Rejected（重复，B36）→
+                    // 同日 Ended 且 ended.EndAt ≥ 信封 Timestamp（迟到）→ 其它新建 Rejected 留痕行。
+                    var sameDishClosed = dayClosedLogs.Where(item => item.DishItemId == dish.Uid).ToList();
+                    if (sameDishClosed.Any(item => item.Status == "Rejected"))
+                    {
+                        if (warningCode is null)
+                        {
+                            warningCode = PosReceipts.AlertDuplicateSoldOutRejected;
+                            warningMessage = $"DuplicateSoldOutRejected:{dish.Uid:N}";
+                        }
+
+                        logger.LogWarning(
+                            "{WarningCode}：dishItemId={DishItemId} timestamp={Timestamp}（忽略重复 Rejected 回传）",
+                            PosReceipts.AlertDuplicateSoldOutRejected,
+                            dish.Uid,
+                            sourceTimestamp);
+                        break;
+                    }
+
+                    var staleRejected = sameDishClosed.Any(item => item.Status == "Ended"
+                        && item.EndAt is { } endedAt
+                        && endedAt >= sourceTimestamp);
+                    if (staleRejected)
+                    {
+                        if (warningCode is null)
+                        {
+                            warningCode = PosReceipts.AlertStaleSoldOutRejected;
+                            warningMessage = $"StaleSoldOutRejected:{dish.Uid:N}";
+                        }
+
+                        logger.LogWarning(
+                            "{WarningCode}：dishItemId={DishItemId} timestamp={Timestamp}（忽略迟到 Rejected 回传）",
+                            PosReceipts.AlertStaleSoldOutRejected,
+                            dish.Uid,
+                            sourceTimestamp);
+                        break;
+                    }
+
+                    var rejectedLog = new SoldOutLog
+                    {
+                        Uid = Guid.NewGuid(),
+                        StoreId = storeId,
+                        DishItemId = dish.Uid,
+                        DishTypeId = dish.DishTypeId,
+                        DishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang),
+                        SoldOutType = step.SoldOutType,
+                        LimitQty = step.LimitQty,
+                        SoldQty = step.SoldQty ?? 0m,
+                        ReasonCode = payloadReasonCode ?? 0,
+                        Remark = remark,
+                        StartAt = step.StartAt ?? writtenAt,
+                        EndAt = step.EndAt ?? writtenAt,
+                        EndReason = step.EndReason,
+                        Status = "Rejected",
+                        RequestedBy = null,
+                        RequestedFrom = requestedFromExplicit ?? "Pos",
+                        ApprovedBy = null,
+                        ApprovedAt = null,
+                        BusinessDate = businessDate,
+                        CreatedAt = writtenAt,
+                        UpdatedAt = writtenAt,
+                        IsDeleted = false,
+                    };
+                    db.SoldOutLogs.Add(rejectedLog);
+                    dayClosedLogs.Add(rejectedLog);
                     break;
                 }
 
                 default:
                 {
-                    // Ended：未结束记录（Requested / Active）全部收口；无记录 = 幂等空操作（仍确保 IsSoldOut=false）。
+                    // Ended：cutoff = item.EndAt ?? 信封 Timestamp；只收口 StartAt ≤ cutoff 的未结束记录
+                    // （迟到回传不误关新沽清，B32）；EndReason 缺省按该行限量是否耗尽推断（B34）。
+                    var cutoff = step.EndAt ?? sourceTimestamp;
                     foreach (var log in open.ToList())
                     {
+                        if (!SoldOutRules.ShouldCloseOnEnded(log.StartAt, cutoff))
+                        {
+                            continue;
+                        }
+
                         log.Status = "Ended";
-                        log.EndAt = step.EndAt ?? writtenAt;
-                        log.EndReason = step.EndReason ?? "Manual";
+                        log.EndAt = TruncateToSeconds(cutoff);
+                        log.EndReason = SoldOutRules.InferEndReason(
+                            step.EndReason is not null,
+                            step.EndReason,
+                            log.SoldOutType,
+                            log.LimitQty,
+                            log.SoldQty);
                         if (payloadReasonCode is not null)
                         {
                             log.ReasonCode = payloadReasonCode.Value;
@@ -4726,7 +4832,10 @@ public sealed class PosEventService(
                 }
             }
 
-            var shouldBeSoldOut = open.Any(log => log.Status == "Active");
+            // D3 / 不变量 1：IsSoldOut == ShouldFlipIsSoldOut(该品项未删除未结束 SoldOutLog)；
+            // Requested 与限量未耗尽的 Active 均不使 IsSoldOut=true（B38）。
+            var shouldBeSoldOut = SoldOutRules.ShouldFlipIsSoldOut(
+                open.Select(item => (item.Status, item.SoldOutType, item.LimitQty, item.SoldQty)));
             if (dish.IsSoldOut != shouldBeSoldOut)
             {
                 dish.IsSoldOut = shouldBeSoldOut;
@@ -4758,7 +4867,9 @@ public sealed class PosEventService(
                 sourceTimestamp,
                 now,
                 response,
-                cancellationToken)
+                cancellationToken,
+                warningCode,
+                warningMessage)
             .ConfigureAwait(false);
         if (writeOutcome is not null)
         {
@@ -4800,6 +4911,8 @@ public sealed class PosEventService(
     }
 
     /// <summary>基础资料同步事件的统一收尾：同事务写 <c>EventLog</c> + <c>OperationLog</c> → 重载内存投影 → 重置增量基线。</summary>
+    /// <param name="warningCode">非拒收告警码（只记 <c>EventLog.ErrorCode</c>，如 <c>STALE_SOLDOUT_ACTIVE</c>；缺省 null = 无告警）。</param>
+    /// <param name="warningMessage">告警说明（写 <c>EventLog.ErrorMessage</c>）。</param>
     private async Task<ApiOutcome<PosEventResponse>?> FinalizeSyncAsync(
         EventLog? existingLog,
         Guid eventId,
@@ -4812,7 +4925,9 @@ public sealed class PosEventService(
         DateTimeOffset sourceTimestamp,
         DateTimeOffset now,
         PosEventResponse response,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? warningCode = null,
+        string? warningMessage = null)
     {
         var writtenAt = response.ProcessedAt;
         var eventLog = NewEventLog(
@@ -4825,6 +4940,8 @@ public sealed class PosEventService(
             storeId,
             sourceTimestamp,
             writtenAt);
+        eventLog.ErrorCode = warningCode;
+        eventLog.ErrorMessage = warningMessage;
         var operationLog = new OperationLog
         {
             Uid = Guid.NewGuid(),
