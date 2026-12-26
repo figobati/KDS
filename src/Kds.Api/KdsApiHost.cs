@@ -150,6 +150,8 @@ public static class KdsApiHost
         builder.Services.AddScoped<LineCommandService>();
         builder.Services.AddScoped<AdminCommandService>();
         builder.Services.AddScoped<AdminOutboxService>();
+        // 管理端沽清审批流（设计 sold-out-void §5.1–§5.4：列表读 / Approve / Release）
+        builder.Services.AddScoped<SoldOutAdminService>();
         builder.Services.AddScoped<AdminOverviewService>();
         builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<PosEventService>();

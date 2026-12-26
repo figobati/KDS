@@ -35,6 +35,7 @@ public static class KdsEndpoints
         AdminCommandEndpoints.MapAdminCommandEndpoints(app);
         PosEndpoints.MapPosEventEndpoints(app);
         VoiceEndpoints.MapVoiceEndpoints(app);
+        SoldOutAdminEndpoints.MapSoldOutAdminEndpoints(app);
         return app;
     }
 
