@@ -58,6 +58,10 @@ const APP_I18N_EXTRA={
   '订单类型':{yue:'訂單類型',en:'Order type',de:'Bestellart',ru:'Тип заказа',ar:'نوع الطلب'},
   '双击快速划单':{yue:'雙擊快速劃菜',en:'Double-click to bump',de:'Doppelklick zum Abhaken',
     ru:'Двойной щелчок — отметить',ar:'انقر مرتين للتأشير'},
+  '已叫号 {tableNo}':{yue:'已叫號 {tableNo}',en:'Called {tableNo}',de:'{tableNo} gerufen',ru:'Вызван {tableNo}',ar:'تم النداء {tableNo}'},
+  '叫号太频繁，请 {s} 秒后再试':{yue:'叫號太頻繁，請 {s} 秒後再試',en:'Too soon — try again in {s}s',de:'Zu häufig – erneut in {s}s',ru:'Слишком часто — повторите через {s} с',ar:'مكالمات متكررة — حاول بعد {s} ثانية'},
+  '叫号失败，请重试':{yue:'叫號失敗，請再試一次',en:'Call failed, please retry',de:'Anruf fehlgeschlagen, bitte erneut versuchen',ru:'Вызов не удался, повторите',ar:'فشل النداء، أعد المحاولة'},
+  '叫号':{yue:'叫號',en:'Call',de:'Rufen',ru:'Вызов',ar:'نداء'},
   '双击快速划菜':{yue:'雙擊快速劃菜',en:'Double-click to bump',de:'Doppelklick zum Abhaken',
     ru:'Двойной щелчок — отметить',ar:'انقر مرتين للتأشير'},
   '含外卖':{yue:'含外賣',en:'Incl. takeout',de:'Mit Außer-Haus',ru:'С собой',ar:'يشمل الخارجي'},
@@ -841,11 +845,6 @@ function tableCard(t){
     <div class="wk-card-hd">
       <span class="no">${esc(t.no)}</span>
       ${t.orderType==='take'?'<span class="bdg bdg-take">外卖</span>':''}
-      <button type="button" class="wk-voice" data-act="call" data-v="${esc(t.no)}"
-        title="叫号：${esc(t.no)}" aria-label="叫号 ${esc(t.no)}">${kdsIcon('call')}</button>
-      <button type="button" class="wk-bump${completedView()?' done':''}" data-act="whole" data-v="${esc(t.no)}"
-        ${completedView()||!rows.length?'disabled':''} aria-pressed="false"
-        title="${completedView()?'已切配视角只读，点菜品行可撤销':`整桌划：一次划完这一桌在本工序的 ${rows.length} 道菜`}">${kdsIcon('check')}<span>整桌划</span></button>
       <span class="wk-meta">
         <span class="wk-progress">${kdsIcon('dish')}${completedView()?`${marked}/${t.cnt}`:`${remain}/${t.cnt}`}</span>
         <span class="wk-ppl">${kdsIcon('people')}${t.ppl||'—'}</span>
@@ -877,6 +876,9 @@ function tableCard(t){
         <span class="wk-card-pgno">${pg}/${pages}</span>
         <button class="wk-card-pg" data-act="cardPg" data-v="${esc(t.no)}" data-dir="1" title="下一页菜品" aria-label="下一页菜品">${kdsIcon('chevronRight')}</button>
       </div>
+      <div class="wk-card-acts">${callBtnHTML(t)}<button type="button" class="wk-bump${completedView()?' done':''}" data-act="whole" data-v="${esc(t.no)}"
+        ${completedView()||!rows.length?'disabled':''} aria-pressed="false"
+        title="${completedView()?'已切配视角只读，点菜品行可撤销':`整桌划：一次划完这一桌在本工序的 ${rows.length} 道菜`}">${kdsIcon('check')}<span>划菜</span></button></div>
     </div>
   </div>`;
 }
@@ -1380,9 +1382,9 @@ function hideToast(){
   clearTimeout(__toastTimer);clearInterval(__toastTick);__toastTimer=__toastTick=null;
   document.querySelectorAll('.wk-toast').forEach(n=>n.remove());
 }
-function showToast(msg,undo,ms){
+function showToast(msg,undo,ms,kind){
   hideToast();
-  const n=document.createElement('div');n.className='wk-toast';
+  const n=document.createElement('div');n.className='wk-toast'+(kind?' '+kind:'');
   n.appendChild(document.createTextNode(msg));
   const dur=undo?(ms||5000):(ms||1800);
   if(typeof undo==='function'){
@@ -1395,6 +1397,47 @@ function showToast(msg,undo,ms){
   }
   (document.body||document.documentElement).appendChild(n);
   __toastTimer=setTimeout(()=>{n.classList.add('out');clearInterval(__toastTick);setTimeout(()=>n.remove(),500)},dur);
+}
+/* ---------- 语音叫号（设计 docs/Design/voice-call.md §5.7）----------
+   卡尾操作条：左【叫号】右【划菜】。视觉反馈与 TTS 完全解耦：
+   点击瞬间即 toast「已叫号 {tableNo}」+ 按钮置灰倒计时（本地每秒自减，不发请求）；
+   请求由数据接入层（KDS_CLIENT 的 callTable）发；这里只放状态与渲染，不发请求。 */
+const KDS_CALL={hidden:false,busy:{},cd:{},timer:null};
+const callCdLeft=id=>{const s=KDS_CALL.cd[id];if(!s)return 0;const left=Math.ceil((s.until-Date.now())/1000);return left>0?left:0};
+function appTr(zh,vars){
+  const l=S.set.lang;
+  let s=(l&&l!=='zh')?(KDSText(zh,l)||zh):zh;
+  if(vars)s=s.replace(/\{(\w+)\}/g,(m,k)=>vars[k]==null?m:String(vars[k]));
+  return s;
+}
+function callBtnHTML(t){
+  if(KDS_CALL.hidden||!t||t.orderType==='take'||!t.tableId)return '';
+  const left=callCdLeft(t.tableId)||(KDS_CALL.busy[t.tableId]?1:0);
+  const dis=left>0;
+  return `<button type="button" class="wk-call${dis?' off':''}" data-act="call" data-v="${esc(t.no)}" ${dis?'disabled aria-disabled="true"':''} title="${esc(appTr('叫号'))}" aria-label="${esc(appTr('叫号'))} ${esc(t.no)}">${kdsIcon('call')}<span class="wk-call-t">叫号</span>${dis?`<span class="wk-call-cd">(${left}s)</span>`:''}</button>`;
+}
+function callSyncButtons(){
+  document.querySelectorAll('.wk-call').forEach(b=>{
+    const t=tableByNo(b.dataset.v);if(!t||!t.tableId)return;
+    const left=callCdLeft(t.tableId)||(KDS_CALL.busy[t.tableId]?1:0);
+    const cd=b.querySelector('.wk-call-cd');
+    if(left>0){
+      b.classList.add('off');b.disabled=true;b.setAttribute('aria-disabled','true');
+      if(cd)cd.textContent='('+left+'s)';
+      else{const s=document.createElement('span');s.className='wk-call-cd';s.textContent='('+left+'s)';b.appendChild(s)}
+    }else{
+      b.classList.remove('off');b.disabled=false;b.removeAttribute('aria-disabled');if(cd)cd.remove();
+    }
+  });
+}
+function callEnsureTicker(){
+  if(KDS_CALL.timer)return;
+  KDS_CALL.timer=setInterval(()=>{
+    let any=false;
+    Object.keys(KDS_CALL.cd).forEach(k=>{if(callCdLeft(k)>0)any=true;else delete KDS_CALL.cd[k]});
+    if(!any&&!Object.keys(KDS_CALL.busy).length){clearInterval(KDS_CALL.timer);KDS_CALL.timer=null}
+    callSyncButtons();
+  },400);
 }
 /* 设置页「每卡约几道菜」的估算：与 syncCardRows 同源的几何公式，
    优先用作业屏实测缓存，避免预览给错承诺 */
@@ -1876,8 +1919,10 @@ document.addEventListener('click',e=>{
     showToast(`${DISH[d.d]||d.d} 已撤销划菜`);
   }
   else if(a==='call'){
-    /* 卡头喇叭：v2 的 table-call 就是弹一条「桌号 · 叫号」提示 */
-    showToast(`${v} · 已叫号`);
+    /* 兜底（数据接入层会先拦截并走 POST /api/Terminal/{id}/Call） */
+    const tb=tableByNo(v);if(!tb||!tb.tableId)return;
+    showToast(appTr('已叫号 {tableNo}',{tableNo:tb.no}),null,3000,'ok');
+    KDS_CALL.cd[tb.tableId]={until:Date.now()+3000};callEnsureTicker();
   }
   else if(a==='whole'){
     /* 整桌划：一次划完这一桌在本工序还剩下的菜（v2 bumpTable）。
@@ -2443,6 +2488,8 @@ function watchFlow(){
     if (payload.CardRows != null) { uiConfig.cardRows = normCardRows(payload.CardRows); }
     applyWindowControls();
     if (payload.CardRows != null) { applyCardRows(uiConfig.cardRows); }
+    /* 配置刷新：解除 403 EnableCallDisabled 的本地隐藏（重新给叫号一次机会） */
+    if (KDS_CALL.hidden) { KDS_CALL.hidden = false; if (S.page === 'board') { renderBoard(); } }
   }
 
   /* 本屏设置页改「每卡行数」→ 写本屏 TerminalConfig.CardRows（屏端窄写端点 PUT /api/Terminal/{terminalId}/CardRows）。
@@ -2575,7 +2622,8 @@ function watchFlow(){
       var hasWarn = list.some(function (row) { return toneOf(row) === 'warn'; });
 
       TABLES.push({
-        no: no, orderType: take ? 'take' : 'dine', ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
+        no: no, orderType: take ? 'take' : 'dine', orderId: first.OrderId, tableId: first.TableId,
+        ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
         wait: mmss(waitMax),
         tone: hasTimeout ? 'timeout' : (hasWarn ? 'warn' : ''),
         flags: [], note: '', notice: tableNoticeOf(list), dishes: dishes
@@ -2826,6 +2874,69 @@ function watchFlow(){
     undoOperations([{ operationUid: op.operationUid, version: row.Version }]);
   }
 
+  /* ---------- 8.5 语音叫号（设计 voice-call.md §5.7）：POST /api/Terminal/{id}/Call ----------
+     视觉反馈与 TTS 完全解耦：页面只认 HTTP 结果码 ——
+     OK（200）保持「已叫号」3s 并按 CooldownSeconds 置灰倒计时；CALL_COOLDOWN（200）用
+     CooldownRemainingSeconds 重置倒计时 + 黄提示；403 EnableCallDisabled 本地隐藏按钮直到配置刷新；
+     其余失败红提示、可重试。RenderedText 为空（空模板/静音）也照样显示「已叫号」。 */
+  function callTxt(tpl, vars) {
+    var lang = S.set.lang;
+    var s = (lang && lang !== 'zh') ? (KDSText(tpl, lang) || tpl) : tpl;
+    if (vars) { s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] == null ? m : String(vars[k]); }); }
+    return s;
+  }
+  function startCallCooldown(tableId, seconds) {
+    var n = Math.max(0, Math.round(Number(seconds) || 0));
+    if (n <= 0) { delete KDS_CALL.cd[tableId]; }
+    else { KDS_CALL.cd[tableId] = { until: Date.now() + n * 1000 }; }
+    callSyncButtons();
+    if (n > 0) { callEnsureTicker(); }
+  }
+  async function callTable(table) {
+    if (!table || KDS_CALL.hidden) { return; }
+    var first = (table.dishes && table.dishes[0] && table.dishes[0].__kds) || null;
+    if (!first) { return; }
+    var tableId = first.TableId;
+    if (!tableId || KDS_CALL.busy[tableId] || callCdLeft(tableId) > 0) { return; }
+    KDS_CALL.busy[tableId] = true;
+    callSyncButtons();
+    /* 点击瞬间就反馈（不等服务端返回）：toast「已叫号 {tableNo}」+ 按钮置灰 */
+    showToast(callTxt('已叫号 {tableNo}', { tableNo: table.no }), null, 3000, 'ok');
+    try {
+      var out = await postCommand(terminalPath('/Call'), {
+        TableId: tableId,
+        OrderId: first.OrderId,
+        TableNo: first.TableNo || table.no,
+        OperatorName: opName()
+      });
+      var body = out.body || {};
+      delete KDS_CALL.busy[tableId];
+      if (out.status === 200 && body.ErrorCode === 'CALL_COOLDOWN') {
+        var remain = Math.max(1, Math.round(Number(body.CooldownRemainingSeconds) || 0));
+        startCallCooldown(tableId, remain);
+        showToast(callTxt('叫号太频繁，请 {s} 秒后再试', { s: remain }), null, 3000, 'warn');
+        return;
+      }
+      if (out.status === 200 && body.ErrorCode === 'OK') {
+        startCallCooldown(tableId, Number(body.CooldownSeconds) || 0);
+        return;   /* 「已叫号」toast 保持 3s 后自动消失；CooldownSeconds=0 时按钮立即恢复 */
+      }
+      if (out.status === 403 && body.Reason === 'EnableCallDisabled') {
+        showToast(callTxt('叫号失败，请重试'), null, 3000, 'bad');
+        KDS_CALL.hidden = true;              /* 本屏关闭叫号：本地隐藏直到配置刷新 */
+        callSyncButtons();
+        renderBoard();
+        return;
+      }
+      showToast(callTxt('叫号失败，请重试'), null, 3000, 'bad');
+      callSyncButtons();
+    } catch (err) {
+      delete KDS_CALL.busy[tableId];
+      showToast(callTxt('叫号失败，请重试'), null, 3000, 'bad');
+      callSyncButtons();
+    }
+  }
+
   /* ---------- 9. 拦截原型里的「本地划单」入口，改成真落库 ---------- */
   document.addEventListener('click', function (event) {
     var el = event.target.closest ? event.target.closest('[data-act]') : null;
@@ -2843,6 +2954,9 @@ function watchFlow(){
       var table = TABLES.filter(function (x) { return x.no === el.dataset.v; })[0];
       var pending = table ? cardRowsOf(table).map(function (cell) { return cell.d.__kds; }) : [];
       if (pending.length) { S.sel = el.dataset.v; S.cardPg[el.dataset.v] = 1; bumpRows(pending, 'all'); }
+    } else if (act === 'call') {
+      var callTbl = TABLES.filter(function (x) { return x.no === el.dataset.v; })[0];
+      if (callTbl) { callTable(callTbl); }
     } else if (act === 'mkick') {
       bumpRows([rowOfLine(el.dataset.v)], 'all');
     } else if (act === 'mpickClear') {
@@ -3540,6 +3654,12 @@ function watchFlow(){
     poll: pollOnce,
     connectHub: startHub,
     setCardRows: pushCardRows,
+    callTable: function (table) { return callTable(table); },
+    callState: function () {
+      var cd = {};
+      Object.keys(KDS_CALL.cd).forEach(function (k) { cd[k] = KDS_CALL.cd[k]; });
+      return { hidden: KDS_CALL.hidden, cd: cd, busy: Object.keys(KDS_CALL.busy) };
+    },
     chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls, cardRows: uiConfig.cardRows } }; },
     hub: function () { return { state: hub.state, error: hub.error, applied: hub.applied, lastAt: hub.lastAt }; }
   };

@@ -582,6 +582,27 @@ html[dir="rtl"] .setpg-range::-webkit-slider-runnable-track{background:linear-gr
   box-shadow:0 12px 32px rgba(8,12,18,.22);
   transform:translateX(-50%) translateY(0);opacity:1;transition:opacity .28s,transform .28s}
 .wk-toast.out{opacity:0;transform:translateX(-50%) translateY(-6px)}
+/* 语音叫号反馈（设计 voice-call §5.7）：绿 = 已叫号 / 黄 = 冷却 / 红 = 失败 */
+.wk-toast.ok{background:var(--tint-added);color:var(--st-done);border:1px solid var(--st-done)}
+.wk-toast.warn{background:var(--tint-warn);color:var(--st-warn);border:1px solid var(--st-warn)}
+.wk-toast.bad{background:var(--tint-timeout);color:var(--st-timeout);border:1px solid var(--st-timeout)}
+/* 卡尾操作条：左【叫号】右【划菜】（v2 §3.5.2 按钮顺序；移出卡头后卡头只留桌号/统计/时长） */
+.wk-card.v2card .wk-card-ft{justify-content:space-between}
+.wk-card.v2card .wk-card-acts{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto}
+.wk-card.v2card .wk-call{flex:none;display:inline-flex;align-items:center;gap:5px;height:36px;padding:0 12px;
+  border:1px solid var(--border-strong);border-radius:7px;background:var(--bg-surface);color:var(--text);
+  font-family:inherit;font-size:13px;font-weight:700;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+.wk-card.v2card .wk-call svg{width:16px;height:16px}
+.wk-card.v2card .wk-call:hover{border-color:var(--brand);color:var(--brand-ink)}
+.wk-card.v2card .wk-call:active{background:var(--brand-tint);border-color:var(--brand)}
+.wk-card.v2card .wk-call:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.wk-card.v2card .wk-call.off,.wk-card.v2card .wk-call:disabled{opacity:.5;cursor:not-allowed;background:var(--ctl-bg);color:var(--text-2);border-color:var(--border)}
+.wk-card.v2card .wk-call-cd{font-variant-numeric:tabular-nums;font-weight:600;font-size:12px;color:var(--text-2)}
+.wk-card.v2card .wk-bump{height:36px}
+.wk.card-narrow .wk-card.v2card .wk-call{height:32px;padding:0 8px;gap:3px;font-size:11px}
+.wk.card-narrow .wk-card.v2card .wk-call svg{width:14px;height:14px}
+.wk.card-narrow .wk-card.v2card .wk-call-cd{font-size:11px}
+.wk.card-narrow .wk-card.v2card .wk-card-acts{gap:4px}
 .wk-toast-undo{pointer-events:auto;flex:none;padding:5px 10px;
   border:1px solid var(--border);border-radius:7px;background:transparent;
   color:var(--brand-ink);font-family:inherit;font-size:13.33px;font-weight:600;line-height:1.2;
