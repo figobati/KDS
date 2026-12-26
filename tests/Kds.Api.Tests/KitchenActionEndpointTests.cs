@@ -6,6 +6,7 @@ using System.Text.Json;
 using Kds.Api.Contracts;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
+using Kds.Api.Reporting;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain;
@@ -359,7 +360,8 @@ public sealed class KitchenActionEndpointTests
                 snapshot,
                 scope.ServiceProvider.GetRequiredService<RevisionJournal>(),
                 capabilities,
-                NullLogger<AdminOutboxService>.Instance);
+                NullLogger<AdminOutboxService>.Instance,
+                new ReportDirtyTracker());
 
             var admin = await service.UnableToCookAsync(
                 new AdminUnableToCookRequest { DetailId = detail.DetailId, Reason = "鲈鱼已售完" },
@@ -415,7 +417,8 @@ public sealed class KitchenActionEndpointTests
                 snapshot,
                 scope.ServiceProvider.GetRequiredService<RevisionJournal>(),
                 capabilities,
-                NullLogger<AdminOutboxService>.Instance);
+                NullLogger<AdminOutboxService>.Instance,
+                new ReportDirtyTracker());
 
             var outcome = await service.SoldOutFromTerminalAsync(
                 terminalId,
@@ -746,7 +749,8 @@ public sealed class KitchenActionEndpointTests
             snapshot,
             host.Services.GetRequiredService<RevisionJournal>(),
             Options.Create(new PosCapabilities()),
-            NullLogger<AdminOutboxService>.Instance);
+            NullLogger<AdminOutboxService>.Instance,
+            new ReportDirtyTracker());
 
         var outcome = service.GetSoldOutCandidates(terminalId);
         Assert.True(outcome.IsSuccess, outcome.Error?.ErrorMessage);
