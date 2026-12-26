@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -155,6 +156,12 @@ public static class KdsApiHost
         // 管理端沽清审批流（设计 sold-out-void §5.1–§5.4：列表读 / Approve / Release）
         builder.Services.AddScoped<SoldOutAdminService>();
         builder.Services.AddScoped<AdminOverviewService>();
+        // 报表快照（设计 reporting.md §8.1）：IMemoryCache + 5 分钟 TTL slot，Summary/Details 子键挂 slot。
+        // 缓存到期时钟绑定 Master TimeProvider（B45：测试推固定时钟 5 分钟 → slot 与子键一同到期）。
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<IMemoryCache>(services =>
+            ReportSnapshotStore.CreateCache(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ReportSnapshotStore>();
         // 聚合报表端点业务（设计 reporting.md §6 / §7：Summary + Details/CSV；T2 读时补齐 / 今日实时 / 对比 / 榜单时段餐段）
         builder.Services.AddScoped<AdminReportService>();
         // 明细数据源（§9 抽象；本期只注册主库 Main，归档卷留阶段⑥）

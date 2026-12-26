@@ -6,6 +6,7 @@ using System.Text.Json;
 using Dapper;
 using Kds.Api.Contracts;
 using Kds.Api.Reporting;
+using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
@@ -27,16 +28,21 @@ using Microsoft.EntityFrameworkCore;
 /// 排序只用内存比较（<c>DishItemId</c> ordinal），**不按 <c>DateTimeOffset</c> 列排序**。
 /// </para>
 /// <para>
-/// <b>边界</b>：本服务实现 Summary（§6）与 Details / <c>export=csv</c>（§7 / §9）；
-/// 快照（<c>ReportSnapshotStore</c>，§8）属卡 8，<c>DataUpdatedAt</c> 暂取 <c>TruncateToSeconds(now)</c>。
+/// <b>快照（§8）</b>：Summary / Details 的读取经 <see cref="ReportSnapshotStore"/>（slot = <c>rpt:{storeId}:{from}:{to}:{meal}</c>）；
+/// <c>DataUpdatedAt</c> 一律取所属 slot 的生成时刻（同页同快照）；<c>export=csv</c> 不走快照（直接流式查，生成时刻取当次）。
 /// </para>
 /// </remarks>
 /// <param name="db">库上下文（门店配置读 + Dapper 连接 + T2 聚合同 scope）。</param>
 /// <param name="aggregator">L3 聚合器（今日实时取数 <c>LoadInputAsync</c> + T2 读时补齐 <c>AggregateAsync</c>）。</param>
+/// <param name="detailDataSources">明细数据源（本期仅主库 <c>Main</c>；归档卷留阶段⑥）。</param>
+/// <param name="snapshotStore">报表快照存储（slot + 子键；TTL 5 分钟）。</param>
+/// <param name="snapshot">Master 内存投影（slot 键的 <c>storeId</c> 取 <c>Store.StoreId</c>，回退 <c>StoreConfig.StoreId</c>）。</param>
 public sealed class AdminReportService(
     KdsDbContext db,
     ReportAggregator aggregator,
-    IEnumerable<IReportDetailDataSource> detailDataSources)
+    IEnumerable<IReportDetailDataSource> detailDataSources,
+    ReportSnapshotStore snapshotStore,
+    MasterSnapshot snapshot)
 {
     /// <summary>失败原因：<c>from</c>/<c>to</c> 仅 <c>range=custom</c> 允许（§6.1）。</summary>
     public const string ReasonDateRangeNotAllowed = "DateRangeNotAllowed";
@@ -171,6 +177,34 @@ public sealed class AdminReportService(
             return Fail(ReasonInvalidMealPeriod);
         }
 
+        // 快照（§8.1）：slot = rpt:{storeId}:{from:yyyyMMdd}:{to:yyyyMMdd}:{meal}；
+        // 首次访问同步生成（gen = 秒级截断 now）→ 建 slot → 算 Summary → 写 :sum。
+        var slotKey = ReportSnapshotStore.BuildSlotKey(
+            ResolveSnapshotStoreId(config),
+            window.FromDate,
+            window.ToDate,
+            mealName);
+        var summary = await snapshotStore.GetOrBuildSummaryAsync(
+                slotKey,
+                slot => BuildSummaryAsync(window, mealName, config, context, slot, today, cancellationToken))
+            .ConfigureAwait(false);
+        return ApiOutcome<ReportSummaryDto>.Ok(summary);
+    }
+
+    /// <summary>
+    /// 聚合 Summary 生成（§6.2 / §6.3；由 <see cref="ReportSnapshotStore"/> 的 <c>:sum</c> 子键单飞调用）。
+    /// <c>DataUpdatedAt</c> 一律取所属 slot 的生成时刻（不是本方法运行时刻）。
+    /// </summary>
+    private async Task<ReportSummaryDto> BuildSummaryAsync(
+        ReportWindow window,
+        string? mealName,
+        StoreConfigSnapshot? config,
+        ReportWindowContext context,
+        ReportSnapshotSlot slot,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var storeId = config?.StoreId ?? string.Empty;
         var windowSet = new HashSet<DateOnly>(window.Dates);
         var baselineSet = new HashSet<DateOnly>(window.BaselineDates);
 
@@ -414,7 +448,7 @@ public sealed class AdminReportService(
             window.Today,
             window.PrevBusinessDate,
             ReportCalcVersion.Current,
-            TruncateToSeconds(now),
+            slot.DataUpdatedAt,
             kpis,
             new ReportComparisonDto(
                 comparison.Mode,
@@ -437,7 +471,7 @@ public sealed class AdminReportService(
             hours,
             mealPeriodComparison);
 
-        return ApiOutcome<ReportSummaryDto>.Ok(summary);
+        return summary;
     }
 
     // ── Details 与 export=csv（设计 §7）────────────────────────────────────────
@@ -523,44 +557,29 @@ public sealed class AdminReportService(
         }
 
         var plan = planOutcome.Value!;
-        var mainKind = plan.MainSegment?.Kind ?? ReportDetailPlanner.KindMain;
-        var total = 0;
-        var summary = new ReportDetailSummaryDto(0, 0m, null, 0);
-        IReadOnlyList<ReportDetailRow> rows = [];
-        if (plan.MainSegment is { } main)
-        {
-            var source = ResolveMainSource();
-            var skip = (plan.Page - 1) * plan.PageSize;
-            var query = new ReportDetailQuery(
+
+        // 快照（§8.1）：与 Summary 同一个 slot（同 store/from/to/meal）→ 明细与 Summary 的 DataUpdatedAt 一律取 slot 的；
+        // 子键：{slotKey}:det:{type}:{kwNorm}:sum（全量 COUNT/SUM）+ {slotKey}:det:{type}:{kwNorm}:{page}:{pageSize}（当前页）。
+        var slotKey = ReportSnapshotStore.BuildSlotKey(plan.StoreId, plan.FromDate, plan.ToDate, plan.MealPeriod);
+        var slot = snapshotStore.GetOrCreateSlot(slotKey);
+        var summary = await snapshotStore.GetOrBuildDetailSummaryAsync(
+                slot,
                 plan.Type,
-                main.From,
-                main.To,
-                plan.MealPeriod,
                 plan.Keyword,
-                plan.Page,
-                plan.PageSize,
-                skip);
-
-            // 固定条数 SQL（COUNT + SUM/分页），禁 N+1
-            total = await source.CountAsync(query, cancellationToken).ConfigureAwait(false);
-            var summaryRow = await source.SumAsync(query, cancellationToken).ConfigureAwait(false);
-            summary = new ReportDetailSummaryDto(
-                summaryRow.Count,
-                summaryRow.Qty,
-                summaryRow.Amount,
-                summaryRow.AmountCount);
-            if (total > 0 && skip < total)
-            {
-                rows = await source.PageAsync(query, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        var baseSeq = (plan.Page - 1) * plan.PageSize;
-        var rowDtos = new List<ReportDetailRowDto>(rows.Count);
-        for (var i = 0; i < rows.Count; i++)
-        {
-            rowDtos.Add(ToDetailRowDto(rows[i], baseSeq + i + 1, mainKind));
-        }
+                () => LoadDetailSummaryAsync(plan, cancellationToken))
+            .ConfigureAwait(false);
+        var total = summary.Count;
+        var skip = (plan.Page - 1) * plan.PageSize;
+        IReadOnlyList<ReportDetailRowDto> rowDtos = total > 0 && skip < total
+            ? await snapshotStore.GetOrBuildDetailPageAsync(
+                    slot,
+                    plan.Type,
+                    plan.Keyword,
+                    plan.Page,
+                    plan.PageSize,
+                    () => LoadDetailPageAsync(plan, cancellationToken))
+                .ConfigureAwait(false)
+            : [];
 
         return ApiOutcome<ReportDetailPageDto>.Ok(new ReportDetailPageDto(
             ErrorCode.Ok.ToWireName(),
@@ -572,10 +591,63 @@ public sealed class AdminReportService(
             plan.Page,
             plan.PageSize,
             total,
-            TruncateToSeconds(now),
+            slot.DataUpdatedAt,
             plan.Coverage,
             summary,
             rowDtos));
+    }
+
+    /// <summary>明细 Summary 生成（全量筛选 <c>COUNT/SUM</c>，不随 page 变；§7.4）。</summary>
+    private async Task<ReportDetailSummaryDto> LoadDetailSummaryAsync(DetailsPlan plan, CancellationToken cancellationToken)
+    {
+        if (plan.MainSegment is not { } main)
+        {
+            return new ReportDetailSummaryDto(0, 0m, null, 0);
+        }
+
+        var source = ResolveMainSource();
+        var query = new ReportDetailQuery(
+            plan.Type,
+            main.From,
+            main.To,
+            plan.MealPeriod,
+            plan.Keyword,
+            plan.Page,
+            plan.PageSize,
+            (plan.Page - 1) * plan.PageSize);
+        var row = await source.SumAsync(query, cancellationToken).ConfigureAwait(false);
+        return new ReportDetailSummaryDto(row.Count, row.Qty, row.Amount, row.AmountCount);
+    }
+
+    /// <summary>明细当前页生成（SQL 排序 + 分页 + 跨页连续 <c>Seq</c>；§7.2）。</summary>
+    private async Task<IReadOnlyList<ReportDetailRowDto>> LoadDetailPageAsync(
+        DetailsPlan plan,
+        CancellationToken cancellationToken)
+    {
+        if (plan.MainSegment is not { } main)
+        {
+            return [];
+        }
+
+        var source = ResolveMainSource();
+        var skip = (plan.Page - 1) * plan.PageSize;
+        var query = new ReportDetailQuery(
+            plan.Type,
+            main.From,
+            main.To,
+            plan.MealPeriod,
+            plan.Keyword,
+            plan.Page,
+            plan.PageSize,
+            skip);
+        var rows = await source.PageAsync(query, cancellationToken).ConfigureAwait(false);
+        var rowDtos = new List<ReportDetailRowDto>(rows.Count);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            rowDtos.Add(ToDetailRowDto(rows[i], skip + i + 1, main.Kind));
+        }
+
+        return rowDtos;
     }
 
     /// <summary>
@@ -759,6 +831,7 @@ public sealed class AdminReportService(
 
         return ApiOutcome<DetailsPlan>.Ok(new DetailsPlan(
             normalizedType,
+            ResolveSnapshotStoreId(config),
             window.FromDate,
             window.ToDate,
             mealName,
@@ -1525,6 +1598,16 @@ public sealed class AdminReportService(
     }
 
     // ── 取数（固定条数查询，禁 N+1）───────────────────────────────────────────
+
+    /// <summary>
+    /// 快照 slot 键的门店 ID（§8.1）：<c>MasterSnapshot.Store.StoreId</c> 回退 <c>StoreConfig.StoreId</c>
+    /// （同既有 <c>AdminOverviewService</c> 取法）。数据查询仍按 <c>StoreConfig.StoreId</c> 读 L3。
+    /// </summary>
+    private string ResolveSnapshotStoreId(StoreConfigSnapshot? config)
+    {
+        var storeId = snapshot.Store.StoreId;
+        return string.IsNullOrEmpty(storeId) ? config?.StoreId ?? string.Empty : storeId;
+    }
 
     private async Task<StoreConfigSnapshot?> LoadConfigAsync(CancellationToken cancellationToken)
         => await db.StoreConfigs
@@ -2347,6 +2430,7 @@ public sealed class AdminReportService(
     /// <summary>明细请求规划结果（校验通过后的归一化入参 + 分段 + 覆盖）。</summary>
     private sealed record DetailsPlan(
         string Type,
+        string StoreId,
         DateOnly FromDate,
         DateOnly ToDate,
         string? MealPeriod,

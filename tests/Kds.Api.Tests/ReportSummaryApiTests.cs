@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Reporting;
+using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
@@ -249,6 +250,7 @@ public sealed class ReportSummaryApiTests
         Assert.Equal(1.0m, output.DeltaPercent);
 
         await UpdateStoreConfigAsync(host, config => config.CompareDivisorMode = "FixedSeven");
+        InvalidateSnapshot(host);   // §8.1：配置变更最迟 5 分钟后生效；本用例只测对比口径，立即失效快照
         var fixedSeven = await GetSummaryAsync(host, "?range=today");
         Assert.Equal("FixedSeven", fixedSeven.Comparison.DivisorMode);
         Assert.Equal(7, fixedSeven.Comparison.CompareDivisor);
@@ -285,6 +287,7 @@ public sealed class ReportSummaryApiTests
         Assert.Equal(2.0m, output.DeltaPercent);
 
         await UpdateStoreConfigAsync(host, config => config.CompareDivisorMode = "FixedSeven");
+        InvalidateSnapshot(host);   // §8.1：配置变更最迟 5 分钟后生效；本用例只测对比口径，立即失效快照
         var fixedSeven = await GetSummaryAsync(host, "?range=today");
         Assert.Equal(7, fixedSeven.Comparison.CompareDivisor);
         var fixedOutput = Metric(fixedSeven, "OutputQty");
@@ -1493,6 +1496,13 @@ public sealed class ReportSummaryApiTests
         var config = await db.StoreConfigs.OrderBy(row => row.Uid).FirstAsync();
         mutate(config);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>§8.1：配置（<c>CompareDivisorMode</c> 等）变更最迟 5 分钟后生效；测试调 <c>Invalidate(storeId)</c> 立即观察。</summary>
+    private static void InvalidateSnapshot(KdsApiTestHost host)
+    {
+        var storeId = host.Services.GetRequiredService<MasterSnapshot>().Store.StoreId;
+        host.Services.GetRequiredService<ReportSnapshotStore>().Invalidate(storeId);
     }
 
     private static async Task<Guid> DishIdAsync(KdsApiTestHost host, string itemCode)
