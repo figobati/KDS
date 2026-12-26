@@ -243,3 +243,141 @@ public sealed record ReportMealPeriodPointDto(
     decimal? OutputShare,
     decimal? BaselineOutputQty,
     decimal? OutputDeltaPercent);
+
+/// <summary>
+/// 明细报表端点（<c>GET /api/Admin/Reports/Details</c>，<c>export</c> 缺省）响应（设计
+/// <c>docs/Design/reporting.md</c> §7.2）。JSON 一律 PascalCase；时间 ISO 8601 带偏移（秒级）。
+/// </summary>
+/// <param name="ErrorCode">线上错误码（成功为 <c>OK</c>）。</param>
+/// <param name="Type">归一化后的类型：<c>Cancel|Remind|Timeout|Void|All</c>。</param>
+/// <param name="FromDate">解析后的窗口首日（含）。</param>
+/// <param name="ToDate">解析后的窗口尾日（含）。</param>
+/// <param name="MealPeriod">回显归一化后的餐别枚举名或 <see langword="null"/>（全部）。</param>
+/// <param name="Keyword">回显 Trim 后的关键字或 <see langword="null"/>。</param>
+/// <param name="Page">夹取后的页码（≥1）。</param>
+/// <param name="PageSize">夹取后的每页条数（1..200）。</param>
+/// <param name="Total">筛选条件下总行数（<c>COUNT(*)</c>，与 <c>page</c> 无关）。</param>
+/// <param name="DataUpdatedAt">数据生成时刻（秒级，带偏移）。</param>
+/// <param name="Coverage">覆盖范围（跨归档夹取时 <c>Partial=true</c>）。</param>
+/// <param name="Summary">全量筛选的 COUNT/SUM（不是当前页之和，不随页变）。</param>
+/// <param name="Rows">当前页（<c>Total=0</c> 或 <c>page</c> 超末页 → 空数组）。</param>
+public sealed record ReportDetailPageDto(
+    string ErrorCode,
+    string Type,
+    DateOnly FromDate,
+    DateOnly ToDate,
+    string? MealPeriod,
+    string? Keyword,
+    int Page,
+    int PageSize,
+    int Total,
+    DateTimeOffset DataUpdatedAt,
+    ReportCoverageDto Coverage,
+    ReportDetailSummaryDto Summary,
+    IReadOnlyList<ReportDetailRowDto> Rows);
+
+/// <summary>
+/// 明细查询覆盖范围（§7.2 / §7.6）。本期归档卷未实现：存在归档段 → 夹取主库段 +
+/// <see cref="Partial"/>=<see langword="true"/> + <see cref="Notice"/>=<c>ArchiveUnavailable</c>，仍 200。
+/// </summary>
+/// <param name="MainFrom">主库段首日（无主库覆盖 → <see langword="null"/>）。</param>
+/// <param name="MainTo">主库段尾日（无主库覆盖 → <see langword="null"/>）。</param>
+/// <param name="ArchiveFrom">归档段首日（本期恒 <see langword="null"/>）。</param>
+/// <param name="ArchiveTo">归档段尾日（本期恒 <see langword="null"/>）。</param>
+/// <param name="Partial">是否存在未覆盖区间（前端必须渲染黄条提示）。</param>
+/// <param name="UncoveredFrom">未覆盖区间首日（无未覆盖 → <see langword="null"/>）。</param>
+/// <param name="UncoveredTo">未覆盖区间尾日（无未覆盖 → <see langword="null"/>）。</param>
+/// <param name="Notice">提示码：<c>ArchiveUnavailable</c>（本期）/ <c>ArchiveVolumeMissing</c> / <c>ArchiveVolumeCorrupted</c>（阶段⑥）或 <see langword="null"/>。</param>
+public sealed record ReportCoverageDto(
+    DateOnly? MainFrom,
+    DateOnly? MainTo,
+    DateOnly? ArchiveFrom,
+    DateOnly? ArchiveTo,
+    bool Partial,
+    DateOnly? UncoveredFrom,
+    DateOnly? UncoveredTo,
+    string? Notice);
+
+/// <summary>明细 <c>Summary</c>（§7.4；全量筛选，不随页变）。</summary>
+/// <param name="Count">全量筛选行数（= <c>Total</c>）。</param>
+/// <param name="Qty">全量筛选份数合计（按 type 口径：Cancel→<c>Σ CancelledQty</c>、Remind/All→<c>Σ Qty</c>、Timeout→<c>Σ(Qty−CancelledQty)</c>、Void→<c>Σ VoidQty</c>）。</param>
+/// <param name="Amount">全量筛选金额合计（金额样本数 0 → <see langword="null"/>，缺失 ≠ 0）。</param>
+/// <param name="AmountCount">金额样本行数（<c>&lt; Count</c> 表示部分行缺金额）。</param>
+public sealed record ReportDetailSummaryDto(
+    int Count,
+    decimal Qty,
+    decimal? Amount,
+    int AmountCount);
+
+/// <summary>明细行（§7.2；缺失字段为 <see langword="null"/>，不写 0 占位）。</summary>
+/// <param name="Seq">跨页连续序号 <c>(Page−1)×PageSize + i + 1</c>（CSV 为 1..Total）。</param>
+/// <param name="DetailId">明细主键。</param>
+/// <param name="OrderId">订单主键。</param>
+/// <param name="PosOrderNo">POS 单号。</param>
+/// <param name="LineNo">POS 行号。</param>
+/// <param name="BusinessDate">营业日。</param>
+/// <param name="TableNo">台号。</param>
+/// <param name="WaiterName">服务员。</param>
+/// <param name="DishName">菜品名。</param>
+/// <param name="IsGift">是否赠菜。</param>
+/// <param name="Qty">下单份数（部分退菜不折算）。</param>
+/// <param name="UnitPrice">单价（缺失 → <see langword="null"/>）。</param>
+/// <param name="Amount">小计（缺失 → <see langword="null"/>）。</param>
+/// <param name="OrderCreateTime">下单时间。</param>
+/// <param name="MealPeriod">餐别枚举名（未配置 → <see langword="null"/>）。</param>
+/// <param name="Stage">工序（主状态 <c>WorkflowStage</c> 名：<c>Pending|Prep|Cook|Expo|Done|Cancelled|Void|Closed</c>）。</param>
+/// <param name="ProducedAt">制作完成时间。</param>
+/// <param name="ProducedSeconds">出品耗时秒数。</param>
+/// <param name="TotalTimeoutSeconds">超时阈值秒数。</param>
+/// <param name="IsTimeout">是否超时。</param>
+/// <param name="TimeoutSeconds">超时秒数（未超时 → <see langword="null"/>）。</param>
+/// <param name="CancelledQty">退菜份数。</param>
+/// <param name="CancelAt">退菜时间。</param>
+/// <param name="CancelBy">退菜人（合成值原样，如 <c>PosEvent:Item.Remove</c>）。</param>
+/// <param name="CancelReason">退菜原因。</param>
+/// <param name="RemindCount">催单次数（累计值）。</param>
+/// <param name="RemindAt">最近催单时间。</param>
+/// <param name="RemindBy">催单人。</param>
+/// <param name="VoidQty">报损份数。</param>
+/// <param name="VoidReasonCode">报损原因数字码（<see langword="null"/> = 待归因；CSV 回本地化文案）。</param>
+/// <param name="VoidRemark">报损备注。</param>
+/// <param name="VoidAt">报损时间。</param>
+/// <param name="VoidBy">报损人。</param>
+/// <param name="ElapsedSeconds">按 type 的时长秒数：Cancel=(CancelAt−OrderCreateTime)、Remind=(RemindAt−OrderCreateTime)、Timeout=TimeoutSeconds、Void/All=ProducedSeconds。</param>
+/// <param name="Source">数据源段：<c>Main</c>（本期恒 <c>Main</c>；归档实现后为 <c>Archive</c>）。</param>
+public sealed record ReportDetailRowDto(
+    int Seq,
+    Guid DetailId,
+    Guid OrderId,
+    string PosOrderNo,
+    int LineNo,
+    DateOnly BusinessDate,
+    string? TableNo,
+    string? WaiterName,
+    string DishName,
+    bool IsGift,
+    decimal Qty,
+    decimal? UnitPrice,
+    decimal? Amount,
+    DateTimeOffset? OrderCreateTime,
+    string? MealPeriod,
+    string? Stage,
+    DateTimeOffset? ProducedAt,
+    int? ProducedSeconds,
+    int TotalTimeoutSeconds,
+    bool IsTimeout,
+    int? TimeoutSeconds,
+    decimal CancelledQty,
+    DateTimeOffset? CancelAt,
+    string? CancelBy,
+    string? CancelReason,
+    int RemindCount,
+    DateTimeOffset? RemindAt,
+    string? RemindBy,
+    decimal VoidQty,
+    int? VoidReasonCode,
+    string? VoidRemark,
+    DateTimeOffset? VoidAt,
+    string? VoidBy,
+    int? ElapsedSeconds,
+    string Source);

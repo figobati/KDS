@@ -1,6 +1,7 @@
 namespace Kds.Api.Services;
 
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Dapper;
 using Kds.Api.Contracts;
@@ -11,7 +12,7 @@ using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 /// <summary>
-/// 聚合报表端点业务（设计 <c>docs/Design/reporting.md</c> §6 + §5.4 + §6.3）：Summary 部分。
+/// 报表端点业务（设计 <c>docs/Design/reporting.md</c> §6 / §7 + §5.4 + §6.3 / §9）：Summary + Details / export=csv。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,13 +27,16 @@ using Microsoft.EntityFrameworkCore;
 /// 排序只用内存比较（<c>DishItemId</c> ordinal），**不按 <c>DateTimeOffset</c> 列排序**。
 /// </para>
 /// <para>
-/// <b>边界</b>：本服务只实现 Summary；<c>Details</c> / CSV / 快照（<c>ReportSnapshotStore</c>）属卡 7/8，
-/// <c>DataUpdatedAt</c> 暂取 <c>TruncateToSeconds(now)</c>。
+/// <b>边界</b>：本服务实现 Summary（§6）与 Details / <c>export=csv</c>（§7 / §9）；
+/// 快照（<c>ReportSnapshotStore</c>，§8）属卡 8，<c>DataUpdatedAt</c> 暂取 <c>TruncateToSeconds(now)</c>。
 /// </para>
 /// </remarks>
 /// <param name="db">库上下文（门店配置读 + Dapper 连接 + T2 聚合同 scope）。</param>
 /// <param name="aggregator">L3 聚合器（今日实时取数 <c>LoadInputAsync</c> + T2 读时补齐 <c>AggregateAsync</c>）。</param>
-public sealed class AdminReportService(KdsDbContext db, ReportAggregator aggregator)
+public sealed class AdminReportService(
+    KdsDbContext db,
+    ReportAggregator aggregator,
+    IEnumerable<IReportDetailDataSource> detailDataSources)
 {
     /// <summary>失败原因：<c>from</c>/<c>to</c> 仅 <c>range=custom</c> 允许（§6.1）。</summary>
     public const string ReasonDateRangeNotAllowed = "DateRangeNotAllowed";
@@ -436,6 +440,729 @@ public sealed class AdminReportService(KdsDbContext db, ReportAggregator aggrega
         return ApiOutcome<ReportSummaryDto>.Ok(summary);
     }
 
+    // ── Details 与 export=csv（设计 §7）────────────────────────────────────────
+
+    /// <summary>失败原因：<c>type</c> 缺失 / 不在白名单（§7.1）。</summary>
+    public const string ReasonInvalidType = "InvalidType";
+
+    /// <summary>失败原因：<c>keyword</c> Trim 后超过 64 字（§7.1）。</summary>
+    public const string ReasonKeywordTooLong = "KeywordTooLong";
+
+    /// <summary>失败原因：<c>export</c> 不在白名单（仅 <c>csv</c>，大小写不敏感）。</summary>
+    public const string ReasonInvalidExport = "InvalidExport";
+
+    /// <summary>失败原因：<c>lang</c> 不在白名单（<c>zh-CN|en-US|zh-TW</c>）。</summary>
+    public const string ReasonInvalidLang = "InvalidLang";
+
+    /// <summary><c>Coverage.Notice</c>：归档卷数据源未实现（本期夹取主库段，§7.6）。</summary>
+    public const string NoticeArchiveUnavailable = "ArchiveUnavailable";
+
+    private const int DetailKeywordMaxLength = 64;
+
+    private const int DetailDefaultPageSize = 50;
+
+    private const int DetailMaxPageSize = 200;
+
+    private const int DetailMaxSpanDays = 92;
+
+    private const int DefaultOrderRetentionDays = 90;
+
+    private const string DefaultCsvLang = "zh-CN";
+
+    private static readonly string[] DetailCsvLangs = ["zh-CN", "en-US", "zh-TW"];
+
+    private static readonly string[] DetailTypes = ["Cancel", "Remind", "Timeout", "Void", "All"];
+
+    /// <summary>
+    /// <c>GET /api/Admin/Reports/Details</c>（JSON）：参数校验 → 窗口解析 → 分段规划 → 全量 <c>COUNT/SUM</c> + 当前页。
+    /// </summary>
+    /// <param name="type">明细类型：<c>Cancel|Remind|Timeout|Void|All</c>（必填；大小写不敏感）。</param>
+    /// <param name="range">时间范围 token（与 Summary 同 token；与 <c>from</c>/<c>to</c> 互斥，<c>custom</c> / 缺省允许 <c>from</c>/<c>to</c>）。</param>
+    /// <param name="date">锚点营业日 <c>yyyy-MM-dd</c>（仅 <c>range</c> 非 <c>custom</c> 生效）。</param>
+    /// <param name="from">区间起始日 <c>yyyy-MM-dd</c>（缺省 = 当前营业日；跨度 ≤ 92 天，不强制同月）。</param>
+    /// <param name="to">区间结束日 <c>yyyy-MM-dd</c>（缺省 = <paramref name="from"/>）。</param>
+    /// <param name="mealPeriod">餐别筛选（空 = 全部；<c>Breakfast|Lunch|Dinner|LateNight|Closed</c>）。</param>
+    /// <param name="keyword">关键字（Trim 后 ≤ 64 字；匹配 <c>DishName/TableNo/WaiterName</c>）。</param>
+    /// <param name="page">页码（缺省 1；<c>&lt; 1</c> 夹到 1）。</param>
+    /// <param name="pageSize">每页条数（缺省 50；<c>&lt; 1</c> 夹到 50；<c>&gt; 200</c> 夹到 200）。</param>
+    /// <param name="now">Master 时钟当前时刻（本地偏移）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>成功返回 <see cref="ReportDetailPageDto"/>；非法参数返回 <c>VALIDATION_FAILED</c> + <c>Reason</c>。</returns>
+    public async Task<ApiOutcome<ReportDetailPageDto>> GetDetailsAsync(
+        string? type,
+        string? range,
+        string? date,
+        string? from,
+        string? to,
+        string? mealPeriod,
+        string? keyword,
+        int? page,
+        int? pageSize,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var planOutcome = await ResolveDetailsPlanAsync(
+                type,
+                range,
+                date,
+                from,
+                to,
+                mealPeriod,
+                keyword,
+                page,
+                pageSize,
+                isExport: false,
+                export: null,
+                lang: null,
+                now,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (!planOutcome.IsSuccess)
+        {
+            return ApiOutcome<ReportDetailPageDto>.Fail(planOutcome.Error!);
+        }
+
+        var plan = planOutcome.Value!;
+        var mainKind = plan.MainSegment?.Kind ?? ReportDetailPlanner.KindMain;
+        var total = 0;
+        var summary = new ReportDetailSummaryDto(0, 0m, null, 0);
+        IReadOnlyList<ReportDetailRow> rows = [];
+        if (plan.MainSegment is { } main)
+        {
+            var source = ResolveMainSource();
+            var skip = (plan.Page - 1) * plan.PageSize;
+            var query = new ReportDetailQuery(
+                plan.Type,
+                main.From,
+                main.To,
+                plan.MealPeriod,
+                plan.Keyword,
+                plan.Page,
+                plan.PageSize,
+                skip);
+
+            // 固定条数 SQL（COUNT + SUM/分页），禁 N+1
+            total = await source.CountAsync(query, cancellationToken).ConfigureAwait(false);
+            var summaryRow = await source.SumAsync(query, cancellationToken).ConfigureAwait(false);
+            summary = new ReportDetailSummaryDto(
+                summaryRow.Count,
+                summaryRow.Qty,
+                summaryRow.Amount,
+                summaryRow.AmountCount);
+            if (total > 0 && skip < total)
+            {
+                rows = await source.PageAsync(query, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var baseSeq = (plan.Page - 1) * plan.PageSize;
+        var rowDtos = new List<ReportDetailRowDto>(rows.Count);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            rowDtos.Add(ToDetailRowDto(rows[i], baseSeq + i + 1, mainKind));
+        }
+
+        return ApiOutcome<ReportDetailPageDto>.Ok(new ReportDetailPageDto(
+            ErrorCode.Ok.ToWireName(),
+            plan.Type,
+            plan.FromDate,
+            plan.ToDate,
+            plan.MealPeriod,
+            plan.Keyword,
+            plan.Page,
+            plan.PageSize,
+            total,
+            TruncateToSeconds(now),
+            plan.Coverage,
+            summary,
+            rowDtos));
+    }
+
+    /// <summary>
+    /// <c>GET /api/Admin/Reports/Details?export=csv</c>（§7.5）：忽略 <c>page</c>/<c>pageSize</c> 全量导出；
+    /// UTF-8 带 BOM、<c>\r\n</c>、表头按 <c>lang</c> 取语言包、<c>VoidReasonCode</c> 回本地化文案。
+    /// </summary>
+    /// <param name="type">明细类型（必填）。</param>
+    /// <param name="range">时间范围 token。</param>
+    /// <param name="date">锚点营业日。</param>
+    /// <param name="from">区间起始日。</param>
+    /// <param name="to">区间结束日。</param>
+    /// <param name="mealPeriod">餐别筛选。</param>
+    /// <param name="keyword">关键字（Trim 后 ≤ 64 字）。</param>
+    /// <param name="page">忽略（仍参与与 JSON 同一套参数校验顺序）。</param>
+    /// <param name="pageSize">忽略（同上）。</param>
+    /// <param name="export">导出格式（仅 <c>csv</c>，大小写不敏感；其它 → <c>InvalidExport</c>）。</param>
+    /// <param name="lang">CSV 列头语言（<c>zh-CN|en-US|zh-TW</c>；缺省 <c>zh-CN</c>；其它 → <c>InvalidLang</c>）。</param>
+    /// <param name="now">Master 时钟当前时刻（本地偏移）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>成功返回 CSV 字节 + 文件名 + 生成时刻；非法参数返回 <c>VALIDATION_FAILED</c> + <c>Reason</c>。</returns>
+    public async Task<ApiOutcome<ReportCsvFile>> ExportDetailsCsvAsync(
+        string? type,
+        string? range,
+        string? date,
+        string? from,
+        string? to,
+        string? mealPeriod,
+        string? keyword,
+        int? page,
+        int? pageSize,
+        string? export,
+        string? lang,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var planOutcome = await ResolveDetailsPlanAsync(
+                type,
+                range,
+                date,
+                from,
+                to,
+                mealPeriod,
+                keyword,
+                page,
+                pageSize,
+                isExport: true,
+                export: export,
+                lang: lang,
+                now,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (!planOutcome.IsSuccess)
+        {
+            return ApiOutcome<ReportCsvFile>.Fail(planOutcome.Error!);
+        }
+
+        var plan = planOutcome.Value!;
+        var csvLang = plan.Lang ?? DefaultCsvLang;
+        var columnKeys = DetailCsvColumnKeys(plan.Type);
+        var header = string.Join(
+            ",",
+            columnKeys.Select(key => CsvEscape(CsvLanguagePack.Get(csvLang, key))));
+
+        using var buffer = new MemoryStream();
+        using (var writer = new StreamWriter(
+                   buffer,
+                   new UTF8Encoding(encoderShouldEmitUTF8Identifier: true),
+                   leaveOpen: true))
+        {
+            writer.NewLine = "\r\n";
+            await writer.WriteLineAsync(header).ConfigureAwait(false);
+            if (plan.MainSegment is { } main)
+            {
+                var source = ResolveMainSource();
+                var query = new ReportDetailQuery(
+                    plan.Type,
+                    main.From,
+                    main.To,
+                    plan.MealPeriod,
+                    plan.Keyword,
+                    Page: 1,
+                    PageSize: 1,
+                    Skip: 0);
+
+                var seq = 0;
+                await foreach (var row in source.StreamAsync(query, cancellationToken).ConfigureAwait(false))
+                {
+                    seq++;
+                    var line = string.Join(",", columnKeys.Select(key =>
+                        CsvEscape(DetailCsvValue(CsvColumnSuffix(key), plan.Type, row, seq, csvLang))));
+                    await writer.WriteLineAsync(line).ConfigureAwait(false);
+                }
+            }
+        }
+
+        var fileName = $"report-{plan.Type}-{FormatDate(plan.FromDate)}_{FormatDate(plan.ToDate)}.csv";
+        return ApiOutcome<ReportCsvFile>.Ok(new ReportCsvFile(buffer.ToArray(), fileName, TruncateToSeconds(now)));
+    }
+
+    // ── Details 校验 / 规划（JSON 与 CSV 共用同一套参数校验顺序）────────────────
+
+    private async Task<ApiOutcome<DetailsPlan>> ResolveDetailsPlanAsync(
+        string? type,
+        string? range,
+        string? date,
+        string? from,
+        string? to,
+        string? mealPeriod,
+        string? keyword,
+        int? page,
+        int? pageSize,
+        bool isExport,
+        string? export,
+        string? lang,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var normalizedType = NormalizeDetailType(type);
+        if (normalizedType is null)
+        {
+            return FailDetails<DetailsPlan>(ReasonInvalidType);
+        }
+
+        var config = await LoadConfigAsync(cancellationToken).ConfigureAwait(false);
+        var startHour = config?.BusinessDayStartHour ?? DefaultBusinessDayStartHour;
+        var today = BusinessDateOf(now, startHour);
+        var retentionDays = config is { OrderRetentionDays: > 0 } ? config.OrderRetentionDays : DefaultOrderRetentionDays;
+        var retentionStart = today.AddDays(-retentionDays);
+
+        var windowOutcome = await ResolveDetailsWindowAsync(
+                range, date, from, to, config, today, retentionStart, cancellationToken)
+            .ConfigureAwait(false);
+        if (!windowOutcome.IsSuccess)
+        {
+            return ApiOutcome<DetailsPlan>.Fail(windowOutcome.Error!);
+        }
+
+        if (!TryParseMealPeriod(mealPeriod, out var mealName))
+        {
+            return FailDetails<DetailsPlan>(ReasonInvalidMealPeriod);
+        }
+
+        var trimmedKeyword = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim();
+        if (trimmedKeyword is not null && trimmedKeyword.Length > DetailKeywordMaxLength)
+        {
+            return FailDetails<DetailsPlan>(ReasonKeywordTooLong);
+        }
+
+        var pageNumber = page is { } requestedPage && requestedPage >= 1 ? requestedPage : 1;
+        var size = DetailDefaultPageSize;
+        if (pageSize is { } requestedSize)
+        {
+            size = requestedSize < 1
+                ? DetailDefaultPageSize
+                : requestedSize > DetailMaxPageSize ? DetailMaxPageSize : requestedSize;
+        }
+
+        string? csvLang = null;
+        if (isExport)
+        {
+            if (!string.Equals(export?.Trim(), "csv", StringComparison.OrdinalIgnoreCase))
+            {
+                return FailDetails<DetailsPlan>(ReasonInvalidExport);
+            }
+
+            var langToken = string.IsNullOrWhiteSpace(lang) ? DefaultCsvLang : lang.Trim();
+            csvLang = DetailCsvLangs.FirstOrDefault(
+                item => string.Equals(item, langToken, StringComparison.OrdinalIgnoreCase));
+            if (csvLang is null)
+            {
+                return FailDetails<DetailsPlan>(ReasonInvalidLang);
+            }
+        }
+
+        var window = windowOutcome.Value!;
+        var segments = ReportDetailPlanner.Plan(window.FromDate, window.ToDate, retentionStart);
+        var archiveAvailable = detailDataSources.Any(source => source.IsAvailable
+            && string.Equals(source.Kind, ReportDetailPlanner.KindArchive, StringComparison.Ordinal));
+        var mainSegment = segments.FirstOrDefault(segment => segment.Kind == ReportDetailPlanner.KindMain);
+        var coverage = BuildCoverage(segments, mainSegment, window.FromDate, window.ToDate, archiveAvailable);
+
+        return ApiOutcome<DetailsPlan>.Ok(new DetailsPlan(
+            normalizedType,
+            window.FromDate,
+            window.ToDate,
+            mealName,
+            trimmedKeyword,
+            pageNumber,
+            size,
+            csvLang,
+            mainSegment,
+            coverage));
+    }
+
+    /// <summary>
+    /// 明细窗口解析（§7.1）：<c>range</c> 与 <c>from</c>/<c>to</c> 互斥；
+    /// 非 <c>custom</c> token 复用 <see cref="ReportWindowResolver"/>（与 Summary 的 <c>FromDate/ToDate</c> 完全一致）；
+    /// <c>from/to</c> 允许跨月、跨度 ≤ 92 天。
+    /// </summary>
+    private async Task<ApiOutcome<DetailsWindow>> ResolveDetailsWindowAsync(
+        string? range,
+        string? date,
+        string? from,
+        string? to,
+        StoreConfigSnapshot? config,
+        DateOnly today,
+        DateOnly retentionStart,
+        CancellationToken cancellationToken)
+    {
+        var rawToken = string.IsNullOrWhiteSpace(range) ? null : range.Trim().ToLowerInvariant();
+        if (rawToken is not null && !IsDetailRangeToken(rawToken))
+        {
+            return FailWindow(ReportWindowResolver.ReasonInvalidRange);
+        }
+
+        var hasFrom = !string.IsNullOrWhiteSpace(from);
+        var hasTo = !string.IsNullOrWhiteSpace(to);
+        if (rawToken is not null
+            && !string.Equals(rawToken, ReportWindowResolver.RangeCustom, StringComparison.Ordinal)
+            && (hasFrom || hasTo))
+        {
+            return FailWindow(ReasonDateRangeNotAllowed);
+        }
+
+        var useResolver = (rawToken is not null && !string.Equals(rawToken, ReportWindowResolver.RangeCustom, StringComparison.Ordinal))
+            || (rawToken is null && !hasFrom && !hasTo);
+        if (useResolver)
+        {
+            var storeId = config?.StoreId ?? string.Empty;
+            var storeDates = await LoadStoreStatDatesAsync(storeId, cancellationToken).ConfigureAwait(false);
+            var context = new ReportWindowContext(today, storeDates, config?.FirstBusinessDate, config?.CompareDivisorMode);
+            var outcome = ReportWindowResolver.ResolveWindow(
+                new ReportWindowRequest(rawToken, date, null, null),
+                context);
+            if (!outcome.IsSuccess)
+            {
+                return ApiOutcome<DetailsWindow>.Fail(outcome.Error!);
+            }
+
+            var resolved = outcome.Value!;
+            return ApiOutcome<DetailsWindow>.Ok(new DetailsWindow(resolved.FromDate, resolved.ToDate));
+        }
+
+        DateOnly fromDate;
+        if (!hasFrom)
+        {
+            fromDate = today;
+        }
+        else if (!TryParseDate(from, out fromDate))
+        {
+            return FailWindow(ReportWindowResolver.ReasonInvalidFrom);
+        }
+
+        DateOnly toDate;
+        if (!hasTo)
+        {
+            toDate = fromDate;
+        }
+        else if (!TryParseDate(to, out toDate))
+        {
+            return FailWindow(ReportWindowResolver.ReasonInvalidTo);
+        }
+
+        if (fromDate > toDate)
+        {
+            return FailWindow(ReportWindowResolver.ReasonInvalidDateRange);
+        }
+
+        if (toDate > today)
+        {
+            return FailWindow(ReportWindowResolver.ReasonDateInFuture);
+        }
+
+        // 跨度上限约束「主库实查段」：早于保留期的归档段会被夹取（不查主库，见 §7.6 / B41），
+        // 故从 max(from, RetentionStartDate) 起算是否 > 92 天；纯主库区间即为请求跨度本身。
+        var mainFromDate = fromDate < retentionStart ? retentionStart : fromDate;
+        if (mainFromDate <= toDate && toDate.DayNumber - mainFromDate.DayNumber + 1 > DetailMaxSpanDays)
+        {
+            return FailWindow(ReportWindowResolver.ReasonDateRangeTooLarge);
+        }
+
+        return ApiOutcome<DetailsWindow>.Ok(new DetailsWindow(fromDate, toDate));
+    }
+
+    private static ReportCoverageDto BuildCoverage(
+        IReadOnlyList<ReportDetailSegment> segments,
+        ReportDetailSegment? mainSegment,
+        DateOnly from,
+        DateOnly to,
+        bool archiveAvailable)
+    {
+        var archiveSegments = segments
+            .Where(segment => segment.Kind == ReportDetailPlanner.KindArchive)
+            .ToList();
+        if (archiveSegments.Count == 0)
+        {
+            return new ReportCoverageDto(from, to, null, null, false, null, null, null);
+        }
+
+        if (archiveAvailable)
+        {
+            // 阶段⑥接入归档数据源后：覆盖完整、Notice=null（本期无 Archive 数据源，不会走到这里）
+            return new ReportCoverageDto(
+                mainSegment?.From,
+                mainSegment?.To,
+                archiveSegments[0].From,
+                archiveSegments[^1].To,
+                false,
+                null,
+                null,
+                null);
+        }
+
+        // 归档段无实现 → 夹取主库段 + Partial=true / Notice=ArchiveUnavailable（仍 200，§7.6）
+        return new ReportCoverageDto(
+            mainSegment?.From,
+            mainSegment?.To,
+            null,
+            null,
+            true,
+            archiveSegments[0].From,
+            archiveSegments[^1].To,
+            NoticeArchiveUnavailable);
+    }
+
+    private IReportDetailDataSource ResolveMainSource()
+        => detailDataSources.FirstOrDefault(source => source.IsAvailable
+            && string.Equals(source.Kind, ReportDetailPlanner.KindMain, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("未注册可用的 Main 明细数据源");
+
+    private static ReportDetailRowDto ToDetailRowDto(ReportDetailRow row, int seq, string source)
+        => new(
+            seq,
+            row.DetailId,
+            row.OrderId,
+            row.PosOrderNo,
+            row.LineNo,
+            row.BusinessDate,
+            row.TableNo,
+            row.WaiterName,
+            row.DishName,
+            row.IsGift,
+            row.Qty,
+            row.UnitPrice,
+            row.Amount,
+            row.OrderCreateTime,
+            row.MealPeriod,
+            row.Stage,
+            row.ProducedAt,
+            row.ProducedSeconds,
+            row.TotalTimeoutSeconds,
+            row.IsTimeout,
+            row.TimeoutSeconds,
+            row.CancelledQty,
+            row.CancelAt,
+            row.CancelBy,
+            row.CancelReason,
+            row.RemindCount,
+            row.RemindAt,
+            row.RemindBy,
+            row.VoidQty,
+            row.VoidReasonCode,
+            row.VoidRemark,
+            row.VoidAt,
+            row.VoidBy,
+            row.ElapsedSeconds,
+            source);
+
+    // ── Details / CSV 参数解析与格式化 ──────────────────────────────────────────
+
+    private static string? NormalizeDetailType(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var token = raw.Trim();
+        foreach (var candidate in DetailTypes)
+        {
+            if (string.Equals(candidate, token, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsDetailRangeToken(string token)
+        => token is ReportWindowResolver.RangeToday or ReportWindowResolver.RangePrev
+            or ReportWindowResolver.Range5Days or ReportWindowResolver.Range7Days
+            or ReportWindowResolver.Range30Days or ReportWindowResolver.Range3Months
+            or ReportWindowResolver.RangeCustom;
+
+    private static string[] DetailCsvColumnKeys(string type) => type switch
+    {
+        "Cancel" =>
+        [
+            "adm.report.detail.col.seq",
+            "adm.report.detail.col.date",
+            "adm.report.detail.col.orderNo",
+            "adm.report.detail.col.table",
+            "adm.report.detail.col.waiter",
+            "adm.report.detail.col.dish",
+            "adm.report.detail.col.qty",
+            "adm.report.detail.col.unitPrice",
+            "adm.report.detail.col.amount",
+            "adm.report.detail.col.orderTime",
+            "adm.report.detail.col.cancelTime",
+            "adm.report.detail.col.cancelBy",
+            "adm.report.detail.col.cancelReason",
+            "adm.report.detail.col.waitSeconds",
+        ],
+        "Remind" =>
+        [
+            "adm.report.detail.col.seq",
+            "adm.report.detail.col.date",
+            "adm.report.detail.col.orderNo",
+            "adm.report.detail.col.table",
+            "adm.report.detail.col.waiter",
+            "adm.report.detail.col.dish",
+            "adm.report.detail.col.qty",
+            "adm.report.detail.col.unitPrice",
+            "adm.report.detail.col.amount",
+            "adm.report.detail.col.orderTime",
+            "adm.report.detail.col.remindTime",
+            "adm.report.detail.col.remindBy",
+            "adm.report.detail.col.remindCount",
+            "adm.report.detail.col.waitSeconds",
+        ],
+        "Timeout" =>
+        [
+            "adm.report.detail.col.seq",
+            "adm.report.detail.col.date",
+            "adm.report.detail.col.orderNo",
+            "adm.report.detail.col.table",
+            "adm.report.detail.col.waiter",
+            "adm.report.detail.col.dish",
+            "adm.report.detail.col.qty",
+            "adm.report.detail.col.unitPrice",
+            "adm.report.detail.col.amount",
+            "adm.report.detail.col.orderTime",
+            "adm.report.detail.col.producedAt",
+            "adm.report.detail.col.producedSeconds",
+            "adm.report.detail.col.timeoutThreshold",
+            "adm.report.detail.col.timeoutSeconds",
+        ],
+        "Void" =>
+        [
+            "adm.report.detail.col.seq",
+            "adm.report.detail.col.date",
+            "adm.report.detail.col.orderNo",
+            "adm.report.detail.col.table",
+            "adm.report.detail.col.waiter",
+            "adm.report.detail.col.dish",
+            "adm.report.detail.col.qty",
+            "adm.report.detail.col.voidQty",
+            "adm.report.detail.col.unitPrice",
+            "adm.report.detail.col.amount",
+            "adm.report.detail.col.orderTime",
+            "adm.report.detail.col.voidTime",
+            "adm.report.detail.col.voidBy",
+            "adm.report.detail.col.voidReason",
+            "adm.report.detail.col.voidRemark",
+        ],
+        _ =>
+        [
+            "adm.report.detail.col.seq",
+            "adm.report.detail.col.date",
+            "adm.report.detail.col.orderNo",
+            "adm.report.detail.col.table",
+            "adm.report.detail.col.waiter",
+            "adm.report.detail.col.dish",
+            "adm.report.detail.col.qty",
+            "adm.report.detail.col.unitPrice",
+            "adm.report.detail.col.amount",
+            "adm.report.detail.col.orderTime",
+            "adm.report.detail.col.stage",
+            "adm.report.col.cancelQty",
+            "adm.report.detail.col.cancelReason",
+            "adm.report.detail.col.remindCount",
+            "adm.report.detail.col.timeoutSeconds",
+            "adm.report.detail.col.voidQty",
+            "adm.report.detail.col.voidReason",
+        ],
+    };
+
+    private static string CsvColumnSuffix(string key) => key[(key.LastIndexOf('.') + 1)..];
+
+    private static string DetailCsvValue(string suffix, string type, ReportDetailRow row, int seq, string lang)
+        => suffix switch
+        {
+            "seq" => seq.ToString(CultureInfo.InvariantCulture),
+            "date" => FormatDate(row.BusinessDate),
+            "orderNo" => row.PosOrderNo,
+            "table" => row.TableNo ?? string.Empty,
+            "waiter" => row.WaiterName ?? string.Empty,
+            "dish" => row.DishName,
+            "qty" => FormatDecimal(type == "Cancel" ? row.CancelledQty : row.Qty),
+            "unitPrice" => FormatDecimal(row.UnitPrice),
+            "amount" => FormatDecimal(row.Amount),
+            "orderTime" => FormatTimestamp(row.OrderCreateTime),
+            "cancelTime" => FormatTimestamp(row.CancelAt),
+            "cancelBy" => row.CancelBy ?? string.Empty,
+            "cancelReason" => row.CancelReason ?? string.Empty,
+            "waitSeconds" => FormatInt(row.ElapsedSeconds),
+            "remindTime" => FormatTimestamp(row.RemindAt),
+            "remindBy" => row.RemindBy ?? string.Empty,
+            "remindCount" => row.RemindCount.ToString(CultureInfo.InvariantCulture),
+            "producedAt" => FormatTimestamp(row.ProducedAt),
+            "producedSeconds" => FormatInt(row.ProducedSeconds),
+            "timeoutThreshold" => row.TotalTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
+            "timeoutSeconds" => FormatInt(row.TimeoutSeconds),
+            "voidQty" => FormatDecimal(row.VoidQty),
+            "voidTime" => FormatTimestamp(row.VoidAt),
+            "voidBy" => row.VoidBy ?? string.Empty,
+            "voidReason" => LocalizeVoidReason(row.VoidReasonCode, lang),
+            "voidRemark" => row.VoidRemark ?? string.Empty,
+            "stage" => row.Stage ?? string.Empty,
+            _ => string.Empty,
+        };
+
+    /// <summary>CSV 转义（§7.5）：含 <c>,</c> / <c>"</c> / <c>\r</c> / <c>\n</c> 或首尾空白 → 双引号包裹 + 内部 <c>"</c> 双写。</summary>
+    private static string CsvEscape(string field)
+    {
+        if (field.Length == 0)
+        {
+            return field;
+        }
+
+        var needsQuote = field.IndexOfAny([',', '"', '\r', '\n']) >= 0
+            || char.IsWhiteSpace(field[0])
+            || char.IsWhiteSpace(field[^1]);
+        return needsQuote
+            ? "\"" + field.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""
+            : field;
+    }
+
+    /// <summary>decimal 原值（InvariantCulture，去掉末尾多余 0；如 58.0→58、20.88→20.88）。</summary>
+    private static string FormatDecimal(decimal? value)
+        => value is null ? string.Empty : FormatDecimal(value.Value);
+
+    private static string FormatDecimal(decimal value)
+    {
+        var text = value.ToString(CultureInfo.InvariantCulture);
+        if (text.IndexOf('.') < 0)
+        {
+            return text;
+        }
+
+        var trimmed = text.TrimEnd('0').TrimEnd('.');
+        return trimmed.Length == 0 ? "0" : trimmed;
+    }
+
+    /// <summary>CSV 时间列：<c>yyyy-MM-dd HH:mm:ss</c>（本地钟面时间，不带偏移）。</summary>
+    private static string FormatTimestamp(DateTimeOffset? value)
+        => value?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static string FormatInt(int? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+
+    /// <summary>CSV 报损原因列：按 <c>lang</c> 取 <c>void.reason.*</c> 文案；未知码回数字字符串；<see langword="null"/> → 空单元格（§7.5 / B52）。</summary>
+    private static string LocalizeVoidReason(int? reasonCode, string lang)
+    {
+        if (reasonCode is not { } code)
+        {
+            return string.Empty;
+        }
+
+        if (!Enum.IsDefined(typeof(VoidReasonCode), code))
+        {
+            return code.ToString(CultureInfo.InvariantCulture);
+        }
+
+        var name = ((VoidReasonCode)code).ToString();
+        var key = "void.reason." + char.ToLowerInvariant(name[0]) + name[1..];
+        return CsvLanguagePack.Get(lang, key, code.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static ApiOutcome<T> FailDetails<T>(string reason)
+        where T : class
+        => ApiOutcome<T>.Fail(ErrorCode.ValidationFailed, reason);
+
+    private static ApiOutcome<DetailsWindow> FailWindow(string reason)
+        => ApiOutcome<DetailsWindow>.Fail(ErrorCode.ValidationFailed, reason);
+
     // ── 响应组装 ───────────────────────────────────────────────────────────────
 
     private static ReportKpisDto BuildKpis(
@@ -807,7 +1534,8 @@ public sealed class AdminReportService(KdsDbContext db, ReportAggregator aggrega
                 config.StoreId,
                 config.BusinessDayStartHour,
                 config.FirstBusinessDate,
-                config.CompareDivisorMode))
+                config.CompareDivisorMode,
+                config.OrderRetentionDays))
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -1124,7 +1852,8 @@ public sealed class AdminReportService(KdsDbContext db, ReportAggregator aggrega
         string StoreId,
         int BusinessDayStartHour,
         DateOnly? FirstBusinessDate,
-        string CompareDivisorMode);
+        string CompareDivisorMode,
+        int OrderRetentionDays);
 
     /// <summary>切片（按餐别选好的一个营业日；全店来自 <c>DailyStoreStat</c>，餐别来自 <c>MealPeriod</c> 维度行）。</summary>
     private sealed record SliceData(
@@ -1611,4 +2340,103 @@ public sealed class AdminReportService(KdsDbContext db, ReportAggregator aggrega
 
         public string? BusinessDate { get; set; }
     }
+
+    /// <summary>明细窗口解析结果（<c>FromDate</c>..<c>ToDate</c>，含首尾）。</summary>
+    private sealed record DetailsWindow(DateOnly FromDate, DateOnly ToDate);
+
+    /// <summary>明细请求规划结果（校验通过后的归一化入参 + 分段 + 覆盖）。</summary>
+    private sealed record DetailsPlan(
+        string Type,
+        DateOnly FromDate,
+        DateOnly ToDate,
+        string? MealPeriod,
+        string? Keyword,
+        int Page,
+        int PageSize,
+        string? Lang,
+        ReportDetailSegment? MainSegment,
+        ReportCoverageDto Coverage);
+
+    /// <summary>
+    /// CSV 列头 / 报损原因文案（语言包 SSOT：优先输出目录 <c>lang/</c>，开发期向上探 <c>docs/Design/lang</c>）。
+    /// </summary>
+    private static class CsvLanguagePack
+    {
+        private const string LanguageDirectoryName = "lang";
+
+        private static readonly Lazy<Dictionary<string, Dictionary<string, string>>> Packs =
+            new(Load, LazyThreadSafetyMode.ExecutionAndPublication);
+
+        /// <summary>按语言取 key 文案；找不到（文件缺失 / key 缺失）回 <paramref name="fallback"/> 或 key 本身。</summary>
+        public static string Get(string lang, string key, string? fallback = null)
+        {
+            if (Packs.Value.TryGetValue(lang, out var map) && map.TryGetValue(key, out var value))
+            {
+                return value;
+            }
+
+            return fallback ?? key;
+        }
+
+        private static Dictionary<string, Dictionary<string, string>> Load()
+        {
+            var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            var directory = FindDirectory();
+            if (directory is null)
+            {
+                return result;
+            }
+
+            var options = new JsonSerializerOptions
+            {
+                AllowTrailingCommas = true,
+                ReadCommentHandling = JsonCommentHandling.Skip,
+            };
+            foreach (var lang in DetailCsvLangs)
+            {
+                var path = Path.Combine(directory, lang + ".json");
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
+
+                var map = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), options);
+                if (map is not null)
+                {
+                    result[lang] = map;
+                }
+            }
+
+            return result;
+        }
+
+        private static string? FindDirectory()
+        {
+            var candidates = new List<string> { Path.Combine(AppContext.BaseDirectory, LanguageDirectoryName) };
+            foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+            {
+                var directory = new DirectoryInfo(start);
+                for (var depth = 0; depth < 8 && directory is not null; depth++, directory = directory.Parent)
+                {
+                    candidates.Add(Path.Combine(directory.FullName, "docs", "Design", LanguageDirectoryName));
+                }
+            }
+
+            foreach (var candidate in candidates)
+            {
+                if (File.Exists(Path.Combine(candidate, "zh-CN.json")))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+    }
 }
+
+/// <summary>明细 CSV 导出结果（内容字节 + 下载文件名 + 生成时刻；§7.5）。</summary>
+/// <param name="Content">UTF-8 带 BOM 的 CSV 内容（<c>\r\n</c> 行结束）。</param>
+/// <param name="FileName">下载文件名 <c>report-{Type}-{From}_{To}.csv</c>。</param>
+/// <param name="DataUpdatedAt">生成时刻（秒级，写入响应头 <c>X-Kds-DataUpdatedAt</c>）。</param>
+public sealed record ReportCsvFile(byte[] Content, string FileName, DateTimeOffset DataUpdatedAt);
