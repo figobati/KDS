@@ -159,7 +159,7 @@ public sealed record TerminalState(
 /// <param name="Unit">单位。</param>
 /// <param name="TotalTimeoutSeconds">菜品级总超时（秒）。</param>
 /// <param name="IsEnabled">是否启用。</param>
-/// <param name="IsSoldOut">是否沽清。</param>
+/// <param name="IsSoldOut">是否沽清（仍来自 <c>DishItem.IsSoldOut</c>）。</param>
 public sealed record DishState(
     Guid Uid,
     string ItemCode,
@@ -175,6 +175,14 @@ public sealed record DishState(
     /// <summary>档口反选用的品项身份（无品类 → <see cref="Guid.Empty"/>）。</summary>
     public ItemIdentity Identity => new(Uid, DishTypeId ?? Guid.Empty);
 }
+
+/// <summary>
+/// 品项沽清快照（设计 <c>docs/Design/sold-out-void.md</c> §9.4 / C9：快照加载时由未结束 <c>SoldOutLog</c> 一次性派生，热路径 0 查库）。
+/// </summary>
+/// <param name="Pending">是否存在 <c>Status=Requested</c> 记录（屏上「沽清申请中」标黄）。</param>
+/// <param name="ActiveEffective">是否存在 <c>Status=Active</c> 且 <see cref="SoldOutRules.IsEffective"/> 的记录（已生效沽清）。</param>
+/// <param name="LimitedRemaining">Active 限量记录（<c>SoldOutType=LimitedQty</c>）的 <c>max(0, LimitQty−SoldQty)</c>，多条取最小；无则 <see langword="null"/>。</param>
+public sealed record SoldOutState(bool Pending, bool ActiveEffective, decimal? LimitedRemaining);
 
 /// <summary>档口快照（反选规则 + 展示字段）。</summary>
 /// <param name="Rule">反选规则（判定唯一口径）。</param>
@@ -258,6 +266,7 @@ public sealed record LineState(
 /// <param name="Tables">桌台。</param>
 /// <param name="Lines">在制行（主状态 ∈ Prep/Cook/Expo）。</param>
 /// <param name="ServedStages">(档口, 工序) 是否有屏承接（<see cref="Kds.Core.Ports.IServedStageProbe"/> 的拓扑）。</param>
+/// <param name="SoldOutByDish">品项沽清快照（键 = <c>DishItemId</c>；仅含存在未结束 <c>SoldOutLog</c>（Requested/Active）的品项；设计 §9.4）。</param>
 public sealed record MasterSnapshotData(
     StoreState Store,
     IReadOnlyDictionary<Guid, TerminalState> Terminals,
@@ -265,7 +274,8 @@ public sealed record MasterSnapshotData(
     IReadOnlyList<StationState> Stations,
     IReadOnlyDictionary<Guid, TableState> Tables,
     IReadOnlyDictionary<Guid, LineState> Lines,
-    IReadOnlySet<(Guid StationId, Stage Stage)> ServedStages)
+    IReadOnlySet<(Guid StationId, Stage Stage)> ServedStages,
+    IReadOnlyDictionary<Guid, SoldOutState> SoldOutByDish)
 {
     /// <summary>空快照（库未初始化 / 加载失败时的兜底）。</summary>
     public static MasterSnapshotData Empty { get; } = new(
@@ -275,5 +285,6 @@ public sealed record MasterSnapshotData(
         [],
         new Dictionary<Guid, TableState>(),
         new Dictionary<Guid, LineState>(),
-        new HashSet<(Guid, Stage)>());
+        new HashSet<(Guid, Stage)>(),
+        new Dictionary<Guid, SoldOutState>());
 }
