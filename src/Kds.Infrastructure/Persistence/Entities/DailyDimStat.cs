@@ -18,17 +18,21 @@ public sealed class DailyDimStat
     public decimal OutputQty { get; set; }
     public decimal CancelledQty { get; set; }
     public decimal CancelledAmount { get; set; }
+    public int CancelledAmountCount { get; set; }
     public int RemindCount { get; set; }
     public decimal RemindQty { get; set; }
     public decimal TimeoutQty { get; set; }
     public decimal VoidQty { get; set; }
     public decimal VoidAmount { get; set; }
+    public int VoidAmountCount { get; set; }
     public int? AvgElapsedSeconds { get; set; }
     public long SumElapsedSeconds { get; set; }
     public int ElapsedCount { get; set; }
+    public int? P50ElapsedSeconds { get; set; }
     public int? P90ElapsedSeconds { get; set; }
     public int TimeoutCount { get; set; }
     public int CancelledCount { get; set; }
+    public int DoneCount { get; set; }
     public int GiftCount { get; set; }
     public decimal GiftQty { get; set; }
     public DateTimeOffset? HqUploadedAt { get; set; }

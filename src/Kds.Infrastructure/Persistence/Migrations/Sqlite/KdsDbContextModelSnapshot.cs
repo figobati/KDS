@@ -201,6 +201,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue(0m);
 
+                    b.Property<int>("CancelledAmountCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("CancelledCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -234,6 +239,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("DoneCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("ElapsedCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -263,6 +273,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasPrecision(18, 3)
                         .HasColumnType("TEXT")
                         .HasDefaultValue(0m);
+
+                    b.Property<int?>("P50ElapsedSeconds")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int?>("P90ElapsedSeconds")
                         .HasColumnType("INTEGER");
@@ -314,6 +327,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue(0m);
 
+                    b.Property<int>("VoidAmountCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<decimal>("VoidQty")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 3)
@@ -352,6 +370,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT")
                         .HasDefaultValue(0m);
 
+                    b.Property<int>("CancelledAmountCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("CancelledCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
@@ -377,6 +400,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasDefaultValue(0);
 
                     b.Property<int>("DetailCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("DoneCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
@@ -504,6 +532,11 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasPrecision(18, 4)
                         .HasColumnType("TEXT")
                         .HasDefaultValue(0m);
+
+                    b.Property<int>("VoidAmountCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
 
                     b.Property<int>("VoidCount")
                         .ValueGeneratedOnAdd()

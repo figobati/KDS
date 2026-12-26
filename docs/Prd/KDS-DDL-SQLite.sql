@@ -3,6 +3,8 @@
 -- 版本：v6.64　生成依据：KDS-07-数据库与数据字典.md（§8–§9）
 -- 适用：门店本地库（Master 运行库）。SQL Server 版见 KDS-DDL-SqlServer.sql
 -- 约定：见 §8（主键/审计/并发/类型映射）；两处主键命名例外：OrderHeader.OrderId、OrderDetail.DetailId
+-- 增量：2026-12-27 报表聚合器（docs/Design/reporting.md §3.3）→ DailyStoreStat +3 列 / DailyDimStat +4 列；
+--       CREATE TABLE 内已含这 7 列，存量库升级见文末升级脚本段（索引/表数不变）
 -- ============================================================================
 
 PRAGMA foreign_keys = ON;
@@ -915,6 +917,9 @@ CREATE TABLE DailyStoreStat (
     VoidCount                       INTEGER NOT NULL DEFAULT 0,
     VoidQty                         REAL    NOT NULL DEFAULT 0,
     VoidAmount                      REAL    NOT NULL DEFAULT 0,
+    DoneCount                       INTEGER NOT NULL DEFAULT 0,      -- 报表聚合器增量：完成明细行数（WorkflowStage=Done）
+    CancelledAmountCount            INTEGER NOT NULL DEFAULT 0,      -- 报表聚合器增量：退菜金额样本行数
+    VoidAmountCount                 INTEGER NOT NULL DEFAULT 0,      -- 报表聚合器增量：报损金额样本行数
     UndoCount                       INTEGER NOT NULL DEFAULT 0,
     UndoRate                        REAL    NOT NULL DEFAULT 0,
     CrossDayOpenCount               INTEGER NOT NULL DEFAULT 0,
@@ -952,6 +957,10 @@ CREATE TABLE DailyDimStat (
     CancelledCount                  INTEGER NOT NULL DEFAULT 0,
     GiftCount                       INTEGER NOT NULL DEFAULT 0,
     GiftQty                         REAL    NOT NULL DEFAULT 0,      -- 赠菜份数合计（ΣGiftQty）
+    DoneCount                       INTEGER NOT NULL DEFAULT 0,      -- 报表聚合器增量：完成明细行数（WorkflowStage=Done）
+    CancelledAmountCount            INTEGER NOT NULL DEFAULT 0,      -- 报表聚合器增量：退菜金额样本行数
+    VoidAmountCount                 INTEGER NOT NULL DEFAULT 0,      -- 报表聚合器增量：报损金额样本行数
+    P50ElapsedSeconds               INTEGER,                         -- 报表聚合器增量：餐别筛选下的单日 P50（可空、无默认）
     HqUploadedAt                    TEXT,
     CreatedAt                       TEXT    NOT NULL,
     CalcVersion                     INTEGER NOT NULL DEFAULT 1
@@ -1050,5 +1059,14 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 ALTER TABLE VoiceTemplate ADD COLUMN PreviousBody      TEXT;
 ALTER TABLE VoiceTemplate ADD COLUMN PreviousIsEnabled INTEGER;
 ALTER TABLE CallLog       ADD COLUMN SkipReason        TEXT;
+
+-- 报表聚合器（docs/Design/reporting.md §3.3；+7 列，索引/表数不变）
+ALTER TABLE DailyStoreStat ADD COLUMN DoneCount             INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE DailyStoreStat ADD COLUMN CancelledAmountCount  INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE DailyStoreStat ADD COLUMN VoidAmountCount       INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD COLUMN DoneCount             INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD COLUMN CancelledAmountCount  INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD COLUMN VoidAmountCount       INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD COLUMN P50ElapsedSeconds     INTEGER;
 
 -- <<< KDS-UPGRADE-SCRIPT-END

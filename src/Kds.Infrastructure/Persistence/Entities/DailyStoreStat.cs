@@ -16,6 +16,8 @@ public sealed class DailyStoreStat
     public int CancelledCount { get; set; }
     public decimal CancelledQty { get; set; }
     public decimal CancelledAmount { get; set; }
+    public int CancelledAmountCount { get; set; }
+    public int DoneCount { get; set; }
     public int RemindCount { get; set; }
     public decimal RemindQty { get; set; }
     public int GiftCount { get; set; }
@@ -37,6 +39,7 @@ public sealed class DailyStoreStat
     public int VoidCount { get; set; }
     public decimal VoidQty { get; set; }
     public decimal VoidAmount { get; set; }
+    public int VoidAmountCount { get; set; }
     public int UndoCount { get; set; }
     public decimal UndoRate { get; set; }
     public int CrossDayOpenCount { get; set; }
