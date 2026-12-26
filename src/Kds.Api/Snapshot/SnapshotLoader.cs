@@ -281,7 +281,9 @@ public static class SnapshotLoader
             config.TtsRate,
             config.CallCooldownSeconds,
             config.CallQuietHours,
-            config.CallAutoOnAllExpo);
+            config.CallAutoOnAllExpo,
+            // 沽清分流模式（设计 sold-out-void §9.3）：从已读 StoreConfig 行直接填，0 额外查询
+            string.IsNullOrWhiteSpace(config.SoldOutMode) ? "PosConfirm" : config.SoldOutMode);
     }
 
     /// <summary>屏配置投影：字符串配置在此一次性解析完。</summary>
