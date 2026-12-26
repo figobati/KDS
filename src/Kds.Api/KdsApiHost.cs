@@ -59,8 +59,9 @@ public static class KdsApiHost
     /// <summary>按参数装配 WebApplication（不启动）。</summary>
     /// <param name="options">宿主参数。</param>
     /// <param name="configuration">有效配置（Program 传入；单参重载 = 只走宿主默认配置源，测试用）。</param>
+    /// <param name="clock">Master 时钟（测试可注入固定时钟；缺省 <see cref="TimeProvider.System"/>）。</param>
     /// <returns>已注册端点、尚未监听的宿主。</returns>
-    public static WebApplication Build(KdsApiOptions options, IConfiguration? configuration = null)
+    public static WebApplication Build(KdsApiOptions options, IConfiguration? configuration = null, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -102,7 +103,7 @@ public static class KdsApiHost
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenAnyIP(options.Port));
 
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<TimeProvider>(clock ?? TimeProvider.System);
         builder.Services.AddDbContext<KdsDbContext>(db => ConfigureProvider(db, options));
 
         // 开发期 CORS：浏览器里的作业屏 / 管理端页面可能不在 Master 同源（file:// 或另一端口）。
@@ -154,6 +155,8 @@ public static class KdsApiHost
         // 管理端沽清审批流（设计 sold-out-void §5.1–§5.4：列表读 / Approve / Release）
         builder.Services.AddScoped<SoldOutAdminService>();
         builder.Services.AddScoped<AdminOverviewService>();
+        // 聚合报表端点业务（设计 reporting.md §6：Summary；T2 读时补齐 / 今日实时 / 对比 / 榜单时段餐段）
+        builder.Services.AddScoped<AdminReportService>();
         builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<PosEventService>();
 

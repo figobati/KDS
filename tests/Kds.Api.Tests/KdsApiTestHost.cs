@@ -13,6 +13,7 @@ using Kds.Infrastructure.Seed;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 /// <summary>
@@ -77,7 +78,8 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
 
     /// <summary>起一个隔离宿主（端口由内核分配后回填）。</summary>
     /// <param name="storeId">部署配置 <c>Kds:StoreId</c>；缺省用 <see cref="KdsApiOptions.DefaultStoreId"/>。</param>
-    public static async Task<KdsApiTestHost> StartAsync(string? storeId = null)
+    /// <param name="clock">Master 时钟（测试可注入固定时钟；缺省 <see cref="TimeProvider.System"/>）。</param>
+    public static async Task<KdsApiTestHost> StartAsync(string? storeId = null, TimeProvider? clock = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "kds-api-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -101,7 +103,7 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
             ContentRootPath = AppContext.BaseDirectory,
         };
 
-        var app = KdsApiHost.Build(options);
+        var app = KdsApiHost.Build(options, clock: clock);
         var report = await KdsApiHost.InitializeAsync(app).ConfigureAwait(false);
         await app.StartAsync().ConfigureAwait(false);
 
@@ -173,7 +175,7 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
         }
 
         await using var db = CreateDbContext();
-        var now = TruncateToSeconds(DateTimeOffset.Now);
+        var now = TruncateToSeconds(_app.Services.GetRequiredService<TimeProvider>().GetLocalNow());
         var lowered = userName.ToLowerInvariant();
         var matches = await db.UserAccounts
             .Where(x => x.StoreId == Options.StoreId && x.UserName.ToLower() == lowered)
@@ -330,7 +332,7 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
             throw new InvalidOperationException("测试宿主种子缺少 admin 账号");
         }
 
-        var now = TruncateToSeconds(DateTimeOffset.Now);
+        var now = TruncateToSeconds(_app.Services.GetRequiredService<TimeProvider>().GetLocalNow());
         var token = SessionTokens.CreateToken();
         db.UserSessions.Add(new UserSession
         {
