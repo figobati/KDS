@@ -330,7 +330,79 @@ const ADM_I18N_EXTRA={
   '首次登录请尽快修改密码':{yue:'首次登入請儘快修改密碼',en:'First sign-in — please change your password soon',de:'Erste Anmeldung – bitte Passwort bald ändern',ru:'Первый вход — смените пароль как можно скорее',ar:'أول تسجيل دخول — يرجى تغيير كلمة المرور قريباً'},
   '记住账号':{yue:'記住帳號',en:'Remember account',de:'Konto merken',ru:'Запомнить логин',ar:'تذكّر الحساب'},
   '账号登录':{yue:'帳號登入',en:'Account sign-in',de:'Konto-Anmeldung',ru:'Вход по учётной записи',ar:'تسجيل دخول الحساب'},
-  '请输入账号和密码':{yue:'請輸入帳號同密碼',en:'Enter account and password',de:'Konto und Passwort eingeben',ru:'Введите логин и пароль',ar:'أدخل الحساب وكلمة المرور'}
+  '请输入账号和密码':{yue:'請輸入帳號同密碼',en:'Enter account and password',de:'Konto und Passwort eingeben',ru:'Введите логин и пароль',ar:'أدخل الحساب وكلمة المرور'},
+  /* ---- 语音播报模板（B-13｜设计 voice-call.md §8 / §6.13） ---- */
+  '语音播报模板':{yue:'語音播報模板',en:'Voice templates',de:'Sprachvorlagen',ru:'Голосовые шаблоны',ar:'قوالب الصوت'},
+  '场景':{yue:'場景',en:'Scene',de:'Szene',ru:'Сцена',ar:'المشهد'},
+  '预览':{yue:'預覽',en:'Preview',de:'Vorschau',ru:'Просмотр',ar:'معاينة'},
+  '试播':{yue:'試播',en:'Speak',de:'Probe sprechen',ru:'Прослушать',ar:'تجربة الصوت'},
+  '模板正文':{yue:'模板正文',en:'Template text',de:'Vorlagentext',ru:'Текст шаблона',ar:'نص القالب'},
+  '插入变量':{yue:'插入變數',en:'Insert variable',de:'Variable einfügen',ru:'Вставить переменную',ar:'إدراج متغير'},
+  '实时预览':{yue:'即時預覽',en:'Live preview',de:'Live-Vorschau',ru:'Предпросмотр',ar:'معاينة فورية'},
+  '变量说明':{yue:'變數說明',en:'Variable guide',de:'Variablenübersicht',ru:'Описание переменных',ar:'شرح المتغيرات'},
+  '变量':{yue:'變數',en:'Variable',de:'Variable',ru:'Переменная',ar:'متغير'},
+  '含义':{yue:'含義',en:'Meaning',de:'Bedeutung',ru:'Значение',ar:'المعنى'},
+  '样例值':{yue:'範例值',en:'Sample',de:'Beispiel',ru:'Пример',ar:'القيمة المثالية'},
+  '联台桌号':{yue:'聯檯桌號',en:'Joined tables',de:'Zusammengelegte Tische',ru:'Объединённые столы',ar:'طاولات مدمجة'},
+  '桌台名':{yue:'桌檯名',en:'Table name',de:'Tischname',ru:'Название стола',ar:'اسم الطاولة'},
+  '菜名列表':{yue:'菜名列表',en:'Dish list',de:'Gerichteliste',ru:'Список блюд',ar:'قائمة الأطباق'},
+  '单个菜名':{yue:'單個菜名',en:'Single dish',de:'Einzelgericht',ru:'Одно блюдо',ar:'طبق واحد'},
+  '菜品数':{yue:'菜品數',en:'Dish count',de:'Gerichte',ru:'Блюд',ar:'عدد الأطباق'},
+  '就餐人数':{yue:'就餐人數',en:'Guests',de:'Gäste',ru:'Гостей',ar:'عدد الضيوف'},
+  '门店名':{yue:'門店名',en:'Store name',de:'Filialname',ru:'Название заведения',ar:'اسم المتجر'},
+  '已自定义':{yue:'已自訂',en:'Customized',de:'Angepasst',ru:'Настроено',ar:'مخصص'},
+  '未配置（走默认）':{yue:'未設定（走預設）',en:'Not set (default)',de:'Nicht gesetzt (Standard)',ru:'Не задано (по умолчанию)',ar:'غير مضبوط (الافتراضي)'},
+  '已恢复默认':{yue:'已恢復預設',en:'Reset to default',de:'Auf Standard zurückgesetzt',ru:'Сброшено на умолчание',ar:'تمت الاستعادة'},
+  '恢复内置默认':{yue:'恢復內建預設',en:'Reset to default',de:'Auf Standard zurücksetzen',ru:'Сбросить на умолчание',ar:'استعادة الافتراضي'},
+  '回滚到上一版':{yue:'回滾到上一版',en:'Roll back',de:'Zurückrollen',ru:'Откатить',ar:'الرجوع للنسخة السابقة'},
+  '修改历史':{yue:'修改歷史',en:'History',de:'Verlauf',ru:'История',ar:'سجل التعديلات'},
+  '该场景将不播报，确定？':{yue:'該場景將不播報，確定？',en:'This scene will not be announced. Continue?',de:'Diese Szene wird nicht angesagt. Fortfahren?',ru:'Эта сцена озвучиваться не будет. Продолжить?',ar:'لن يُعلن هذا المشهد. هل تريد المتابعة؟'},
+  '恢复内置默认将丢弃当前自定义内容，确定继续？':{yue:'恢復內建預設將捨棄目前自訂內容，確定繼續？',en:'Reset to the built-in default and discard your custom text?',de:'Auf Standard zurücksetzen und eigenen Text verwerfen?',ru:'Сбросить на умолчание и удалить свой текст?',ar:'استعادة الافتراضي وحذف النص المخصص؟'},
+  '回滚到上一版 v{n}？':{yue:'回滾到上一版 v{n}？',en:'Roll back to v{n}?',de:'Auf v{n} zurückrollen?',ru:'Откатить до v{n}?',ar:'الرجوع إلى v{n}؟'},
+  '超过 60 字，预计播报 {s} 秒':{yue:'超過 60 字，預計播報 {s} 秒',en:'Over 60 characters — about {s} s to speak',de:'Über 60 Zeichen – ca. {s} s Sprechzeit',ru:'Более 60 символов — около {s} с',ar:'أكثر من 60 حرفاً — نحو {s} ثانية'},
+  '字数 {n}':{yue:'字數 {n}',en:'{n} chars',de:'{n} Zeichen',ru:'{n} симв.',ar:'{n} حرفاً'},
+  '预计播报 {s} 秒':{yue:'預計播報 {s} 秒',en:'about {s} s to speak',de:'ca. {s} s Sprechzeit',ru:'около {s} с',ar:'نحو {s} ثانية'},
+  '空模板，该场景不播报':{yue:'空模板，該場景不播報',en:'Empty template — this scene will not be announced',de:'Leere Vorlage – diese Szene wird nicht angesagt',ru:'Пустой шаблон — сцена не озвучивается',ar:'قالب فارغ — لن يُعلن هذا المشهد'},
+  '变量 {token} 不在可用变量中':{yue:'變數 {token} 不在可用變數中',en:'Variable {token} is not available',de:'Variable {token} ist nicht verfügbar',ru:'Переменная {token} недоступна',ar:'المتغير {token} غير متاح'},
+  '变量 {token} 不能用于「{scene}」场景':{yue:'變數 {token} 不能用於「{scene}」場景',en:'Variable {token} is not allowed in scene "{scene}"',de:'Variable {token} ist in Szene „{scene}" nicht erlaubt',ru:'Переменная {token} недопустима в сцене «{scene}»',ar:'المتغير {token} غير مسموح في المشهد «{scene}»'},
+  '花括号不配对':{yue:'大括號不成對',en:'Unbalanced braces',de:'Klammern nicht ausgeglichen',ru:'Несбалансированные скобки',ar:'أقواس غير متوازنة'},
+  '模板正文超过 500 字上限':{yue:'模板正文超過 500 字上限',en:'Template text exceeds 500 characters',de:'Vorlagentext über 500 Zeichen',ru:'Текст шаблона длиннее 500 символов',ar:'نص القالب يتجاوز 500 حرف'},
+  '含有不可见的控制字符':{yue:'含有不可見的控制字元',en:'Contains invisible control characters',de:'Enthält unsichtbare Steuerzeichen',ru:'Содержит невидимые управляющие символы',ar:'يحتوي على أحرف تحكم غير مرئية'},
+  '已被他人修改':{yue:'已被他人修改',en:'Changed by someone else',de:'Von jemand anderem geändert',ru:'Изменено другим пользователем',ar:'تم تعديله من شخص آخر'},
+  '已被他人修改，已重新加载':{yue:'已被他人修改，已重新載入',en:'Changed by someone else — reloaded',de:'Von jemand anderem geändert – neu geladen',ru:'Изменено другим пользователем — загружено заново',ar:'تم تعديله من شخص آخر — أُعيد التحميل'},
+  '保存失败：{reason}':{yue:'儲存失敗：{reason}',en:'Save failed: {reason}',de:'Speichern fehlgeschlagen: {reason}',ru:'Ошибка сохранения: {reason}',ar:'فشل الحفظ: {reason}'},
+  '没有可回滚的上一版':{yue:'沒有可回滾的上一版',en:'No previous version to roll back to',de:'Keine vorherige Version vorhanden',ru:'Нет предыдущей версии',ar:'لا توجد نسخة سابقة'},
+  '模板校验未通过，无法试播':{yue:'模板校驗未通過，無法試播',en:'Template has validation errors — cannot speak',de:'Vorlage hat Fehler – Probesprechen nicht möglich',ru:'Ошибки шаблона — прослушивание невозможно',ar:'القالب به أخطاء — لا يمكن التجربة'},
+  '试播中…':{yue:'試播中…',en:'Speaking…',de:'Spricht…',ru:'Озвучивание…',ar:'جارٍ التشغيل…'},
+  '试播失败：{reason}':{yue:'試播失敗：{reason}',en:'Speak failed: {reason}',de:'Probesprechen fehlgeschlagen: {reason}',ru:'Ошибка озвучивания: {reason}',ar:'فشل التشغيل: {reason}'},
+  '已播出':{yue:'已播出',en:'Spoken',de:'Gesprochen',ru:'Озвучено',ar:'تم التشغيل'},
+  '当前账号只有查看权限，模板不可编辑':{yue:'目前帳號只有檢視權限，模板不可編輯',en:'Your account can view but not edit templates',de:'Ihr Konto darf Vorlagen nur ansehen',ru:'Учётная запись только для просмотра',ar:'حسابك للعرض فقط دون التعديل'},
+  '当前版本 v{n}':{yue:'目前版本 v{n}',en:'Current version v{n}',de:'Aktuelle Version v{n}',ru:'Текущая версия v{n}',ar:'النسخة الحالية v{n}'},
+  '上一版 v{n}':{yue:'上一版 v{n}',en:'Previous v{n}',de:'Vorherige v{n}',ru:'Предыдущая v{n}',ar:'السابقة v{n}'},
+  '最后修改：{by} · {at}':{yue:'最後修改：{by} · {at}',en:'Last edited by {by} · {at}',de:'Zuletzt geändert von {by} · {at}',ru:'Изменено {by} · {at}',ar:'آخر تعديل {by} · {at}'},
+  '尚未自定义':{yue:'尚未自訂',en:'Not customized yet',de:'Noch nicht angepasst',ru:'Ещё не настроено',ar:'لم يُخصص بعد'},
+  '暂无修改记录':{yue:'暫無修改記錄',en:'No changes yet',de:'Noch keine Änderungen',ru:'Изменений пока нет',ar:'لا توجد تعديلات'},
+  '恢复默认':{yue:'恢復預設',en:'Reset',de:'Zurücksetzen',ru:'Сброс',ar:'استعادة'},
+  '回滚':{yue:'回滾',en:'Rollback',de:'Zurückrollen',ru:'Откат',ar:'رجوع'},
+  '改前':{yue:'改前',en:'Before',de:'Vorher',ru:'Было',ar:'قبل'},
+  '改后':{yue:'改后',en:'After',de:'Nachher',ru:'Стало',ar:'بعد'},
+  '（无）':{yue:'（無）',en:'(none)',de:'(keine)',ru:'(нет)',ar:'(لا شيء)'},
+  '已保存 · v{n}':{yue:'已儲存 · v{n}',en:'Saved · v{n}',de:'Gespeichert · v{n}',ru:'Сохранено · v{n}',ar:'تم الحفظ · v{n}'},
+  '已回滚到 v{n}':{yue:'已回滾到 v{n}',en:'Rolled back to v{n}',de:'Auf v{n} zurückgerollt',ru:'Откат до v{n}',ar:'تم الرجوع إلى v{n}'},
+  '整桌齐':{yue:'整桌齊',en:'Table ready',de:'Tisch fertig',ru:'Стол готов',ar:'الطاولة جاهزة'},
+  '沽清':{yue:'沽清',en:'Sold out',de:'Ausverkauft',ru:'Закончилось',ar:'نفد'},
+  '复制':{yue:'複製',en:'Copy',de:'Kopieren',ru:'Копировать',ar:'نسخ'},
+  '最近 20 条':{yue:'最近 20 條',en:'Latest 20',de:'Letzte 20',ru:'Последние 20',ar:'آخر ٢٠'},
+  '本卡桌号；会变成 A05':{yue:'本卡檯號；會變成 A05',en:'Table number of this card; e.g. A05',de:'Tischnr. dieser Karte; z. B. A05',ru:'Номер стола этой карточки; напр. A05',ar:'رقم طاولة هذه البطاقة؛ مثل A05'},
+  '联台桌号（多桌用 + 连接）；单桌与本桌号相同，如 A05+A06':{yue:'聯檯桌號（多檯用 + 連接）；單檯與本桌號相同，如 A05+A06',en:'Joined table numbers (joined by +); same as this table when single, e.g. A05+A06',de:'Zusammengelegte Tischnummern (mit + verbunden); bei einem Tisch gleich dieser, z. B. A05+A06',ru:'Объединённые номера столов (через +); для одного стола совпадает, напр. A05+A06',ar:'أرقام الطاولات المدمجة (مفصولة بـ +)؛ للطاولة الواحدة مثل رقمها، مثل A05+A06'},
+  '桌台名（优先于桌号）；为空时回退桌号，如 鸟语花香桌':{yue:'桌檯名（優先於桌號）；為空時回退桌號，如 鳥語花香桌',en:'Table name (preferred over the number); falls back to the number, e.g. Birds and Flowers',de:'Tischname (vor der Nummer); leer → Nummer, z. B. Vogelblumen',ru:'Название стола (предпочтительнее номера); пусто → номер, напр. Птицы и цветы',ar:'اسم الطاولة (أولى من الرقم)؛ فارغ → الرقم، مثل طاولة الأزهار'},
+  '多道菜名，最多列 3 个，其余补「等 N 道」；如 宫保鸡丁、米饭、例汤等 5 道':{yue:'多道菜名，最多列 3 個，其餘補「等 N 道」；如 宮保雞丁、米飯、例湯等 5 道',en:'Several dish names, up to 3, then "and N more"; e.g. Kung Pao Chicken, Rice, Soup and 5 more',de:'Mehrere Gerichte, max. 3, dann „und N mehr“; z. B. Kung-Pao-Hähnchen, Reis, Suppe und 5 mehr',ru:'Несколько блюд, до 3, затем «и ещё N»; напр. Курица гунбао, Рис, Суп и ещё 5',ar:'عدة أطباق، حتى ٣ ثم «و N أخرى»؛ مثل دجاج كونغ باو وأرز وشوربة و٥ أخرى'},
+  '单个菜名，仅超时 / 沽清场景；如 宫保鸡丁':{yue:'單個菜名，僅超時 / 沽清場景；如 宮保雞丁',en:'Single dish name (Timeout / SoldOut only); e.g. Kung Pao Chicken',de:'Einzelgericht (nur Überfällig / Ausverkauft); z. B. Kung-Pao-Hähnchen',ru:'Одно блюдо (только просрочка / закончилось); напр. Курица гунбао',ar:'طبق واحد (للمهلة / نفد فقط)؛ مثل دجاج كونغ باو'},
+  '去重后的菜品数；如 5':{yue:'去重後的菜品數；如 5',en:'Distinct dish count; e.g. 5',de:'Gerichte (ohne Doppelte); z. B. 5',ru:'Число блюд без повторов; напр. 5',ar:'عدد الأطباق الفريدة؛ مثل ٥'},
+  '就餐人数，未登记时为空；如 4':{yue:'就餐人數，未登記時為空；如 4',en:'Guest count, empty when unknown; e.g. 4',de:'Gästezahl, leer wenn unbekannt; z. B. 4',ru:'Число гостей, пусто если неизвестно; напр. 4',ar:'عدد الضيوف، فارغ عند عدم التسجيل؛ مثل ٤'},
+  '门店名；如 思乐餐厅':{yue:'門店名；如 思樂餐廳',en:'Store name; e.g. Sile Restaurant',de:'Filialname; z. B. Sile Restaurant',ru:'Название заведения; напр. Sile Restaurant',ar:'اسم المتجر؛ مثل مطعم سايل'},
+  '停用':{yue:'停用',en:'Disabled',de:'Deaktiviert',ru:'Отключено',ar:'معطّل'},
+  '加载失败':{yue:'載入失敗',en:'Load failed',de:'Laden fehlgeschlagen',ru:'Ошибка загрузки',ar:'فشل التحميل'}
 };
 if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
 const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',role:'',perms:[],mustChange:false,pendingView:null,termOpen:{},
@@ -348,7 +420,11 @@ const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',
   termCardSaving:{},
   routing:{kw:'',abnormalOnly:false},comp:{day:'2026/11/26',kw:'',mine:true,page:1,size:10},
   /* 概览看板 B-03：时间控件（range=today|5d|7d|30d|3m，date=自选单日）+ 服务端数据 */
-  ov:{range:'today',date:'',data:null,state:'loading',error:''}};
+  ov:{range:'today',date:'',data:null,state:'loading',error:''},
+  /* 语音播报模板（B-13）：草稿只存浏览器内存（对话级），不落 localStorage（PRD 06 §5.1 铁律） */
+  voice:{state:'idle',error:'',data:null,kind:'Call',lang:'zh-CN',drafts:{},preview:{},timer:null,seq:0,loading:false,
+    saving:false,busy:'',speaking:false,showHelp:false,
+    history:{open:false,state:'idle',items:null,error:'',kind:'Call',lang:'zh-CN'}}};
 const $=s=>document.querySelector(s);
 function applyLang(){
   /* <html lang/dir/data-lang> 与正文翻译统一由 KDSApplyLang() 在 render 末尾完成，
@@ -384,12 +460,13 @@ const dishMeta=it=>[it.unit?`单位 ${it.unit}`:null,
 const NAV=[
   {grp:'概览',items:[{id:'overview',label:'概览'}]},
   {grp:'配置',items:[{id:'terminals',label:'终端管理'},{id:'stations',label:'档口管理'},
-    {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'}]},
+    {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'},
+    {id:'voice',label:'语音播报模板'}]},
   {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'}]},
   {grp:'运维',items:[{id:'routing',label:'路由自检',shortcut:true}]}
 ];
 const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
-  dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted};
+  dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted,voice:viewVoice};
 /* 管理端页面 → 权限点（权限门禁方案 §3.10 / §3.12）：过闸后按 S.perms 过滤导航与视图 */
 const NAV_PERM={overview:'VIEW_REPORTS',completed:'VIEW_REPORTS',terminals:'CONFIG_EDIT',stations:'CONFIG_EDIT',
   tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE'};
@@ -508,12 +585,14 @@ function setUrl(o){
 }
 function gotoView(v){
   if(!viewAllowed(v))return;
-  S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;
+  S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;S.voice.history.open=false;
   setUrl({view:v==='overview'?null:v,init:null});render();scrollTo(0,0);
+  /* 语音播报模板：进入页面时按需拉矩阵（GET /api/Admin/VoiceTemplates） */
+  if(v==='voice'&&S.voice.state!=='ok'&&S.voice.state!=='loading')admLoadVoice();
   /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
   admFetchJson('/api/Auth/Me').catch(()=>{});
 }
-function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;render()}
+function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;S.voice.history.open=false;render()}
 function sw(on,act,extra){return `<button class="adm-sw ${on?'on':''}" data-act="${act}" ${extra||''} aria-pressed="${!!on}"><i></i></button>`}
 function randHex(n){const h='0123456789ABCDEF';return Array.from({length:n},()=>h[Math.floor(Math.random()*16)]).join('')}
 function toggleArr(arr,v){const i=arr.indexOf(v);if(i>=0)arr.splice(i,1);else arr.push(v)}
@@ -720,7 +799,7 @@ function modalConfirm(){
 function overlayHTML(){
   return (S.termEdit?drawerTerm():'')+(S.stEdit?drawerStation():'')+
     (S.tbl.drawer?drawerTable():'')+
-    (S.scopeDraft?scopeDrawer():'')+
+    (S.scopeDraft?scopeDrawer():'')+(S.voice.history.open?drawerVoiceHistory():'')+
     (S.modal?(S.modal.kind==='term'?modalNewTerm():modalNewAccount()):'')+
     (S.confirm?modalConfirm():'');
 }
@@ -1215,7 +1294,480 @@ function viewCompleted(){
   </div>`;
 }
 
-/* ---------- 登录校验态（首屏 GET /api/Auth/Me 未返回前的极简卡片） ---------- */
+/* ============================================================================
+   7.5 语音播报模板编辑（B-13｜设计 docs/Design/voice-call.md §8 · §4 · §6.13）
+   ----------------------------------------------------------------------------
+   · 实时预览 / 字数 / 预计秒数 / 校验错误 / 高亮区间 全走服务端 POST Preview（D10：前端不复制变量替换与校验规则）
+   · 草稿只存浏览器内存（S.voice.drafts，对话级），不落 localStorage（PRD 06 §5.1）
+   · 权限：无 CONFIG_EDIT → 全部只读（编辑按钮隐藏）；未登录 401 由 admFetchJson/admSendJson 回既有登录页
+   ============================================================================ */
+const VOICE_LANG_LABEL={'zh-CN':'简体中文','en-US':'English','zh-TW':'繁體中文'};
+const VOICE_SCENE_LABEL={Call:'叫号',AllDone:'整桌齐',Timeout:'超时',Remind:'催菜',SoldOut:'沽清'};
+const VOICE_VAR_LABEL={'{TableNo}':'桌号','{TableNos}':'联台桌号','{TableName}':'桌台名','{DishNames}':'菜名列表',
+  '{DishName}':'单个菜名','{DishCount}':'菜品数','{GuestCount}':'就餐人数','{StoreName}':'门店名'};
+const VOICE_VAR_KEY={'{TableNo}':'TableNo','{TableNos}':'TableNos','{TableName}':'TableName','{DishNames}':'DishNames',
+  '{DishName}':'DishName','{DishCount}':'DishCount','{GuestCount}':'GuestCount','{StoreName}':'StoreName'};
+const VOICE_VAR_DESC={
+  '{TableNo}':'本卡桌号；会变成 A05',
+  '{TableNos}':'联台桌号（多桌用 + 连接）；单桌与本桌号相同，如 A05+A06',
+  '{TableName}':'桌台名（优先于桌号）；为空时回退桌号，如 鸟语花香桌',
+  '{DishNames}':'多道菜名，最多列 3 个，其余补「等 N 道」；如 宫保鸡丁、米饭、例汤等 5 道',
+  '{DishName}':'单个菜名，仅超时 / 沽清场景；如 宫保鸡丁',
+  '{DishCount}':'去重后的菜品数；如 5',
+  '{GuestCount}':'就餐人数，未登记时为空；如 4',
+  '{StoreName}':'门店名；如 思乐餐厅'};
+const VOICE_ERR_TEXT={TemplateUnknownVariable:'变量 {token} 不在可用变量中',
+  TemplateVariableNotAllowedInScene:'变量 {token} 不能用于「{scene}」场景',
+  TemplateBraceUnbalanced:'花括号不配对',TemplateBodyTooLong:'模板正文超过 500 字上限',
+  TemplateControlChar:'含有不可见的控制字符'};
+
+function admTrFmt(zh,vars){
+  let s=(S.lang&&S.lang!=='zh')?(KDSText(zh,S.lang)||zh):zh;
+  if(vars)s=s.replace(/\{(\w+)\}/g,(m,k)=>vars[k]==null?m:String(vars[k]));
+  return s;
+}
+function voiceHlHtml(body,errors){
+  body=String(body==null?'':body);
+  const spans=(errors||[]).map(e=>({i:Number(e.Index)||0,l:Number(e.Length)||0}))
+    .filter(x=>x.l>0&&x.i>=0&&x.i<body.length).sort((a,b)=>a.i-b.i);
+  if(!spans.length)return esc(body);
+  let out='',pos=0;
+  spans.forEach(sp=>{
+    const i=Math.max(sp.i,pos),end=Math.min(body.length,sp.i+sp.l);
+    if(end<=i)return;
+    out+=esc(body.slice(pos,i))+'<mark>'+esc(body.slice(i,end))+'</mark>';pos=end;
+  });
+  return out+esc(body.slice(pos));
+}
+function voiceErrLine(e,kind,body){
+  const tpl=VOICE_ERR_TEXT[e.Code];
+  if(!tpl)return e.Message||e.Code;
+  const tok=(e.Length>0&&e.Index>=0)?String(body).substr(e.Index,e.Length):'';
+  return admTrFmt(tpl,{token:tok,scene:admTx(VOICE_SCENE_LABEL[kind]||kind)});
+}
+
+	/* ---------- 语音播报模板（B-13）：数据/状态/渲染/动作 ---------- */
+const VOICE_ESC=encodeURIComponent;
+function voiceCanEdit(){return (S.perms||[]).includes('CONFIG_EDIT')}
+function voiceKey(kind,lang){return kind+'|'+lang}
+function voiceItemOf(kind,lang){
+  const d=S.voice.data;if(!d||!d.Items)return null;
+  return d.Items.find(x=>x.TemplateKind===kind&&x.Lang===lang)||null;
+}
+function voiceBodyOf(key){
+  const st=S.voice;
+  if(Object.prototype.hasOwnProperty.call(st.drafts,key))return st.drafts[key];
+  const it=voiceItemOf(st.kind,st.lang);
+  return it?String(it.Body==null?'':it.Body):'';
+}
+function voicePrevOf(key){
+  const p=S.voice.preview[key];
+  return (p&&p.res)||null;
+}
+function voiceFmtSec(v){const n=Number(v)||0;return String(Math.round(n*10)/10)}
+function voiceAt(iso){
+  const d=new Date(iso);if(isNaN(d.getTime()))return '—';
+  const p=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
+}
+function voiceMetaInfoHTML(item){
+  item=item||{};
+  const src=item.Source||'Builtin';
+  const srcZh=src==='Custom'?'已自定义':src==='Disabled'?'已恢复默认':'未配置（走默认）';
+  const parts=[`<span class="tag ${src==='Custom'?'done':src==='Disabled'?'warn':'blue'}">${esc(admTx(srcZh))}</span>`];
+  if(item.Version)parts.push(`<span class="chip">${esc(admTrFmt('当前版本 v{n}',{n:item.Version}))}</span>`);
+  if(item.UpdatedBy||item.UpdatedAt){
+    parts.push(`<span class="muted">${esc(admTrFmt('最后修改：{by} · {at}',{by:item.UpdatedBy||'—',at:voiceAt(item.UpdatedAt)}))}</span>`);
+  }else{
+    parts.push(`<span class="muted">${esc(admTx('尚未自定义'))}</span>`);
+  }
+  return parts.join(' ');
+}
+function voicePreviewHTML(){
+  const st=S.voice,key=voiceKey(st.kind,st.lang),item=voiceItemOf(st.kind,st.lang)||{};
+  const p=st.preview[key]||{},res=p.res||null,canEdit=voiceCanEdit();
+  if(p.state==='error'&&!res)return `<span class="tts-err">${esc(p.error||'')}</span>`;
+  if(p.state==='loading'&&!res)return '<span class="tts-dim">…</span>';
+  if(!canEdit){
+    const body=item.Body==null?'':String(item.Body);
+    return body?esc(body):`<span class="tts-dim">${esc(admTx('空模板，该场景不播报'))}</span>`;
+  }
+  if(!res)return '<span class="tts-dim">…</span>';
+  const errs=res.Errors||[];
+  if(errs.length)return `<span class="tts-dim">${esc(admTx('模板校验未通过，无法试播'))}</span>`;
+  if(res.RenderedText===''||res.RenderedText==null)return `<span class="tts-dim">${esc(admTx('空模板，该场景不播报'))}</span>`;
+  return esc(res.RenderedText);
+}
+function voiceMetaHTML(){
+  const st=S.voice,key=voiceKey(st.kind,st.lang),item=voiceItemOf(st.kind,st.lang)||{};
+  const p=st.preview[key]||{},res=p.res||null,canEdit=voiceCanEdit();
+  if(!res&&canEdit){
+    return `<span class="tts-chip">${esc(admTrFmt('字数 {n}',{n:'—'}))}</span>`;
+  }
+  const cc=res?res.CharCount:(item.CharCount||0);
+  const est=res?res.EstimatedSeconds:(item.EstimatedSeconds||0);
+  const warns=(res&&res.Warnings)||(!canEdit?(item.Warnings||[]):[]);
+  const longWarn=warns.some(w=>w.Code==='TemplateLong')||((Number(cc)||0)>60);
+  const h=[`<span class="tts-chip${longWarn?' warn':''}">${esc(admTrFmt('字数 {n}',{n:Number(cc)||0}))}</span>`,
+    `<span class="tts-chip${longWarn?' warn':''}">${esc(admTrFmt('预计播报 {s} 秒',{s:voiceFmtSec(est)}))}</span>`];
+  if(longWarn)h.push(`<span class="tts-warnline">${esc(admTrFmt('超过 60 字，预计播报 {s} 秒',{s:voiceFmtSec(est)}))}</span>`);
+  return h.join('');
+}
+function voiceErrorsHTML(){
+  const st=S.voice,key=voiceKey(st.kind,st.lang);
+  const res=voicePrevOf(key);if(!res)return '';
+  const body=voiceBodyOf(key);
+  return (res.Errors||[]).map(e=>
+    `<div class="tts-errline"><span class="mono">${esc(e.Code)}</span> ${esc(voiceErrLine(e,st.kind,body))}</div>`).join('');
+}
+function voiceHelpHTML(){
+  const st=S.voice;
+  if(!st.showHelp)return '';
+  const vars=(st.data&&st.data.Variables)||[];
+  const hd=`<div class="tts-help-row is-hd"><span>${esc(admTx('变量'))}</span><span>${esc(admTx('含义'))}</span><span>${esc(admTx('样例值'))}</span></div>`;
+  return `<div class="tts-help">${hd}${vars.map(v=>{
+    const tok=v.Token;
+    const meaning=admTx(VOICE_VAR_LABEL[tok]||tok);
+    const desc=admTx(VOICE_VAR_DESC[tok]||'');
+    return `<div class="tts-help-row">
+      <span class="tts-help-tok mono">${esc(tok)}</span>
+      <span><b>${esc(meaning)}</b><br><span class="tts-dim">${esc(desc)}</span></span>
+      <span class="tts-dim mono">${esc(v.SampleValue||'—')}</span>
+    </div>`;}).join('')}</div>`;
+}
+function voicePaint(){
+  if(S.view!=='voice'||!S.voice.data)return;
+  const st=S.voice,key=voiceKey(st.kind,st.lang);
+  const body=voiceBodyOf(key);
+  const res=voicePrevOf(key);
+  const errs=(res&&res.Errors)||[];
+  const setHtml=(id,html)=>{const n=document.getElementById(id);if(n)n.innerHTML=html};
+  setHtml('ttsHl',voiceHlHtml(body,errs));
+  setHtml('ttsPrev',voicePreviewHTML());
+  setHtml('ttsMeta',voiceMetaHTML());
+  setHtml('ttsErrs',voiceErrorsHTML());
+  const item=voiceItemOf(st.kind,st.lang)||{};
+  setHtml('ttsMetaInfo',voiceMetaInfoHTML(item));
+  const canEdit=voiceCanEdit();
+  const saveBtn=document.querySelector('[data-act="tts:save"]');
+  if(saveBtn){const dis=!canEdit||st.saving||errs.length>0;saveBtn.disabled=dis;saveBtn.classList.toggle('primary',!dis)}
+  const resetBtn=document.querySelector('[data-act="tts:reset"]');
+  if(resetBtn)resetBtn.disabled=!canEdit||!!st.busy||(!item.Version||item.Source==='Builtin');
+  const rollBtn=document.querySelector('[data-act="tts:rollback"]');
+  if(rollBtn)rollBtn.disabled=!canEdit||!!st.busy||!item.HasPrevious;
+  const spkBtn=document.querySelector('[data-act="tts:speak"]');
+  if(spkBtn){spkBtn.disabled=!canEdit||st.speaking;spkBtn.textContent=st.speaking?admTx('试播中…'):admTx('试播')}
+  const pvBtn=document.querySelector('[data-act="tts:preview"]');
+  if(pvBtn)pvBtn.disabled=!canEdit;
+  document.querySelectorAll('.tts-var').forEach(b=>{
+    const v=((st.data.Variables)||[]).find(x=>x.Token===b.dataset.v);
+    b.disabled=!canEdit||!v||!(v.Scenes||[]).includes(st.kind);
+  });
+}
+function viewVoice(){
+  const st=S.voice,d=st.data;
+  const head=hd('语音播报模板','按场景与语言维护播报模板；实时预览与校验全部走服务端（前端不复制规则），保存即生效。',
+    `<button class="btn sm ghost" data-act="tts:history">修改历史</button>`);
+  if(st.state==='loading'&&!d)return head+`<div class="adm-panel"><div class="adm-panel-bd"><div class="empty">…</div></div></div>`;
+  if(st.state==='error'&&!d)return head+`<div class="adm-bar bad"><span>加载失败：${esc(st.error)}</span><span class="sp"></span><button class="btn sm" data-act="tts:reload">重试</button></div>`;
+  if(!d)return head;
+  const canEdit=voiceCanEdit();
+  const kind=st.kind,lang=st.lang,key=voiceKey(kind,lang);
+  const item=voiceItemOf(kind,lang)||{};
+  const body=voiceBodyOf(key);
+  const res=voicePrevOf(key);
+  const errs=(res&&res.Errors)||[];
+  const variables=(d.Variables||[]);
+  const kinds=(d.Kinds||[]),langs=(d.Langs||[]);
+  const sceneOpts=kinds.map(k=>`<option value="${esc(k)}" ${k===kind?'selected':''}>${esc(admTx(VOICE_SCENE_LABEL[k]||k))}</option>`).join('');
+  const langOpts=langs.map(l=>`<option value="${esc(l)}" ${l===lang?'selected':''}>${esc(VOICE_LANG_LABEL[l]||l)}</option>`).join('');
+  const varBtns=variables.map(v=>{
+    const tok=v.Token,allowed=(v.Scenes||[]).includes(kind);
+    const lbl=admTx(VOICE_VAR_LABEL[tok]||tok);
+    return `<button type="button" class="tts-var" data-act="tts:var" data-v="${esc(tok)}" ${(!allowed||!canEdit)?'disabled':''} title="${esc(v.SampleValue||'')}">${esc(lbl)}</button>`;
+  }).join('');
+  const roNote=canEdit?'':`<div class="adm-bar warn"><span>当前账号只有查看权限，模板不可编辑</span></div>`;
+  const errBar=st.state==='error'?`<div class="adm-bar bad"><span>刷新失败：${esc(st.error)}</span><span class="sp"></span><button class="btn sm" data-act="tts:reload">重试</button></div>`:'';
+  const saveHint=errs.length?`<span class="muted">模板校验未通过，无法试播</span>`:'';
+  return head+errBar+roNote+
+  `<div class="adm-panel tts-panel">
+    <div class="tts-toolbar">
+      <div class="adm-field"><label>场景</label><select class="adm-inp" data-act="tts:scene">${sceneOpts}</select></div>
+      <div class="adm-field"><label>语言</label><select class="adm-inp" data-act="tts:lang">${langOpts}</select></div>
+      <span class="sp"></span>
+      <div class="tts-meta-info" id="ttsMetaInfo" data-i18n-skip>${voiceMetaInfoHTML(item)}</div>
+      <button class="btn" data-act="tts:preview" ${canEdit?'':'disabled'}>预览</button>
+      <button class="btn" data-act="tts:speak" ${canEdit?'':'disabled'}>试播</button>
+    </div>
+    <div class="adm-panel-bd tts-bd">
+      <div class="drawer-sec"><span class="sec-lbl">模板正文</span>
+        <div class="tts-editor">
+          <div class="tts-hl" id="ttsHl" aria-hidden="true" data-i18n-skip>${voiceHlHtml(body,errs)}</div>
+          <textarea id="ttsBody" class="tts-ta" spellcheck="false" rows="5" data-i18n-skip ${canEdit?'':'readonly'}>${esc(body)}</textarea>
+        </div>
+        <div class="tts-vars"><span class="tts-vars-lbl">插入变量</span><div class="adm-chips">${varBtns}</div></div>
+      </div>
+      <div class="tts-errs" id="ttsErrs" data-i18n-skip>${voiceErrorsHTML()}</div>
+      <div class="tts-preview">
+        <div class="tts-prev-hd"><span class="sec-lbl">实时预览</span><span class="tts-meta" id="ttsMeta" data-i18n-skip>${voiceMetaHTML()}</span></div>
+        <div class="tts-prev-bd" id="ttsPrev" data-i18n-skip>${voicePreviewHTML()}</div>
+      </div>
+      <div class="tts-helpsec">
+        <button type="button" class="tts-help-toggle" data-act="tts:help" aria-expanded="${st.showHelp?'true':'false'}"><span>${st.showHelp?'▾':'▸'}</span><span>变量说明</span></button>
+        <div id="ttsHelp" data-i18n-skip>${voiceHelpHTML()}</div>
+      </div>
+    </div>
+    <div class="tts-foot">
+      <button class="btn ghost" data-act="tts:reset" ${(!canEdit||!item.Version||item.Source==='Builtin')?'disabled':''}>恢复内置默认</button>
+      <button class="btn ghost" data-act="tts:rollback" ${(!canEdit||!item.HasPrevious)?'disabled':''}>回滚到上一版${item.HasPrevious?` <span class="mono">v${esc(item.PreviousVersion)}</span>`:''}</button>
+      <span class="sp"></span>
+      ${saveHint}
+      <button class="btn ghost" data-act="tts:cancel">取消</button>
+      <button class="btn primary" data-act="tts:save" ${(!canEdit||errs.length>0)?'disabled':''}>保存</button>
+    </div>
+  </div>`;
+}
+function voiceSchedulePreview(){
+  const st=S.voice;if(!st.data||!voiceCanEdit())return;
+  clearTimeout(st.timer);
+  st.timer=setTimeout(()=>{st.timer=null;voiceRunPreview(false)},300);
+}
+function voiceEnsurePreview(){
+  const st=S.voice;if(!st.data||!voiceCanEdit()||S.view!=='voice')return;
+  const key=voiceKey(st.kind,st.lang);
+  const p=st.preview[key];
+  if(p&&p.res&&p.body===voiceBodyOf(key))return;
+  clearTimeout(st.timer);
+  st.timer=setTimeout(()=>{st.timer=null;voiceRunPreview(false)},30);
+}
+function voiceMarkPending(key){
+  const p=S.voice.preview[key]||(S.voice.preview[key]={});
+  p.res=null;p.state='pending';p.error='';
+}
+/* Preview 响应不带 ErrorCode（200 + Errors[] 即结果），不能用 admSendJson 的「非 OK 即失败」判定 */
+async function voicePostPreview(payload){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);
+  try{
+    const r=await fetch(ADM_API+'/api/Admin/VoiceTemplates/Preview',
+      {method:'POST',signal:ctl.signal,cache:'no-store',credentials:'same-origin',
+       headers:{Accept:'application/json','Content-Type':'application/json','X-Kds-Request':'1'},
+       body:JSON.stringify(payload)});
+    let body=null;try{body=await r.json()}catch(e){}
+    if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){
+      admOnSessionLost();const e=new Error('AUTH_REQUIRED');e.ErrorCode='AUTH_REQUIRED';e.SessionLost=true;throw e;
+    }
+    if(!r.ok||!body){
+      const msg=(body&&(body.Reason||body.ErrorMessage))||('HTTP '+r.status);
+      const e=new Error(msg);e.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);e.Reason=msg;throw e;
+    }
+    return body;
+  }finally{clearTimeout(timer)}
+}
+async function voiceRunPreview(speak){
+  const st=S.voice;if(!st.data||!voiceCanEdit())return;
+  const kind=st.kind,lang=st.lang,key=voiceKey(kind,lang);
+  const body=voiceBodyOf(key);
+  const p=st.preview[key]||(st.preview[key]={});
+  if(speak){
+    if(st.speaking)return;
+    st.speaking=true;voicePaint();
+    try{
+      const res=await voicePostPreview({TemplateKind:kind,Lang:lang,Body:body,Speak:true});
+      if(key!==voiceKey(st.kind,st.lang))return;
+      p.res=res||null;p.state='ok';p.error='';p.body=body;
+      const errs=(res&&res.Errors)||[];
+      if(errs.length)toast(admTx('模板校验未通过，无法试播'),'warn');
+      else if(res&&res.Spoken===true)toast(admTx('已播出'),'ok');
+      else toast(admTrFmt('试播失败：{reason}',{reason:(res&&res.SpeakError)||'—'}),'bad');
+    }catch(err){
+      if(err&&err.SessionLost)return;
+      toast(admTrFmt('试播失败：{reason}',{reason:(err&&(err.Reason||err.message))||String(err)}),'bad');
+    }finally{
+      st.speaking=false;voicePaint();
+    }
+    return;
+  }
+  const seq=++st.seq;
+  p.state='loading';p.res=null;p.error='';
+  voicePaint();
+  try{
+    const res=await voicePostPreview({TemplateKind:kind,Lang:lang,Body:body,Speak:false});
+    if(seq!==st.seq)return;
+    p.state='ok';p.res=res||null;p.error='';p.body=body;
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    if(seq!==st.seq)return;
+    p.state='error';p.error=(err&&(err.Reason||err.message))||String(err);
+  }
+  voicePaint();
+}
+async function admLoadVoice(keepSel){
+  const st=S.voice;
+  if(st.loading)return;
+  st.loading=true;clearTimeout(st.timer);
+  if(!keepSel){st.state='loading';st.error='';render()}
+  try{
+    const res=await admFetchJson('/api/Admin/VoiceTemplates');
+    st.data=res||{Kinds:[],Langs:[],Variables:[],Samples:{},Items:[]};
+    st.state='ok';st.error='';
+    const kinds=st.data.Kinds||[],langs=st.data.Langs||[];
+    if(!kinds.includes(st.kind))st.kind=kinds[0]||'Call';
+    if(!langs.includes(st.lang))st.lang=langs[0]||'zh-CN';
+    st.drafts={};st.preview={};st.seq++;
+  }catch(err){
+    if(!(err&&err.SessionLost)){st.state='error';st.error=(err&&err.message)||String(err)}
+  }
+  st.loading=false;
+  if(S.view==='voice'){render();if(st.state==='ok')voiceEnsurePreview()}
+}
+function voiceMerge(item,res){
+  if(!item||!res)return;
+  ['Source','Body','IsEnabled','Version','Variables','CharCount','EstimatedSeconds','Warnings',
+   'UpdatedAt','UpdatedBy','PreviousVersion','PreviousBody','BuiltInBody','BuiltInLang','HasPrevious']
+    .forEach(k=>{if(res[k]!==undefined)item[k]=res[k]});
+}
+function voiceSave(){
+  const st=S.voice;if(!voiceCanEdit()||st.saving)return;
+  const key=voiceKey(st.kind,st.lang);
+  const p=st.preview[key],res=p&&p.res;
+  if(res&&res.Errors&&res.Errors.length){toast(admTx('模板校验未通过，无法试播'),'warn');return}
+  const body=voiceBodyOf(key);
+  if(body===''){confirmBox('该场景将不播报，确定？',voiceDoSave);return}
+  voiceDoSave();
+}
+async function voiceDoSave(){
+  const st=S.voice;if(!voiceCanEdit()||st.saving)return;
+  const kind=st.kind,lang=st.lang,key=voiceKey(kind,lang);
+  const item=voiceItemOf(kind,lang);if(!item)return;
+  const body=voiceBodyOf(key);
+  st.saving=true;voicePaint();
+  try{
+    const res=await admSendJson('PUT','/api/Admin/VoiceTemplates/'+VOICE_ESC(kind)+'/'+VOICE_ESC(lang),
+      {Body:body,IsEnabled:true,ExpectedVersion:Number(item.Version)||0});
+    voiceMerge(item,res);
+    delete st.drafts[key];delete st.preview[key];st.seq++;
+    toast(admTrFmt('已保存 · v{n}',{n:res.Version}),'ok');
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    if(err&&err.ErrorCode==='VERSION_CONFLICT'){
+      toast(admTx('已被他人修改，已重新加载'),'warn');
+      st.saving=false;await admLoadVoice(true);return;
+    }
+    toast(admTrFmt('保存失败：{reason}',{reason:(err&&(err.Reason||err.message))||String(err)}),'bad');
+  }
+  st.saving=false;render();voiceEnsurePreview();
+}
+async function voiceDelete(kind,lang){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),8000);
+  try{
+    const r=await fetch(ADM_API+'/api/Admin/VoiceTemplates/'+VOICE_ESC(kind)+'/'+VOICE_ESC(lang),
+      {method:'DELETE',signal:ctl.signal,cache:'no-store',credentials:'same-origin',
+       headers:{Accept:'application/json','X-Kds-Request':'1'}});
+    if(r.status===401){admOnSessionLost();const e=new Error('AUTH_REQUIRED');e.ErrorCode='AUTH_REQUIRED';e.SessionLost=true;throw e}
+    let body=null;try{body=await r.json()}catch(e){}
+    if(r.status===204)return {NoContent:true};
+    if(!r.ok||!body||body.ErrorCode!=='OK'){
+      const msg=(body&&(body.Reason||body.ErrorMessage))||('HTTP '+r.status);
+      const err=new Error(msg);err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);err.Reason=msg;throw err;
+    }
+    return body;
+  }finally{clearTimeout(timer)}
+}
+function voiceReset(){
+  const st=S.voice;if(!voiceCanEdit()||st.busy)return;
+  const item=voiceItemOf(st.kind,st.lang);if(!item||item.Source==='Builtin')return;
+  confirmBox('恢复内置默认将丢弃当前自定义内容，确定继续？',voiceDoReset);
+}
+async function voiceDoReset(){
+  const st=S.voice;if(!voiceCanEdit()||st.busy)return;
+  const kind=st.kind,lang=st.lang,key=voiceKey(kind,lang);
+  const item=voiceItemOf(kind,lang);if(!item)return;
+  st.busy='reset';voicePaint();
+  try{
+    const r=await voiceDelete(kind,lang);
+    delete st.drafts[key];delete st.preview[key];st.seq++;
+    if(r&&r.NoContent){
+      toast(admTx('已恢复内置默认'),'ok');
+      st.busy='';await admLoadVoice(true);return;
+    }
+    voiceMerge(item,r);
+    toast(admTx('已恢复内置默认'),'ok');
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    if(err&&err.ErrorCode==='VERSION_CONFLICT'){toast(admTx('已被他人修改，已重新加载'),'warn');st.busy='';await admLoadVoice(true);return}
+    toast(admTrFmt('保存失败：{reason}',{reason:(err&&(err.Reason||err.message))||String(err)}),'bad');
+  }
+  st.busy='';render();voiceEnsurePreview();
+}
+function voiceRollback(){
+  const st=S.voice;if(!voiceCanEdit()||st.busy)return;
+  const item=voiceItemOf(st.kind,st.lang);if(!item||!item.HasPrevious)return;
+  confirmBox(admTrFmt('回滚到上一版 v{n}？',{n:item.PreviousVersion}),voiceDoRollback);
+}
+async function voiceDoRollback(){
+  const st=S.voice;if(!voiceCanEdit()||st.busy)return;
+  const kind=st.kind,lang=st.lang,key=voiceKey(kind,lang);
+  const item=voiceItemOf(kind,lang);if(!item||!item.HasPrevious)return;
+  st.busy='rollback';voicePaint();
+  try{
+    const res=await admSendJson('POST','/api/Admin/VoiceTemplates/'+VOICE_ESC(kind)+'/'+VOICE_ESC(lang)+'/Rollback',
+      {ExpectedVersion:Number(item.Version)||0});
+    voiceMerge(item,res);
+    delete st.drafts[key];delete st.preview[key];st.seq++;
+    toast(admTrFmt('已回滚到 v{n}',{n:res.Version}),'ok');
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    if(err&&err.ErrorCode==='VOICE_TEMPLATE_NO_PREVIOUS'){toast(admTx('没有可回滚的上一版'),'warn')}
+    else if(err&&err.ErrorCode==='VERSION_CONFLICT'){toast(admTx('已被他人修改，已重新加载'),'warn');st.busy='';await admLoadVoice(true);return}
+    else toast(admTrFmt('保存失败：{reason}',{reason:(err&&(err.Reason||err.message))||String(err)}),'bad');
+  }
+  st.busy='';render();voiceEnsurePreview();
+}
+function voiceChangeType(t){
+  return t==='Reset'?'恢复默认':t==='Rollback'?'回滚':t==='Save'?'保存':(t||'—');
+}
+async function voiceHistoryLoad(){
+  const st=S.voice,h=st.history;
+  const kind=st.kind,lang=st.lang;
+  h.open=true;h.kind=kind;h.lang=lang;h.state='loading';h.items=null;h.error='';
+  render();
+  try{
+    const res=await admFetchJson('/api/Admin/VoiceTemplates/'+VOICE_ESC(kind)+'/'+VOICE_ESC(lang)+'/History?limit=20');
+    h.items=(res&&res.Items)||[];h.state='ok';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    h.state='error';h.error=(err&&err.message)||String(err);
+  }
+  if(S.voice.history.open)render();
+}
+function drawerVoiceHistory(){
+  const h=S.voice.history;
+  const title='修改历史 · '+admTx(VOICE_SCENE_LABEL[h.kind]||h.kind)+' · '+(VOICE_LANG_LABEL[h.lang]||h.lang);
+  let body='';
+  if(h.state==='loading')body=`<div class="empty">…</div>`;
+  else if(h.state==='error')body=`<div class="adm-bar bad"><span>${esc(admTx('加载失败'))}：${esc(h.error)}</span><span class="sp"></span><button class="btn sm" data-act="tts:history">${esc(admTx('重试'))}</button></div>`;
+  else if(!h.items||!h.items.length)body=`<div class="empty">${esc(admTx('暂无修改记录'))}</div>`;
+  else body=h.items.map((it,i)=>{
+    const row=(lbl,stt,side)=>`<div class="tts-hist-side">
+      <div class="tts-hist-lbl">${esc(lbl)}${stt&&stt.Version!=null?` · <span class="mono">v${esc(stt.Version)}</span>`:''}${stt&&stt.IsEnabled===false?` <span class="tag warn">${esc(admTx('停用'))}</span>`:''}</div>
+      <pre class="tts-hist-body">${esc(stt&&stt.Body!=null?stt.Body:'—')}</pre>
+      <button class="btn sm ghost" data-act="tts:copy" data-v="${i}" data-k="${side}">${esc(admTx('复制'))}</button></div>`;
+    return `<div class="tts-hist-item">
+      <div class="tts-hist-hd"><b>${esc(admTx(voiceChangeType(it.ChangeType)))}</b>
+        <span class="mono">v${esc(it.Version)}</span><span class="sp"></span>
+        <span class="muted">${esc(it.OperatorName||'—')} · ${esc(voiceAt(it.OccurredAt))}</span></div>
+      ${row(admTx('改后'),it.After||{},'after')}${it.Before?row(admTx('改前'),it.Before,'before'):''}
+    </div>`;
+  }).join('');
+  return `<div class="adm-scrim" data-act="tts:historyClose"></div>
+  <aside class="adm-drawer" role="dialog" aria-modal="true" data-i18n-skip>
+    <div class="adm-drawer-hd"><h2>${esc(title)}</h2><span class="sp"></span>
+      <button class="adm-x" data-act="tts:historyClose" aria-label="${esc(admTx('关闭'))}">×</button></div>
+    <div class="adm-drawer-bd">${body}</div>
+    <div class="adm-drawer-ft"><span class="muted">${esc(admTx('最近 20 条'))}</span><span class="sp"></span>
+      <button class="btn ghost" data-act="tts:historyClose">${esc(admTx('关闭'))}</button></div>
+  </aside>`;
+}
 function viewAuthChecking(){
   return `<div class="adm-login" style="grid-template-columns:1fr">
     <div class="login-card" style="align-items:center;justify-content:center;text-align:center">
@@ -1866,6 +2418,59 @@ function act(a,ds,el){
     case 'adm:reload': admReload();return;
     case 'ov:range': S.ov.range=v;S.ov.date='';admLoadOverview();return;
     case 'ov:reload': admLoadOverview();return;
+    /* ---- 语音播报模板（B-13｜设计 voice-call.md §8） ---- */
+    case 'tts:reload': admLoadVoice();return;
+    case 'tts:scene':{
+      const vd=S.voice.data;
+      if(!vd||!v||!(vd.Kinds||[]).includes(v)||S.voice.kind===v)return;
+      S.voice.kind=v;clearTimeout(S.voice.timer);render();voiceEnsurePreview();return;
+    }
+    case 'tts:lang':{
+      const vd=S.voice.data;
+      if(!vd||!v||!(vd.Langs||[]).includes(v)||S.voice.lang===v)return;
+      S.voice.lang=v;clearTimeout(S.voice.timer);render();voiceEnsurePreview();return;
+    }
+    case 'tts:help': S.voice.showHelp=!S.voice.showHelp;render();return;
+    case 'tts:preview':{
+      if(!voiceCanEdit())return;
+      clearTimeout(S.voice.timer);voiceRunPreview(false);return;
+    }
+    case 'tts:speak':{
+      if(!voiceCanEdit()||S.voice.speaking)return;
+      clearTimeout(S.voice.timer);voiceRunPreview(true);return;
+    }
+    case 'tts:var':{
+      if(!voiceCanEdit())return;
+      const st=S.voice,key=voiceKey(st.kind,st.lang),ta=document.getElementById('ttsBody');
+      let body=voiceBodyOf(key);
+      let s0=ta&&ta.selectionStart!=null?ta.selectionStart:body.length;
+      let e0=ta&&ta.selectionEnd!=null?ta.selectionEnd:s0;
+      if(s0>body.length)s0=body.length;if(e0>body.length)e0=body.length;if(e0<s0)e0=s0;
+      const next=body.slice(0,s0)+v+body.slice(e0);
+      const item=voiceItemOf(st.kind,st.lang)||{};
+      if(next===String(item.Body==null?'':item.Body))delete st.drafts[key];else st.drafts[key]=next;
+      if(ta)ta.value=next;
+      voiceMarkPending(key);voicePaint();
+      if(ta){ta.focus();try{ta.setSelectionRange(s0+v.length,s0+v.length)}catch(err){}}
+      voiceSchedulePreview();return;
+    }
+    case 'tts:cancel':{
+      const key=voiceKey(S.voice.kind,S.voice.lang);
+      delete S.voice.drafts[key];delete S.voice.preview[key];
+      clearTimeout(S.voice.timer);render();voiceEnsurePreview();return;
+    }
+    case 'tts:save': voiceSave();return;
+    case 'tts:reset': voiceReset();return;
+    case 'tts:rollback': voiceRollback();return;
+    case 'tts:history': voiceHistoryLoad();return;
+    case 'tts:historyClose': S.voice.history.open=false;render();return;
+    case 'tts:copy':{
+      const hi=S.voice.history,it=hi.items&&hi.items[Number(v)];if(!it)return;
+      const stt=ds.k==='before'?(it.Before||{}):(it.After||{});
+      const text=String(stt.Body==null?'':stt.Body);
+      try{navigator.clipboard.writeText(text).then(()=>toast(admTx('已复制'),'ok'),()=>{})}catch(err){}
+      return;
+    }
     case 'noop': return;
   }
 }
@@ -1899,6 +2504,7 @@ document.addEventListener('mousedown',lkbHold);
 document.addEventListener('change',e=>{
   const el=e.target,a=el.dataset.act,sel=el.dataset.sel,pick=el.dataset.pick,num=el.dataset.num,f=el.dataset.f,
     scope=el.dataset.scope,pickArea=el.dataset.pickarea;
+  if(a==='tts:scene'||a==='tts:lang'){act(a,{v:el.value},el);return}
   if(sel==='tbl:area'){S.tbl.area=el.value;render();return}
   if(sel==='tbl:screen'){
     S.tbl.screen=el.value;
@@ -1969,6 +2575,13 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   const el=e.target,a=el.dataset.act,f=el.dataset.f,id=el.id;
+  if(id==='ttsBody'&&S.view==='voice'){
+    const st=S.voice;if(!st.data)return;
+    const key=voiceKey(st.kind,st.lang),item=voiceItemOf(st.kind,st.lang)||{};
+    const val=el.value;
+    if(val===String(item.Body==null?'':item.Body))delete st.drafts[key];else st.drafts[key]=val;
+    voiceMarkPending(key);voicePaint();voiceSchedulePreview();return;
+  }
   if(f){handleField(f,el.value);return}
   if(id==='scopeKw'){
     if(!S.scopeDraft)return;
@@ -1988,7 +2601,7 @@ document.addEventListener('input',e=>{
   else if(id==='wzPwd2')S.wz.pwd2=el.value;
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&(S.confirm||S.modal||S.termEdit||S.stEdit||S.tbl.drawer||S.scopeDraft))closeOverlays();
+  if(e.key==='Escape'&&(S.confirm||S.modal||S.termEdit||S.stEdit||S.tbl.drawer||S.scopeDraft||S.voice.history.open))closeOverlays();
 });
 
 /* ============================================================================
@@ -2035,6 +2648,7 @@ function admOnAuthed(user,session){
   try{admSendJson('POST','/api/Auth/AdminAccess',{}).catch(()=>{})}catch(e){}
   admLoad();
   admLoadOverview();
+  if(S.view==='voice')admLoadVoice();
 }
 async function admGate(){
   S.authChecking=true;

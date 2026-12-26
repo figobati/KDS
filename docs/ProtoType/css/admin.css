@@ -466,3 +466,58 @@
   .ov-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ov-grid{grid-template-columns:1fr}
 }
+
+/* ==========================================================================
+   语音播报模板编辑页（B-13｜设计 docs/Design/voice-call.md §8）
+   ========================================================================== */
+.tts-toolbar{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--row-line)}
+.tts-toolbar .sp{flex:1}
+.tts-toolbar .adm-inp{min-width:140px}
+.tts-meta-info{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:var(--fs-sm)}
+.tts-bd{display:flex;flex-direction:column;gap:14px}
+.tts-editor{position:relative;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--bg-surface);min-height:120px}
+.tts-editor:focus-within{border-color:var(--brand)}
+.tts-hl{position:absolute;inset:0;padding:10px 12px;white-space:pre-wrap;word-break:break-word;overflow:hidden;
+  font-family:inherit;font-size:14px;line-height:1.65;color:transparent;pointer-events:none}
+.tts-hl mark{background:var(--tint-timeout);color:transparent;border-radius:2px}
+.tts-ta{position:relative;display:block;width:100%;min-height:120px;box-sizing:border-box;padding:10px 12px;border:0;outline:none;
+  resize:vertical;background:transparent;font-family:inherit;font-size:14px;line-height:1.65;color:var(--text)}
+.tts-ta[readonly]{color:var(--text-2)}
+.tts-vars{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tts-vars-lbl{font-size:var(--fs-xs);font-weight:800;letter-spacing:.08em;color:var(--text-3);text-transform:uppercase}
+.tts-var{height:28px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--bg-surface);
+  font-family:inherit;font-size:var(--fs-sm);font-weight:600;color:var(--text);cursor:pointer}
+.tts-var:hover:not(:disabled){border-color:var(--brand);color:var(--brand-ink)}
+.tts-var:disabled{opacity:.42;cursor:not-allowed}
+.tts-errs{display:flex;flex-direction:column;gap:6px}
+.tts-errs:empty{display:none}
+.tts-errline{font-size:var(--fs-sm);color:var(--st-timeout);font-weight:600}
+.tts-preview{border:1px solid var(--border);border-radius:var(--r);background:var(--bg-surface-2);padding:12px 14px}
+.tts-prev-hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.tts-prev-hd .sec-lbl{margin-bottom:0}
+.tts-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-inline-start:auto}
+.tts-prev-bd{font-size:var(--fs-md);line-height:1.7;color:var(--text);word-break:break-word}
+.tts-chip{padding:2px 8px;border:1px solid var(--border);border-radius:999px;font-size:var(--fs-sm);color:var(--text-2);background:var(--bg-surface)}
+.tts-chip.warn{border-color:var(--st-warn);color:var(--st-warn);background:var(--tint-warn)}
+.tts-warnline{font-size:var(--fs-sm);color:var(--st-warn);font-weight:700}
+.tts-err{font-size:var(--fs-sm);color:var(--st-timeout)}
+.tts-dim{color:var(--text-3)}
+.tts-helpsec{border-top:1px dashed var(--border);padding-top:10px}
+.tts-help-toggle{border:0;background:none;padding:0;font-family:inherit;font-size:var(--fs-md);font-weight:700;color:var(--text);
+  cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.tts-help{margin-top:10px;border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+.tts-help-row{display:grid;grid-template-columns:minmax(96px,120px) minmax(0,1fr) minmax(70px,.6fr);
+  gap:10px;padding:9px 12px;border-bottom:1px solid var(--row-line);font-size:var(--fs-sm);align-items:start}
+.tts-help-row:last-child{border-bottom:0}
+.tts-help-row.is-hd{background:var(--bg-surface-2);font-size:var(--fs-xs);font-weight:800;letter-spacing:.06em;color:var(--text-3);text-transform:uppercase}
+.tts-help-tok{font-weight:700;color:var(--brand-ink)}
+.tts-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--row-line);background:var(--bg-surface-2)}
+.tts-foot .sp{flex:1}
+.tts-hist-item{border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.tts-hist-hd{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);flex-wrap:wrap}
+.tts-hist-hd .sp{flex:1}
+.tts-hist-side{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.tts-hist-lbl{font-size:var(--fs-xs);font-weight:800;letter-spacing:.06em;color:var(--text-3);text-transform:uppercase}
+.tts-hist-body{margin:0;padding:6px 8px;width:100%;box-sizing:border-box;background:var(--bg-surface-2);border:1px solid var(--border);
+  border-radius:var(--r);font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word}
+@media (max-width:900px){ .tts-toolbar .adm-inp{min-width:110px} }
