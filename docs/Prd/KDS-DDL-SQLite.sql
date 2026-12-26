@@ -365,7 +365,7 @@ CREATE TABLE PrinterConfig (
 CREATE INDEX IX_PrinterConfig_Station ON PrinterConfig (StoreId, OwnerStationId);
 CREATE INDEX IX_PrinterConfig_Executor ON PrinterConfig (ExecutorTerminalId);
 
--- §9.19 打印模板（模板语言无关：语言模式 / 字体按语言绑定都在本行，见设计 §4.1）
+-- §9.19 打印模板（模板语言无关：只留 LangMode 类型 + DualLayout + 字体按语言绑定，见设计 §4.1 / D5；具体语言在 PrintRule 绑定层选）
 CREATE TABLE PrintTemplate (
     Uid                             TEXT    NOT NULL PRIMARY KEY,
     StoreId                         TEXT    NOT NULL,
@@ -374,9 +374,7 @@ CREATE TABLE PrintTemplate (
     TasteLayout                     TEXT    NOT NULL DEFAULT 'OwnLine', -- OwnLine / Column / Inline
     BodyJson                        TEXT    NOT NULL,                   -- 模板树 JSON（SchemaVersion 1；原 BodyHtml 更名）
     FontBindingsJson                TEXT    NOT NULL DEFAULT '{}',      -- 字体按语言绑定 JSON（键=语言码或 "*"，值=FontId）
-    LangMode                        TEXT    NOT NULL DEFAULT 'Single',  -- Single / Dual
-    PrimaryLang                     TEXT,                               -- 空 ⇒ StoreConfig.MainLang
-    SecondaryLang                   TEXT,                               -- LangMode=Dual 必填，且 ≠ 生效 PrimaryLang
+    LangMode                        TEXT    NOT NULL DEFAULT 'Single',  -- Single / Dual（只定类型，不含具体语言）
     DualLayout                      TEXT    NOT NULL DEFAULT 'SecondLine', -- SecondLine / Parenthesis
     Variables                       TEXT,
     Version                         INTEGER NOT NULL DEFAULT 1,
@@ -698,6 +696,8 @@ CREATE TABLE PrintRule (
     Trigger                         TEXT    NOT NULL DEFAULT 'OnStageComplete',
     TemplateId                      TEXT,
     PrinterId                       TEXT,
+    PrimaryLang                     TEXT,                               -- 空 ⇒ StoreConfig.MainLang（模板语言无关，语言在绑定层选）
+    SecondaryLang                   TEXT,                               -- 模板 LangMode=Dual 时必填，且 ≠ 生效 PrimaryLang
     Copies                          INTEGER NOT NULL DEFAULT 1,
     IsEnabled                       INTEGER NOT NULL DEFAULT 1,
     CreatedAt                       TEXT    NOT NULL,
@@ -1015,18 +1015,21 @@ CREATE UNIQUE INDEX UX_ArchiveVolume_Month ON ArchiveVolume (StoreId, VolumeMont
 ALTER TABLE PrinterConfig ADD COLUMN FallbackPrinterId TEXT NULL;
 ALTER TABLE PrinterConfig ADD COLUMN QueueClearedAt    TEXT NULL;
 
--- PrintTemplate（更名 1 / 删 1 / 增 5 / 索引 3 处）
+-- PrintTemplate（更名 1 / 删 1 / 增 3 / 索引 3 处；模板语言无关，PrimaryLang/SecondaryLang 不落模板）
 ALTER TABLE PrintTemplate RENAME COLUMN BodyHtml TO BodyJson;
 DROP INDEX IF EXISTS IX_PrintTemplate_Kind;
 ALTER TABLE PrintTemplate DROP COLUMN Lang;
 ALTER TABLE PrintTemplate ADD COLUMN FontBindingsJson TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE PrintTemplate ADD COLUMN LangMode         TEXT NOT NULL DEFAULT 'Single';
-ALTER TABLE PrintTemplate ADD COLUMN PrimaryLang      TEXT NULL;
-ALTER TABLE PrintTemplate ADD COLUMN SecondaryLang    TEXT NULL;
 ALTER TABLE PrintTemplate ADD COLUMN DualLayout       TEXT NOT NULL DEFAULT 'SecondLine';
 CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
 CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind)
     WHERE IsDefault = 1 AND IsDeleted = 0;
+
+-- PrintRule（+2 列：打印机绑模板时选语言，模板语言无关；Stage 值域扩 `*` 只改校验层，
+--          唯一索引 UX_PrintRule_Station_Stage 不变，校验在应用层 Kds.Printing.Rules.PrintRuleStage）
+ALTER TABLE PrintRule ADD COLUMN PrimaryLang          TEXT NULL;
+ALTER TABLE PrintRule ADD COLUMN SecondaryLang        TEXT NULL;
 
 -- PrintJob（+8 列 / 索引 +2）
 ALTER TABLE PrintJob ADD COLUMN SourceJobId         TEXT NULL;
@@ -1040,6 +1043,4 @@ ALTER TABLE PrintJob ADD COLUMN ItemNameSnapshot    TEXT NULL;
 CREATE INDEX IX_PrintJob_Source ON PrintJob (SourceJobId);
 CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
--- PrintRule：零列变更；Stage 值域扩 `*`（二态门店 EnableWorkflowState=false 时匹配 Stage=NULL 的划单），
---           唯一索引 UX_PrintRule_Station_Stage 不变，校验在应用层（Kds.Printing.Rules.PrintRuleStage）。
 -- <<< KDS-UPGRADE-SCRIPT-END

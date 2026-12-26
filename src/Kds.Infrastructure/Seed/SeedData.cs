@@ -560,8 +560,6 @@ public static class SeedData
                 BodyJson = seed.BodyJson,
                 FontBindingsJson = PrintTemplateSeeds.FontBindingsJsonDefault,
                 LangMode = PrintTemplateSeeds.LangModeDefault,
-                PrimaryLang = null,
-                SecondaryLang = null,
                 DualLayout = PrintTemplateSeeds.DualLayoutDefault,
                 Variables = seed.Variables,
                 Version = 1,

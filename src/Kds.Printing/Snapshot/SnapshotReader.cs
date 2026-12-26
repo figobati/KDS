@@ -98,15 +98,15 @@ public static class SnapshotReader
         ORDER BY StoreId;
 
         SELECT Uid AS Uid, StoreId AS StoreId, StationId AS StationId, Stage AS Stage, "Trigger" AS RuleTrigger,
-               TemplateId AS TemplateId, PrinterId AS PrinterId, Copies AS Copies,
-               IsEnabled AS IsEnabled, IsDeleted AS IsDeleted
+               TemplateId AS TemplateId, PrinterId AS PrinterId,
+               PrimaryLang AS PrimaryLang, SecondaryLang AS SecondaryLang,
+               Copies AS Copies, IsEnabled AS IsEnabled, IsDeleted AS IsDeleted
         FROM PrintRule
         WHERE StoreId = (SELECT MIN(StoreId) FROM StoreConfig WHERE IsDeleted = 0);
 
         SELECT Uid AS Uid, StoreId AS StoreId, TemplateName AS TemplateName, TemplateKind AS TemplateKind,
                TasteLayout AS TasteLayout, BodyJson AS BodyJson, FontBindingsJson AS FontBindingsJson,
-               LangMode AS LangMode, PrimaryLang AS PrimaryLang, SecondaryLang AS SecondaryLang,
-               DualLayout AS DualLayout, Version AS Version, IsDeleted AS IsDeleted
+               LangMode AS LangMode, DualLayout AS DualLayout, Version AS Version, IsDeleted AS IsDeleted
         FROM PrintTemplate
         WHERE StoreId = (SELECT MIN(StoreId) FROM StoreConfig WHERE IsDeleted = 0);
 
@@ -265,6 +265,12 @@ public sealed class SnapshotPrintRuleRow
     /// <summary><c>PrinterId</c>。</summary>
     public string? PrinterId { get; set; }
 
+    /// <summary><c>PrimaryLang</c>（模板语言无关：语言在绑定层选；空 ⇒ <c>StoreConfig.MainLang</c>）。</summary>
+    public string? PrimaryLang { get; set; }
+
+    /// <summary><c>SecondaryLang</c>（模板 <c>LangMode=Dual</c> 时非空）。</summary>
+    public string? SecondaryLang { get; set; }
+
     /// <summary><c>Copies</c>。</summary>
     public string? Copies { get; set; }
 
@@ -299,14 +305,8 @@ public sealed class SnapshotPrintTemplateRow
     /// <summary><c>FontBindingsJson</c>。</summary>
     public string? FontBindingsJson { get; set; }
 
-    /// <summary><c>LangMode</c>。</summary>
+    /// <summary><c>LangMode</c>（<c>Single</c> / <c>Dual</c>；只定类型，不含具体语言）。</summary>
     public string? LangMode { get; set; }
-
-    /// <summary><c>PrimaryLang</c>。</summary>
-    public string? PrimaryLang { get; set; }
-
-    /// <summary><c>SecondaryLang</c>。</summary>
-    public string? SecondaryLang { get; set; }
 
     /// <summary><c>DualLayout</c>。</summary>
     public string? DualLayout { get; set; }

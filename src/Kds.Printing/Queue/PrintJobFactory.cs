@@ -386,6 +386,7 @@ public sealed class PrintJobFactory
         {
             Kind = group.Kind,
             Template = group.Template,
+            Rule = group.Rule,
             Printer = group.Printer,
             Store = store,
             Order = order,

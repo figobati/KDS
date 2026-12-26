@@ -54,8 +54,6 @@ internal sealed class PrintRowsBuilder
         string kind = "ItemSlip",
         string? bindingsJson = null,
         string? langMode = null,
-        string? primaryLang = null,
-        string? secondaryLang = null,
         string? dualLayout = null,
         string? bodyJson = null,
         string? tasteLayout = null,
@@ -71,8 +69,6 @@ internal sealed class PrintRowsBuilder
             BodyJson = bodyJson ?? MinimalBodyJson,
             FontBindingsJson = bindingsJson ?? "{}",
             LangMode = langMode ?? "Single",
-            PrimaryLang = primaryLang,
-            SecondaryLang = secondaryLang,
             DualLayout = dualLayout ?? "SecondLine",
             Version = version ?? "1",
             IsDeleted = "0",
@@ -126,7 +122,9 @@ internal sealed class PrintRowsBuilder
         Guid? printerId,
         Guid? uid = null,
         bool isEnabled = true,
-        bool isDeleted = false)
+        bool isDeleted = false,
+        string? primaryLang = null,
+        string? secondaryLang = null)
     {
         Rules.Add(new SnapshotPrintRuleRow
         {
@@ -137,6 +135,8 @@ internal sealed class PrintRowsBuilder
             RuleTrigger = trigger,
             TemplateId = templateId?.ToString(),
             PrinterId = printerId?.ToString(),
+            PrimaryLang = primaryLang,
+            SecondaryLang = secondaryLang,
             Copies = "1",
             IsEnabled = isEnabled ? "1" : "0",
             IsDeleted = isDeleted ? "1" : "0",

@@ -129,14 +129,8 @@ public sealed record SnapshotTemplate
     /// <summary><c>PrintTemplate.TasteLayout</c>：<c>OwnLine</c> / <c>Column</c> / <c>Inline</c>。</summary>
     public required string TasteLayout { get; init; }
 
-    /// <summary><c>PrintTemplate.LangMode</c>：<c>Single</c> / <c>Dual</c>。</summary>
+    /// <summary><c>PrintTemplate.LangMode</c>：<c>Single</c> / <c>Dual</c>（只定类型，具体语言在 <c>PrintRule</c>）。</summary>
     public required string LangMode { get; init; }
-
-    /// <summary><c>PrintTemplate.PrimaryLang</c>（空 ⇒ 门店 <c>MainLang</c>）。</summary>
-    public string? PrimaryLang { get; init; }
-
-    /// <summary><c>PrintTemplate.SecondaryLang</c>（<c>Dual</c> 时非空）。</summary>
-    public string? SecondaryLang { get; init; }
 
     /// <summary><c>PrintTemplate.DualLayout</c>：<c>SecondLine</c> / <c>Parenthesis</c>。</summary>
     public required string DualLayout { get; init; }
@@ -160,10 +154,10 @@ public sealed record SnapshotLang
     /// <summary><c>Single</c> / <c>Dual</c>（模板 <c>LangMode</c> 的生效值）。</summary>
     public required string Mode { get; init; }
 
-    /// <summary>生效主语言（<c>PrimaryLang ?? StoreConfig.MainLang</c>）。</summary>
+    /// <summary>生效主语言（<c>PrintRule.PrimaryLang ?? StoreConfig.MainLang</c>）。</summary>
     public required string Primary { get; init; }
 
-    /// <summary>生效副语言（仅 <c>Dual</c> 有意义，否则 <see langword="null"/>）。</summary>
+    /// <summary>生效副语言（仅 <c>Dual</c> 有意义，否则 <see langword="null"/>；取自 <c>PrintRule.SecondaryLang</c>）。</summary>
     public string? Secondary { get; init; }
 
     /// <summary>副语言排法：<c>SecondLine</c> / <c>Parenthesis</c>。</summary>

@@ -23,8 +23,6 @@ public sealed class PrintTemplateConfiguration : IEntityTypeConfiguration<PrintT
         builder.Property(x => x.BodyJson).IsRequired();
         builder.Property(x => x.FontBindingsJson).IsRequired().HasDefaultValue("{}");
         builder.Property(x => x.LangMode).IsRequired().HasMaxLength(8).HasDefaultValue("Single");
-        builder.Property(x => x.PrimaryLang).HasMaxLength(16);
-        builder.Property(x => x.SecondaryLang).HasMaxLength(16);
         builder.Property(x => x.DualLayout).IsRequired().HasMaxLength(16).HasDefaultValue("SecondLine");
         builder.Property(x => x.Variables);
         builder.Property(x => x.Version).HasDefaultValue(1);

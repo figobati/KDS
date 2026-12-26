@@ -192,8 +192,9 @@ public sealed class SeedDataTests
         Assert.All(printTemplates, t => Assert.Equal("Single", t.LangMode));
         Assert.All(printTemplates, t => Assert.Equal("SecondLine", t.DualLayout));
         Assert.All(printTemplates, t => Assert.Equal("{}", t.FontBindingsJson));
-        Assert.All(printTemplates, t => Assert.Null(t.PrimaryLang));
-        Assert.All(printTemplates, t => Assert.Null(t.SecondaryLang));
+        // 模板语言无关（设计 D5）：语言在 PrintRule 绑定层选，模板实体不再有 PrimaryLang/SecondaryLang
+        Assert.Null(typeof(Kds.Infrastructure.Persistence.Entities.PrintTemplate).GetProperty("PrimaryLang"));
+        Assert.Null(typeof(Kds.Infrastructure.Persistence.Entities.PrintTemplate).GetProperty("SecondaryLang"));
 
         // BodyJson = 设计 §4.2 的三棵种子树（SchemaVersion 1 + Root Column），照抄原样落库、本卡不解析
         Assert.All(printTemplates, t => Assert.Contains("\"SchemaVersion\": 1", t.BodyJson, StringComparison.Ordinal));

@@ -21,11 +21,16 @@ public sealed class PrintSnapshotBuilderTests
                 PrintTestData.TemplateSlip,
                 kind: "ItemSlip",
                 bindingsJson: bindings,
-                langMode: langMode,
+                langMode: langMode)
+            .WithPrinter(PrintTestData.PrinterNet, ownerStationId: PrintTestData.StationHot)
+            .WithRule(
+                PrintTestData.StationHot,
+                "Cook",
+                "OnStageComplete",
+                PrintTestData.TemplateSlip,
+                PrintTestData.PrinterNet,
                 primaryLang: primaryLang,
                 secondaryLang: secondaryLang)
-            .WithPrinter(PrintTestData.PrinterNet, ownerStationId: PrintTestData.StationHot)
-            .WithRule(PrintTestData.StationHot, "Cook", "OnStageComplete", PrintTestData.TemplateSlip, PrintTestData.PrinterNet)
             .WithOrder(PrintTestData.OrderA);
     }
 
@@ -132,7 +137,7 @@ public sealed class PrintSnapshotBuilderTests
     }
 
     [Fact]
-    public void Primary_language_defaults_to_store_main_language_when_template_primary_is_null()
+    public void Primary_language_defaults_to_store_main_language_when_rule_primary_is_null()
     {
         var builder = Base()
             .WithDetail(PrintTestData.Detail1, PrintTestData.OrderA, PrintTestData.TableA, dishName: """{"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken"}""");
@@ -141,10 +146,73 @@ public sealed class PrintSnapshotBuilderTests
 
         Assert.Equal("Single", snapshot.Lang.Mode);
         Assert.Equal("zh-CN", snapshot.Lang.Primary);
-        Assert.Null(snapshot.Template.PrimaryLang);
         Assert.Equal(FontCatalog.SimHei, snapshot.Fonts.Primary);
         // 单语也把全部已有语言键原样冻结（补打不重读库，§9.3）
         Assert.Equal("Kung Pao Chicken", Assert.Single(snapshot.Items).DishName["en-US"]);
+    }
+
+    [Fact]
+    public void Primary_language_comes_from_rule_when_template_lang_mode_is_single()
+    {
+        // 模板只定 Single 类型；规则显式选 en-US → 生效主语言 = en-US（模板无需改）
+        var builder = Base(primaryLang: "en-US")
+            .WithDetail(PrintTestData.Detail1, PrintTestData.OrderA, PrintTestData.TableA, dishName: """{"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken"}""");
+
+        var snapshot = ContentSnapshotJson.Deserialize(PrintJobDraftOf(builder).ContentSnapshot)!;
+
+        Assert.Equal("Single", snapshot.Lang.Mode);
+        Assert.Equal("en-US", snapshot.Lang.Primary);
+        Assert.Equal(FontCatalog.Arial, snapshot.Fonts.Primary);
+        Assert.Equal("Kung Pao Chicken", Assert.Single(snapshot.Items).DishName["en-US"]);
+    }
+
+    [Fact]
+    public void Same_dual_template_bound_to_two_rule_lang_combos_yields_both_without_touching_template()
+    {
+        // 新口径验收：同一双语模板（模板行完全不动）绑两套语言组合（中英 / 中繁）
+        var builder = new PrintRowsBuilder()
+            .WithStation(PrintTestData.StationHot, """{"zh-CN":"热菜"}""")
+            .WithTable(PrintTestData.TableA, "A05", """{"zh-CN":"A05桌"}""")
+            .WithTemplate(PrintTestData.TemplateSlip, kind: "ItemSlip", langMode: "Dual")
+            .WithPrinter(PrintTestData.PrinterNet, ownerStationId: PrintTestData.StationHot)
+            .WithRule(
+                PrintTestData.StationHot,
+                "Cook",
+                "OnStageComplete",
+                PrintTestData.TemplateSlip,
+                PrintTestData.PrinterNet,
+                primaryLang: "zh-CN",
+                secondaryLang: "en-US")
+            .WithRule(
+                PrintTestData.StationCold,
+                "Expo",
+                "OnStageComplete",
+                PrintTestData.TemplateSlip,
+                PrintTestData.PrinterNet,
+                primaryLang: "zh-CN",
+                secondaryLang: "zh-TW")
+            .WithOrder(PrintTestData.OrderA)
+            .WithDetail(PrintTestData.Detail1, PrintTestData.OrderA, PrintTestData.TableA, dishName: """{"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken","zh-TW":"宮保雞丁"}""");
+
+        var rows = builder.Build();
+
+        var englishHint = PrintRowsBuilder.PrintHint(PrintTestData.OrderA, PrintTestData.Detail1, stage: "Cook", stationId: PrintTestData.StationHot);
+        var english = ContentSnapshotJson.Deserialize(
+            Assert.Single(PrintTestData.Factory().Plan(rows, [englishHint], PrintTestData.Now).Jobs).ContentSnapshot)!;
+        Assert.Equal("Dual", english.Lang.Mode);
+        Assert.Equal("zh-CN", english.Lang.Primary);
+        Assert.Equal("en-US", english.Lang.Secondary);
+        Assert.Equal(FontCatalog.SimHei, english.Fonts.Primary);
+        Assert.Equal(FontCatalog.Arial, english.Fonts.Secondary);
+
+        var chineseHint = PrintRowsBuilder.PrintHint(PrintTestData.OrderA, PrintTestData.Detail1, stage: "Expo", stationId: PrintTestData.StationCold);
+        var traditional = ContentSnapshotJson.Deserialize(
+            Assert.Single(PrintTestData.Factory().Plan(rows, [chineseHint], PrintTestData.Now).Jobs).ContentSnapshot)!;
+        Assert.Equal("Dual", traditional.Lang.Mode);
+        Assert.Equal("zh-CN", traditional.Lang.Primary);
+        Assert.Equal("zh-TW", traditional.Lang.Secondary);
+        Assert.Equal(FontCatalog.NotoSansTC, traditional.Fonts.Secondary);
+        Assert.Equal(PrintTestData.TemplateSlip, traditional.Template.Uid);
     }
 
     [Fact]

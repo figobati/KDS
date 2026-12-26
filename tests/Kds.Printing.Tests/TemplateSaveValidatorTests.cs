@@ -131,85 +131,29 @@ public sealed class TemplateSaveValidatorTests
         Assert.Contains("DualLayoutInvalid:Inline", ReasonList(result));
     }
 
-    // ── §4.4-5 LangMode=Dual 三反 + 正 ──────────────────────────────────────
+    // ── 模板语言无关（设计 D5）：语言字段不在模板，Dual 类型无需填语言 ──────
 
     [Fact]
-    public void Validate_DualWithoutSecondaryLang_IsRejectedWithSecondaryLangRequired()
+    public void Validate_DualTemplateWithoutLanguageFields_IsValid()
     {
-        var request = BaseRequest() with { LangMode = "Dual", PrimaryLang = "zh-CN" };
-        var result = TemplateSaveValidator.Validate(request, Context());
-
-        Assert.False(result.IsValid);
-        Assert.Contains(TemplateValidationReasons.SecondaryLangRequired, ReasonList(result));
-    }
-
-    [Fact]
-    public void Validate_DualSecondarySameAsExplicitPrimary_IsRejected()
-    {
-        var request = BaseRequest() with { LangMode = "Dual", PrimaryLang = "zh-CN", SecondaryLang = "zh-CN" };
-        var result = TemplateSaveValidator.Validate(request, Context());
-
-        Assert.False(result.IsValid);
-        Assert.Contains(TemplateValidationReasons.SecondaryLangSameAsPrimary, ReasonList(result));
-    }
-
-    [Fact]
-    public void Validate_DualSecondarySameAsEffectiveStoreMainLang_IsRejected()
-    {
-        var request = BaseRequest() with { LangMode = "Dual", PrimaryLang = null, SecondaryLang = "zh-CN" };
-        var result = TemplateSaveValidator.Validate(request, Context(storeMainLang: "zh-CN"));
-
-        Assert.False(result.IsValid);
-        Assert.Contains(TemplateValidationReasons.SecondaryLangSameAsPrimary, ReasonList(result));
-    }
-
-    [Theory]
-    [InlineData("ja-JP")]
-    [InlineData("zh-cn")]
-    [InlineData("en")]
-    public void Validate_UnsupportedSecondaryLangCode_IsRejected(string lang)
-    {
-        var request = BaseRequest() with { LangMode = "Dual", PrimaryLang = "zh-CN", SecondaryLang = lang };
-        var result = TemplateSaveValidator.Validate(request, Context());
-
-        Assert.False(result.IsValid);
-        Assert.Contains($"LangNotSupported:{lang}", ReasonList(result));
-    }
-
-    [Fact]
-    public void Validate_UnsupportedPrimaryLangCode_IsRejected()
-    {
-        var request = BaseRequest() with { PrimaryLang = "fr-FR" };
-        var result = TemplateSaveValidator.Validate(request, Context());
-
-        Assert.False(result.IsValid);
-        Assert.Contains("LangNotSupported:fr-FR", ReasonList(result));
-    }
-
-    [Fact]
-    public void Validate_DualWithDistinctSupportedLangs_IsValid()
-    {
-        var request = BaseRequest() with
-        {
-            LangMode = "Dual",
-            PrimaryLang = "zh-CN",
-            SecondaryLang = "en-US",
-            DualLayout = "Parenthesis",
-            FontBindingsJson = """{ "zh-CN": "SimHei", "en-US": "Arial" }""",
-        };
+        // 模板只定单语/双语类型；具体语言在 PrintRule 绑定层选 → 模板保存不再要求 SecondaryLang
+        var request = BaseRequest() with { LangMode = "Dual", DualLayout = "Parenthesis" };
         var result = TemplateSaveValidator.Validate(request, Context());
 
         Assert.True(result.IsValid, string.Join("; ", ReasonList(result)));
+        Assert.DoesNotContain(TemplateValidationReasons.SecondaryLangRequired, ReasonList(result));
     }
 
     [Fact]
-    public void Validate_SingleMode_IgnoresSecondaryLang()
+    public void TemplateSaveRequest_AndPrintTemplate_HaveNoLanguageFields()
     {
-        // §6.1：单语时 SecondaryLang 忽略（不校验语言码、不要求 ≠ PrimaryLang）
-        var request = BaseRequest() with { LangMode = "Single", PrimaryLang = "zh-CN", SecondaryLang = "ja-JP" };
-        var result = TemplateSaveValidator.Validate(request, Context());
-
-        Assert.True(result.IsValid, string.Join("; ", ReasonList(result)));
+        // 红线：模板语言无关——保存入参与实体均不带 PrimaryLang/SecondaryLang
+        Assert.Null(typeof(TemplateSaveRequest).GetProperty("PrimaryLang"));
+        Assert.Null(typeof(TemplateSaveRequest).GetProperty("SecondaryLang"));
+        Assert.Null(typeof(Kds.Infrastructure.Persistence.Entities.PrintTemplate).GetProperty("PrimaryLang"));
+        Assert.Null(typeof(Kds.Infrastructure.Persistence.Entities.PrintTemplate).GetProperty("SecondaryLang"));
+        Assert.NotNull(typeof(Kds.Infrastructure.Persistence.Entities.PrintRule).GetProperty("PrimaryLang"));
+        Assert.NotNull(typeof(Kds.Infrastructure.Persistence.Entities.PrintRule).GetProperty("SecondaryLang"));
     }
 
     // ── §4.4-6 FontBindingsJson 与字体语言覆盖 ─────────────────────────────
@@ -315,14 +259,13 @@ public sealed class TemplateSaveValidatorTests
     }
 
     [Fact]
-    public void Validate_DualMode_TracksSecondaryDefaultFontAvailability()
+    public void Validate_DualMode_TracksBoundFontForAllLanguages()
     {
+        // 模板语言无关：无法预知规则会选哪些语言 → 多语言绑定字体任一不可用即告警（不依赖 PrimaryLang/SecondaryLang）
         var request = BaseRequest() with
         {
             LangMode = "Dual",
-            PrimaryLang = "zh-CN",
-            SecondaryLang = "en-US",
-            FontBindingsJson = """{ "zh-CN": "SimHei", "en-US": "Arial" }""",
+            FontBindingsJson = """{ "zh-CN": "SimHei", "en-US": "Arial", "zh-TW": "NotoSansTC" }""",
         };
         var result = TemplateSaveValidator.Validate(request, Context(unavailableFonts: ["Arial"]));
 

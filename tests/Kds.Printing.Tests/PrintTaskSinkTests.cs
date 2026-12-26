@@ -220,8 +220,9 @@ public sealed class PrintTaskSinkTests : IAsyncLifetime
         {
             var template = await db.PrintTemplates.FirstAsync(t => t.Uid == _templateId);
             template.LangMode = "Dual";
-            template.PrimaryLang = null;
-            template.SecondaryLang = "en-US";
+            var rule = await db.PrintRules.FirstAsync(r => r.TemplateId == _templateId);
+            rule.PrimaryLang = null;
+            rule.SecondaryLang = "en-US";
             await db.SaveChangesAsync();
 
             var detail = await db.OrderDetails.FirstAsync(d => d.DetailId == Detail1);
