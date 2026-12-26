@@ -11,6 +11,8 @@ using Kds.Api.Snapshot;
 using Kds.Core;
 using Kds.Core.Domain;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Engine;
+using Kds.Core.Reference;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +50,11 @@ public sealed class AdminOutboxService(
     private const string SoldOutModeKdsDirect = "KdsDirect";
     private const string SoldOutModePosOnly = "PosOnly";
     private const string SoldOutRequestedFromAdmin = "Admin";
+    private const string SoldOutRequestedFromKds = "Kds";
+    private const string ReasonTerminalNotFound = "TerminalNotFound";
+    private const string ReasonDeviceKeyMismatch = "DeviceKeyMismatch";
+    private const string ReasonEnableOperateDisabled = "EnableOperateDisabled";
+    private const string ReasonSupportsUnableToCook = "SupportsUnableToCook";
     private const string CrossDayCloseReason = "跨日未完成自动清理";
     private const string CrossDayCloseReasonCode = "CrossDayAutoClose";
     private const string WireCodeSoldOutPosOnly = "SOLD_OUT_POS_ONLY";
@@ -236,6 +243,11 @@ public sealed class AdminOutboxService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (!posCapabilities.Value.SupportsUnableToCook)
+        {
+            return Fail(ErrorCode.PosCapabilityUnsupported, ReasonSupportsUnableToCook);
+        }
+
         var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
         var (header, detail, lookupError) = await FindDetailAsync(
             request.DetailId, request.PosOrderNo, request.LineNo, cancellationToken).ConfigureAwait(false);
@@ -244,7 +256,93 @@ public sealed class AdminOutboxService(
             return ApiOutcome<AdminOutboxResponse>.Fail(lookupError);
         }
 
-        var reason = request.Reason?.Trim();
+        return await UnableToCookCoreAsync(
+            header!,
+            detail!,
+            request.Reason,
+            request.RequestedBy,
+            terminalId: null,
+            clientEventId: null,
+            now,
+            storeId,
+            OperatorFallback,
+            defaultRequestedByToFallback: false,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 屏端「做不了」（<c>POST /api/Terminal/{terminalId}/UnableToCook</c> 与离线别名 <c>Action=ItemUnableToCook</c>；设计 §9.1）。
+    /// </summary>
+    /// <param name="terminalId">发起屏 <c>Uid</c>（REST 路径里的 <c>terminalId</c>）。</param>
+    /// <param name="deviceKeyHeader"><c>X-Kds-DeviceKey</c> 头原值（终端未配置 DeviceKey 时放行）。</param>
+    /// <param name="request">做不了请求（<c>DetailId</c> 或 <c>PosOrderNo</c>+<c>LineNo</c>；<c>Reason</c> 必填；<c>RequestedBy</c> 缺省 = 屏 <c>TerminalCode</c>）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <remarks>
+    /// 鉴权 D11（终端存在 → 启用 → DeviceKey → EnableOperate，口径对齐 <c>PUT /api/Terminal/{id}/CardRows</c>）→
+    /// 能力位 <c>SupportsUnableToCook=false</c> → <c>409 POS_CAPABILITY_UNSUPPORTED</c> → 与
+    /// <see cref="UnableToCookAsync"/> 共用 <see cref="UnableToCookCoreAsync"/>（**不复制业务逻辑**，**不改任何数量**）。
+    /// </remarks>
+    public async Task<ApiOutcome<AdminOutboxResponse>> UnableToCookFromTerminalAsync(
+        Guid terminalId,
+        string? deviceKeyHeader,
+        TerminalUnableToCookRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (terminal, authError) = AuthorizeTerminalOperate(terminalId, deviceKeyHeader);
+        if (authError is not null)
+        {
+            return ApiOutcome<AdminOutboxResponse>.Fail(authError);
+        }
+
+        if (!posCapabilities.Value.SupportsUnableToCook)
+        {
+            return Fail(ErrorCode.PosCapabilityUnsupported, ReasonSupportsUnableToCook);
+        }
+
+        var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
+        var (header, detail, lookupError) = await FindDetailAsync(
+            request.DetailId, request.PosOrderNo, request.LineNo, cancellationToken).ConfigureAwait(false);
+        if (lookupError is not null)
+        {
+            return ApiOutcome<AdminOutboxResponse>.Fail(lookupError);
+        }
+
+        return await UnableToCookCoreAsync(
+            header!,
+            detail!,
+            request.Reason,
+            request.RequestedBy,
+            terminalId,
+            request.ClientEventId,
+            now,
+            storeId,
+            terminal!.TerminalCode,
+            defaultRequestedByToFallback: true,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 「做不了」业务体（管理端 / 屏端 / 离线别名唯一一份；设计 §9.1）：校验原因与发起人 → 行状态 → 写
+    /// <c>OperationLog(Action="ItemUnableToCook")</c> + 入队 <c>Item.UnableToCook</c>（同事务）；**不改任何数量**（PRD §4.7.2）。
+    /// </summary>
+    private async Task<ApiOutcome<AdminOutboxResponse>> UnableToCookCoreAsync(
+        OrderHeader header,
+        OrderDetail detail,
+        string? reasonRaw,
+        string? requestedByRaw,
+        Guid? terminalId,
+        Guid? clientEventId,
+        DateTimeOffset now,
+        string storeId,
+        string fallbackOperator,
+        bool defaultRequestedByToFallback,
+        CancellationToken cancellationToken)
+    {
+        var reason = reasonRaw?.Trim();
         if (string.IsNullOrEmpty(reason))
         {
             return Fail(ErrorCode.ValidationFailed, "ReasonRequired");
@@ -255,27 +353,31 @@ public sealed class AdminOutboxService(
             return Fail(ErrorCode.ValidationFailed, "ReasonTooLong");
         }
 
-        var requestedBy = NormalizeOptional(request.RequestedBy, OperatorMaxLength, "RequestedByTooLong", out var operatorError);
+        var requestedBy = NormalizeOptional(requestedByRaw, OperatorMaxLength, "RequestedByTooLong", out var operatorError);
         if (operatorError is not null)
         {
             return ApiOutcome<AdminOutboxResponse>.Fail(operatorError);
         }
 
-        var headerRow = header!;
-        var detailRow = detail!;
-        var stateError = ValidateLineState(detailRow);
+        if (requestedBy is null && defaultRequestedByToFallback)
+        {
+            // 屏端缺省发起人 = 屏 TerminalCode（设计 §9.1 定稿：屏级操作无登录态）
+            requestedBy = ClampOperator(fallbackOperator);
+        }
+
+        var stateError = ValidateLineState(detail);
         if (stateError is not null)
         {
             return ApiOutcome<AdminOutboxResponse>.Fail(stateError);
         }
 
         var writtenAt = TruncateToSeconds(now);
-        var line = ToLineSnapshot(detailRow);
+        var line = ToLineSnapshot(detail);
         var operationUid = Guid.NewGuid();
         var receipt = PosReceipts.ItemUnableToCook(
             storeId,
             line,
-            headerRow.PosOrderNo,
+            header.PosOrderNo,
             reason,
             requestedBy,
             operationUid,
@@ -286,19 +388,19 @@ public sealed class AdminOutboxService(
         {
             Uid = operationUid,
             StoreId = storeId,
-            TerminalId = null,
-            OperatorName = requestedBy ?? OperatorFallback,
+            TerminalId = terminalId,
+            OperatorName = requestedBy ?? fallbackOperator,
             Action = ActionItemUnableToCook,
-            OrderId = headerRow.OrderId,
-            DetailId = detailRow.DetailId,
+            OrderId = header.OrderId,
+            DetailId = detail.DetailId,
             Qty = null,
-            VersionAt = detailRow.Version,
+            VersionAt = detail.Version,
             IsUndoable = false,
-            ClientEventId = null,
-            AfterState = TruncateForLog($"UnableToCook:{detailRow.DetailId:N}:{reason}"),
+            ClientEventId = clientEventId,
+            AfterState = TruncateForLog($"UnableToCook:{detail.DetailId:N}:{reason}"),
             Result = ResultSuccess,
-            Remark = headerRow.PosOrderNo,
-            BusinessDate = headerRow.BusinessDate,
+            Remark = header.PosOrderNo,
+            BusinessDate = header.BusinessDate,
             OccurredAt = writtenAt,
             CreatedAt = writtenAt,
         });
@@ -310,13 +412,50 @@ public sealed class AdminOutboxService(
         }
 
         logger.LogInformation(
-            "管理端「做不了」已入队：detailId={DetailId} lineNo={LineNo} reason={Reason} eventType={EventType}",
-            detailRow.DetailId,
-            detailRow.LineNo,
+            "「做不了」已入队：detailId={DetailId} lineNo={LineNo} terminalId={TerminalId} reason={Reason} eventType={EventType}",
+            detail.DetailId,
+            detail.LineNo,
+            terminalId,
             reason,
             receipt.EventType);
 
-        return Ok(receipt, detailRow.DetailId);
+        return Ok(receipt, detail.DetailId);
+    }
+
+    /// <summary>
+    /// 屏端写端点鉴权（D11）：终端不存在 → <c>401 UNAUTHORIZED</c>（<c>TerminalNotFound</c>）；停用 →
+    /// <c>403 TERMINAL_DISABLED</c>；<c>DeviceKey</c> 已配置须 <c>Ordinal</c> 等值（<c>401 UNAUTHORIZED</c> <c>DeviceKeyMismatch</c>）→
+    /// <c>EnableOperate=false</c> → <c>403 TERMINAL_NOT_ALLOWED</c>（<c>EnableOperateDisabled</c>）。
+    /// </summary>
+    private (TerminalState? Terminal, ApiError? Error) AuthorizeTerminalOperate(Guid terminalId, string? deviceKeyHeader)
+    {
+        if (!snapshot.TryGetTerminal(terminalId, out var terminal))
+        {
+            logger.LogWarning("屏端写端点拒绝：terminalId={TerminalId} 不存在", terminalId);
+            return (null, ApiError.From(ErrorCode.Unauthorized, ReasonTerminalNotFound));
+        }
+
+        if (!terminal.IsEnabled)
+        {
+            logger.LogWarning("屏端写端点拒绝：terminalId={TerminalId} 已停用", terminalId);
+            return (null, ApiError.From(ErrorCode.TerminalDisabled));
+        }
+
+        if (!string.IsNullOrWhiteSpace(terminal.DeviceKey)
+            && (string.IsNullOrWhiteSpace(deviceKeyHeader)
+                || !string.Equals(terminal.DeviceKey, deviceKeyHeader, StringComparison.Ordinal)))
+        {
+            logger.LogWarning("屏端写端点拒绝：terminalId={TerminalId} 的 deviceKey 不匹配", terminalId);
+            return (null, ApiError.From(ErrorCode.Unauthorized, ReasonDeviceKeyMismatch));
+        }
+
+        if (!terminal.EnableOperate)
+        {
+            logger.LogWarning("屏端写端点拒绝：terminalId={TerminalId} 无操作权限（EnableOperate=false）", terminalId);
+            return (null, ApiError.From(ErrorCode.TerminalNotAllowed, ReasonEnableOperateDisabled));
+        }
+
+        return (terminal, null);
     }
 
     /// <summary>管理端沽清申请 / 通知（<c>POST /api/Admin/soldouts</c> → 出站 <c>Item.SoldOutRequest</c>）。</summary>
@@ -345,6 +484,59 @@ public sealed class AdminOutboxService(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        return await SoldOutCoreAsync(request, now, SoldOutRequestedFromAdmin, OperatorFallback, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>屏端沽清（<c>POST /api/Terminal/{terminalId}/SoldOut</c>；设计 §9.2）：鉴权 D11 → 复用 <see cref="SoldOutCoreAsync"/>，仅 <c>RequestedFrom="Kds"</c>。</summary>
+    /// <param name="terminalId">发起屏 <c>Uid</c>（REST 路径里的 <c>terminalId</c>）。</param>
+    /// <param name="deviceKeyHeader"><c>X-Kds-DeviceKey</c> 头原值（终端未配置 DeviceKey 时放行）。</param>
+    /// <param name="request">沽清请求（同 <see cref="AdminSoldOutRequest"/> 形状；<c>PosOrderNo</c> 恒省略；<c>RequestedBy</c> 缺省 = 屏 <c>TerminalCode</c>）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <remarks>
+    /// 分流与校验完全复用核心：<c>PosOnly</c> → <c>409 SOLD_OUT_POS_ONLY</c>；<c>SupportsSoldOut=false</c> → 本地生效
+    /// <c>LocalOnly=true</c>（无 Outbox）；<c>KdsDirect</c> → Active + <c>Mode=Notify</c>；<c>PosConfirm</c> → Requested。
+    /// </remarks>
+    public async Task<ApiOutcome<AdminSoldOutResponse>> SoldOutFromTerminalAsync(
+        Guid terminalId,
+        string? deviceKeyHeader,
+        AdminSoldOutRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var (terminal, authError) = AuthorizeTerminalOperate(terminalId, deviceKeyHeader);
+        if (authError is not null)
+        {
+            return ApiOutcome<AdminSoldOutResponse>.Fail(authError);
+        }
+
+        // 屏端发起人缺省 = 屏 TerminalCode（设计 §9.2）；PosOrderNo 屏端恒省略，不透传
+        var terminalRequest = new AdminSoldOutRequest
+        {
+            Items = request.Items,
+            PosOrderNo = null,
+            ReasonCode = request.ReasonCode,
+            Remark = request.Remark,
+            RequestedBy = string.IsNullOrWhiteSpace(request.RequestedBy)
+                ? ClampOperator(terminal!.TerminalCode)
+                : request.RequestedBy,
+        };
+
+        return await SoldOutCoreAsync(terminalRequest, now, SoldOutRequestedFromKds, terminal!.TerminalCode, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>沽清业务核（管理端 / 屏端唯一一份；设计 §5.2）：V4–V12 校验 → Active 冲突 → 分流 → 收口旧 Requested → 写库/入队。</summary>
+    private async Task<ApiOutcome<AdminSoldOutResponse>> SoldOutCoreAsync(
+        AdminSoldOutRequest request,
+        DateTimeOffset now,
+        string requestedFrom,
+        string fallbackActor,
+        CancellationToken cancellationToken)
+    {
         var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
         var storeConfig = await db.StoreConfigs
             .AsNoTracking()
@@ -570,7 +762,7 @@ public sealed class AdminOutboxService(
         var businessDayStartHour = storeConfig?.BusinessDayStartHour ?? 6;
         var mainLang = storeConfig?.MainLang ?? snapshot.Store.MainLang;
         var businessDate = BusinessDateOf(writtenAt, businessDayStartHour);
-        var actor = requestedBy ?? OperatorFallback;
+        var actor = requestedBy ?? fallbackActor;
         var results = new List<AdminSoldOutItemResult>(planned.Count);
 
         foreach (var entry in planned)
@@ -599,7 +791,7 @@ public sealed class AdminOutboxService(
                 EndReason = null,
                 Status = status,
                 RequestedBy = requestedBy,
-                RequestedFrom = SoldOutRequestedFromAdmin,
+                RequestedFrom = requestedFrom,
                 ApprovedBy = createsActive ? actor : null,
                 ApprovedAt = createsActive ? writtenAt : null,
                 BusinessDate = businessDate,
@@ -648,8 +840,9 @@ public sealed class AdminOutboxService(
         }
 
         logger.LogInformation(
-            "管理端沽清已写入：mode={Mode} localOnly={LocalOnly} createsActive={CreatesActive} dishes={Dishes} staleRequestedClosed={Closed} eventType={EventType}",
+            "沽清已写入：mode={Mode} from={RequestedFrom} localOnly={LocalOnly} createsActive={CreatesActive} dishes={Dishes} staleRequestedClosed={Closed} eventType={EventType}",
             soldOutMode,
+            requestedFrom,
             localOnly,
             createsActive,
             planned.Count,
@@ -663,6 +856,86 @@ public sealed class AdminOutboxService(
             receipt?.IdempotencyKey,
             localOnly,
             results));
+    }
+
+    /// <summary>
+    /// 屏端沽清候选（<c>GET /api/Terminal/{terminalId}/SoldOutCandidates</c>；设计 §9.2）：**快照 0 查库**。
+    /// </summary>
+    /// <param name="terminalId">终端 <c>Uid</c>（REST 路径里的 <c>terminalId</c>）。</param>
+    /// <remarks>
+    /// 集合 = 快照 <c>Dishes</c> 中 <c>IsEnabled &amp;&amp; !IsSoldOut</c> 且命中本屏档口反选（<c>StationMatcher</c>，与作业屏
+    /// <c>RowVisibility</c> 同一口径：档口屏未绑档口 = 空集，综合屏未绑档口 = 不约束）；<c>SoldOutPending</c> /
+    /// <c>LimitedRemaining</c> 取快照 <c>SoldOutByDish</c>（Active 限量记录 <c>max(0, LimitQty−SoldQty)</c>，无则 <see langword="null"/>）。
+    /// 终端不存在 → <c>401 UNAUTHORIZED</c>（<c>TerminalNotFound</c>）；停用 → <c>403 TERMINAL_DISABLED</c>。
+    /// </remarks>
+    public ApiOutcome<SoldOutCandidatesResponse> GetSoldOutCandidates(Guid terminalId)
+    {
+        if (!snapshot.TryGetTerminal(terminalId, out var terminal))
+        {
+            return ApiOutcome<SoldOutCandidatesResponse>.Fail(ErrorCode.Unauthorized, ReasonTerminalNotFound);
+        }
+
+        if (!terminal.IsEnabled)
+        {
+            return ApiOutcome<SoldOutCandidatesResponse>.Fail(ErrorCode.TerminalDisabled);
+        }
+
+        var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
+        var items = new List<SoldOutCandidateItem>();
+        foreach (var dish in snapshot.Dishes)
+        {
+            if (!dish.IsEnabled || dish.IsSoldOut)
+            {
+                continue;
+            }
+
+            if (!MatchesTerminalStations(terminal, stationRules, dish))
+            {
+                continue;
+            }
+
+            snapshot.TryGetSoldOut(dish.Uid, out var soldOutState);
+            items.Add(new SoldOutCandidateItem(
+                dish.Uid,
+                dish.ItemCode,
+                dish.Name,
+                dish.DishTypeId,
+                dish.IsSoldOut,
+                soldOutState?.Pending ?? false,
+                soldOutState?.LimitedRemaining));
+        }
+
+        items.Sort((left, right) =>
+        {
+            var byCode = string.Compare(left.ItemCode, right.ItemCode, StringComparison.Ordinal);
+            return byCode != 0 ? byCode : left.DishItemId.CompareTo(right.DishItemId);
+        });
+
+        return ApiOutcome<SoldOutCandidatesResponse>.Ok(
+            new SoldOutCandidatesResponse(ErrorCode.Ok.ToWireName(), items));
+    }
+
+    /// <summary>品项是否命中本屏档口反选（与 <c>RowVisibility.CheckStations</c> 同口径）。</summary>
+    private static bool MatchesTerminalStations(
+        TerminalState terminal,
+        IReadOnlyList<StationRule> stationRules,
+        DishState dish)
+    {
+        if (terminal.StationIds.Count == 0)
+        {
+            // 综合屏档口维度不约束；档口屏未绑档口 = 永远无数据
+            return terminal.Type == TerminalType.Composite;
+        }
+
+        foreach (var rule in StationMatcher.Match(stationRules, dish.Identity))
+        {
+            if (terminal.StationIds.Contains(rule.StationId))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>管理端跨日清理（<c>POST /api/Admin/crossday/close</c> → 出站 <c>Item.Cancelled</c>，<c>IsFullCancel=true</c>）。</summary>
@@ -1436,6 +1709,13 @@ public sealed class AdminOutboxService(
         return trimmed.Length <= OperatorMaxLength ? trimmed : trimmed[..OperatorMaxLength];
     }
 
+    /// <summary>发起人兜底截断（屏 <c>TerminalCode</c> 超长时截到 64 字，不因配置超长拒掉屏端操作）。</summary>
+    private static string ClampOperator(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length <= OperatorMaxLength ? trimmed : trimmed[..OperatorMaxLength];
+    }
+
     /// <summary>LIKE 通配符转义（配合 <c>ESCAPE '\'</c>）。</summary>
     private static string EscapeLike(string value) => value
         .Replace("\\", "\\\\", StringComparison.Ordinal)
@@ -1698,3 +1978,56 @@ public sealed record AdminCrossDayCloseResponse(
     int ClosedCount,
     IReadOnlyList<Guid> DetailIds,
     IReadOnlyList<Guid> OutboxUids);
+
+/// <summary><c>POST /api/Terminal/{terminalId}/UnableToCook</c> 与离线别名 <c>Action=ItemUnableToCook</c> 请求（设计 §9.1）。</summary>
+/// <remarks>
+/// 定位明细二选一：<see cref="DetailId"/>（首选），或 <see cref="PosOrderNo"/> + <see cref="LineNo"/>。
+/// <see cref="ClientEventId"/> / <see cref="OccurredAt"/> 仅日志用途（不参与幂等：幂等键带本次 <c>operationUid</c>；服务端时刻用 Master <c>now</c>）。
+/// </remarks>
+public sealed class TerminalUnableToCookRequest
+{
+    /// <summary>明细 <c>Uid</c>（二选一之首选）。</summary>
+    public Guid? DetailId { get; init; }
+
+    /// <summary>POS 订单号（未给 DetailId 时与 LineNo 一起定位明细）。</summary>
+    public string? PosOrderNo { get; init; }
+
+    /// <summary>POS 行号（未给 DetailId 时使用）。</summary>
+    public int? LineNo { get; init; }
+
+    /// <summary>做不了原因（必填，trim 后非空且 ≤200）。</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>发起人（可选，≤64；缺省 = 屏 <c>TerminalCode</c>）。</summary>
+    public string? RequestedBy { get; init; }
+
+    /// <summary>客户端幂等 ID（仅透传入 <c>OperationLog.ClientEventId</c>，不参与幂等）。</summary>
+    public Guid? ClientEventId { get; init; }
+
+    /// <summary>客户端发生时刻（仅日志：业务时刻一律用 Master <c>now</c>）。</summary>
+    public DateTimeOffset? OccurredAt { get; init; }
+}
+
+/// <summary>屏端沽清候选单行（<c>GET /api/Terminal/{terminalId}/SoldOutCandidates</c>；设计 §9.2）。</summary>
+/// <param name="DishItemId">品项 <c>Uid</c>。</param>
+/// <param name="ItemCode">品项编码。</param>
+/// <param name="Name">品项名（已按主语言解析）。</param>
+/// <param name="DishTypeId">品类 <c>Uid</c>（可空）。</param>
+/// <param name="IsSoldOut">是否已沽清（候选集合已过滤为未沽清，恒 <see langword="false"/>，字段保留供形状完整）。</param>
+/// <param name="SoldOutPending">是否存在 <c>Status=Requested</c> 的沽清申请（屏上「沽清申请中」）。</param>
+/// <param name="LimitedRemaining">该品项 Active 限量记录 <c>max(0, LimitQty−SoldQty)</c>（多条取最小；无则 <see langword="null"/>）。</param>
+public sealed record SoldOutCandidateItem(
+    Guid DishItemId,
+    string ItemCode,
+    string Name,
+    Guid? DishTypeId,
+    bool IsSoldOut,
+    bool SoldOutPending,
+    decimal? LimitedRemaining);
+
+/// <summary>屏端沽清候选响应（<c>GET /api/Terminal/{terminalId}/SoldOutCandidates</c>；设计 §9.2）。</summary>
+/// <param name="ErrorCode">线上错误码（成功为 <c>OK</c>）。</param>
+/// <param name="Items">候选品项（按 <c>ItemCode</c> 升序、<c>DishItemId</c> 稳定排序）。</param>
+public sealed record SoldOutCandidatesResponse(
+    string ErrorCode,
+    IReadOnlyList<SoldOutCandidateItem> Items);

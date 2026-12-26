@@ -48,7 +48,7 @@ public sealed record CallResponse(
 /// </remarks>
 public sealed class TerminalActionRequest
 {
-    /// <summary>动作名（本卡只认 <c>CallTable</c>；其它值 → <c>400 VALIDATION_FAILED</c> <c>Reason=UnsupportedAction</c>）。</summary>
+    /// <summary>动作名（<c>CallTable</c> → 叫号；<c>ItemUnableToCook</c> → 屏端「做不了」；其它值 → <c>400 VALIDATION_FAILED</c> <c>Reason=UnsupportedAction</c>）。</summary>
     public string? Action { get; init; }
 
     /// <summary>桌台 <c>Uid</c>（<c>CallTable</c> 必填）。</summary>
@@ -68,6 +68,21 @@ public sealed class TerminalActionRequest
 
     /// <summary>命令发生时刻（容忍出现，不落库）。</summary>
     public DateTimeOffset? OccurredAt { get; init; }
+
+    /// <summary>明细 <c>Uid</c>（<c>ItemUnableToCook</c> 二选一之首选；设计 D12 / §9.1）。</summary>
+    public Guid? DetailId { get; init; }
+
+    /// <summary>POS 订单号（<c>ItemUnableToCook</c> 未给 <see cref="DetailId"/> 时与 <see cref="LineNo"/> 一起定位明细）。</summary>
+    public string? PosOrderNo { get; init; }
+
+    /// <summary>POS 行号（<c>ItemUnableToCook</c> 未给 <see cref="DetailId"/> 时使用）。</summary>
+    public int? LineNo { get; init; }
+
+    /// <summary>做不了原因（<c>ItemUnableToCook</c> 必填，trim 后非空且 ≤200）。</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>发起人（<c>ItemUnableToCook</c> 可选，≤64；缺省 = 屏 <c>TerminalCode</c>）。</summary>
+    public string? RequestedBy { get; init; }
 }
 
 /// <summary>模板诊断条目（设计 §6.2 / §6.5 <c>Errors[]</c> / <c>Warnings[]</c> 元素形状：<c>{Code, Message, Index, Length}</c>）。</summary>
