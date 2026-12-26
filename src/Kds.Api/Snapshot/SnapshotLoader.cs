@@ -16,7 +16,7 @@ using Microsoft.EntityFrameworkCore;
 /// <remarks>
 /// <para>
 /// 加载纪律（红线 7「禁止 N+1」）：**先一次取全量 → 内存字典 → 循环内纯内存组装**，
-/// 循环体内不发任何 SQL（本类的 7 条查询都在循环之前）。
+/// 循环体内不发任何 SQL（本类的 8 条全量查询都在循环之前）。
 /// </para>
 /// <para>
 /// 投影时就把字符串配置解析完（工序集合 / Id 集合 / 合并规则），热路径不再解析字符串
@@ -39,7 +39,7 @@ public static class SnapshotLoader
 
         var store = await LoadStoreAsync(db, cancellationToken).ConfigureAwait(false);
 
-        // ① 参考数据（7 条全量查询，全部在循环之前）
+        // ① 参考数据（8 条全量查询，全部在循环之前）
         var terminals = await db.TerminalConfigs
             .Where(x => !x.IsDeleted)
             .ToListAsync(cancellationToken)
@@ -75,6 +75,15 @@ public static class SnapshotLoader
                 && (x.WorkflowStage == WorkflowStage.Prep
                     || x.WorkflowStage == WorkflowStage.Cook
                     || x.WorkflowStage == WorkflowStage.Expo))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // 沽清快照（设计 sold-out-void §9.4）：未结束 SoldOutLog（Requested/Active），量小走 IX_SoldOutLog_Item_Active
+        var storeId = store.StoreId;
+        var openSoldOuts = await db.SoldOutLogs
+            .Where(x => !x.IsDeleted
+                && x.StoreId == storeId
+                && (x.Status == SoldOutRules.StatusRequested || x.Status == SoldOutRules.StatusActive))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -244,7 +253,63 @@ public static class SnapshotLoader
             stationStates,
             tableById,
             lines,
-            BuildServedStages(terminalById.Values));
+            BuildServedStages(terminalById.Values),
+            BuildSoldOutByDish(openSoldOuts));
+    }
+
+    /// <summary>
+    /// 未结束 <c>SoldOutLog</c> → 品项沽清快照（设计 §9.4）：
+    /// <c>Pending</c> = 存在 Requested；<c>ActiveEffective</c> = 存在 <see cref="SoldOutRules.IsEffective"/> 的 Active；
+    /// <c>LimitedRemaining</c> = Active 限量记录 <c>max(0, LimitQty−SoldQty)</c>，多条取最小（<c>LimitQty</c> 为空的脏数据忽略）。
+    /// </summary>
+    private static Dictionary<Guid, SoldOutState> BuildSoldOutByDish(IReadOnlyList<SoldOutLog> openLogs)
+    {
+        var pending = new HashSet<Guid>();
+        var effective = new HashSet<Guid>();
+        var remaining = new Dictionary<Guid, decimal>();
+        foreach (var log in openLogs)
+        {
+            if (string.Equals(log.Status, SoldOutRules.StatusRequested, StringComparison.Ordinal))
+            {
+                pending.Add(log.DishItemId);
+                continue;
+            }
+
+            if (!string.Equals(log.Status, SoldOutRules.StatusActive, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (SoldOutRules.IsEffective(log.Status, log.SoldOutType, log.LimitQty, log.SoldQty))
+            {
+                effective.Add(log.DishItemId);
+            }
+
+            if (string.Equals(log.SoldOutType, SoldOutRules.TypeLimitedQty, StringComparison.Ordinal)
+                && log.LimitQty.HasValue)
+            {
+                var left = Math.Max(0m, log.LimitQty.Value - log.SoldQty);
+                if (!remaining.TryGetValue(log.DishItemId, out var current) || left < current)
+                {
+                    remaining[log.DishItemId] = left;
+                }
+            }
+        }
+
+        var dishIds = new HashSet<Guid>(pending);
+        dishIds.UnionWith(effective);
+        dishIds.UnionWith(remaining.Keys);
+
+        var map = new Dictionary<Guid, SoldOutState>(dishIds.Count);
+        foreach (var dishItemId in dishIds)
+        {
+            map[dishItemId] = new SoldOutState(
+                pending.Contains(dishItemId),
+                effective.Contains(dishItemId),
+                remaining.TryGetValue(dishItemId, out var left) ? left : null);
+        }
+
+        return map;
     }
 
     /// <summary>门店配置（单行表；缺行时用保守默认，不抛异常）。</summary>

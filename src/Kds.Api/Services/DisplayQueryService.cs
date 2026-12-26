@@ -251,10 +251,17 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
 
         string? unit = null;
         var isSoldOut = false;
-        if (line.DishItemId is { } dishItemId && snapshot.TryGetDish(dishItemId, out var dish))
+        var soldOutPending = false;
+        if (line.DishItemId is { } dishItemId)
         {
-            unit = dish.Unit;
-            isSoldOut = dish.IsSoldOut;
+            if (snapshot.TryGetDish(dishItemId, out var dish))
+            {
+                unit = dish.Unit;
+                isSoldOut = dish.IsSoldOut;
+            }
+
+            // 沽清「申请中」标（设计 sold-out-void §9.4）：快照内存派生，0 查库
+            soldOutPending = snapshot.TryGetSoldOut(dishItemId, out var soldOut) && soldOut.Pending;
         }
 
         return new DetailRowDto(
@@ -289,7 +296,8 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             row.CurrentKey.Value,
             isSoldOut,
             line.ItemNoticeName,
-            line.OrderNoticeName);
+            line.OrderNoticeName,
+            soldOutPending);
     }
 
     private static CardSummaryDto ToDto(DisplayCard card)

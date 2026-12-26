@@ -206,14 +206,41 @@ public static class VoiceEndpoints
     private static async Task<IResult> HandleActionAsync(
         Guid terminalId,
         TerminalActionRequest request,
+        HttpRequest httpRequest,
         CallService service,
+        AdminOutboxService outboxService,
         TimeProvider clock,
         CancellationToken cancellationToken)
     {
         var action = request.Action?.Trim();
+
+        // 离线补发别名：Action="ItemUnableToCook" → 与 POST /UnableToCook 同一服务方法（设计 D12 / §9.1）
+        if (string.Equals(action, KitchenActionEndpoints.ActionItemUnableToCook, StringComparison.OrdinalIgnoreCase))
+        {
+            var unableRequest = new TerminalUnableToCookRequest
+            {
+                DetailId = request.DetailId,
+                PosOrderNo = request.PosOrderNo,
+                LineNo = request.LineNo,
+                Reason = request.Reason,
+                RequestedBy = request.RequestedBy,
+                ClientEventId = request.ClientEventId,
+                OccurredAt = request.OccurredAt,
+            };
+            var unableOutcome = await outboxService
+                .UnableToCookFromTerminalAsync(
+                    terminalId,
+                    KitchenActionEndpoints.DeviceKeyOf(httpRequest),
+                    unableRequest,
+                    clock.GetLocalNow(),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return unableOutcome.IsSuccess ? Success(unableOutcome.Value!) : Failure(unableOutcome.Error!);
+        }
+
         if (!string.Equals(action, ActionCallTable, StringComparison.OrdinalIgnoreCase))
         {
-            // 本卡只落 CallTable 的离线补发；其它 Action 走各自既有端点 / Hub 通道
+            // 屏端沽清走在线 HTTP（不进离线 Action）；其它 Action 走各自既有端点 / Hub 通道
             return Failure(ApiError.From(ErrorCode.ValidationFailed, "UnsupportedAction:" + (action ?? string.Empty)));
         }
 

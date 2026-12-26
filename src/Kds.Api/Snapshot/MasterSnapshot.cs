@@ -75,6 +75,12 @@ public sealed class MasterSnapshot : IServedStageProbe
     public bool TryGetDish(Guid dishItemId, out DishState dish)
         => Volatile.Read(ref _data).Dishes.TryGetValue(dishItemId, out dish!);
 
+    /// <summary>取品项的沽清快照（仅含存在未结束 <c>SoldOutLog</c> 的品项；热路径 0 查库）。</summary>
+    /// <param name="dishItemId">品项 <c>Uid</c>。</param>
+    /// <param name="state">品项沽清快照。</param>
+    public bool TryGetSoldOut(Guid dishItemId, out SoldOutState state)
+        => Volatile.Read(ref _data).SoldOutByDish.TryGetValue(dishItemId, out state!);
+
     /// <summary>桌台快照。</summary>
     /// <param name="tableId">桌台 <c>Uid</c>。</param>
     /// <param name="table">桌台。</param>
