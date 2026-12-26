@@ -462,6 +462,11 @@ public static class SeedData
 
                 EnableOperate = true,
                 IsEnabled = true,
+                // 语音叫号（设计 voice-call §3.4 / D14）：DDL 默认 1/1/1，但 EF 插入时 bool 值 false 会被显式写出
+                // （HasDefaultValue(true) 的哨兵= true），故种子必须显式置 true，否则叫号端点会 403 EnableCallDisabled
+                EnableCall = true,
+                EnableVoice = true,
+                CallRepeatCount = 1,
                 EnableScreenWindowControls = false, // 默认关 = kiosk 固定屏（屏级独立开关）
                 CardRows = 0, // 每卡行数：0 = 自动（默认）/ 1~4 = 固定行数
                 PaneLayout = "Single", // V1 恒 Single（PRD §9.21）

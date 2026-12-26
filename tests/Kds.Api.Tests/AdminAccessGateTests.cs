@@ -49,7 +49,12 @@ public sealed class AdminAccessGateTests
         }
 
         // 17 个既有写端点（含 WindowControls）+ CardRows + Login + Logout + AdminAccess = 21
-        Assert.Equal(21, guarded.Count);
+        // + 语音模板管理 4 个写端点（PUT/DELETE VoiceTemplates/{kind}/{lang} + Preview + Rollback）= 25
+        Assert.Equal(25, guarded.Count);
+        Assert.Contains("PUT /api/Admin/VoiceTemplates/{kind}/{lang}", guarded);
+        Assert.Contains("DELETE /api/Admin/VoiceTemplates/{kind}/{lang}", guarded);
+        Assert.Contains("POST /api/Admin/VoiceTemplates/Preview", guarded);
+        Assert.Contains("POST /api/Admin/VoiceTemplates/{kind}/{lang}/Rollback", guarded);
         Assert.Contains("POST /api/Admin/terminals", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/WindowControls", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/CardRows", guarded);
@@ -100,6 +105,39 @@ public sealed class AdminAccessGateTests
         var cardRowsPolicy = FindPolicy(endpoints, "/api/Admin/terminals/{uid:guid}/CardRows", "PUT");
         Assert.NotNull(cardRowsPolicy);
         Assert.Equal(AdminPermission.ConfigEdit, cardRowsPolicy!.Permission);
+
+        // 语音模板管理端点（设计 voice-call.md §6.1）：写端点 ConfigEdit + 会话；新 GET 端点 RequireAdminSession
+        var voiceSavePolicy = FindPolicy(endpoints, "/api/Admin/VoiceTemplates/{kind}/{lang}", "PUT");
+        Assert.NotNull(voiceSavePolicy);
+        Assert.True(voiceSavePolicy!.SessionRequired);
+        Assert.Equal(AdminPermission.ConfigEdit, voiceSavePolicy.Permission);
+
+        var voiceDeletePolicy = FindPolicy(endpoints, "/api/Admin/VoiceTemplates/{kind}/{lang}", "DELETE");
+        Assert.NotNull(voiceDeletePolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, voiceDeletePolicy!.Permission);
+
+        var voicePreviewPolicy = FindPolicy(endpoints, "/api/Admin/VoiceTemplates/Preview", "POST");
+        Assert.NotNull(voicePreviewPolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, voicePreviewPolicy!.Permission);
+
+        var voiceRollbackPolicy = FindPolicy(endpoints, "/api/Admin/VoiceTemplates/{kind}/{lang}/Rollback", "POST");
+        Assert.NotNull(voiceRollbackPolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, voiceRollbackPolicy!.Permission);
+
+        foreach (var (route, method) in new[]
+                 {
+                     ("/api/Admin/VoiceTemplates", "GET"),
+                     ("/api/Admin/VoiceTemplates/{kind}/{lang}/History", "GET"),
+                     ("/api/Admin/CallLogs", "GET"),
+                     ("/api/Admin/Voice/SelfCheck", "GET"),
+                     ("/api/Admin/Health/SelfCheck", "GET"),
+                 })
+        {
+            var policy = FindPolicy(endpoints, route, method);
+            Assert.True(policy is not null, $"语音 GET 端点缺 AdminEndpointPolicy 标注：{method} {route}");
+            Assert.True(policy!.SessionRequired, $"语音 GET 端点必须要求管理端会话：{method} {route}");
+            Assert.Null(policy.Permission);
+        }
 
         var voidPolicy = FindPolicy(endpoints, "/api/Admin/voids", "POST");
         Assert.NotNull(voidPolicy);

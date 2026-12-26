@@ -1,0 +1,38 @@
+namespace Kds.Infrastructure.Voice;
+
+using Kds.Core.Ports.Voice;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+/// <summary>
+/// 语音叫号基础设施装配（设计 <c>docs/Design/voice-call.md</c> §3.2 DI 注册）。
+/// </summary>
+/// <remarks>
+/// 注册内容：<c>ITtsProvider</c>（<see cref="ConsoleTtsProvider"/> + <see cref="LocalSapiTtsProvider"/>）、
+/// <see cref="TtsProviderRegistry"/>、<see cref="VoiceOptions"/>（绑定 <c>Kds:Voice</c>）、<see cref="VoiceCallQueue"/>（有界 Channel）、
+/// <see cref="VoiceDispatchService"/>（单消费者 <c>BackgroundService</c>）、<see cref="VoiceSelfCheckService"/>（scoped）。
+/// <para><c>VoiceTemplateCache</c>（模板缓存 §4.5）已在此注册；不在本卡：<c>CallService</c> / <c>VoiceTemplateAdminService</c>（属于 Kds.Api 的叫号/模板卡）。</para>
+/// </remarks>
+public static class VoiceServiceCollectionExtensions
+{
+    /// <summary>注册语音叫号服务（TTS 提供者 + 注册表 + 队列 + 派发 + 自检）。</summary>
+    /// <param name="services">服务集合。</param>
+    /// <param name="configuration">宿主配置（读 <c>Kds:Voice</c> 节；<see langword="null"/> → 全部缺省）。</param>
+    /// <returns>同一个服务集合（便于链式调用）。</returns>
+    public static IServiceCollection AddKdsVoice(this IServiceCollection services, IConfiguration? configuration = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddSingleton(VoiceOptions.FromConfiguration(configuration));
+        services.AddSingleton<ITtsProvider, ConsoleTtsProvider>();
+        // LocalSapi 同时以具体类型注册（VoiceSelfCheckService 读已装语音清单用），ITtsProvider 枚举里仍是同一个单例
+        services.AddSingleton<LocalSapiTtsProvider>();
+        services.AddSingleton<ITtsProvider>(provider => provider.GetRequiredService<LocalSapiTtsProvider>());
+        services.AddSingleton<TtsProviderRegistry>();
+        services.AddSingleton<VoiceCallQueue>();
+        services.AddSingleton<VoiceTemplateCache>();
+        services.AddHostedService<VoiceDispatchService>();
+        services.AddScoped<VoiceSelfCheckService>();
+        return services;
+    }
+}

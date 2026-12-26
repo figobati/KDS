@@ -273,7 +273,15 @@ public static class SnapshotLoader
             config.UndoWindowSeconds,
             config.UndoScope,
             config.UndoRequireSameOperator,
-            config.UndoPrintVoidSlip);
+            config.UndoPrintVoidSlip,
+            // 语音叫号（设计 voice-call §3.4 / §7.4）：从已读 StoreConfig 行直接填，0 额外查询
+            string.IsNullOrWhiteSpace(config.DefaultLang) ? "zh-CN" : config.DefaultLang,
+            string.IsNullOrWhiteSpace(config.TtsProvider) ? "Console" : config.TtsProvider,
+            config.TtsVolume,
+            config.TtsRate,
+            config.CallCooldownSeconds,
+            config.CallQuietHours,
+            config.CallAutoOnAllExpo);
     }
 
     /// <summary>屏配置投影：字符串配置在此一次性解析完。</summary>
@@ -308,7 +316,12 @@ public static class SnapshotLoader
             ParseViewMode(terminal.DefaultView),
             terminal.EnableScreenWindowControls,
             terminal.CardRows,
-            terminal.DeviceKey);
+            terminal.DeviceKey,
+            // 语音叫号（设计 voice-call §3.4 / §7.4）：从已读 TerminalConfig 行直接填，0 额外查询
+            string.IsNullOrWhiteSpace(terminal.CurrentLang) ? "zh-CN" : terminal.CurrentLang,
+            terminal.EnableCall,
+            terminal.EnableVoice,
+            terminal.CallRepeatCount);
     }
 
     /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>

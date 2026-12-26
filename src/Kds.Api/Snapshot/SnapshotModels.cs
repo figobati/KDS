@@ -22,6 +22,13 @@ using Kds.Workflow.Display;
 /// <param name="UndoScope">撤销范围。</param>
 /// <param name="UndoRequireSameOperator">是否只允许撤自己的操作。</param>
 /// <param name="UndoPrintVoidSlip">撤销是否打作废单。</param>
+/// <param name="DefaultLang">门店默认语言（自动叫号播报语言 / 模板回退第二级，设计 voice-call §4.5 / §9）。</param>
+/// <param name="TtsProvider">TTS 提供者名（<c>Console</c>/<c>LocalSapi</c>/预留 <c>Http</c>/<c>CustomWebhook</c>；默认 <c>Console</c>）。</param>
+/// <param name="TtsVolume">TTS 音量 0~100（默认 100）。</param>
+/// <param name="TtsRate">TTS 语速 -10~10（默认 0）。</param>
+/// <param name="CallCooldownSeconds">同桌冷却秒数（<c>0</c> = 不冷却；负值按 0；默认 30）。</param>
+/// <param name="CallQuietHours">静音时段串（逗号分隔多段 <c>HH:mm-HH:mm</c>；<see langword="null"/> = 不静音）。</param>
+/// <param name="CallAutoOnAllExpo">自动叫号总开关（<c>AllDone</c>，默认 <see langword="false"/>）。</param>
 public sealed record StoreState(
     string StoreId,
     string StoreName,
@@ -35,7 +42,14 @@ public sealed record StoreState(
     int UndoWindowSeconds,
     UndoScope UndoScope,
     bool UndoRequireSameOperator,
-    bool UndoPrintVoidSlip)
+    bool UndoPrintVoidSlip,
+    string DefaultLang = "zh-CN",
+    string TtsProvider = "Console",
+    int TtsVolume = 100,
+    int TtsRate = 0,
+    int CallCooldownSeconds = 30,
+    string? CallQuietHours = null,
+    bool CallAutoOnAllExpo = false)
 {
     /// <summary>空门店（库未初始化时的兜底；判定一律走保守默认）。</summary>
     public static StoreState Empty { get; } = new(
@@ -51,7 +65,14 @@ public sealed record StoreState(
         UndoWindowSeconds: 120,
         UndoScope.PerDetail,
         UndoRequireSameOperator: false,
-        UndoPrintVoidSlip: false);
+        UndoPrintVoidSlip: false,
+        DefaultLang: "zh-CN",
+        TtsProvider: "Console",
+        TtsVolume: 100,
+        TtsRate: 0,
+        CallCooldownSeconds: 30,
+        CallQuietHours: null,
+        CallAutoOnAllExpo: false);
 
     /// <summary>撤销配置（交给 <see cref="Kds.Core.UndoPolicy"/>）。</summary>
     public UndoOptions ToUndoOptions() => new(
@@ -83,6 +104,10 @@ public sealed record StoreState(
 /// <param name="EnableScreenWindowControls">该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认关 = kiosk 固定屏）。</param>
 /// <param name="CardRows">每卡行数（屏级独立：<c>0</c> = 自动按卡片高度算（默认），<c>1~4</c> = 固定行数）。</param>
 /// <param name="DeviceKey">终端绑定密钥（PRD 08 §10.5 Hub 鉴权；<see langword="null"/> = 未配置，放行）。</param>
+/// <param name="CurrentLang">本屏当前语言（手动叫号播报语言 + 模板语言，设计 voice-call §3.4；默认 <c>zh-CN</c>）。</param>
+/// <param name="EnableCall">本屏【叫号】按钮与 <c>/Call</c> 端点开关（默认 <see langword="true"/>）。</param>
+/// <param name="EnableVoice">本屏发起的叫号是否出声（默认 <see langword="true"/>；关 → <c>Skipped/VoiceDisabled</c> 仍写 CallLog）。</param>
+/// <param name="CallRepeatCount">本屏发起的叫号重复播报次数（1~5，夹紧在派发前；默认 1）。</param>
 public sealed record TerminalState(
     Guid Uid,
     string TerminalCode,
@@ -101,7 +126,11 @@ public sealed record TerminalState(
     DisplayViewMode DefaultView,
     bool EnableScreenWindowControls,
     int CardRows,
-    string? DeviceKey = null)
+    string? DeviceKey = null,
+    string CurrentLang = "zh-CN",
+    bool EnableCall = true,
+    bool EnableVoice = true,
+    int CallRepeatCount = 1)
 {
     /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
     public ScreenScope Screen => new(Uid, Type, VisibleStages, StationIds, TableIds, TableAreaIds);
