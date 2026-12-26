@@ -1,6 +1,9 @@
 namespace Kds.Api.Services;
 
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using Dapper;
 using Kds.Api.Contracts;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
@@ -53,6 +56,28 @@ public sealed class AdminOutboxService(
     private const int ReasonMaxLength = 200;
     private const int RemarkMaxLength = 200;
     private const int OperatorMaxLength = 64;
+    private const string ActionItemVoidReason = "ItemVoidReason";
+    private const string FilterAll = "all";
+    private const int KeywordMaxLength = 64;
+    private const int DefaultPageSize = 100;
+    private const int MaxPageSize = 200;
+    private const string ReasonMutuallyExclusiveFilters = "MutuallyExclusiveFilters";
+    private const string ReasonInvalidBusinessDate = "InvalidBusinessDate";
+    private const string ReasonKeywordTooLong = "KeywordTooLong";
+    private const string ReasonInvalidPage = "InvalidPage";
+    private const string ReasonInvalidPageSize = "InvalidPageSize";
+    private const string ReasonVoidReasonCodeRequired = "VoidReasonCodeRequired";
+    private const string ReasonVoidRemarkRequired = "VoidRemarkRequired";
+    private const string ReasonVoidRemarkTooLong = "VoidRemarkTooLong";
+
+    private const string VoidFromClause = "FROM OrderDetail d INNER JOIN OrderHeader h ON h.OrderId = d.OrderId ";
+
+    private const string VoidSelectColumns =
+        "d.DetailId AS DetailId, d.OrderId AS OrderId, h.PosOrderNo AS PosOrderNo, d.TableNo AS TableNo,"
+        + " d.LineNo AS LineNo, d.DishItemId AS DishItemId, d.DishName AS DishName, d.Qty AS Qty,"
+        + " d.CompletedQty AS CompletedQty, d.CancelledQty AS CancelledQty, d.VoidQty AS VoidQty,"
+        + " d.VoidReasonCode AS VoidReasonCode, d.VoidRemark AS VoidRemark, d.VoidAt AS VoidAt,"
+        + " d.VoidBy AS VoidBy, d.WorkflowStage AS WorkflowStage, d.BusinessDate AS BusinessDate";
 
     /// <summary>管理端报损（<c>POST /api/Admin/voids</c> → 出站 <c>Item.Void</c>）。</summary>
     /// <param name="request">报损请求。</param>
@@ -94,6 +119,12 @@ public sealed class AdminOutboxService(
         if (reasonCode is null)
         {
             return Fail(ErrorCode.ValidationFailed, "UnknownVoidReasonCode:" + request.VoidReasonCode);
+        }
+
+        // 设计 §5.5.3 规则 2：最终原因 = 99（其它）必须带备注（空/空白等同未给）
+        if (reasonCode.Value == VoidReasonCode.Other && remark is null)
+        {
+            return Fail(ErrorCode.ValidationFailed, ReasonVoidRemarkRequired);
         }
 
         var headerRow = header!;
@@ -805,6 +836,304 @@ public sealed class AdminOutboxService(
             new AdminCrossDayCloseResponse(ErrorCode.Ok.ToWireName(), closedDetailIds.Count, closedDetailIds, outboxUids));
     }
 
+    /// <summary>
+    /// <c>GET /api/Admin/Voids</c>：报损候选 / 报损记录 / 待归因（三用一表；设计 §5.5.1）。
+    /// </summary>
+    /// <param name="businessDate"><c>yyyy-MM-dd</c> 或 <c>all</c>；缺省 = 当前营业日（<c>BusinessDayStartHour</c> 口径）。</param>
+    /// <param name="keyword">关键字（trim，≤64；对 <c>DishName</c> / <c>PosOrderNo</c> / <c>TableNo</c> 包含）。</param>
+    /// <param name="voidableOnly"><see langword="true"/> = 报损表单候选行（<c>CompletedQty−VoidQty&gt;0</c> 且非终态）。</param>
+    /// <param name="reasonPending"><see langword="true"/> = POS 发起报损待归因（<c>VoidQty&gt;0</c> 且 <c>VoidReasonCode IS NULL</c>）。</param>
+    /// <param name="page">页码（≥1；缺省 1；&lt;1 → 400 <c>InvalidPage</c>）。</param>
+    /// <param name="pageSize">每页条数（1..200；缺省 100；&gt;200 夹到 200；&lt;1 → 400 <c>InvalidPageSize</c>）。</param>
+    /// <param name="now">Master 时钟当前时刻（缺省营业日基准）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <remarks>
+    /// <para>
+    /// 过滤语义：<c>voidableOnly</c> 与 <c>reasonPending</c> 互斥（都给 → 400 <c>MutuallyExclusiveFilters</c>）；
+    /// 两个都不给 = 报损记录（<c>VoidQty &gt; 0</c>）。
+    /// </para>
+    /// <para>
+    /// 排序 <c>BusinessDate DESC, PosOrderNo ASC, LineNo ASC</c>（**不按 <c>DateTimeOffset</c> 列排序**——SQLite 下文本序与时间序不一致）。
+    /// 读路径 Dapper 原文 SQL；分页子句按 provider 选（SQLite <c>LIMIT/OFFSET</c> / SQL Server <c>OFFSET…FETCH</c>）。
+    /// 数量比较先 <c>CAST(… AS REAL)</c>：SQLite 把 <c>decimal</c> 存 TEXT，直接 <c>&gt; 0</c> 会按文本序比较。
+    /// </para>
+    /// </remarks>
+    public async Task<ApiOutcome<AdminListResponse<AdminVoidLineDto>>> GetVoidsAsync(
+        string? businessDate,
+        string? keyword,
+        bool? voidableOnly,
+        bool? reasonPending,
+        int? page,
+        int? pageSize,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var onlyVoidable = voidableOnly == true;
+        var onlyPending = reasonPending == true;
+        if (onlyVoidable && onlyPending)
+        {
+            return FailVoidList(ErrorCode.ValidationFailed, ReasonMutuallyExclusiveFilters);
+        }
+
+        var storeConfig = await db.StoreConfigs
+            .AsNoTracking()
+            .OrderBy(config => config.Uid)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
+
+        string? dateFilter;
+        if (string.IsNullOrWhiteSpace(businessDate))
+        {
+            dateFilter = BusinessDateOf(now, storeConfig?.BusinessDayStartHour ?? 6)
+                .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        else if (string.Equals(businessDate.Trim(), FilterAll, StringComparison.OrdinalIgnoreCase))
+        {
+            dateFilter = null;
+        }
+        else if (DateOnly.TryParseExact(
+                     businessDate.Trim(),
+                     "yyyy-MM-dd",
+                     CultureInfo.InvariantCulture,
+                     DateTimeStyles.None,
+                     out var parsedDate))
+        {
+            dateFilter = parsedDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            return FailVoidList(ErrorCode.ValidationFailed, ReasonInvalidBusinessDate);
+        }
+
+        var trimmedKeyword = keyword?.Trim();
+        if (!string.IsNullOrEmpty(trimmedKeyword) && trimmedKeyword.Length > KeywordMaxLength)
+        {
+            return FailVoidList(ErrorCode.ValidationFailed, ReasonKeywordTooLong);
+        }
+
+        var pageNumber = 1;
+        if (page is { } requestedPage)
+        {
+            if (requestedPage < 1)
+            {
+                return FailVoidList(ErrorCode.ValidationFailed, ReasonInvalidPage);
+            }
+
+            pageNumber = requestedPage;
+        }
+
+        var size = DefaultPageSize;
+        if (pageSize is { } requestedSize)
+        {
+            if (requestedSize < 1)
+            {
+                return FailVoidList(ErrorCode.ValidationFailed, ReasonInvalidPageSize);
+            }
+
+            size = Math.Min(requestedSize, MaxPageSize);
+        }
+
+        var parameters = new DynamicParameters();
+        parameters.Add("@StoreId", storeId);
+        var where = new StringBuilder("WHERE d.IsDeleted = 0 AND h.IsDeleted = 0 AND h.StoreId = @StoreId");
+        if (dateFilter is not null)
+        {
+            where.Append(" AND d.BusinessDate = @BusinessDate");
+            parameters.Add("@BusinessDate", dateFilter);
+        }
+
+        if (onlyVoidable)
+        {
+            // 报损表单候选行：CompletedQty − VoidQty > 0 且非终态
+            where.Append(" AND CAST(d.CompletedQty AS REAL) - CAST(d.VoidQty AS REAL) > 0");
+            where.Append(" AND d.WorkflowStage NOT IN ('Void', 'Cancelled', 'Closed')");
+        }
+        else if (onlyPending)
+        {
+            // POS 发起报损未带原因：待归因
+            where.Append(" AND CAST(d.VoidQty AS REAL) > 0 AND d.VoidReasonCode IS NULL");
+        }
+        else
+        {
+            where.Append(" AND CAST(d.VoidQty AS REAL) > 0");
+        }
+
+        if (!string.IsNullOrEmpty(trimmedKeyword))
+        {
+            where.Append(
+                " AND (d.DishName LIKE @Keyword ESCAPE '\\'"
+                + " OR h.PosOrderNo LIKE @Keyword ESCAPE '\\'"
+                + " OR d.TableNo LIKE @Keyword ESCAPE '\\')");
+            parameters.Add("@Keyword", "%" + EscapeLike(trimmedKeyword) + "%");
+        }
+
+        var whereSql = where.ToString();
+        var connection = db.Database.GetDbConnection();
+        var total = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+                $"SELECT COUNT(*) {VoidFromClause}{whereSql}",
+                parameters,
+                cancellationToken: cancellationToken))
+            .ConfigureAwait(false);
+
+        var items = new List<AdminVoidLineDto>();
+        var skip = (pageNumber - 1) * size;
+        if (total > 0 && skip < total)
+        {
+            var paging = db.Database.IsSqlite()
+                ? " LIMIT @PageSize OFFSET @Skip"
+                : " OFFSET @Skip ROWS FETCH NEXT @PageSize ROWS ONLY";
+            parameters.Add("@PageSize", size);
+            parameters.Add("@Skip", skip);
+
+            var rows = await connection.QueryAsync<VoidLineRow>(new CommandDefinition(
+                    $"SELECT {VoidSelectColumns} {VoidFromClause}{whereSql}"
+                    + $" ORDER BY d.BusinessDate DESC, h.PosOrderNo ASC, d.LineNo ASC, d.DetailId ASC{paging}",
+                    parameters,
+                    cancellationToken: cancellationToken))
+                .ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                items.Add(ToVoidDto(row));
+            }
+        }
+
+        return ApiOutcome<AdminListResponse<AdminVoidLineDto>>.Ok(
+            new AdminListResponse<AdminVoidLineDto>(ErrorCode.Ok.ToWireName(), total, items));
+    }
+
+    /// <summary>
+    /// <c>POST /api/Admin/voids/{detailId:guid}/Reason</c>：补填 / 纠正报损原因（设计 §5.5.2）。
+    /// </summary>
+    /// <param name="detailId">明细 <c>Uid</c>。</param>
+    /// <param name="request">原因 + 备注（备注空 = 不改现值）。</param>
+    /// <param name="actor">操作人（管理端会话账号；空 → <c>Admin</c>）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <remarks>
+    /// <list type="bullet">
+    /// <item>校验：缺省 → <c>VoidReasonCodeRequired</c>；不在枚举 → <c>UnknownVoidReasonCode:{n}</c>；
+    /// <c>99</c> 且备注空 → <c>VoidRemarkRequired</c>；备注 &gt;200 → <c>VoidRemarkTooLong</c>。</item>
+    /// <item>状态：明细不存在 / 软删 → 404 <c>DETAIL_NOT_FOUND</c>；<c>VoidQty &lt;= 0</c> → 409 <c>VOID_NOT_FOUND</c>。</item>
+    /// <item>写入：<c>VoidReasonCode</c> +（非空才写）<c>VoidRemark</c> + <c>UpdatedAt</c> + <c>Version += 1</c>；
+    /// **不动 <c>VoidBy</c> / <c>VoidAt</c> / <c>VoidQty</c>**；记 1 行 <c>OperationLog(ItemVoidReason)</c>。</item>
+    /// <item>幂等：新 code + 备注与现值相同 → 200 不写库 / 不记日志；**不入队 Outbox**（原因由 KDS 填，POS 不收）。</item>
+    /// </list>
+    /// </remarks>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminVoidLineDto>>> SetVoidReasonAsync(
+        Guid detailId,
+        AdminVoidReasonRequest request,
+        string? actor,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.VoidReasonCode is null)
+        {
+            return FailVoidWrite(ErrorCode.ValidationFailed, ReasonVoidReasonCodeRequired);
+        }
+
+        var rawCode = request.VoidReasonCode.Value;
+        if (!Enum.IsDefined(typeof(VoidReasonCode), rawCode))
+        {
+            return FailVoidWrite(ErrorCode.ValidationFailed, "UnknownVoidReasonCode:" + rawCode);
+        }
+
+        var remark = NormalizeOptional(request.VoidRemark, RemarkMaxLength, ReasonVoidRemarkTooLong, out var remarkError);
+        if (remarkError is not null)
+        {
+            return ApiOutcome<AdminWriteResponse<AdminVoidLineDto>>.Fail(remarkError);
+        }
+
+        if ((VoidReasonCode)rawCode == VoidReasonCode.Other && remark is null)
+        {
+            return FailVoidWrite(ErrorCode.ValidationFailed, ReasonVoidRemarkRequired);
+        }
+
+        var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
+
+        var detail = await db.OrderDetails
+            .FirstOrDefaultAsync(row => row.DetailId == detailId && !row.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (detail is null)
+        {
+            return FailVoidWrite(ErrorCode.DetailNotFound, "DetailId:" + detailId);
+        }
+
+        var header = await db.OrderHeaders
+            .AsNoTracking()
+            .FirstOrDefaultAsync(order => order.OrderId == detail.OrderId && !order.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (header is null)
+        {
+            return FailVoidWrite(ErrorCode.OrderNotFound, "OrderId:" + detail.OrderId);
+        }
+
+        // 该行没有报损可归因（设计 §5.5.2：409 VOID_NOT_FOUND，不是 404）
+        if (!QtyMath.IsPositive(detail.VoidQty))
+        {
+            return FailVoidWrite(ErrorCode.VoidNotFound, "DetailId:" + detailId);
+        }
+
+        // 幂等：新 code + 备注与现值相同 → 200 不写库 / 不记日志（备注缺省 = 不改现值）
+        var oldCode = detail.VoidReasonCode;
+        var sameCode = oldCode == rawCode;
+        var sameRemark = remark is null || string.Equals(remark, detail.VoidRemark, StringComparison.Ordinal);
+        if (sameCode && sameRemark)
+        {
+            return OkVoidWrite(header, detail);
+        }
+
+        var writtenAt = TruncateToSeconds(now);
+        var actorName = NormalizeActor(actor);
+
+        detail.VoidReasonCode = rawCode;
+        if (remark is not null)
+        {
+            detail.VoidRemark = remark;
+        }
+
+        // 不动 VoidBy / VoidAt / VoidQty（设计 §5.5.2 写入清单）
+        detail.Version += 1;
+        detail.UpdatedAt = writtenAt;
+
+        db.OperationLogs.Add(new OperationLog
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = storeId,
+            TerminalId = null,
+            OperatorName = actorName,
+            Action = ActionItemVoidReason,
+            OrderId = detail.OrderId,
+            DetailId = detail.DetailId,
+            Qty = null,
+            VersionAt = detail.Version,
+            IsUndoable = false,
+            ClientEventId = null,
+            AfterState = TruncateForLog($"VoidReason:{detail.DetailId:N}:{oldCode}->{rawCode}"),
+            Result = ResultSuccess,
+            Remark = remark,
+            BusinessDate = detail.BusinessDate,
+            OccurredAt = writtenAt,
+            CreatedAt = writtenAt,
+        });
+
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return FailVoidWrite(ErrorCode.InternalError, "WriteConflict");
+        }
+
+        logger.LogInformation(
+            "报损原因已补填：detailId={DetailId} reasonCode={Old}->{New} version={Version}",
+            detail.DetailId,
+            oldCode,
+            rawCode,
+            detail.Version);
+
+        return OkVoidWrite(header, detail);
+    }
+
     private async Task<string> ResolveStoreIdAsync(CancellationToken cancellationToken)
     {
         var storeId = snapshot.Store.StoreId;
@@ -877,6 +1206,12 @@ public sealed class AdminOutboxService(
 
     private static ApiError? ValidateLineState(OrderDetail detail)
     {
+        // 设计 §5.5.3 规则 3：整行已报损（终态）→ 显式 409 DETAIL_VOIDED（不再落到 VOID_EXCEEDS_COMPLETED）
+        if (detail.WorkflowStage == WorkflowStage.Void)
+        {
+            return ApiError.From(ErrorCode.DetailVoided, "LineNo:" + detail.LineNo);
+        }
+
         if (detail.WorkflowStage == WorkflowStage.Closed)
         {
             return ApiError.From(ErrorCode.DetailClosed, "LineNo:" + detail.LineNo);
@@ -900,7 +1235,8 @@ public sealed class AdminOutboxService(
     {
         if (value is null)
         {
-            return VoidReasonCode.Other;
+            // 设计 §5.5.3 规则 1（C5）：缺省原因 = 0 Unspecified（原 99）
+            return VoidReasonCode.Unspecified;
         }
 
         return Enum.IsDefined(typeof(VoidReasonCode), value.Value)
@@ -1079,6 +1415,162 @@ public sealed class AdminOutboxService(
         return new DateTimeOffset(ticks, TimeSpan.Zero).ToOffset(offset);
     }
 
+    private static ApiOutcome<AdminListResponse<AdminVoidLineDto>> FailVoidList(ErrorCode code, string? reason = null)
+        => ApiOutcome<AdminListResponse<AdminVoidLineDto>>.Fail(ApiError.From(code, reason));
+
+    private static ApiOutcome<AdminWriteResponse<AdminVoidLineDto>> FailVoidWrite(ErrorCode code, string? reason = null)
+        => ApiOutcome<AdminWriteResponse<AdminVoidLineDto>>.Fail(ApiError.From(code, reason));
+
+    private static ApiOutcome<AdminWriteResponse<AdminVoidLineDto>> OkVoidWrite(OrderHeader header, OrderDetail detail)
+        => ApiOutcome<AdminWriteResponse<AdminVoidLineDto>>.Ok(
+            new AdminWriteResponse<AdminVoidLineDto>(ErrorCode.Ok.ToWireName(), ToVoidDto(header, detail)));
+
+    private static string NormalizeActor(string? actor)
+    {
+        if (string.IsNullOrWhiteSpace(actor))
+        {
+            return OperatorFallback;
+        }
+
+        var trimmed = actor.Trim();
+        return trimmed.Length <= OperatorMaxLength ? trimmed : trimmed[..OperatorMaxLength];
+    }
+
+    /// <summary>LIKE 通配符转义（配合 <c>ESCAPE '\'</c>）。</summary>
+    private static string EscapeLike(string value) => value
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("%", "\\%", StringComparison.Ordinal)
+        .Replace("_", "\\_", StringComparison.Ordinal);
+
+    /// <summary>Dapper 行 → 报损行 DTO（全字符串读：SQLite 把 decimal / Guid / DateTimeOffset 存 TEXT）。</summary>
+    private static AdminVoidLineDto ToVoidDto(VoidLineRow row)
+    {
+        var qty = ParseDecimal(row.Qty);
+        var completedQty = ParseDecimal(row.CompletedQty);
+        var cancelledQty = ParseDecimal(row.CancelledQty);
+        var voidQty = ParseDecimal(row.VoidQty);
+        var workflowStage = row.WorkflowStage ?? string.Empty;
+        var isTerminal = workflowStage is nameof(WorkflowStage.Void)
+            or nameof(WorkflowStage.Cancelled)
+            or nameof(WorkflowStage.Closed);
+        var voidableQty = isTerminal ? 0m : Math.Max(0m, QtyMath.Normalize(completedQty - voidQty));
+
+        return new AdminVoidLineDto(
+            Guid.Parse(row.DetailId!),
+            Guid.Parse(row.OrderId!),
+            row.PosOrderNo ?? string.Empty,
+            string.IsNullOrWhiteSpace(row.TableNo) ? null : row.TableNo,
+            int.Parse(row.LineNo!, CultureInfo.InvariantCulture),
+            ParseNullableGuid(row.DishItemId),
+            row.DishName ?? string.Empty,
+            qty,
+            completedQty,
+            cancelledQty,
+            voidQty,
+            voidableQty,
+            ParseNullableInt(row.VoidReasonCode),
+            row.VoidRemark,
+            ParseNullableTimestamp(row.VoidAt),
+            row.VoidBy,
+            workflowStage,
+            NormalizeBusinessDate(row.BusinessDate));
+    }
+
+    /// <summary>实体 → 报损行 DTO（<see cref="SetVoidReasonAsync"/> 的 200 响应）。</summary>
+    private static AdminVoidLineDto ToVoidDto(OrderHeader header, OrderDetail detail)
+    {
+        var completedQty = QtyMath.Normalize(detail.CompletedQty);
+        var voidQty = QtyMath.Normalize(detail.VoidQty);
+        var isTerminal = detail.WorkflowStage is WorkflowStage.Void
+            or WorkflowStage.Cancelled
+            or WorkflowStage.Closed;
+        var voidableQty = isTerminal ? 0m : Math.Max(0m, QtyMath.Normalize(completedQty - voidQty));
+
+        return new AdminVoidLineDto(
+            detail.DetailId,
+            detail.OrderId,
+            header.PosOrderNo,
+            string.IsNullOrWhiteSpace(detail.TableNo) ? null : detail.TableNo,
+            detail.LineNo,
+            detail.DishItemId,
+            detail.DishName,
+            QtyMath.Normalize(detail.Qty),
+            completedQty,
+            QtyMath.Normalize(detail.CancelledQty),
+            voidQty,
+            voidableQty,
+            detail.VoidReasonCode,
+            detail.VoidRemark,
+            detail.VoidAt,
+            detail.VoidBy,
+            detail.WorkflowStage.ToString(),
+            detail.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    }
+
+    private static decimal ParseDecimal(string? raw)
+        => string.IsNullOrWhiteSpace(raw) ? 0m : decimal.Parse(raw, NumberStyles.Number, CultureInfo.InvariantCulture);
+
+    private static int? ParseNullableInt(string? raw)
+        => string.IsNullOrWhiteSpace(raw) ? null : int.Parse(raw, CultureInfo.InvariantCulture);
+
+    private static Guid? ParseNullableGuid(string? raw)
+        => string.IsNullOrWhiteSpace(raw) ? null : Guid.Parse(raw);
+
+    private static DateTimeOffset? ParseNullableTimestamp(string? raw)
+        => string.IsNullOrWhiteSpace(raw)
+            ? null
+            : DateTimeOffset.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+
+    private static string NormalizeBusinessDate(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        return DateOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : raw;
+    }
+
+    /// <summary>Dapper 行（<c>GET /api/Admin/Voids</c>；全按字符串读）。</summary>
+    private sealed class VoidLineRow
+    {
+        public string? DetailId { get; set; }
+
+        public string? OrderId { get; set; }
+
+        public string? PosOrderNo { get; set; }
+
+        public string? TableNo { get; set; }
+
+        public string? LineNo { get; set; }
+
+        public string? DishItemId { get; set; }
+
+        public string? DishName { get; set; }
+
+        public string? Qty { get; set; }
+
+        public string? CompletedQty { get; set; }
+
+        public string? CancelledQty { get; set; }
+
+        public string? VoidQty { get; set; }
+
+        public string? VoidReasonCode { get; set; }
+
+        public string? VoidRemark { get; set; }
+
+        public string? VoidAt { get; set; }
+
+        public string? VoidBy { get; set; }
+
+        public string? WorkflowStage { get; set; }
+
+        public string? BusinessDate { get; set; }
+    }
+
     private sealed record PlannedSoldOut(DishItem Dish, SoldOutRequestItem ReceiptItem);
 }
 
@@ -1100,7 +1592,7 @@ public sealed class AdminVoidRequest
     /// <summary>本次报损份数（必须为正，且 ≤ CompletedQty − 已报损份数）。</summary>
     public decimal VoidQty { get; init; }
 
-    /// <summary>报损原因序号（KDS 号段 <c>VoidReasonCode</c>：10/20/30/40/50/60/70/99；缺省 = 99 其它）。</summary>
+    /// <summary>报损原因序号（KDS 号段 <c>VoidReasonCode</c>：0/10/20/30/40/50/60/70/99；缺省 = 0 未指定，C5）。</summary>
     public int? VoidReasonCode { get; init; }
 
     /// <summary>报损备注（可选，≤200）。</summary>

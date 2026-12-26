@@ -34,6 +34,51 @@ internal static class AdminOutboxEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
 
+        // 报损候选 / 报损记录 / 待归因（三用一表；设计 §5.5.1，读端点仅要求管理端会话）
+        app.MapGet(
+            "/api/Admin/Voids",
+            async (
+                string? businessDate,
+                string? keyword,
+                bool? voidableOnly,
+                bool? reasonPending,
+                int? page,
+                int? pageSize,
+                AdminOutboxService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .GetVoidsAsync(
+                        businessDate,
+                        keyword,
+                        voidableOnly,
+                        reasonPending,
+                        page,
+                        pageSize,
+                        clock.GetLocalNow(),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminSession();
+
+        // 补填 / 纠正报损原因（设计 §5.5.2；VoidSoldOutRecover + CSRF，不入队 Outbox）
+        app.MapPost(
+            "/api/Admin/voids/{detailId:guid}/Reason",
+            async (
+                Guid detailId,
+                AdminVoidReasonRequest request,
+                HttpContext httpContext,
+                AdminOutboxService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .SetVoidReasonAsync(detailId, request, OperatorNameOf(httpContext), clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
+
         // 沽清申请 / 通知 → Item.SoldOutRequest
         app.MapPost(
             "/api/Admin/soldouts",
@@ -67,6 +112,10 @@ internal static class AdminOutboxEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
     }
+
+    /// <summary>操作人 = 登录账号 <c>UserAccount.UserName</c>（会话上下文取，不取请求体；空 → 服务层回落 <c>Admin</c>）。</summary>
+    private static string OperatorNameOf(HttpContext httpContext)
+        => (httpContext.Items[AdminSessionContext.ItemKey] as AdminSessionContext)?.Account.UserName ?? string.Empty;
 
     private static IResult Success<T>(T payload) => TypedResults.Json(payload, statusCode: StatusCodes.Status200OK);
 
