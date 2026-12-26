@@ -115,12 +115,16 @@ public sealed class PrintDataLayerTests
         Assert.Equal(0, await ScalarAsync(context, "SELECT COUNT(*) FROM pragma_table_info('PrintTemplate') WHERE name = 'BodyHtml';"));
         Assert.Equal(legacyHtml, await ScalarStringAsync(context, "SELECT BodyJson FROM PrintTemplate;"));
 
-        // 2) 新增 5 列，默认值按契约：'{}' / 'Single' / NULL / NULL / 'SecondLine'
-        Assert.Equal(5, await CountColumnsAsync(context, "PrintTemplate", "FontBindingsJson", "LangMode", "PrimaryLang", "SecondaryLang", "DualLayout"));
+        // 2) PrintTemplate 新增 3 列（语言落点已移到 PrintRule：PrimaryLang/SecondaryLang 不在模板上）
+        Assert.Equal(3, await CountColumnsAsync(context, "PrintTemplate", "FontBindingsJson", "LangMode", "DualLayout"));
+        Assert.Equal(0, await CountColumnsAsync(context, "PrintTemplate", "PrimaryLang", "SecondaryLang"));
         Assert.Equal("{}", await ScalarStringAsync(context, "SELECT FontBindingsJson FROM PrintTemplate;"));
         Assert.Equal("Single", await ScalarStringAsync(context, "SELECT LangMode FROM PrintTemplate;"));
         Assert.Equal("SecondLine", await ScalarStringAsync(context, "SELECT DualLayout FROM PrintTemplate;"));
-        Assert.Equal(0, await ScalarAsync(context, "SELECT COUNT(*) FROM PrintTemplate WHERE PrimaryLang IS NOT NULL OR SecondaryLang IS NOT NULL;"));
+
+        // 2b) PrintRule +2 列（语言在打印机绑定层选）；存量行默认 NULL
+        Assert.Equal(2, await CountColumnsAsync(context, "PrintRule", "PrimaryLang", "SecondaryLang"));
+        Assert.Equal(0, await ScalarAsync(context, "SELECT COUNT(*) FROM PrintRule WHERE PrimaryLang IS NOT NULL OR SecondaryLang IS NOT NULL;"));
 
         // 3) PrinterConfig +2 列、PrintJob +8 列
         Assert.Equal(2, await CountColumnsAsync(context, "PrinterConfig", "FallbackPrinterId", "QueueClearedAt"));
@@ -173,8 +177,6 @@ public sealed class PrintDataLayerTests
         Assert.Equal("{}", template.FontBindingsJson);
         Assert.Equal("Single", template.LangMode);
         Assert.Equal("SecondLine", template.DualLayout);
-        Assert.Null(template.PrimaryLang);
-        Assert.Null(template.SecondaryLang);
         Assert.Contains("\"SchemaVersion\": 1", template.BodyJson, StringComparison.Ordinal);
         Assert.Contains(titleKey, template.BodyJson, StringComparison.Ordinal);
     }

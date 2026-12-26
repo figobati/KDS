@@ -13,8 +13,8 @@
 1. **渲染器选 `SkiaSharp` 3.x（MIT，仅引 `SkiaSharp.NativeAssets.Win32` x64）**：纯托管 API + 自带 CPU 光栅与字形整形，不碰 Windows GDI、不引浏览器内核；字体不随安装包分发——`FontCatalog` 是**编译期常量清单**（宋体/黑体/微软雅黑/隶书/Arial/Times New Roman），从 `%WINDIR%\Fonts` 或门店目录 `%ProgramData%\Kds\fonts\` 加载 TTF/TTC，随包只带 OFL 开源兜底（Noto Sans SC / TC / Latin）。两条硬约定写死：**同物理行多字号底边（baseline）对齐**、**所有宽度 `Round3` 收敛后再比较**。
 2. **模板 = 模板树 JSON，存 `PrintTemplate.BodyJson`**（`BodyHtml` 更名，`Lang` 列**删除**——模板语言无关，对齐 PRD §16.5 方案 C）。节点集封闭 11 种（`Column/Row/Text/Var/Divider/Spacer/Repeat/TableHeader/TableRow/TasteLine/ItemNameBlock`）；13 档字号 ↔ `WidthFactor/HeightFactor` ↔ 位图字高 `24 × hFactor` dots ↔ EscPos `GS ! n` 一张表；折行**统一在 dots 里算**（`1 GBK 半角列 = 12 dots`，58/76/80mm = 384/480/576 dots = 32/40/48 列），复用 §16.4.2 列宽基线表。
 3. **字体按语言绑定 = `PrintTemplate.FontBindingsJson`**（`{"zh-CN":"SimHei","zh-TW":"NotoSansTC","en-US":"Arial"}`，`"*"` 可作通配）；**一次渲染中每个字符单独选字**：先试该语言绑定字体，缺字形沿 `Fallback` 链（绑定字体 → 模板兜底 → 随包 Noto）逐字回退。**zh-TW 禁绑 SC 字体**（§11.6），保存时校验 `FONT_LANG_UNSUPPORTED`。
-4. **单语 / 双语 = 模板级 `LangMode`（`Single` 默认 / `Dual`）+ `PrimaryLang` + `SecondaryLang` + `DualLayout`（`SecondLine` 默认 / `Parenthesis`）**；主语言默认 `StoreConfig.MainLang`（门店后厨语言）；**双语 = 主语言大字号 + 副语言小字号（主字号 × 0.75，Image 模式；18/36/54 dots）**，二套字体各自渲染各自文字；菜名/桌台/档口/做法走 `LocalizedText`（已存，不新增数据）；**副语言缺译或与主语言文本相同 → 抑制副语言行**（不重复、不留空行，记 `Warnings`）。
-5. **双输出模式裁决单点在「任务生成时」**：`PrintJob.RenderMode` 存**生效值**、`RenderModeSource` 存裁决原因。**EscPos 生效条件写死**：打印机 `RenderMode=EscPos` ∧ 模板字体绑定全为 `Builtin` ∧ `LangMode=Single` ∧ `PrimaryLang=zh-CN` ∧ 无图形/条码节点 ∧ 全部字符可 GB18030 编码；任一不满足 → **强制 `Image`**（隶书/雅黑/宋体/黑体/Arial 等 Windows 字体、双语、多语言**一律位图**）。执行端不决策，只搬字节。
+4. **模板语言无关（PRD §16.5 方案 C）：模板只留类型 `LangMode`（`Single` 默认 / `Dual`）+ `DualLayout`（`SecondLine` 默认 / `Parenthesis`），不带具体语言；具体语言在打印机绑定层（`PrintRule`）选——单语模板绑 1 个（`PrimaryLang`，默认 `StoreConfig.MainLang` 门店后厨语言），双语模板绑主+副 2 个（`PrimaryLang` + `SecondaryLang`）**；**双语 = 主语言大字号 + 副语言小字号（主字号 × 0.75，Image 模式；18/36/54 dots）**，二套字体各自渲染各自文字；菜名/桌台/档口/做法走 `LocalizedText`（已存，不新增数据）；**副语言缺译或与主语言文本相同 → 抑制副语言行**（不重复、不留空行，记 `Warnings`）。
+5. **双输出模式裁决单点在「任务生成时」**：`PrintJob.RenderMode` 存**生效值**、`RenderModeSource` 存裁决原因。**EscPos 生效条件写死**：打印机 `RenderMode=EscPos` ∧ 模板字体绑定全为 `Builtin` ∧ 模板 `LangMode=Single` ∧ 生效主语言（`PrintRule.PrimaryLang ?? StoreConfig.MainLang`）=`zh-CN` ∧ 无图形/条码节点 ∧ 全部字符可 GB18030 编码；任一不满足 → **强制 `Image`**（隶书/雅黑/宋体/黑体/Arial 等 Windows 字体、双语、多语言**一律位图**）。执行端不决策，只搬字节。
 6. **完整链路**：划单（`StageComplete` / `StageCompleteBatch` / 离线 `ReportAction`）→ Core 产出 `PrintTaskHint[]` → `IPrintTaskSink.EnqueueAsync` **在划单写事务内**完成「路由 → 拆单/聚合 → 裁剪语义数据 → 冻结 `ContentSnapshot` → 幂等 INSERT `PrintJob`」→ 事务外异步「渲染 → 分块发送 → 回执」。渲染**只在 Master**；终端执行端新增 `GET /api/Print/Jobs/{jobId}/Payload` 取字节流。补打 `SourceJobId` 溯源 + `PrintIndex+1`；`Success/Cancelled` 保留 **60 天**。
 
 ---
@@ -46,7 +46,7 @@
 | **D2** | 字体来源与授权 | **不随包分发 Windows 字体**。`FontCatalog` 编译期常量表（见 §5.1）：`Builtin`（打印机内置字库，仅 EscPos）+ `SimSun/SimHei/MicrosoftYaHei/LiSu/KaiTi/Arial/TimesNewRoman`（系统字体探测 `%WINDIR%\Fonts\`，或门店自备放到 `%ProgramData%\Kds\fonts\`）+ `NotoSansSC/NotoSansTC/NotoSansLatin`（**随包**，SIL OFL 可再分发） | 把 `simsun.ttc/msyh.ttc/SIMLI.TTF` 打进安装包 = 违反微软字体授权；门店自备商用字体（如方正隶书）也有授权问题。所以：只**按路径加载**系统/门店文件；文件缺失 → 自检 `FONT_MISSING` + 自动回退含该语言字形的随包 Noto（**永远能出单、永远有字形**） |
 | **D3** | 模板存储形态 | `PrintTemplate.BodyJson` = 模板树 JSON（§4.2，封闭节点集 11 种）；`Lang` 列删除；`TemplateKind` 仍 3 值；种子 3 条默认模板（`IsDefault=1`） | 保留 `BodyHtml` 名字存 JSON 是撒谎字段名，实现者必踩；保留 `Lang` 列会让"模板语言无关"被误读成"按语言分份"（PRD §16.5 已否）。是**列更名 + 删列**的最小迁移 |
 | **D4** | 字体按语言绑定 | **`PrintTemplate.FontBindingsJson`**（模板级）：`{"zh-CN":"SimHei","zh-TW":"NotoSansTC","en-US":"Arial"}`；缺省 `{}` ⇒ 各语言取 `FontCatalog.DefaultForLang(lang)`；`"*"` 键可作所有语言通配（显式语言键优先于 `"*"`）；**不建新表**（约束：复用 4 表） | ① 门店级 `StoreConfig` 字体配置——用户需求是「**模板**支持选字体」，不同票样可以不同字体（跟盘单隶书、汇总单黑体）→ 否决；② 建 `FontCatalog` 表——字体清单是**代码内建的封闭集合**（每个 FontId 必须对应一个受支持的文件/字形覆盖声明），进库就要处理"管理员乱填一个不存在的 FontId"→ 否决（门店自备字体走 `%ProgramData%\Kds\fonts\` 约定文件名/别名，仍由 Catalog 声明） |
-| **D5** | 单语/双语配置落点 | **模板级 4 列**：`LangMode`（`Single` 默认 / `Dual`）、`PrimaryLang`（可空 ⇒ `StoreConfig.MainLang`）、`SecondaryLang`（`Dual` 必填且 ≠ `PrimaryLang`）、`DualLayout`（`SecondLine` 默认 / `Parenthesis`） | ① 放 `PrintRule`——同一模板在不同档口要双语是同一版式，不该两处配；② 放 `PrinterConfig`——双语是版面/语言属性不是设备属性；③ 放 `StoreConfig` 全局——不同票样可分别单/双语（PRD 已有模板编辑器语言 tab 先例）→ 否决 |
+| **D5** | 单语/双语类型与语言落点 | **模板语言无关（PRD §16.5 方案 C）**：模板只留**类型** `LangMode`（`Single` 默认 / `Dual`）+ `DualLayout`（`SecondLine` 默认 / `Parenthesis`），**不带具体语言**；具体语言在**打印机绑定层 `PrintRule`** 选：`PrimaryLang`（可空 ⇒ `StoreConfig.MainLang`）、`SecondaryLang`（`LangMode=Dual` 必填且 ≠ `PrimaryLang`） | 用户拍板（v7.16）：模板不带语言属性，**打印机绑模板时选语言**（单语模板绑 1 个、双语模板绑主+副 2 个）；多语 = 双语。语言放模板会让「模板语言无关」落空——同一套双语模板结构无法复用于不同语言组合（中英 / 中繁得改模板）；`PrintRule` 本就是「模板 + 打印机」的绑定层（`TemplateId` + `PrinterId`），语言随绑定选正是其语义 |
 | **D6** | 副语言字号 | **`DualSecondaryScale = 0.75`**，作用于主文本字号：`SecFontPx = Round(24 × hFactor × 0.75)`（size 0→18、size 1/3→36、size 6→54 dots）。**13 档枚举不变**，副语言不是新档位而是派生缩放；主 1× 时副语言 ≠ 主（仍小一圈） | 用 13 档枚举做"小字号"做不到——最小档 0 就是主文本字号，无非把它降到 0.75×；EscPos 本来就不支持双语（D7），无需借内置 Font B。精度写死到整数 dots，避免半像素模糊 |
 | **D7** | 双输出模式裁决点 | **任务生成时单点裁决**（`PrintJobFactory`）→ `PrintJob.RenderMode`（生效值）+ `PrintJob.RenderModeSource`（`Printer`/`ForcedByFont`/`ForcedByLang`/`ForcedByEncoding`/`ForcedByGraphics`）；**执行端与渲染器不再判断** | 放执行端 = 两处判据漂移、漏改一处就打出乱码；写进 `PrintJob` 后是**审计事实**：补打沿用同值（除非 `ReRender=true` 重裁），自检可聚合 `RENDER_MODE_DOWNGRADED` |
 | **D8** | 渲染在哪执行 | **只在 Master**（`src/Kds.Printing`）；终端执行端只搬字节（`GET /api/Print/Jobs/{jobId}/Payload` 取已渲染字节流 → 写端口 → 回执） | ① 终端放一份 SkiaSharp = 多端版本/字体不一致，且 Worker「只跑 UI、不碰数据库」红线（AGENTS.md 架构要点）；② WebView 端更做不到；③ 字节流 ≤ 30 KB，LAN 传输可忽略。MasterDirect（网络机）在 Master 进程内直接渲染+发送，不走 HTTP |
@@ -240,9 +240,7 @@ static decimal Round3(double dots) => Math.Round((decimal)dots, 3, MidpointRound
 | 更名 | `BodyHtml` → **`BodyJson`** | TEXT / nvarchar(max) | NOT NULL | 模板树 JSON（§4.2）；`Version` 每次保存 +1 |
 | 删除 | `Lang` | — | — | 模板语言无关（§16.5 方案 C）；索引重建 |
 | 新增 | **`FontBindingsJson`** | TEXT / nvarchar(max) | NOT NULL `'{}'` | 字体按语言绑定（§5.2） |
-| 新增 | **`LangMode`** | TEXT nvarchar(8) | NOT NULL `'Single'` | `Single`（默认）/ `Dual` |
-| 新增 | **`PrimaryLang`** | TEXT nvarchar(16) | NULL | 空 ⇒ `StoreConfig.MainLang` |
-| 新增 | **`SecondaryLang`** | TEXT nvarchar(16) | NULL | `LangMode=Dual` 必填，且 ≠ `PrimaryLang` |
+| 新增 | **`LangMode`** | TEXT nvarchar(8) | NOT NULL `'Single'` | `Single`（默认）/ `Dual`；**模板语言无关，只定单语/双语类型** |
 | 新增 | **`DualLayout`** | TEXT nvarchar(16) | NOT NULL `'SecondLine'` | `SecondLine`（默认）/ `Parenthesis` |
 | 索引 | 删 `IX_PrintTemplate_Kind (StoreId, TemplateKind, Lang)` → 建 `IX_PrintTemplate_Kind (StoreId, TemplateKind)` | | | |
 | 索引 | 新增 `UX_PrintTemplate_Default (StoreId, TemplateKind) WHERE IsDefault = 1 AND IsDeleted = 0` | | | 每类模板最多一个默认（两种引擎均支持过滤唯一索引） |
@@ -367,7 +365,7 @@ static decimal Round3(double dots) => Math.Round((decimal)dots, 3, MidpointRound
 2. 变量 ∈ §4.3；`Text.Key` 以 `print.` 开头且在语言包（基准 `zh-CN`）存在（否则 `Reason=TemplateKeyUnknown:{key}`——对齐 §11.7 语言包自检）。
 3. 列宽超限校验（§16.7 编辑器要求）：树中每个 `TableRow/TableHeader` 的 `Columns` 必须在**该 `TemplateKind` 的允许列集**内（`OrderSummary`: Dish/Unit/Qty；`ItemSummary`: Table/Taste/Unit/Qty；`ItemSlip`: 不允许表格节点）→ 否则 `Reason=TemplateColumnNotAllowed:{col}`。
 4. `TemplateKind` ∈ 3 值；`TasteLayout` ∈ 3 值；`LangMode` ∈ `Single/Dual`；`DualLayout` ∈ `SecondLine/Parenthesis`。
-5. `LangMode=Dual` 时：`SecondaryLang` 必填（`SecondaryLangRequired`）且 ≠ 生效 `PrimaryLang`（`SecondaryLangSameAsPrimary`）；语言代码必须是已支持 BCP-47（`zh-CN`/`zh-TW`/`en-US`，V1.1 再扩 `ja-JP`/`ko-KR`，其它 `LangNotSupported:{code}`）。
+5. ~~语言校验已移出模板保存~~（模板语言无关，设计 D5）：模板只校验 `LangMode` ∈ `Single/Dual`、`DualLayout` ∈ `SecondLine/Parenthesis`（见第 4 条）；`PrimaryLang`/`SecondaryLang` 不在模板上，其校验在**规则保存**（§9.7 A5）：模板 `LangMode=Dual` 时 `PrintRule.SecondaryLang` 必填（`SecondaryLangRequired`）且 ≠ 生效主语言（`SecondaryLangSameAsPrimary`；生效主语言 = `PrintRule.PrimaryLang ?? StoreConfig.MainLang`）；语言码必须是已支持 BCP-47（`zh-CN`/`zh-TW`/`en-US`，V1.1 再扩 `ja-JP`/`ko-KR`，其它 `LangNotSupported:{code}`）。
 6. `FontBindingsJson`：key ∈ `{"*"} ∪ 已支持语言`；value ∈ `FontCatalog` 的 `FontId`（`FontUnknown:{id}`）；**语言覆盖校验**：`FontCatalog[id].Langs` 必须包含 key 语言（`"*"` 不校验）→ 否则 `Reason=FontLangUnsupported:{fontId}:{lang}`（**zh-TW 禁绑 SC 字体，§11.6 硬约束**）。
 7. 字体文件不在本机 → **不拒绝**，响应 `Warnings: ["FontUnavailable:{fontId}"]`（运行期回退 + 自检告警，见 §5.4）。
 8. `IsDefault=true` 时：同 `TemplateKind` 其它行 `IsDefault` 由服务端在**同一事务**置 0（避免撞过滤唯一索引）。
@@ -412,8 +410,8 @@ static decimal Round3(double dots) => Math.Round((decimal)dots, 3, MidpointRound
 - 键：BCP-47 语言码或 `"*"`（通配，优先级最低）。
 - 值：`FontCatalog` 的 `FontId`（大小写敏感，PascalCase）。
 - 生效顺序：`binding[当前语言]` → `binding["*"]` → `DefaultForLang(当前语言)`。**`FontBindingsJson = "{}"` 即全部走默认**（新模板的缺省值）。
-- 「**双语 = 两套字体各自渲染各自的文字**」的落地：主语言文本 run 用 `ResolveChain(PrimaryLang, binding)` 的首字体；副语言行/段用 `ResolveChain(SecondaryLang, binding)` 的首字体（如 `zh-CN:SimHei + en-US:Arial` → 主行黑体、副行 Arial）；同一个字符串内若混有非该语言字符（如英文菜名里夹 `VIP`），按 §5.3 逐字回退到链上第一个有该字形的字体。
-- `Builtin` 只能出现在 EscPos 场景；若 `LangMode=Dual` 或 `PrimaryLang != zh-CN`，模板绑定里出现 `Builtin` 不报错但 EscPos 裁决会因其它条件不满足而降级 Image（§7.2）。
+- 「**双语 = 两套字体各自渲染各自的文字**」的落地：主语言文本 run 用 `ResolveChain(生效主语言, binding)` 的首字体（生效主语言 = `PrintRule.PrimaryLang ?? StoreConfig.MainLang`）；副语言行/段用 `ResolveChain(PrintRule.SecondaryLang, binding)` 的首字体（如 `zh-CN:SimHei + en-US:Arial` → 主行黑体、副行 Arial）；同一个字符串内若混有非该语言字符（如英文菜名里夹 `VIP`），按 §5.3 逐字回退到链上第一个有该字形的字体。
+- `Builtin` 只能出现在 EscPos 场景；若模板 `LangMode=Dual` 或生效主语言（`PrintRule.PrimaryLang ?? StoreConfig.MainLang`）≠ `zh-CN`，模板绑定里出现 `Builtin` 不报错但 EscPos 裁决会因其它条件不满足而降级 Image（§7.2）。
 
 ### 5.3 逐字字体回退（混排切分规则）
 
@@ -448,9 +446,9 @@ SplitRuns(text, fontChain, style):
 
 | 项 | 落点 | 默认 | 规则 |
 |---|---|---|---|
-| 单/双开关 | `PrintTemplate.LangMode` | **`Single`（单语，默认）** | `Dual` 才输出副语言 |
-| 主语言 | `PrintTemplate.PrimaryLang` | `NULL` ⇒ 生效值 = `StoreConfig.MainLang`（门店后厨语言） | 可显式覆盖（模板编辑器语言 tab） |
-| 副语言 | `PrintTemplate.SecondaryLang` | `NULL` | `LangMode=Dual` 时必填且 ≠ 生效主语言；单语时忽略 |
+| 单/双开关 | `PrintTemplate.LangMode`（只定类型，不含具体语言） | **`Single`（单语，默认）** | `Dual` 才输出副语言 |
+| 主语言 | `PrintRule.PrimaryLang`（打印机绑模板时选语言） | `NULL` ⇒ 生效值 = `StoreConfig.MainLang`（门店后厨语言） | 绑定层可显式覆盖；单语模板绑 1 个 |
+| 副语言 | `PrintRule.SecondaryLang`（打印机绑模板时选语言） | `NULL` | 模板 `LangMode=Dual` 时必填且 ≠ 生效主语言；单语时忽略 |
 | 副语言排法 | `PrintTemplate.DualLayout` | `SecondLine`（第二行） | `SecondLine` / `Parenthesis`（括号内） |
 | 副语言字号 | 派生常量 `DualSecondaryScale = 0.75` | — | `SecFontPx = Round(24 × hy × 0.75)`（§3.4） |
 
@@ -462,11 +460,11 @@ SplitRuns(text, fontChain, style):
 
 | 层 | 解析链（按序取第一个非空） |
 |---|---|
-| 主语言文本 | `json[PrimaryLang]` → `json[StoreConfig.MainLang]` → `json[StoreConfig.DefaultLang]` → `json` 按 key 字典序第一个非空 → `""`（§9.16 规则 5：纯字符串输入视作单语言值直接使用） |
-| 副语言文本 | `json[SecondaryLang]` → 若命中上述主语言链的结果（即无独立译文）→ **视为缺失** |
+| 主语言文本 | `json[生效主语言]`（生效主语言 = `PrintRule.PrimaryLang ?? StoreConfig.MainLang`）→ `json[StoreConfig.MainLang]` → `json[StoreConfig.DefaultLang]` → `json` 按 key 字典序第一个非空 → `""`（§9.16 规则 5：纯字符串输入视作单语言值直接使用） |
+| 副语言文本 | `json[PrintRule.SecondaryLang]` → 若命中上述主语言链的结果（即无独立译文）→ **视为缺失** |
 
-- **副语言缺失抑制**（写死）：某字段副语言解析结果缺失，**或**与主语言解析结果逐字符相同（`string.Equals(ordinal)`）→ 该字段不出副语言文本；若整行/整块的所有副语言字段都缺失 → **整行不输出**，不输出空行、不输出 `()`；快照 `Warnings` 记一次 `SecondaryMissing:{SecondaryLang}`（同一 job 去重，只记一次）。
-- **静态文本**（`Text.Key`）：主语言用 `PrimaryLang` 语言包（回退链 `PrimaryLang → StoreConfig.MainLang → zh-CN → key 原文`）；`SecondLine` 重渲染整行时用 `SecondaryLang` 语言包（回退链 `SecondaryLang → StoreConfig.MainLang → zh-CN → key 原文`），`Args` 用副语言解析的变量值；若副语言语言包缺该 key → 用基准语言文本（绝不空白/key 名）。
+- **副语言缺失抑制**（写死）：某字段副语言解析结果缺失，**或**与主语言解析结果逐字符相同（`string.Equals(ordinal)`）→ 该字段不出副语言文本；若整行/整块的所有副语言字段都缺失 → **整行不输出**，不输出空行、不输出 `()`；快照 `Warnings` 记一次 `SecondaryMissing:{PrintRule.SecondaryLang}`（同一 job 去重，只记一次）。
+- **静态文本**（`Text.Key`）：主语言用生效主语言（`PrintRule.PrimaryLang ?? StoreConfig.MainLang`）语言包（回退链 `生效主语言 → StoreConfig.MainLang → zh-CN → key 原文`）；`SecondLine` 重渲染整行时用 `PrintRule.SecondaryLang` 语言包（回退链 `PrintRule.SecondaryLang → StoreConfig.MainLang → zh-CN → key 原文`），`Args` 用副语言解析的变量值；若副语言语言包缺该 key → 用基准语言文本（绝不空白/key 名）。
 - **`Title` 与表头等纯静态行**：`Dual` 不作用于它们（只主语言输出一次）。
 
 ### 6.3 双语排版（哪些节点、怎么排）
@@ -474,7 +472,7 @@ SplitRuns(text, fontChain, style):
 **参与双语的节点**（`Dual` 自动判定）：解析结果中含至少一个 `LocalizedText` 变量值的节点 = `Text`（`Args` 引用了本地化变量）、`Var`（变量类型为本地化：`TableNo/TableNos/DishName/Taste/StationName/DishNameWithTaste/ComboLabel`）、`ItemNameBlock`、`TableRow`（其 `Dish`/`Table`/`Taste` 单元格）、`TableHeader`（不参与，纯静态）。其余节点显式 `Dual=false` 或天然不参与。
 
 **排法 1：`SecondLine`（默认）**
-- 非表格节点：主语言行下方另起一行，文本 = **用副语言重渲染同一节点**（语言包 key 取副语言 + `Args` 取副语言解析值）；对齐跟随主节点 `Align`；字号 = `SecFontPx`（主字号 × 0.75）；字体 = `SecondaryLang` 绑定字体；居中块续行不缩进；左对齐块续行缩进 = 与主行首字符对齐（`IndentCols`）。
+- 非表格节点：主语言行下方另起一行，文本 = **用副语言重渲染同一节点**（语言包 key 取副语言 + `Args` 取副语言解析值）；对齐跟随主节点 `Align`；字号 = `SecFontPx`（主字号 × 0.75）；字体 = `PrintRule.SecondaryLang` 绑定字体；居中块续行不缩进；左对齐块续行缩进 = 与主行首字符对齐（`IndentCols`）。
 - `TableRow`（表格行）：主行照常；副行 = **只输出可本地化的单元格副文本**，列位与主行对应列盒对齐、各自字体/字号方案一致（`Dish` 列副文本左对齐折行、`Table` 列同理、`Taste` 列同理）；`Unit`/`Qty` 无本地化内容不重复。`Dish` 列副文本放不下时按 §3.6 折行。
 - `OrderSummary` 的 `TasteLine`：主行下再跟一行副语言做法（同缩进、小字号），空则跳过。
 
@@ -512,7 +510,7 @@ if effective == "EscPos":
     elif 生效主语言 != "zh-CN":                            source = "ForcedByLang";     effective = "Image"
     elif 快照任一字面文本含 GB18030 无法编码的字符:         source = "ForcedByEncoding"; effective = "Image"
 ```
-- **字体验收写死**：模板 `FontBindingsJson` 里出现任何非 `Builtin` 的 `FontId`（宋体/黑体/微软雅黑/隶书/楷体/Arial/Times/Noto 全是）⇒ 只要该语言**可能被渲染**（`PrimaryLang` 或 `Dual` 时的 `SecondaryLang`）就强制 `Image`。反过来说：想让一台 `EscPos` 打印机真的走原生指令，模板必须显式写 `FontBindingsJson = {"*":"Builtin"}` 且 `LangMode=Single`、`PrimaryLang=zh-CN`。
+- **字体验收写死**：模板 `FontBindingsJson` 里出现任何非 `Builtin` 的 `FontId`（宋体/黑体/微软雅黑/隶书/楷体/Arial/Times/Noto 全是）⇒ 只要该语言**可能被渲染**（生效主语言 `PrintRule.PrimaryLang ?? StoreConfig.MainLang`，或模板 `Dual` 时的 `PrintRule.SecondaryLang`）就强制 `Image`。反过来说：想让一台 `EscPos` 打印机真的走原生指令，模板必须显式写 `FontBindingsJson = {"*":"Builtin"}` 且 `LangMode=Single`、规则生效主语言 `zh-CN`（`PrintRule.PrimaryLang` 空或 `zh-CN`）。
 - 默认模板（`FontBindingsJson="{}"` 走 `DefaultForLang`=SimHei/Arial）在 `EscPos` 打印机上**一律 `ForcedByFont → Image`**——这是有意的安全默认（"默认就位图，看得见字体效果"）。
 - 裁决结果写进 `PrintJob`，执行端不重算；`Reprint(ReRender=false)` 沿用原 `RenderMode`；`ReRender=true` 用当前打印机配置与当前模板重裁。
 - 预览（`/Preview`）：按「传入或默认打印机」的 `RenderMode` 跑同一裁决，返回 `RenderMode` + `RenderModeSource` + PNG（预览始终出位图 PNG，即使 `effective=EscPos` 也以位图近似展示？——**不**：预览按 `effective` 分两路；`EscPos` 模式下预览用 `EscPosRenderer` 生成指令并**以位图近似渲染语义**仅 V1.1 做，V1 预览固定走 `Image` 渲染并返回 `EffectiveRenderMode` 提示"实际打印为指令模式，版式可能略有差异"）。
@@ -659,7 +657,7 @@ public sealed record PrintTaskHint
   "SchemaVersion": 1,
   "TemplateKind": "ItemSlip",
   "Template": { "Uid": "…", "Version": 3, "TasteLayout": "OwnLine",
-                "LangMode": "Single", "PrimaryLang": null, "SecondaryLang": null,
+                "LangMode": "Single",
                 "DualLayout": "SecondLine", "FontBindingsJson": { "zh-CN": "SimHei" },
                 "BodyJson": { "SchemaVersion": 1, "Root": { "Type": "Column", "Children": [] } } },
   "PaperWidth": "Mm58",
@@ -688,7 +686,7 @@ public sealed record PrintTaskHint
   "Warnings": []
 }
 ```
-- `Template` 整树**复制进快照**（不靠 `TemplateId + Version` 回查）：模板行是原地改版（`Version+1`），旧版本内容不留存 → 只有复制树才能保证补打逐字节一致；`Template.Uid/Version` 仅作溯源。
+- `Template` 整树**复制进快照**（不靠 `TemplateId + Version` 回查）：模板行是原地改版（`Version+1`），旧版本内容不留存 → 只有复制树才能保证补打逐字节一致；`Template.Uid/Version` 仅作溯源。模板语言无关（D5）：`Template` 副本只含模板字段（`LangMode`/`DualLayout`/`FontBindingsJson`/`BodyJson`），**不含 `PrimaryLang`/`SecondaryLang`**；具体语言在 `PrintRule` 选定后以生效值冻结进 `Lang.Primary` / `Lang.Secondary`。
 - 本地化字段在快照里保留**全部已有语言键**（原样冻结，`LocalizedText` 对象），渲染选语言在渲染期按 `Lang.Mode/Primary/Secondary` 进行（保证 `ReRender=false` 补打时若模板语言设置未变 → 字节一致；`Template` 副本里 `LangMode` 也是冻结值）。
 - 快照**不放**任何凭据（无 `DeviceKey`/`ApiKey`/账号）；`OperatorName` 只存 `StaffName`/终端名。
 - 裁剪规则（禁 N+1，红线 7）：`PrintJobFactory` 先按 hint 集合一次 Dapper 查询取全量明细/品项/桌台/档口/订单，再内存分组组装；循环体内不查库。
@@ -701,15 +699,17 @@ public sealed record PrintTaskHint
 ALTER TABLE PrinterConfig ADD COLUMN FallbackPrinterId TEXT NULL;
 ALTER TABLE PrinterConfig ADD COLUMN QueueClearedAt    TEXT NULL;
 
--- PrintTemplate（更名 1 / 删 1 / 增 5 / 索引 3 处）
+-- PrintTemplate（更名 1 / 删 1 / 增 3 / 索引 3 处；模板语言无关，语言不落模板）
 ALTER TABLE PrintTemplate RENAME COLUMN BodyHtml TO BodyJson;
 DROP INDEX IF EXISTS IX_PrintTemplate_Kind;
 ALTER TABLE PrintTemplate DROP COLUMN Lang;
 ALTER TABLE PrintTemplate ADD COLUMN FontBindingsJson TEXT NOT NULL DEFAULT '{}';
 ALTER TABLE PrintTemplate ADD COLUMN LangMode         TEXT NOT NULL DEFAULT 'Single';
-ALTER TABLE PrintTemplate ADD COLUMN PrimaryLang      TEXT NULL;
-ALTER TABLE PrintTemplate ADD COLUMN SecondaryLang    TEXT NULL;
 ALTER TABLE PrintTemplate ADD COLUMN DualLayout       TEXT NOT NULL DEFAULT 'SecondLine';
+
+-- PrintRule（+2 列：打印机绑模板时选语言，模板语言无关）
+ALTER TABLE PrintRule ADD COLUMN PrimaryLang          TEXT NULL;
+ALTER TABLE PrintRule ADD COLUMN SecondaryLang        TEXT NULL;
 CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
 CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind)
     WHERE IsDefault = 1 AND IsDeleted = 0;
@@ -736,9 +736,10 @@ DROP INDEX IX_PrintTemplate_Kind ON PrintTemplate;
 ALTER TABLE PrintTemplate DROP COLUMN Lang;
 ALTER TABLE PrintTemplate ADD FontBindingsJson nvarchar(max) NOT NULL CONSTRAINT DF_PrintTemplate_Fb DEFAULT N'{}';
 ALTER TABLE PrintTemplate ADD LangMode         nvarchar(8)   NOT NULL CONSTRAINT DF_PrintTemplate_Lm DEFAULT N'Single';
-ALTER TABLE PrintTemplate ADD PrimaryLang      nvarchar(16)  NULL;
-ALTER TABLE PrintTemplate ADD SecondaryLang    nvarchar(16)  NULL;
 ALTER TABLE PrintTemplate ADD DualLayout       nvarchar(16)  NOT NULL CONSTRAINT DF_PrintTemplate_Dl DEFAULT N'SecondLine';
+
+ALTER TABLE PrintRule ADD PrimaryLang          nvarchar(16)  NULL;
+ALTER TABLE PrintRule ADD SecondaryLang        nvarchar(16)  NULL;
 CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
 CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind)
     WHERE IsDefault = 1 AND IsDeleted = 0;
@@ -756,7 +757,7 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 ```
 - 索引净额：`−0`（删 1 建 1）+ 新建 3（`UX_PrintTemplate_Default`、`IX_PrintJob_Source`、`IX_PrintJob_Status`）→ **索引 72 → 75**（07 附录 9A.8 计数由 PM 文档卡同步）；表数仍 29，**无新表**。
 - EF：实体 `PrinterConfig`/`PrintTemplate`/`PrintJob` 加属性 + `Configuration` 映射（`HasDefaultValue`）；一份迁移（SQLite 迁移仅 `RenameColumn`/`AddColumn`/`DropColumn`/`CreateIndex`，SQL Server 手写 sp_rename 脚本走迁移 SQL）；两份 DDL 同步。
-- `PrintRule` 零列变更；`Stage` 值域扩 `*`（校验层）。
+- `PrintRule` +2 列（`PrimaryLang` / `SecondaryLang`，可空）；`Stage` 值域扩 `*`（校验层）。
 
 ### 9.5 执行端端点（终端鉴权 `deviceKey`，与 `/api/Terminal/*` 同源）
 
@@ -865,8 +866,10 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
 ```json
 { "StationId": "…", "Stage": "Prep", "Trigger": "OnStageComplete",
-  "TemplateId": "…", "PrinterId": "…", "IsEnabled": true }
+  "TemplateId": "…", "PrinterId": "…",
+  "PrimaryLang": "zh-CN", "SecondaryLang": "en-US", "IsEnabled": true }
 ```
+- `PrimaryLang` / `SecondaryLang`（可空，设计 D5：模板语言无关，**语言在打印机绑定层选**）：`PrimaryLang` 空 ⇒ 生效主语言 = `StoreConfig.MainLang`；引用模板 `LangMode=Dual` ⇒ `SecondaryLang` 必填（`SecondaryLangRequired`）且 ≠ 生效主语言（`SecondaryLangSameAsPrimary`）；两者非空时必须是已支持 BCP-47（`zh-CN`/`zh-TW`/`en-US`，其它 `LangNotSupported:{code}`）；模板 `LangMode=Single` 时 `SecondaryLang` 忽略。
 - `Stage` ∈ `Prep/Cook/Expo`（`EnableWorkflowState=true`）或 `*`（`false`，二态门店；混用 → `400 VALIDATION_FAILED Reason=StageModeMismatch`）。
 - `Trigger` ∈ 6 值；`Trigger=None` 时 `TemplateId/PrinterId` 必须为空（`TriggerNoneMustBeEmpty`）。
 - `Trigger != None && IsEnabled` ⇒ `TemplateId` + `PrinterId` 必填且存在未删启用（`TemplateRequired` / `TemplateNotFound:{uid}` / `PrinterRequired` / `PrinterNotFound:{uid}`），且模板的 `TemplateKind` 需与 `Trigger` 语义相容：`OnItemCancel` 建议 `ItemSlip`（不强制）；`OnOrderDone` 建议 `OrderSummary`（不强制）。
@@ -876,8 +879,8 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
 #### A6 `GET /api/Admin/Print/Templates`、`GET /api/Admin/Print/Templates/{uid}`、`POST/PUT/DELETE`
 
-- 列表项（轻量）：`{ Uid, TemplateName, TemplateKind, TasteLayout, LangMode, PrimaryLang, SecondaryLang, DualLayout, FontBindingsJson, Version, IsDefault, UpdatedAt }`；详情多 `BodyJson` + `Variables[]` + `Warnings[]`。
-- 写入 body：`{ TemplateName, TemplateKind, TasteLayout, LangMode?, PrimaryLang?, SecondaryLang?, DualLayout?, FontBindingsJson?, BodyJson, IsDefault }`。
+- 列表项（轻量）：`{ Uid, TemplateName, TemplateKind, TasteLayout, LangMode, DualLayout, FontBindingsJson, Version, IsDefault, UpdatedAt }`；详情多 `BodyJson` + `Variables[]` + `Warnings[]`。
+- 写入 body：`{ TemplateName, TemplateKind, TasteLayout, LangMode?, DualLayout?, FontBindingsJson?, BodyJson, IsDefault }`（模板语言无关：不含 `PrimaryLang`/`SecondaryLang`，语言在规则保存时选）。
 - 校验见 §4.4；成功 `Version+1`（新建为 1）；`IsDefault=true` 同事务清同类其它默认位。
 - 响应 `{ "ErrorCode":"OK", "Item": TemplateDetailDto, "Warnings": ["FontUnavailable:LiSu"] }`（`Warnings` 顶层附加，便于编辑器提示）。
 - `DELETE`：被启用 `PrintRule.TemplateId` 引用 → `409 PRINT_CONFIG_IN_USE` `Reason=TemplateInUse:{ruleUid}`。
@@ -905,7 +908,7 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 ```
 - `TemplateId` 空 ⇒ 取该 `TemplateKind` 的默认模板（无则 400 `TemplateNotFoundForKind`）；`Sample` V1 只 `Default`（内置样例：中文长菜名 + 英文名 + 做法 + 套餐子项 + 联台桌名，供验收折行/双语）；**不写 `PrintJob`**。
 - 响应：`{ "ErrorCode":"OK", "PngBase64": "…", "RenderMode":"Image", "RenderModeSource":"ForcedByFont", "WidthDots":384, "HeightDots":512, "Warnings":[] }`；预览恒走 Image 位图（§7.2 末条）。
-- 真实预览用的语言/模式按请求覆盖模板当前值（编辑器顶部语言 tab 切换只改请求参数）。
+- 真实预览用的语言/模式按请求参数临时覆盖（编辑器顶部语言 tab 切换只改请求参数，不改模板；模板本身语言无关，预览请求里的 `LangMode`/`PrimaryLang`/`SecondaryLang`/`DualLayout` 仅本次预览生效）。
 
 #### A9 `GET /api/Admin/Print/Jobs`（既有端点，查询契约）
 
@@ -998,7 +1001,7 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 | B2 ★ | 同行混排 `Size 6` 菜名 + `Size 0` 数量（或 `Parenthesis` 副语言小字号内联主文本后） | 两 run `BaselineY` 完全相同（底边对齐，H1）；行高 = `maxAscent+maxDescent+2`；按顶对齐实现即判错 |
 | B3 ★ | 折行边界：`Round3(Measure(菜名))` = `240.000`（菜品列 20 列×12 dots）| **不折行**（`<=` 判真）；`240.001` → 折行；任何实现若用 `double` 直接比较或 `a - b < 0.001` 容差 → 判错（H2） |
 | B4 ★ | 模板 `FontBindingsJson={"zh-CN":"SimHei"}`（或默认 `{}` 走 SimHei），打印机 `RenderMode=EscPos` | 裁决 `RenderMode=Image, RenderModeSource=ForcedByFont`；**不得发 `GS !` 字符流**；自检 `RENDER_MODE_DOWNGRADED`；只有显式 `{"*":"Builtin"}` + `Single` + `zh-CN` 才可 `EscPos` |
-| B5 ★ | `LangMode=Dual, SecondaryLang=en-US`，某菜 `DishName={"zh-CN":"宫保鸡丁"}`（无英文，回退链最终取到主语言值） | 副语言行**抑制**（不输出、不输出 `()`、不输出空行）；快照 `Warnings=["SecondaryMissing:en-US"]`（同 job 去重）；若 `SecondaryLang` 键存在且值 = 主语言值同样抑制 |
+| B5 ★ | 模板 `LangMode=Dual`、规则 `SecondaryLang=en-US`，某菜 `DishName={"zh-CN":"宫保鸡丁"}`（无英文，回退链最终取到主语言值） | 副语言行**抑制**（不输出、不输出 `()`、不输出空行）；快照 `Warnings=["SecondaryMissing:en-US"]`（同 job 去重）；若 `SecondaryLang` 键存在且值 = 主语言值同样抑制 |
 | B6 ★ | `LangMode=Dual` + 打印机 `EscPos` | 裁决 `ForcedByLang → Image`（EscPos 永不双语）；副语言小字号 `SecFontPx = Round(24×hy×0.75)`（size 0 → 18 dots，整数像素） |
 | B7 | 模板 `zh-TW` 绑定 `SimHei`（SC 字体） | 保存拒绝 `400 VALIDATION_FAILED Reason=FontLangUnsupported:SimHei:zh-TW`；历史行运行期回退 `NotoSansTC` + 自检 `FONT_LANG_UNSUPPORTED`（§11.6 SC/TC 不互顶替） |
 | B8 | `TasteLayout=OwnLine` 且 `Taste` 为空 | 不输出做法行、不留空行；`Column` → 保留空列（列宽不变，后续列对齐不乱）；`Inline` → 菜名后不出现空 `（）` |
@@ -1016,7 +1019,7 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 | B20 | 整桌划 8 条明细，规则模板 `OrderSummary` | 1 个 `PrintJob`（按 `OrderId` 聚），快照 `Totals.ItemCount=8`（涉及明细行数，非份数之和）；`ItemSummary` → 按 `MergeKey` 聚成 M 张；`ItemSlip` → 8 张；`ItemSummary` 标题 `TotalQty`=该品项跨桌 `Qty` 之和，行按桌台展开并合 `Qty` |
 | B21 | `PrintRule.Trigger=None` 或档口无规则 / 规则停用 | 不生成 `PrintJob`、不报错、不作废既有任务（幂等键不存在）；自检不报错 |
 | B22 | 模板 `BodyJson` 含 `Barcode` 节点 | 保存拒绝 `400 VALIDATION_FAILED Reason=TemplateNodeUnsupported:Barcode`；自检存量数据 `TEMPLATE_NODE_UNSUPPORTED`(高) |
-| B23 | `LangMode=Dual` 但 `SecondaryLang` 缺省 / 等于 `PrimaryLang` | `400 VALIDATION_FAILED Reason=SecondaryLangRequired` / `SecondaryLangSameAsPrimary`（生效主语言 = `PrimaryLang ?? StoreConfig.MainLang` 参与比较） |
+| B23 | 引用模板 `LangMode=Dual`，规则保存时 `SecondaryLang` 缺省 / 等于生效主语言 | `400 VALIDATION_FAILED Reason=SecondaryLangRequired` / `SecondaryLangSameAsPrimary`（生效主语言 = `PrintRule.PrimaryLang ?? StoreConfig.MainLang` 参与比较） |
 | B24 | 预览（`POST /Preview`）| 不写 `PrintJob`、不增加 `PrintIndex`、不改任何表；返回 PNG + `RenderMode`；同一请求两次结果字节一致（确定性） |
 | B25 | 幂等唯一冲突的边界：软删 `PrintRule` 后同 `(StationId, Stage)` 新建 | 软删行仍占 `UX_PrintRule_Station_Stage` → 拒绝 `Reason=RuleAlreadyExistsSoftDeleted:{uid}`（提示先恢复）；不产生第二行 |
 | B26 | 清空队列与在途竞态：`ClearQueue` 与 claim 同一毫秒 | 时间点判定以 DB `CreatedAt`（秒级）与 `QueueClearedAt`（秒级）比较：`CreatedAt < T` 才取消；`CreatedAt == T` 视为不早于清空点（照常出单）；先 claim 到的任务（已 `Printing`）不受影响 |
@@ -1034,7 +1037,7 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 | **Q4** | 打印记录「状态流转时间线」（§16.7）需事件表，与「复用 4 表」约束冲突 | V1 只给时间戳字段 + 补打链；完整时间线 V1.1（届时评估 `PrintJobEvent` 表或复用 `OperationLog` 口径） | PM |
 | **Q5** | 条码/二维码（`Barcode`/`Qr` 节点、`{{BarcodePosOrderNo}}`/`{{QrDetailId}}`）V1 是否实现 | **V1 不做**，校验期拒绝；V1.1 加（`Code128` 自实现或引小库） | 用户/PM |
 | **Q6** | 备打切换后 `PrintJob.PrinterId` 是否改为备打 | 不改：`PrinterId` 恒为路由目标，`LastPrinterId` 记实际执行者；列表/详情按两者都能筛 | PM 默认采纳即可 |
-| **Q7** | 后厨主语言字段与副语言来源 | 主语言默认 `StoreConfig.MainLang`（已存在）；`Dual` 时 `SecondaryLang` 模板显式必填（不自动取 `DefaultLang`） | 用户确认「门店后厨语言」= `MainLang` 即成立 |
+| **Q7** | 后厨主语言字段与副语言来源 | 主语言默认 `StoreConfig.MainLang`（已存在）；`Dual` 时 `PrintRule.SecondaryLang`（打印机绑定层）显式必填（不自动取 `DefaultLang`） | 用户确认「门店后厨语言」= `MainLang` 即成立；v7.16 起语言随绑定选（模板语言无关） |
 | **Q8** | 默认字体偏好：`zh-CN` 默认 `SimHei`（黑体）还是 `SimSun`（宋体）？`en-US` 默认 `Arial` | 默认 `SimHei`（热敏小字号黑体笔画更粗、更易读）；`zh-TW` 默认 `NotoSansTC` | 用户确认（一行改常量） |
 | **Q9** | Windows 字体（宋体/黑体/微软雅黑/隶书/楷体/Arial）直接从 `%WINDIR%\Fonts` 加载（授权由门店 Windows 许可覆盖）还是要求门店把字体放 `%ProgramData%\Kds\fonts\` | 两者都支持，探测顺序「门店目录 → 系统字体 → 随包 Noto」；**不随包分发 Windows 字体** | 用户/法务确认即可 |
 | **Q10** | `PrintRule` 软删行占用唯一索引（B25） | V1 不做「复活」，撞软删行给明确 `Reason` 提示先恢复（恢复入口 = 管理端规则页「显示已删除」→ 恢复按钮，`PUT IsEnabled=true`） | PM 确认交互，或在实现卡里定 |
@@ -1045,13 +1048,13 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
 | 目标 | 要改什么 |
 |---|---|
-| `docs/Prd/KDS-07-数据库与数据字典.md` | §9.17 `PrinterConfig` 加 `FallbackPrinterId`/`QueueClearedAt`、`PaperWidth` 扩 `Mm76`；§9.18 `PrintRule.Stage` 扩 `*` + 校验口径；§9.19 `PrintTemplate` 删 `Lang`、`BodyHtml`→`BodyJson`、加 `FontBindingsJson/LangMode/PrimaryLang/SecondaryLang/DualLayout`、索引 3 处；§9.20 `PrintJob` 加 8 列 + 索引 2 处 + 清理策略改 60 天；附录 9A.8 索引 72→75 / 列数对账 |
+| `docs/Prd/KDS-07-数据库与数据字典.md` | §9.18 `PrintRule.Stage` 扩 `*` + 校验口径、`PrintRule` 加 `PrimaryLang/SecondaryLang`（语言在绑定层选）；§9.19 `PrintTemplate` 删 `Lang`、`BodyHtml`→`BodyJson`、加 `FontBindingsJson/LangMode/DualLayout`（**模板语言无关，不带 `PrimaryLang/SecondaryLang`**）、索引 3 处；§9.20 `PrintJob` 加 8 列 + 索引 2 处 + 清理策略改 60 天；附录 9A.8 索引 72→75 / 列数对账 |
 | `docs/Prd/KDS-DDL-SQLite.sql` + `KDS-DDL-SqlServer.sql` | §9.4 的 ALTER 全部落进两文件（新库建表直接写终态，迁移脚本另附） |
 | `docs/Prd/KDS-08-接口契约.md` | §10.5 端点表：补 E2 `GET /api/Print/Jobs/{jobId}/Payload`、E4 `POST /api/Terminal/{terminalId}/Print/Reprint`、A3 测试页、A4 ClearQueue、A5 规则 CRUD、A6 模板 CRUD、A7 Fonts、A10 详情、A11 Reprint 请求体、A12 自检新项；§10.6 加 4 个错误码（§9.8）+ 任务级 `ErrorCode` 白名单；§10.8 计数更新（REST 端点/方法数由 PM 核） |
 | `docs/Prd/KDS-12-打印子系统.md` | §16.4.2 列宽表补 76mm；§16.5 补「字体按语言绑定 / 单语双语 / 渲染模式裁决 / 13 档↔dots 表」或新增 §16.11；§16.6「异步生成任务」口径（Q2）、保留期（Q3）、`ClearPrintQueue` 落 `PrinterConfig.QueueClearedAt`；§16.7 自检加 4 项、补打端点、详情无时间线（Q4）；§16.8 配置项加模板 5 列 |
-| `docs/Prd/KDS-09-多语言与国际化.md` | §11.1 表里「打印模板 `PrintTemplate.Lang` 每类每语言一份」改为「模板语言无关；语言绑定在 `PrintTemplate.LangMode/PrimaryLang/SecondaryLang`；字体按语言绑定 `FontBindingsJson`」；§11.2 打印行改为「按任务生成时快照 + 模板 `LangMode` 解析」；语言包 key 计数（新增 §9.9 的 19 条） |
+| `docs/Prd/KDS-09-多语言与国际化.md` | §11.1 表里「打印模板 `PrintTemplate.Lang` 每类每语言一份」改为「模板语言无关；单/双类型在 `PrintTemplate.LangMode/DualLayout`，具体语言绑定在 `PrintRule.PrimaryLang/SecondaryLang`；字体按语言绑定 `FontBindingsJson`」；§11.2 打印行改为「按任务生成时快照 + 模板 `LangMode` + 规则语言解析」；语言包 key 计数（新增 §9.9 的 19 条） |
 | `docs/Design/lang/*.json`（三语） | 新增 §9.9 的 `print.*` key（`zh-CN` 基准 + `en-US` + `zh-TW`，占位符命名式 `{name}`），并与既有 `print.print.*`/`print.ticket.*` 旧键去重/对齐（PM 语言包卡） |
-| `docs/Prd/KDS-UI清单与原型说明.md` + 原型 | 管理端 **打印配置**页：打印机 CRUD（含 76mm、`RenderMode`、备打、清空队列）；**打印规则**页（Stage `*` 仅二态可见）；**模板管理**页加「语言模式（单/双）+ 主/副语言 + 副语言排法 + 字体绑定（每语言一个 FontId 下拉，来源 `GET /Fonts` 灰显未安装）+ 预览」；打印记录详情加补打链 |
+| `docs/Prd/KDS-UI清单与原型说明.md` + 原型 | 管理端 **打印配置**页：打印机 CRUD（含 76mm、`RenderMode`、备打、清空队列）；**打印规则**页（Stage `*` 仅二态可见；绑定时选主/副语言 `PrimaryLang`/`SecondaryLang`）；**模板管理**页加「语言模式（单/双）+ 副语言排法 + 字体绑定（每语言一个 FontId 下拉，来源 `GET /Fonts` 灰显未安装）+ 预览」（模板语言无关，语言 tab 只作预览参数）；打印记录详情加补打链 |
 | `docs/Prd/KDS-13-项目结构与附录.md` | 解决方案结构：`src/Kds.Printing/`（新建，含 `Fonts/Templates/Layout/Rendering/Snapshot/Queue/Delivery`）+ `tests/Kds.Printing.Tests/`；`Kds.Api` 引用 `Kds.Printing`；NuGet：`SkiaSharp` 3.x + `SkiaSharp.NativeAssets.Win32` |
 | 测试归属（core-engine-design §6.5 / PRD §15） | `tests/Kds.Printing.Tests`：golden 图 + 折行/对齐/字号/字体回退/双语/渲染模式裁决/快照幂等；`tests/Kds.Api.Tests`：端点契约（claim 并发、回执、补打、清空队列、模板校验、字体语言校验）；`Kds.AcceptanceTests`：G1 门禁「打印模板渲染自检」跑 3 种子模板 × 58/76/80 × 单/双 × 默认字体，0 Error |
 | 门禁对账 | G1 构建门禁加：3 种子模板渲染自检；索引计数 72→75；07 §9.17–9.20 列数对账；语言包新增 key 三语一致 |

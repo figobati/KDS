@@ -318,9 +318,9 @@ public sealed class PrintJobFactoryTests
         var rows = new PrintRowsBuilder()
             .WithStation(PrintTestData.StationHot)
             .WithTable(PrintTestData.TableA, "A05")
-            .WithTemplate(PrintTestData.TemplateSlip, bindingsJson: """{"*":"Builtin"}""", langMode: "Dual", secondaryLang: "en-US")
+            .WithTemplate(PrintTestData.TemplateSlip, bindingsJson: """{"*":"Builtin"}""", langMode: "Dual")
             .WithPrinter(PrintTestData.PrinterNet, ownerStationId: PrintTestData.StationHot, renderMode: "EscPos")
-            .WithRule(PrintTestData.StationHot, "Cook", "OnStageComplete", PrintTestData.TemplateSlip, PrintTestData.PrinterNet)
+            .WithRule(PrintTestData.StationHot, "Cook", "OnStageComplete", PrintTestData.TemplateSlip, PrintTestData.PrinterNet, secondaryLang: "en-US")
             .WithOrder(PrintTestData.OrderA)
             .WithDetail(PrintTestData.Detail1, PrintTestData.OrderA, PrintTestData.TableA, dishName: """{"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken"}""")
             .Build();

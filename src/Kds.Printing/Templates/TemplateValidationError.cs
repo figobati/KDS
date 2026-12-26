@@ -63,12 +63,14 @@ public static class TemplateValidationReasons
     /// <summary><c>DualLayout</c> 不是 SecondLine/Parenthesis——格式 <c>DualLayoutInvalid:{value}</c>。</summary>
     public const string DualLayoutInvalid = "DualLayoutInvalid";
 
-    // ── §4.4-5 双语 / 语言码 ────────────────────────────────────────────────
+    // ── 绑定层（PrintRule）语言校验共用 Reason（设计 §4.4-5 / B23） ───────────
+    // 模板语言无关后，这组 Reason 由 PrintRule 保存校验（PrintRuleSaveValidator）抛出；
+    // 契约串只增不改，常量位置保留在模板校验契约类下供两端共用。
 
-    /// <summary><c>LangMode=Dual</c> 时 <c>SecondaryLang</c> 未填（设计 §4.4-5）。</summary>
+    /// <summary><c>LangMode=Dual</c> 时 <c>PrintRule.SecondaryLang</c> 未填（设计 §4.4-5 / B23）。</summary>
     public const string SecondaryLangRequired = "SecondaryLangRequired";
 
-    /// <summary><c>SecondaryLang</c> 与生效 <c>PrimaryLang</c> 相同（设计 §4.4-5）。</summary>
+    /// <summary><c>PrintRule.SecondaryLang</c> 与生效 <c>PrimaryLang</c> 相同（设计 §4.4-5 / B23）。</summary>
     public const string SecondaryLangSameAsPrimary = "SecondaryLangSameAsPrimary";
 
     /// <summary>语言码不受支持——格式 <c>LangNotSupported:{code}</c>（设计 §4.4-5）。</summary>

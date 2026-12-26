@@ -26,6 +26,9 @@ public sealed record PrintSnapshotCrop
     /// <summary>命中规则指向的模板行。</summary>
     public required SnapshotPrintTemplateRow Template { get; init; }
 
+    /// <summary>命中规则行（<c>PrintRule.PrimaryLang</c> / <c>SecondaryLang</c>：模板语言无关，语言在绑定层选）。</summary>
+    public required SnapshotPrintRuleRow Rule { get; init; }
+
     /// <summary>命中规则指向的打印机行。</summary>
     public required SnapshotPrinterConfigRow Printer { get; init; }
 
@@ -71,7 +74,7 @@ public sealed record PrintSnapshotCrop
 /// <para>
 /// <b>双语冻结</b>：每个本地化字段保留**全部已有语言键**（<c>{"zh-CN":"…","en-US":"…"}</c>），
 /// 纯文本输入按门店主语言冻结为单键对象（渲染期 §6.2 的解析链仍能命中）；
-/// <c>Lang</c> / <c>Fonts</c> 冻结单/双语与字体绑定的生效值（<c>PrimaryLang ?? StoreConfig.MainLang</c>）。
+/// <c>Lang</c> / <c>Fonts</c> 冻结单/双语与字体绑定的生效值（语言取 <c>PrintRule.PrimaryLang ?? StoreConfig.MainLang</c>）。
 /// </para>
 /// <para>
 /// <b>Warnings</b>：<c>FontUnavailable:{FontId}</c>（回退链上任一字体本机不可用）+
@@ -102,11 +105,13 @@ public sealed class PrintSnapshotBuilder
         var defaultLang = string.IsNullOrWhiteSpace(store.DefaultLang) ? mainLang : store.DefaultLang!.Trim();
 
         var template = crop.Template;
+        var rule = crop.Rule;
         var langMode = string.IsNullOrWhiteSpace(template.LangMode) ? TemplateVocabulary.DefaultLangMode : template.LangMode!;
         var dualRequested = string.Equals(langMode, nameof(TemplateLangMode.Dual), StringComparison.Ordinal);
-        var primaryLang = string.IsNullOrWhiteSpace(template.PrimaryLang) ? mainLang : template.PrimaryLang!.Trim();
-        var secondaryLang = dualRequested && !string.IsNullOrWhiteSpace(template.SecondaryLang)
-            ? template.SecondaryLang!.Trim()
+        // 设计 D5：模板语言无关——具体语言取绑定层 PrintRule；PrimaryLang 空 ⇒ 生效值 = StoreConfig.MainLang。
+        var primaryLang = string.IsNullOrWhiteSpace(rule.PrimaryLang) ? mainLang : rule.PrimaryLang!.Trim();
+        var secondaryLang = dualRequested && !string.IsNullOrWhiteSpace(rule.SecondaryLang)
+            ? rule.SecondaryLang!.Trim()
             : null;
 
         // §6.2 副语言抑制：SecondaryLang 缺失或与主语言 ordinal 相同 → 视为单语（历史行兜底，保存期已拦截 B23）。
@@ -246,8 +251,6 @@ public sealed class PrintSnapshotBuilder
                 Version = SnapshotRowValues.IntOr(template.Version, 1),
                 TasteLayout = string.IsNullOrWhiteSpace(template.TasteLayout) ? nameof(TemplateTasteLayout.OwnLine) : template.TasteLayout!,
                 LangMode = langMode,
-                PrimaryLang = string.IsNullOrWhiteSpace(template.PrimaryLang) ? null : template.PrimaryLang,
-                SecondaryLang = string.IsNullOrWhiteSpace(template.SecondaryLang) ? null : template.SecondaryLang,
                 DualLayout = dualLayout,
                 FontBindingsJson = fontBindingsElement,
                 BodyJson = bodyElement,

@@ -35,8 +35,9 @@ public interface ITemplateFontCatalog
 }
 
 /// <summary>
-/// 模板保存入参（设计 §9.6 A6 写入 body：<c>TemplateName/TemplateKind/TasteLayout/LangMode?/PrimaryLang?/
-/// SecondaryLang?/DualLayout?/FontBindingsJson?/BodyJson/IsDefault</c> 中与校验相关的字段）。
+/// 模板保存入参（设计 §9.6 A6 写入 body：<c>TemplateName/TemplateKind/TasteLayout/LangMode?/
+/// DualLayout?/FontBindingsJson?/BodyJson/IsDefault</c> 中与校验相关的字段）。
+/// <para>模板语言无关（设计 D5）：具体语言在 <c>PrintRule</c> 绑定层选，本入参不含 <c>PrimaryLang/SecondaryLang</c>。</para>
 /// </summary>
 public sealed record TemplateSaveRequest
 {
@@ -46,14 +47,8 @@ public sealed record TemplateSaveRequest
     /// <summary>做法排法（<c>OwnLine</c> / <c>Column</c> / <c>Inline</c>，必填）。</summary>
     public string? TasteLayout { get; init; }
 
-    /// <summary>单/双语（<c>Single</c> / <c>Dual</c>；空 ⇒ 缺省 <c>Single</c>）。</summary>
+    /// <summary>单/双语类型（<c>Single</c> / <c>Dual</c>；空 ⇒ 缺省 <c>Single</c>；不含具体语言）。</summary>
     public string? LangMode { get; init; }
-
-    /// <summary>主语言（空 ⇒ 生效值取 <see cref="TemplateSaveContext.StoreMainLang"/>）。</summary>
-    public string? PrimaryLang { get; init; }
-
-    /// <summary>副语言（<c>LangMode=Dual</c> 必填且 ≠ 生效主语言；单语时忽略）。</summary>
-    public string? SecondaryLang { get; init; }
 
     /// <summary>副语言排法（<c>SecondLine</c> / <c>Parenthesis</c>；空 ⇒ 缺省 <c>SecondLine</c>）。</summary>
     public string? DualLayout { get; init; }
@@ -79,7 +74,10 @@ public sealed record TemplateSaveContext
     /// <summary>字体目录只读投影（§4.4-6 / §4.4-7）。</summary>
     public required ITemplateFontCatalog FontCatalog { get; init; }
 
-    /// <summary>门店主语言 <c>StoreConfig.MainLang</c>（<c>PrimaryLang</c> 空时的生效值；空则回退 zh-CN）。</summary>
+    /// <summary>
+    /// 门店主语言 <c>StoreConfig.MainLang</c>。
+    /// <para>模板语言无关（设计 D5）后不再参与模板校验；保留字段仅为端点接线兼容，校验层忽略。</para>
+    /// </summary>
     public string? StoreMainLang { get; init; }
 }
 
@@ -197,32 +195,8 @@ public static class TemplateSaveValidator
             AddError(error.Reason, error.Path);
         }
 
-        // ── §4.4-5 双语与语言码 ────────────────────────────────────────────
-        var effectivePrimary = EffectivePrimaryLang(request, context);
-        if (!string.IsNullOrWhiteSpace(request.PrimaryLang) && !TemplateVocabulary.IsSupportedLang(request.PrimaryLang))
-        {
-            AddError(TemplateValidationReasons.LangNotSupportedFor(request.PrimaryLang), nameof(request.PrimaryLang));
-        }
-
-        if (langModeValid && langMode == TemplateLangMode.Dual)
-        {
-            if (string.IsNullOrWhiteSpace(request.SecondaryLang))
-            {
-                AddError(TemplateValidationReasons.SecondaryLangRequired, nameof(request.SecondaryLang));
-            }
-            else
-            {
-                if (!TemplateVocabulary.IsSupportedLang(request.SecondaryLang))
-                {
-                    AddError(TemplateValidationReasons.LangNotSupportedFor(request.SecondaryLang), nameof(request.SecondaryLang));
-                }
-
-                if (string.Equals(request.SecondaryLang, effectivePrimary, StringComparison.Ordinal))
-                {
-                    AddError(TemplateValidationReasons.SecondaryLangSameAsPrimary, nameof(request.SecondaryLang));
-                }
-            }
-        }
+        // ── §4.4-5 语言校验已移除：模板语言无关（设计 D5），具体语言在 PrintRule 绑定层校验 ──
+        // 模板只认 LangMode（Single/Dual 类型）与 DualLayout；PrimaryLang/SecondaryLang 不在模板上。
 
         // ── §4.4-6 / §4.4-7 字体绑定与可用性 ───────────────────────────────
         var fontsInUse = new List<string>();
@@ -239,13 +213,11 @@ public static class TemplateSaveValidator
             : request.FontBindingsJson!;
         var bindings = ValidateFontBindings(fontBindingsRaw, context.FontCatalog, AddError, TrackFont);
 
-        // 生效字体 = binding[lang] → binding["*"] → DefaultForLang(lang)（设计 §5.2 生效顺序）
-        TrackFont(ResolveBoundFont(bindings, effectivePrimary, context.FontCatalog));
-        if (langModeValid && langMode == TemplateLangMode.Dual
-            && !string.IsNullOrWhiteSpace(request.SecondaryLang)
-            && TemplateVocabulary.IsSupportedLang(request.SecondaryLang))
+        // 模板语言无关（设计 D5）：无法预知绑定层会选哪些语言 → 对全部支持语言求生效字体
+        // （binding[lang] → binding["*"] → DefaultForLang(lang)），任一不可用只告警不拒绝保存。
+        foreach (var lang in TemplateVocabulary.SupportedLangs)
         {
-            TrackFont(ResolveBoundFont(bindings, request.SecondaryLang!, context.FontCatalog));
+            TrackFont(ResolveBoundFont(bindings, lang, context.FontCatalog));
         }
 
         foreach (var fontId in fontsInUse)
@@ -261,21 +233,6 @@ public static class TemplateSaveValidator
             errors,
             warnings,
             parse.Variables);
-    }
-
-    private static string EffectivePrimaryLang(TemplateSaveRequest request, TemplateSaveContext context)
-    {
-        if (!string.IsNullOrWhiteSpace(request.PrimaryLang))
-        {
-            return request.PrimaryLang!;
-        }
-
-        if (!string.IsNullOrWhiteSpace(context.StoreMainLang))
-        {
-            return context.StoreMainLang!;
-        }
-
-        return TemplateVocabulary.BaseLang;
     }
 
     private static string ResolveBoundFont(

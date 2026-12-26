@@ -26,6 +26,8 @@ public sealed class PrintRuleConfiguration : IEntityTypeConfiguration<PrintRule>
         builder.Property(x => x.Trigger).IsRequired().HasMaxLength(32).HasDefaultValue("OnStageComplete");
         builder.Property(x => x.TemplateId);
         builder.Property(x => x.PrinterId);
+        builder.Property(x => x.PrimaryLang).HasMaxLength(16);
+        builder.Property(x => x.SecondaryLang).HasMaxLength(16);
         builder.Property(x => x.Copies).HasDefaultValue(1);
         builder.Property(x => x.IsEnabled).HasDefaultValue(true);
         builder.Property(x => x.CreatedAt);

@@ -332,7 +332,7 @@ CREATE TABLE PrinterConfig (
 CREATE INDEX IX_PrinterConfig_Station ON PrinterConfig (StoreId, OwnerStationId);
 CREATE INDEX IX_PrinterConfig_Executor ON PrinterConfig (ExecutorTerminalId);
 
--- §9.19 打印模板（模板语言无关：语言模式 / 字体按语言绑定都在本行，见设计 §4.1）
+-- §9.19 打印模板（模板语言无关：只留 LangMode 类型 + DualLayout + 字体按语言绑定，见设计 §4.1 / D5；具体语言在 PrintRule 绑定层选）
 CREATE TABLE PrintTemplate (
     Uid                             uniqueidentifier NOT NULL CONSTRAINT PK_PrintTemplate PRIMARY KEY,
     StoreId                         uniqueidentifier NOT NULL,
@@ -342,8 +342,6 @@ CREATE TABLE PrintTemplate (
     BodyJson                        nvarchar(max)    NOT NULL, -- 模板树 JSON（SchemaVersion 1；原 BodyHtml 更名）
     FontBindingsJson                nvarchar(max)    NOT NULL CONSTRAINT DF_PrintTemplate_Fb DEFAULT N'{}',
     LangMode                        nvarchar(8)      NOT NULL CONSTRAINT DF_PrintTemplate_Lm DEFAULT N'Single',
-    PrimaryLang                     nvarchar(16)     NULL, -- 空 ⇒ StoreConfig.MainLang
-    SecondaryLang                   nvarchar(16)     NULL, -- LangMode=Dual 必填，且 ≠ 生效 PrimaryLang
     DualLayout                      nvarchar(16)     NOT NULL CONSTRAINT DF_PrintTemplate_Dl DEFAULT N'SecondLine',
     Variables                       nvarchar(max)    NULL,
     Version                         int              NOT NULL CONSTRAINT DF_PrintTemplate_V DEFAULT 1,
@@ -646,6 +644,8 @@ CREATE TABLE PrintRule (
     Trigger                         nvarchar(32)     NOT NULL CONSTRAINT DF_PrintRule_Trg DEFAULT N'OnStageComplete',
     TemplateId                      uniqueidentifier NULL,
     PrinterId                       uniqueidentifier NULL,
+    PrimaryLang                     nvarchar(16)     NULL, -- 空 ⇒ StoreConfig.MainLang（模板语言无关，语言在绑定层选）
+    SecondaryLang                   nvarchar(16)     NULL, -- 模板 LangMode=Dual 时必填，且 ≠ 生效 PrimaryLang
     Copies                          int              NOT NULL CONSTRAINT DF_PrintRule_Cp DEFAULT 1,
     IsEnabled                       bit              NOT NULL CONSTRAINT DF_PrintRule_En DEFAULT 1,
     CreatedAt                       datetimeoffset   NOT NULL,
@@ -958,18 +958,20 @@ CREATE UNIQUE INDEX UX_ArchiveVolume_Month ON ArchiveVolume (StoreId, VolumeMont
 ALTER TABLE PrinterConfig ADD FallbackPrinterId uniqueidentifier NULL;
 ALTER TABLE PrinterConfig ADD QueueClearedAt    datetimeoffset   NULL;
 
--- PrintTemplate（更名 1 / 删 1 / 增 5 / 索引 3 处）
+-- PrintTemplate（更名 1 / 删 1 / 增 3 / 索引 3 处；模板语言无关，PrimaryLang/SecondaryLang 不落模板）
 EXEC sp_rename 'PrintTemplate.BodyHtml', 'BodyJson', 'COLUMN';
 DROP INDEX IX_PrintTemplate_Kind ON PrintTemplate;
 ALTER TABLE PrintTemplate DROP COLUMN Lang;
 ALTER TABLE PrintTemplate ADD FontBindingsJson nvarchar(max) NOT NULL CONSTRAINT DF_PrintTemplate_Fb DEFAULT N'{}';
 ALTER TABLE PrintTemplate ADD LangMode         nvarchar(8)   NOT NULL CONSTRAINT DF_PrintTemplate_Lm DEFAULT N'Single';
-ALTER TABLE PrintTemplate ADD PrimaryLang      nvarchar(16)  NULL;
-ALTER TABLE PrintTemplate ADD SecondaryLang    nvarchar(16)  NULL;
 ALTER TABLE PrintTemplate ADD DualLayout       nvarchar(16)  NOT NULL CONSTRAINT DF_PrintTemplate_Dl DEFAULT N'SecondLine';
 CREATE INDEX IX_PrintTemplate_Kind ON PrintTemplate (StoreId, TemplateKind);
 CREATE UNIQUE INDEX UX_PrintTemplate_Default ON PrintTemplate (StoreId, TemplateKind)
     WHERE IsDefault = 1 AND IsDeleted = 0;
+
+-- PrintRule（+2 列：打印机绑模板时选语言，模板语言无关）
+ALTER TABLE PrintRule ADD PrimaryLang          nvarchar(16)  NULL;
+ALTER TABLE PrintRule ADD SecondaryLang        nvarchar(16)  NULL;
 
 -- PrintJob（+8 列 / 索引 +2）
 ALTER TABLE PrintJob ADD SourceJobId       uniqueidentifier NULL;
@@ -983,6 +985,6 @@ ALTER TABLE PrintJob ADD ItemNameSnapshot  nvarchar(200)    NULL;
 CREATE INDEX IX_PrintJob_Source ON PrintJob (SourceJobId);
 CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
--- PrintRule：零列变更；Stage 值域扩 `*`（二态门店 EnableWorkflowState=false 时匹配 Stage=NULL 的划单），
+-- PrintRule：Stage 值域扩 `*`（二态门店 EnableWorkflowState=false 时匹配 Stage=NULL 的划单），
 --           唯一索引 UX_PrintRule_Station_Stage 不变，校验在应用层（Kds.Printing.Rules.PrintRuleStage）。
 -- <<< KDS-UPGRADE-SCRIPT-END

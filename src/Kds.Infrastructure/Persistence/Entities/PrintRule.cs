@@ -23,6 +23,13 @@ public sealed class PrintRule
     public string Trigger { get; set; } = null!;
     public Guid? TemplateId { get; set; }
     public Guid? PrinterId { get; set; }
+
+    /// <summary>主语言（可空；空 ⇒ 生效值取 <c>StoreConfig.MainLang</c>）。模板语言无关，语言在绑定层选（设计 D5）。</summary>
+    public string? PrimaryLang { get; set; }
+
+    /// <summary>副语言（模板 <c>LangMode=Dual</c> 时必填，且 ≠ 生效主语言；单语时忽略）。</summary>
+    public string? SecondaryLang { get; set; }
+
     public int Copies { get; set; }
     public bool IsEnabled { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

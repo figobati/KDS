@@ -1,7 +1,7 @@
 namespace Kds.Infrastructure.Persistence.Entities;
 
 /// <summary>
-/// 打印模板（§9.19；模板语言无关——单语/双语与字体按语言绑定都在本行配置，见设计 §4.1）
+/// 打印模板（§9.19；模板语言无关——本行只定单语/双语类型，具体语言在 <see cref="PrintRule"/> 绑定层选，见设计 §4.1 / D5）
 /// <para>字段与 <c>docs/Prd/KDS-DDL-SQLite.sql</c> / <c>KDS-DDL-SqlServer.sql</c> 逐列对齐；配置见同名 Configuration。</para>
 /// </summary>
 public sealed class PrintTemplate
@@ -22,14 +22,8 @@ public sealed class PrintTemplate
     /// <summary>字体按语言绑定 JSON，缺省 <c>'{}'</c>（键 = BCP-47 语言码或 <c>"*"</c>，值 = <c>FontCatalog</c> 的 FontId）。</summary>
     public string FontBindingsJson { get; set; } = "{}";
 
-    /// <summary>语言模式：<c>Single</c>（默认）/ <c>Dual</c>。</summary>
+    /// <summary>语言模式：<c>Single</c>（默认）/ <c>Dual</c>（只定类型，不含具体语言）。</summary>
     public string LangMode { get; set; } = "Single";
-
-    /// <summary>主语言（空 ⇒ 取 <c>StoreConfig.MainLang</c>）。</summary>
-    public string? PrimaryLang { get; set; }
-
-    /// <summary>副语言（<c>LangMode=Dual</c> 必填，且 ≠ 生效主语言）。</summary>
-    public string? SecondaryLang { get; set; }
 
     /// <summary>副语言排法：<c>SecondLine</c>（默认）/ <c>Parenthesis</c>。</summary>
     public string DualLayout { get; set; } = "SecondLine";

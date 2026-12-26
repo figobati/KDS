@@ -42,8 +42,6 @@ public sealed class TemplateSeedTreeTests
             TemplateKind = seed.TemplateKind,
             TasteLayout = PrintTemplateSeeds.TasteLayout,
             LangMode = PrintTemplateSeeds.LangModeDefault,
-            PrimaryLang = null,
-            SecondaryLang = null,
             DualLayout = PrintTemplateSeeds.DualLayoutDefault,
             FontBindingsJson = PrintTemplateSeeds.FontBindingsJsonDefault,
             BodyJson = seed.BodyJson,
