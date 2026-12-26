@@ -101,8 +101,8 @@
 | `OperationLog` | 180 天 | 定时清理 |
 | `OutboxMessage`（`Sent`） | 7 天 | 定时批量清理（每批 1,000 条，§9.14.1） |
 | `OutboxMessage`（`DeadLetter`） | **90 天** | **先告警、人工重放/关闭；过期须先导出 CSV 再删** |
-| `PrintJob`（`Success`） | 30 天 | 定时清理 |
-| `PrintJob`（`DeadLetter`） | 90 天 | 同死信策略，人工补打后关闭 |
+| `PrintJob`（`Success` / `Cancelled`） | **60 天** | 定时批量清理（`PrintRetentionService`，每日 03:30 + 启动补跑，每批 ≤500；v7.16 按 12 号 §16.6 / 07 §9.20 改） |
+| `PrintJob`（`Failed` / `DeadLetter`） | **不自动删** | 保留至人工处置（补打或关闭；v7.16：`Failed`/`DeadLetter` 不自动删） |
 | 语音 / 提示记录 | 不留存 | — |
 
 **清理任务统一要求**：① 批量删除（每批 1,000），避免长事务锁库影响出餐；② 默认在**非营业时段**（04:00）执行；③ 每条清理任务记 `OperationLog`（删了多少行、耗时），便于排查"数据怎么少了"；④ **SQLite 需定期 `PRAGMA optimize` + 季度 `VACUUM`**——SQLite 删除不释放文件空间，不 VACUUM 则库文件只涨不跌。
@@ -962,7 +962,7 @@ ALTER DATABASE [Kds_S001] MODIFY FILE (
 -- ④ 读写不互斥（报表不阻塞划单）
 ALTER DATABASE [Kds_S001] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
 
--- ⑤ EF Core 迁移（29 张表 + 72 索引）
+-- ⑤ EF Core 迁移（29 张表 + 75 索引）
 -- ⑥ 种子数据（StoreConfig / 5 个语音模板 / 3 个打印模板）
 ```
 

@@ -610,10 +610,11 @@ public sealed class PrintAdminJobEndpointsTests
         Assert.Contains("SECONDARY_LANG_MISSING", codes);
 
         // 级别校验（高/中/低各有命中）
-        Assert.Equal("High", selfCheck.Items.First(i => i.Code == "PRINTER_UNREACHABLE").Level);
+        var unreachableItem = selfCheck.Items.Single(i => i.Code == "PRINTER_UNREACHABLE" && i.RefUid == unreachable.Uid);
+        Assert.Equal("High", unreachableItem.Level);
         Assert.Equal("Medium", selfCheck.Items.First(i => i.Code == "ENCODING_MISMATCH").Level);
         Assert.Equal("Low", selfCheck.Items.First(i => i.Code == "SECONDARY_LANG_MISSING").Level);
-        Assert.Equal(unreachable.Uid, selfCheck.Items.First(i => i.Code == "PRINTER_UNREACHABLE").RefUid);
+        Assert.Equal(unreachable.Uid, unreachableItem.RefUid);
 
         // 正常打印机配置不会误报规则引用（template 未引用任何规则，不产生 RULE_WITHOUT_* 之外的噪音）
         var backlog = selfCheck.Items.First(i => i.Code == "QUEUE_BACKLOG");
