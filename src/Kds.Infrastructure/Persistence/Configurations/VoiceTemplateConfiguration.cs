@@ -26,6 +26,8 @@ public sealed class VoiceTemplateConfiguration : IEntityTypeConfiguration<VoiceT
         builder.Property(x => x.CreatedAt);
         builder.Property(x => x.UpdatedAt);
         builder.Property(x => x.UpdatedBy).HasMaxLength(64);
+        builder.Property(x => x.PreviousBody).HasMaxLength(500);
+        builder.Property(x => x.PreviousIsEnabled);
 
         builder.HasIndex(x => new { x.StoreId, x.TemplateKind, x.Lang }, "UX_VoiceTemplate").IsUnique();
     }

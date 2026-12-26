@@ -301,7 +301,9 @@ CREATE TABLE VoiceTemplate (
     IsEnabled                       bit              NOT NULL CONSTRAINT DF_VoiceTemplate_En DEFAULT 1,
     CreatedAt                       datetimeoffset   NOT NULL,
     UpdatedAt                       datetimeoffset   NOT NULL,
-    UpdatedBy                       nvarchar(64)     NULL
+    UpdatedBy                       nvarchar(64)     NULL,
+    PreviousBody                    nvarchar(500)    NULL,
+    PreviousIsEnabled               bit              NULL
 );
 CREATE UNIQUE INDEX UX_VoiceTemplate ON VoiceTemplate (StoreId, TemplateKind, Lang);
 
@@ -741,6 +743,7 @@ CREATE TABLE CallLog (
     Lang                            nvarchar(16)     NULL,
     TtsProvider                     nvarchar(32)     NULL,
     SpeakResult                     nvarchar(16)     NOT NULL CONSTRAINT DF_CallLog_Sr DEFAULT N'Skipped',
+    SkipReason                      nvarchar(32)     NULL,
     ErrorMessage                    nvarchar(200)    NULL,
     BusinessDate                    date             NOT NULL,
     CreatedAt                       datetimeoffset   NOT NULL
@@ -987,4 +990,10 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 
 -- PrintRule：Stage 值域扩 `*`（二态门店 EnableWorkflowState=false 时匹配 Stage=NULL 的划单），
 --           唯一索引 UX_PrintRule_Station_Stage 不变，校验在应用层（Kds.Printing.Rules.PrintRuleStage）。
+
+-- 语音叫号（docs/Design/voice-call.md §7；+3 列，索引/表数不变）
+ALTER TABLE VoiceTemplate ADD PreviousBody      nvarchar(500) NULL;
+ALTER TABLE VoiceTemplate ADD PreviousIsEnabled bit           NULL;
+ALTER TABLE CallLog       ADD SkipReason        nvarchar(32)  NULL;
+
 -- <<< KDS-UPGRADE-SCRIPT-END
