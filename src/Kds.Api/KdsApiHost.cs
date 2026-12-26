@@ -167,6 +167,10 @@ public static class KdsApiHost
         // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）
         builder.Services.AddSingleton<HeartbeatHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<HeartbeatHostedService>());
+
+        // 沽清定时恢复 / 跨营业日失效（设计 sold-out-void §8.3 / D5）：每拍扫描到点恢复 / 跨日失效，周期 Kds:SoldOut:ExpiryScanSeconds（缺省 60s）
+        builder.Services.AddSingleton<SoldOutExpiryHostedService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<SoldOutExpiryHostedService>());
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         if (options.FileLogEnabled)
