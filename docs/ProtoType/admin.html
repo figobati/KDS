@@ -504,6 +504,115 @@ const ADM_I18N_EXTRA={
   "待处理":{yue:"待處理",en:"Pending",de:"Ausstehend",ru:"Ожидает",ar:"قيد الانتظار"},
   "已退菜":{yue:"已退菜",en:"Cancelled",de:"Storniert",ru:"Возврат",ar:"ملغى"},
   "已关闭":{yue:"已關閉",en:"Closed",de:"Geschlossen",ru:"Закрыто",ar:"مغلق"},
+  /* ---- 报表 B-04/B-05/B-06（设计 reporting.md §12）：六语补充；yue/en 取设计表 zh-TW/en-US，de/ru/ar 暂回退 zh（待翻译） ---- */
+  "报表":{yue:"報表",en:"Reports",de:"报表",ru:"报表",ar:"报表"},
+  "昨日":{yue:"昨日",en:"Previous day",de:"昨日",ru:"昨日",ar:"昨日"},
+  "餐别":{yue:"餐別",en:"Meal",de:"餐别",ru:"餐别",ar:"餐别"},
+  "全部":{yue:"全部",en:"All",de:"全部",ru:"全部",ar:"全部"},
+  "早餐":{yue:"早餐",en:"Breakfast",de:"早餐",ru:"早餐",ar:"早餐"},
+  "午餐":{yue:"午餐",en:"Lunch",de:"午餐",ru:"午餐",ar:"午餐"},
+  "晚餐":{yue:"晚餐",en:"Dinner",de:"晚餐",ru:"晚餐",ar:"晚餐"},
+  "夜宵":{yue:"夜宵",en:"Late night",de:"夜宵",ru:"夜宵",ar:"夜宵"},
+  "非营业时段":{yue:"非營業時段",en:"Closed hours",de:"非营业时段",ru:"非营业时段",ar:"非营业时段"},
+  "未分类":{yue:"未分類",en:"Unspecified",de:"未分类",ru:"未分类",ar:"未分类"},
+  "数据更新时间":{yue:"資料更新時間",en:"Data updated at",de:"数据更新时间",ru:"数据更新时间",ar:"数据更新时间"},
+  "加载中…":{yue:"載入中…",en:"Loading…",de:"加载中…",ru:"加载中…",ar:"加载中…"},
+  "报表加载失败":{yue:"報表載入失敗",en:"Failed to load report",de:"报表加载失败",ru:"报表加载失败",ar:"报表加载失败"},
+  "日期区间不合法":{yue:"日期區間不合法",en:"Invalid date range",de:"日期区间不合法",ru:"日期区间不合法",ar:"日期区间不合法"},
+  "日期跨度过大（最多 92 天）":{yue:"日期跨度過大（最多 92 天）",en:"Date range too large (max 92 days)",de:"日期跨度过大（最多 92 天）",ru:"日期跨度过大（最多 92 天）",ar:"日期跨度过大（最多 92 天）"},
+  "自定义区间需在同一月份内":{yue:"自訂區間需在同一月份內",en:"Custom range must stay within one month",de:"自定义区间需在同一月份内",ru:"自定义区间需在同一月份内",ar:"自定义区间需在同一月份内"},
+  "不能选择未来日期":{yue:"不能選擇未來日期",en:"Future dates are not allowed",de:"不能选择未来日期",ru:"不能选择未来日期",ar:"不能选择未来日期"},
+  "搜索关键字过长":{yue:"搜尋關鍵字過長",en:"Search keyword too long",de:"搜索关键字过长",ru:"搜索关键字过长",ar:"搜索关键字过长"},
+  "核心指标":{yue:"核心指標",en:"Key metrics",de:"核心指标",ru:"核心指标",ar:"核心指标"},
+  "损耗总览":{yue:"損耗總覽",en:"Loss overview",de:"损耗总览",ru:"损耗总览",ar:"损耗总览"},
+  "退单菜品 TOP10":{yue:"退單菜品 TOP10",en:"Most cancelled dishes (Top 10)",de:"退单菜品 TOP10",ru:"退单菜品 TOP10",ar:"退单菜品 TOP10"},
+  "催单菜品 TOP10":{yue:"催單菜品 TOP10",en:"Most reminded dishes (Top 10)",de:"催单菜品 TOP10",ru:"催单菜品 TOP10",ar:"催单菜品 TOP10"},
+  "易超时菜品 TOP10":{yue:"易逾時菜品 TOP10",en:"Most timed-out dishes (Top 10)",de:"易超时菜品 TOP10",ru:"易超时菜品 TOP10",ar:"易超时菜品 TOP10"},
+  "热销菜品 TOP10":{yue:"熱銷菜品 TOP10",en:"Best sellers (Top 10)",de:"热销菜品 TOP10",ru:"热销菜品 TOP10",ar:"热销菜品 TOP10"},
+  "时段分布":{yue:"時段分佈",en:"Hourly distribution",de:"时段分布",ru:"时段分布",ar:"时段分布"},
+  "餐段对比":{yue:"餐段對比",en:"Meal-period comparison",de:"餐段对比",ru:"餐段对比",ar:"餐段对比"},
+  "出品数":{yue:"出品數",en:"Produced",de:"出品数",ru:"出品数",ar:"出品数"},
+  "催单数":{yue:"催單數",en:"Reminded",de:"催单数",ru:"催单数",ar:"催单数"},
+  "退菜金额":{yue:"退菜金額",en:"Cancelled amount",de:"退菜金额",ru:"退菜金额",ar:"退菜金额"},
+  "P50 出品":{yue:"P50 出品",en:"P50 produced",de:"P50 出品",ru:"P50 出品",ar:"P50 出品"},
+  "P90 出品":{yue:"P90 出品",en:"P90 produced",de:"P90 出品",ru:"P90 出品",ar:"P90 出品"},
+  "订单":{yue:"訂單",en:"Orders",de:"订单",ru:"订单",ar:"订单"},
+  "明细":{yue:"明細",en:"Lines",de:"明细",ru:"明细",ar:"明细"},
+  "越级完成率":{yue:"越級完成率",en:"Skip-complete rate",de:"越级完成率",ru:"越级完成率",ar:"越级完成率"},
+  "平均出品 = 总出品时长（起菜→制作完成）":{yue:"平均出品 = 總出品時長（起菜→製作完成）",en:"Avg. produced = fire → production complete",de:"平均出品 = 总出品时长（起菜→制作完成）",ru:"平均出品 = 总出品时长（起菜→制作完成）",ar:"平均出品 = 总出品时长（起菜→制作完成）"},
+  "退菜":{yue:"退菜",en:"Cancelled",de:"退菜",ru:"退菜",ar:"退菜"},
+  "合计":{yue:"合計",en:"Total",de:"合计",ru:"合计",ar:"合计"},
+  "占比":{yue:"佔比",en:"Share",de:"占比",ru:"占比",ar:"占比"},
+  "金额数据来自 POS，以 POS 账单为准":{yue:"金額資料來自 POS，以 POS 帳單為準",en:"Amounts come from POS; the POS bill prevails",de:"金额数据来自 POS，以 POS 账单为准",ru:"金额数据来自 POS，以 POS 账单为准",ar:"金额数据来自 POS，以 POS 账单为准"},
+  "部分行无金额数据":{yue:"部分列無金額資料",en:"Some rows have no amount",de:"部分行无金额数据",ru:"部分行无金额数据",ar:"部分行无金额数据"},
+  "更早的数据需归档卷支持，当前版本暂不可查":{yue:"更早的資料需歸檔卷支援，目前版本暫不可查",en:"Earlier data requires archive volumes (not available in this version)",de:"更早的数据需归档卷支持，当前版本暂不可查",ru:"更早的数据需归档卷支持，当前版本暂不可查",ar:"更早的数据需归档卷支持，当前版本暂不可查"},
+  "该月归档数据缺失":{yue:"該月歸檔資料缺失",en:"Archive volume for this month is missing",de:"该月归档数据缺失",ru:"该月归档数据缺失",ar:"该月归档数据缺失"},
+  "该月归档数据损坏":{yue:"該月歸檔資料損壞",en:"Archive volume for this month is corrupted",de:"该月归档数据损坏",ru:"该月归档数据损坏",ar:"该月归档数据损坏"},
+  "催单":{yue:"催單",en:"Reminded",de:"催单",ru:"催单",ar:"催单"},
+  "超时":{yue:"逾時",en:"Timed out",de:"超时",ru:"超时",ar:"超时"},
+  "通用":{yue:"通用",en:"All lines",de:"通用",ru:"通用",ar:"通用"},
+  "序号":{yue:"序號",en:"#",de:"序号",ru:"序号",ar:"序号"},
+  "日期":{yue:"日期",en:"Date",de:"日期",ru:"日期",ar:"日期"},
+  "台号":{yue:"枱號",en:"Table",de:"台号",ru:"台号",ar:"台号"},
+  "服务员":{yue:"服務員",en:"Waiter",de:"服务员",ru:"服务员",ar:"服务员"},
+  "菜品":{yue:"菜品",en:"Dish",de:"菜品",ru:"菜品",ar:"菜品"},
+  "数量":{yue:"數量",en:"Qty",de:"数量",ru:"数量",ar:"数量"},
+  "单价":{yue:"單價",en:"Unit price",de:"单价",ru:"单价",ar:"单价"},
+  "小计":{yue:"小計",en:"Amount",de:"小计",ru:"小计",ar:"小计"},
+  "下单时间":{yue:"下單時間",en:"Ordered at",de:"下单时间",ru:"下单时间",ar:"下单时间"},
+  "退菜时间":{yue:"退菜時間",en:"Cancelled at",de:"退菜时间",ru:"退菜时间",ar:"退菜时间"},
+  "退菜人":{yue:"退菜人",en:"Cancelled by",de:"退菜人",ru:"退菜人",ar:"退菜人"},
+  "退菜原因":{yue:"退菜原因",en:"Cancel reason",de:"退菜原因",ru:"退菜原因",ar:"退菜原因"},
+  "等待时长(秒)":{yue:"等待時長(秒)",en:"Waited (s)",de:"等待时长(秒)",ru:"等待时长(秒)",ar:"等待时长(秒)"},
+  "催单时间":{yue:"催單時間",en:"Reminded at",de:"催单时间",ru:"催单时间",ar:"催单时间"},
+  "催单人":{yue:"催單人",en:"Reminded by",de:"催单人",ru:"催单人",ar:"催单人"},
+  "催单次数":{yue:"催單次數",en:"Remind count",de:"催单次数",ru:"催单次数",ar:"催单次数"},
+  "制作完成时间":{yue:"製作完成時間",en:"Produced at",de:"制作完成时间",ru:"制作完成时间",ar:"制作完成时间"},
+  "出品耗时(秒)":{yue:"出品耗時(秒)",en:"Produced in (s)",de:"出品耗时(秒)",ru:"出品耗时(秒)",ar:"出品耗时(秒)"},
+  "超时阈值(秒)":{yue:"逾時閾值(秒)",en:"Timeout limit (s)",de:"超时阈值(秒)",ru:"超时阈值(秒)",ar:"超时阈值(秒)"},
+  "超时秒数":{yue:"逾時秒數",en:"Overdue (s)",de:"超时秒数",ru:"超时秒数",ar:"超时秒数"},
+  "工序":{yue:"工序",en:"Stage",de:"工序",ru:"工序",ar:"工序"},
+  "每页":{yue:"每頁",en:"Per page",de:"每页",ru:"每页",ar:"每页"},
+  "POS 推送":{yue:"POS 推送",en:"POS push",de:"POS 推送",ru:"POS 推送",ar:"POS 推送"},
+  "菜品 / 台号 / 服务员":{yue:"菜品 / 枱號 / 服務員",en:"Dish / table / waiter",de:"菜品 / 台号 / 服务员",ru:"菜品 / 台号 / 服务员",ar:"菜品 / 台号 / 服务员"},
+  "导出":{yue:"匯出",en:"Export",de:"导出",ru:"导出",ar:"导出"},
+  "暂无明细":{yue:"暫無明細",en:"No detail rows",de:"暂无明细",ru:"暂无明细",ar:"暂无明细"},
+  /* ---- 报表 B-04/B-05/B-06（卡10 reports / reportDetail 新增短标签）：yue/en 取设计 §12 同文案，de/ru/ar 按卡9 口径暂回退 zh（待翻译） ---- */
+  "条":{yue:"條",en:"lines",de:"条",ru:"条",ar:"条"},
+  "次":{yue:"次",en:"times",de:"次",ru:"次",ar:"次"},
+  "出品":{yue:"出品",en:"Produced",de:"出品",ru:"出品",ar:"出品"},
+  "退单":{yue:"退單",en:"Cancelled",de:"退单",ru:"退单",ar:"退单"},
+  "上期":{yue:"上期",en:"Prev. period",de:"上期",ru:"上期",ar:"上期"},
+  "退菜份数":{yue:"退菜份數",en:"Cancelled qty",de:"退菜份数",ru:"退菜份数",ar:"退菜份数"},
+  "已等待(秒)":{yue:"已等待(秒)",en:"Waited (s)",de:"已等待(秒)",ru:"已等待(秒)",ar:"已等待(秒)"},
+  "开始日期":{yue:"開始日期",en:"Start date",de:"开始日期",ru:"开始日期",ar:"开始日期"},
+  "结束日期":{yue:"結束日期",en:"End date",de:"结束日期",ru:"结束日期",ar:"结束日期"},
+  /* ---- 报表页补全标签（§12 adm.report.* 对应中文 key；yue/en 取设计，de/ru/ar 回退 zh 待翻译） ---- */
+  "今天":{yue:"今天",en:"Today",de:"今天",ru:"今天",ar:"今天"},
+  "最近5日":{yue:"最近5日",en:"Last 5 days",de:"最近5日",ru:"最近5日",ar:"最近5日"},
+  "最近7日":{yue:"最近7日",en:"Last 7 days",de:"最近7日",ru:"最近7日",ar:"最近7日"},
+  "最近30日":{yue:"最近30日",en:"Last 30 days",de:"最近30日",ru:"最近30日",ar:"最近30日"},
+  "最近3月":{yue:"最近3月",en:"Last 3 months",de:"最近3月",ru:"最近3月",ar:"最近3月"},
+  "选择日期":{yue:"選擇日期",en:"Pick dates",de:"选择日期",ru:"选择日期",ar:"选择日期"},
+  "暂无数据":{yue:"暫無資料",en:"No data",de:"暂无数据",ru:"暂无数据",ar:"暂无数据"},
+  "数据不足，暂无对比":{yue:"資料不足，暫無對比",en:"Not enough data to compare yet",de:"数据不足，暂无对比",ru:"数据不足，暂无对比",ar:"数据不足，暂无对比"},
+  "较7日均值":{yue:"較7日均值",en:"vs 7-day average",de:"较7日均值",ru:"较7日均值",ar:"较7日均值"},
+  "较上周期":{yue:"較上週期",en:"vs previous period",de:"较上周期",ru:"较上周期",ar:"较上周期"},
+  "退单数":{yue:"退單數",en:"Cancelled",de:"退单数",ru:"退单数",ar:"退单数"},
+  "超时数":{yue:"逾時數",en:"Timed out",de:"超时数",ru:"超时数",ar:"超时数"},
+  "超时率":{yue:"超時率",en:"Timeout rate",de:"超时率",ru:"超时率",ar:"超时率"},
+  "报损数":{yue:"報損數",en:"Voided",de:"报损数",ru:"报损数",ar:"报损数"},
+  "平均出品":{yue:"平均出品",en:"Avg. produced",de:"平均出品",ru:"平均出品",ar:"平均出品"},
+  "分":{yue:"分",en:"min",de:"分",ru:"分",ar:"分"},
+  "刷新":{yue:"重新整理",en:"Refresh",de:"刷新",ru:"刷新",ar:"刷新"},
+  "刷新失败":{yue:"重新整理失敗",en:"Refresh failed",de:"刷新失败",ru:"刷新失败",ar:"刷新失败"},
+  "区块":{yue:"區塊",en:"Section",de:"区块",ru:"区块",ar:"区块"},
+  "指标":{yue:"指標",en:"Metric",de:"指标",ru:"指标",ar:"指标"},
+  "数值":{yue:"數值",en:"Value",de:"数值",ru:"数值",ar:"数值"},
+  "基准":{yue:"基準",en:"Baseline",de:"基准",ru:"基准",ar:"基准"},
+  "变化率":{yue:"變化率",en:"Change",de:"变化率",ru:"变化率",ar:"变化率"},
+  "榜单":{yue:"榜單",en:"Ranking",de:"榜单",ru:"榜单",ar:"榜单"},
+  "排名":{yue:"排名",en:"Rank",de:"排名",ru:"排名",ar:"排名"},
 };
 if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
 const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',role:'',perms:[],mustChange:false,pendingView:null,termOpen:{},
@@ -530,7 +639,10 @@ const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',
   so:{state:'idle',error:'',items:[],total:0,page:1,pageSize:100,date:'',all:false,status:'all',type:'all',kw:'',
     cfg:null,cfgState:'idle',cfgError:'',drawer:null,busy:''},
   vd:{tab:'records',state:'idle',error:'',items:[],total:0,page:1,pageSize:100,date:'',all:false,kw:'',pending:false,
-    drawer:null,busy:''}};
+    drawer:null,busy:''},
+  /* 报表 B-04/B-05 + B-06（设计 reporting.md §11.2 / §11.3）：data 一次装下整页（同一快照响应） */
+  rp:{range:'today',date:'',from:'',to:'',meal:'',data:null,state:'idle',error:''},
+  rd:{type:'Cancel',range:'7d',date:'',from:'',to:'',meal:'',keyword:'',page:1,pageSize:50,data:null,state:'idle',error:''}};
 const $=s=>document.querySelector(s);
 function applyLang(){
   /* <html lang/dir/data-lang> 与正文翻译统一由 KDSApplyLang() 在 render 末尾完成，
@@ -570,14 +682,16 @@ const NAV=[
     {id:'voice',label:'语音播报模板'}]},
   {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'},
     {id:'soldout',label:'沽清管理'},{id:'voids',label:'报损'}]},
+  {grp:'报表',items:[{id:'reports',label:'报表',i18n:'adm.report.daily'},{id:'reportDetail',label:'明细',i18n:'adm.report.detail'}]},
   {grp:'运维',items:[{id:'routing',label:'路由自检',shortcut:true}]}
 ];
 const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
   dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted,voice:viewVoice,
-  soldout:viewSoldOut,voids:viewVoids};
+  soldout:viewSoldOut,voids:viewVoids,reports:viewReports,reportDetail:viewReportDetail};
 /* 管理端页面 → 权限点（权限门禁方案 §3.10 / §3.12）：过闸后按 S.perms 过滤导航与视图 */
 const NAV_PERM={overview:'VIEW_REPORTS',completed:'VIEW_REPORTS',terminals:'CONFIG_EDIT',stations:'CONFIG_EDIT',
-  tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE'};
+  tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE',
+  reports:'VIEW_REPORTS',reportDetail:'VIEW_REPORTS'};
 function navAllowed(id){const p=NAV_PERM[id];return !p||(S.perms||[]).includes(p)}
 function viewAllowed(v){return !!VIEWS[v]&&navAllowed(v)}
 function navGroups(){return NAV.map(g=>({grp:g.grp,items:g.items.filter(n=>navAllowed(n.id))})).filter(g=>g.items.length)}
@@ -700,6 +814,9 @@ function gotoView(v){
   /* 沽清管理 B-16 + 报损：进页按需拉配置 / 列表 */
   if(v==='soldout'){if(S.so.cfgState!=='ok'&&S.so.cfgState!=='loading')admLoadStoreCfg();admLoadSoldOuts();}
   if(v==='voids')admLoadVoids();
+  /* 报表 B-04/B-05 + B-06：进页按需拉整页快照（同 B-03 概览） */
+  if(v==='reports')admLoadReport();
+  if(v==='reportDetail')admLoadReportDetail();
   /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
   admFetchJson('/api/Auth/Me').catch(()=>{});
 }
@@ -1865,6 +1982,496 @@ function vdSubmitReason(){
 }
 
 /* ============================================================================
+   7.4b 报表 B-04 日报 / B-05 区间（同一 reports 视图）+ B-06 明细（reportDetail）
+   ----------------------------------------------------------------------------
+   依据 docs/Design/reporting.md §11：GET /api/Admin/Reports/Summary · Details
+   · S.rp.data / S.rd.data 一次装下整页（同一快照响应 → 页面内天然一致）
+   · 界面文案一律「日 / 月」（不写带“营业”前缀的日/月字样）；份数整数、比率 x.x%、
+     时长 MM 分、金额 ¥x.xx（null → —）；无数据 KPI `--` / 榜单图表「暂无数据」
+   · 四榜 Share 直接渲染服务端回值（分母 = 卡片 Total，前端不重算）
+   ============================================================================ */
+const RP_RANGES=[['prev','昨日'],['today','今天'],['5d','最近5日'],['7d','最近7日'],['30d','最近30日'],['3m','最近3月'],['custom','选择日期']];
+const RP_MEALS=[['','全部'],['Breakfast','早餐'],['Lunch','午餐'],['Dinner','晚餐'],['LateNight','夜宵']];
+const RP_MEAL_LABELS={Breakfast:'早餐',Lunch:'午餐',Dinner:'晚餐',LateNight:'夜宵',Closed:'非营业时段',Unspecified:'未分类'};
+const RP_RANKS=[['Cancelled','退单菜品 TOP10'],['Remind','催单菜品 TOP10'],['Timeout','易超时菜品 TOP10'],['Hot','热销菜品 TOP10']];
+const RD_TYPES=[['Cancel','退菜'],['Remind','催单'],['Timeout','超时'],['Void','报损'],['All','通用']];
+const RP_REASON_TEXT={InvalidRange:'日期区间不合法',InvalidFrom:'日期区间不合法',InvalidTo:'日期区间不合法',
+  InvalidDate:'日期区间不合法',InvalidDateRange:'日期区间不合法',DateRangeNotAllowed:'日期区间不合法',
+  CrossMonthNotAllowed:'自定义区间需在同一月份内',DateRangeTooLarge:'日期跨度过大（最多 92 天）',
+  DateInFuture:'不能选择未来日期',KeywordTooLong:'搜索关键字过长',InvalidType:'日期区间不合法',
+  InvalidMealPeriod:'日期区间不合法',InvalidExport:'日期区间不合法',InvalidLang:'日期区间不合法'};
+
+/* ---------- 数值 / 时间格式（§11 开头硬规则） ---------- */
+function rpLocalYmd(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
+function rpToday(d){return (d&&d.Today)||rpLocalYmd()}
+function rpQty(v){
+  if(v==null||v==='')return '--';
+  const n=Number(v);if(!Number.isFinite(n))return '--';
+  return Number.isInteger(n)?n.toLocaleString('en-US'):(Math.round(n*10)/10).toLocaleString('en-US',{maximumFractionDigits:1});
+}
+function rpMoney(v){
+  if(v==null||v==='')return '—';
+  const n=Number(v);if(!Number.isFinite(n))return '—';
+  return '¥'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+function rpShare(v){return v==null?'—':ovPct(v)}
+function rpTime(iso){
+  if(!iso)return '—';
+  const d=new Date(iso);if(isNaN(d.getTime()))return String(iso);
+  const p=n=>String(n).padStart(2,'0');
+  return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+function rpErrText(e){
+  if(!e)return 'HTTP';
+  if(e.Status===400){const k=RP_REASON_TEXT[e.Reason];return k||'日期区间不合法'}
+  return e.message||String(e);
+}
+
+/* ---------- 请求：400 带 Reason（toast + 错误条）；401 交回既有登录流程 ---------- */
+function admReportFetch(path){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),20000);
+  return fetch(ADM_API+path,{signal:ctl.signal,cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'}})
+    .then(async r=>{
+      let body=null;try{body=await r.json()}catch(e){}
+      if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){
+        admOnSessionLost();
+        const err=new Error((body&&body.ErrorMessage)||(path+' → HTTP 401'));
+        err.ErrorCode='AUTH_REQUIRED';err.SessionLost=true;throw err;
+      }
+      if(!r.ok){
+        const err=new Error((body&&(body.Reason||body.ErrorMessage))||(path+' → HTTP '+r.status));
+        err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);err.Reason=(body&&body.Reason)||'';err.Status=r.status;
+        throw err;
+      }
+      if(body&&body.ErrorCode&&body.ErrorCode!=='OK'){const err=new Error(body.ErrorMessage||body.ErrorCode);err.ErrorCode=body.ErrorCode;throw err}
+      return body;
+    })
+    .finally(()=>clearTimeout(timer));
+}
+
+/* ---------- 请求参数：range/date 或 from/to + mealPeriod（Summary 不吃 page/pageSize） ---------- */
+function rpQuery(){
+  const st=S.rp,q=new URLSearchParams();
+  q.set('range',st.range||'today');
+  if(st.range==='custom'){ if(st.from)q.set('from',st.from); if(st.to)q.set('to',st.to); }
+  else if(st.date)q.set('date',st.date);
+  if(st.meal)q.set('mealPeriod',st.meal);
+  return q.toString();
+}
+function rdWindowParams(q,st){
+  if(st.range==='custom'){ q.set('range','custom'); if(st.from)q.set('from',st.from); if(st.to)q.set('to',st.to); }
+  else { q.set('range',st.range||'7d'); if(st.date)q.set('date',st.date); }
+  if(st.meal)q.set('mealPeriod',st.meal);
+}
+function rdQuery(){
+  const st=S.rd,q=new URLSearchParams();
+  q.set('type',st.type||'Cancel');
+  rdWindowParams(q,st);
+  const kw=String(st.keyword||'').trim(); if(kw)q.set('keyword',kw);
+  q.set('page',String(st.page||1)); q.set('pageSize',String(st.pageSize||50));
+  return q.toString();
+}
+function rdCsvLang(){return S.lang==='en'?'en-US':(S.lang==='yue'?'zh-TW':'zh-CN')}
+
+/* ---------- 自定义区间前端校验（Summary：同月 ≤31 天；明细：允许跨月 ≤92 天） ---------- */
+function rpCheckRange(kind){
+  const st=kind==='rp'?S.rp:S.rd;
+  const today=rpToday(kind==='rp'?S.rp.data:null);
+  if(!st.from||!st.to)return {ok:true,ready:false};
+  if(st.from>st.to)return {ok:false,msg:'日期区间不合法'};
+  if(st.to>today)return {ok:false,msg:'不能选择未来日期'};
+  const a=st.from.split('-').map(Number),b=st.to.split('-').map(Number);
+  if(a.length<3||b.length<3||!isFinite(a[0])||!isFinite(b[0]))return {ok:false,msg:'日期区间不合法'};
+  const diff=Math.round((Date.UTC(b[0],b[1]-1,b[2])-Date.UTC(a[0],a[1]-1,a[2]))/86400000);
+  if(kind==='rp'){
+    if(a[0]!==b[0]||a[1]!==b[1])return {ok:false,msg:'自定义区间需在同一月份内'};
+    if(diff+1>31)return {ok:false,msg:'日期跨度过大（最多 92 天）'};
+  }else if(diff>92)return {ok:false,msg:'日期跨度过大（最多 92 天）'};
+  return {ok:true,ready:true};
+}
+function rpDateChanged(kind,fld,val){
+  const st=kind==='rp'?S.rp:S.rd;
+  const prevFrom=st.from,prevTo=st.to;
+  st[fld]=val||'';
+  /* 单日形态（起=止）下改开始日期仍是单日；单独改结束日期即进入区间形态 */
+  if(fld==='from'&&prevFrom===prevTo)st.to=st.from;
+  if(fld==='from'&&!st.to)st.to=st.from;
+  const chk=rpCheckRange(kind);
+  if(!chk.ok){toast(admTx(chk.msg),'warn');render();return}
+  if(!chk.ready){render();return}
+  if(kind==='rp')admLoadReport();
+  else{S.rd.page=1;admLoadReportDetail()}
+}
+
+/* ---------- 数据加载：Summary（整页快照）/ Details（当前页） ---------- */
+async function admLoadReport(){
+  const st=S.rp;
+  st.state='loading';st.error='';
+  if(S.view==='reports')render();
+  try{
+    st.data=await admReportFetch('/api/Admin/Reports/Summary?'+rpQuery());
+    st.state='ok';
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    st.state='error';st.error=rpErrText(e);
+    if(e&&e.Status===400)toast(admTx(st.error),'warn');
+  }
+  if(S.view==='reports')render();
+}
+let __rdKwTimer=null,__rdRefocus=false;
+function rdKeywordInput(v){
+  let s=String(v==null?'':v);
+  if(s.length>64){s=s.slice(0,64);toast(admTx('搜索关键字过长'),'warn')}
+  S.rd.keyword=s;
+  clearTimeout(__rdKwTimer);
+  __rdKwTimer=setTimeout(()=>{__rdRefocus=true;S.rd.page=1;admLoadReportDetail()},300);
+}
+async function admLoadReportDetail(){
+  const st=S.rd;
+  st.state='loading';st.error='';
+  if(S.view==='reportDetail')render();
+  try{
+    const res=await admReportFetch('/api/Admin/Reports/Details?'+rdQuery());
+    st.data=res;st.state='ok';
+    /* 跳页超出末页（Rows=[]）→ 按响应 Total 重算末页并重拉一次，避免空白页 */
+    const total=Number(res&&res.Total)||0,size=Number(res&&res.PageSize)||Number(st.pageSize)||50;
+    const pages=Math.max(1,Math.ceil(total/size));
+    if(total>0&&(res.Rows||[]).length===0&&Number(st.page)>pages){st.page=pages;return admLoadReportDetail()}
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    st.state='error';st.error=rpErrText(e);
+    if(e&&e.Status===400)toast(admTx(st.error),'warn');
+  }
+  if(S.view==='reportDetail'){
+    render();
+    if(__rdRefocus){__rdRefocus=false;const el=document.getElementById('rdKw');
+      if(el){el.focus();try{el.setSelectionRange(el.value.length,el.value.length)}catch(err){}}}
+  }
+}
+
+/* ---------- 报表筛选条（rp / rd 共用：7 时间按钮 + 选择日期 + 餐别） ---------- */
+function rpFilters(st,d,kind){
+  const isRd=kind==='rd';
+  const rangeBtns=RP_RANGES.map(([v,n])=>{
+    const dis=(!isRd&&v==='prev'&&d&&!d.PrevBusinessDate);
+    return `<button class="${st.range===v?'on':''}" data-act="${kind}:range" data-v="${v}" ${dis?'disabled':''}>${esc(n)}</button>`;
+  }).join('');
+  const mealOpts=RP_MEALS.map(([v,n])=>`<option value="${v}" ${st.meal===v?'selected':''}>${esc(n)}</option>`).join('');
+  const box=v=>`<span class="ov-date on"><span>${v==='from'?'开始日期':'结束日期'}</span><input type="date" data-sel="${kind}:${v}" value="${esc(st[v]||'')}" max="${esc(rpToday(d))}"></span>`;
+  const custom=st.range==='custom'?`${box('from')}<span class="muted">~</span>${box('to')}`:'';
+  const kw=isRd?`<div class="adm-field"><label>关键字</label><input class="adm-inp" id="rdKw" data-f="rd:kw" maxlength="64" value="${esc(st.keyword||'')}" placeholder="${esc(admTx('菜品 / 台号 / 服务员'))}" style="width:200px"></div>`:'';
+  return `<div class="adm-filters">
+      <div class="adm-field"><label>日期</label><span class="seg" role="group">${rangeBtns}</span></div>
+      ${custom}
+      <div class="adm-field"><label>餐别</label><select class="adm-inp" data-sel="${kind}:meal">${mealOpts}</select></div>
+      ${kw}
+    </div>`;
+}
+
+/* ---------- 对比副行（Comparable=false → 数据不足，暂无对比；DeltaPercent=null → —） ---------- */
+function rpMetric(d,key){return (((d&&d.Comparison)||{}).Metrics||[]).find(x=>x.Metric===key)||null}
+function rpCmp(d,key,kind){
+  if(!d||!d.HasData)return '';
+  const c=d.Comparison||{};
+  if(c.Comparable===false)return `<span>数据不足，暂无对比</span>`;
+  const prefix=c.Mode==='Range'?'较上周期':'较7日均值';
+  const m=rpMetric(d,key);
+  if(!m)return `<span>${prefix}</span> <b class="flat">—</b>`;
+  if(kind==='time'){
+    if(m.Delta==null)return `<span>${prefix}</span> <b class="flat">—</b>`;
+    const delta=Number(m.Delta)||0,arrow=delta>0?'↑':(delta<0?'↓':'→'),cls=delta>0?'up':(delta<0?'down':'flat');
+    return `<span>${prefix}</span> <b class="${cls}">${arrow} <span>${Math.abs(delta/60).toFixed(1)}</span> <span>分</span></b>`;
+  }
+  if(m.DeltaPercent==null)return `<span>${prefix}</span> <b class="flat">—</b>`;
+  const dp=Number(m.DeltaPercent)||0,arrow=dp>0?'↑':(dp<0?'↓':'→'),cls=dp>0?'up':(dp<0?'down':'flat');
+  return `<span>${prefix}</span> <b class="${cls}">${arrow} <span>${Math.abs(dp*100).toFixed(1)}%</span></b>`;
+}
+
+/* ---------- ④ 排行榜卡（Share=Qty/Total 直接用服务端回值，分母 = 卡片 Total） ---------- */
+function rpRankPanel(d,key,title){
+  const rk=((d.Rankings||{})[key])||{Total:0,Items:[]};
+  const items=(d.HasData&&Array.isArray(rk.Items))?rk.Items:[];
+  let body;
+  if(!items.length)body=`<div class="ov-empty"><span>暂无数据</span></div>`;
+  else{
+    const tr=items.map(it=>`<tr>
+        <td class="num">${esc(it.Rank)}</td>
+        <td><b>${esc(it.DishName==null||it.DishName===''?'—':it.DishName)}</b></td>
+        <td class="num">${rpQty(it.Qty)} <span class="muted">份</span></td>
+        <td class="num">${rpShare(it.Share)}</td></tr>`).join('');
+    body=`<table class="adm-table"><thead><tr><th class="num">#</th><th>菜品</th><th class="num">数量</th><th class="num">占比</th></tr></thead><tbody>${tr}</tbody></table>`;
+  }
+  return `<div class="adm-panel"><div class="adm-panel-hd"><h2>${esc(title)}</h2>
+      <span class="hint"><span>合计</span> <b class="mono">${rpQty(rk.Total)}</b> <span>份</span></span></div>
+    <div class="adm-panel-bd" style="padding:0">${body}</div></div>`;
+}
+
+/* ---------- ⑤ 时段分布（24 桶；只画首末非零小时之间，全 0 → 暂无数据） ---------- */
+function rpHourChart(rows){
+  const arr=Array.isArray(rows)?rows:[];
+  let lo=-1,hi=-1;
+  arr.forEach((r,i)=>{
+    const nz=['OutputQty','TotalQty','CancelledQty','TimeoutQty','RemindQty','VoidQty'].some(k=>Number(r[k])>0);
+    if(nz){if(lo<0)lo=i;hi=i}
+  });
+  if(lo<0)return `<div class="ov-empty"><span>暂无数据</span></div>`;
+  const slice=arr.slice(lo,hi+1);
+  const max=Math.max(1,...slice.map(r=>Number(r.OutputQty)||0));
+  const cols=slice.map(r=>{
+    const h=Math.round((Number(r.OutputQty)||0)/max*100);
+    const hh=String(r.Hour).padStart(2,'0');
+    const tip=`${hh}:00 · ${admTx('出品数')} ${rpQty(r.OutputQty)} · ${admTx('合计')} ${rpQty(r.TotalQty)} · ${admTx('退菜')} ${rpQty(r.CancelledQty)} · ${admTx('超时')} ${rpQty(r.TimeoutQty)}`;
+    return `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;flex:1;min-width:0" title="${esc(tip)}">
+        <div style="display:flex;align-items:flex-end;height:120px;width:100%;justify-content:center"><i style="display:block;width:62%;max-width:26px;height:${h}%;min-height:${h>0?'2px':'0'};background:var(--brand);border-radius:2px"></i></div>
+        <span class="muted mono" style="font-size:var(--fs-xs)">${hh}</span></div>`;
+  }).join('');
+  return `<div style="display:flex;gap:2px;align-items:flex-end">${cols}</div>`;
+}
+
+/* ---------- ⑥ 餐段对比（餐别 ≠ 全部时整卡隐藏；Baseline=null → 只画当前柱 + 数据不足，暂无对比） ---------- */
+function rpMealCmp(rows){
+  if(!Array.isArray(rows)||!rows.length)return `<div class="ov-empty"><span>暂无数据</span></div>`;
+  const max=Math.max(1,...rows.map(r=>Math.max(Number(r.OutputQty)||0,Number(r.BaselineOutputQty)||0)));
+  return `<div class="ov-bars">${rows.map(r=>{
+    const nm=admTx(RP_MEAL_LABELS[r.MealPeriod]||r.MealPeriod||'—');
+    const cur=Number(r.OutputQty)||0,base=(r.BaselineOutputQty==null)?null:(Number(r.BaselineOutputQty)||0);
+    const wCur=Math.round(cur/max*100),wBase=base==null?null:Math.round(base/max*100);
+    let delta;
+    if(base==null)delta=`<span class="muted">数据不足，暂无对比</span>`;
+    else if(r.OutputDeltaPercent==null)delta=`<b>—</b>`;
+    else{
+      const dp=Number(r.OutputDeltaPercent)||0,arrow=dp>0?'↑':(dp<0?'↓':'→');
+      const col=dp>0?'var(--st-timeout)':(dp<0?'var(--st-done)':'var(--text-2)');
+      delta=`<b class="mono" style="color:${col}">${arrow} ${Math.abs(dp*100).toFixed(1)}%</b>`;
+    }
+    return `<div class="ov-bar-row">
+        <div class="ov-bar-top"><b>${esc(nm)}</b><span class="mono">${rpQty(cur)} <span>份</span>${r.OutputShare!=null?' · '+ovPct(r.OutputShare):''} ${delta}</span></div>
+        <div class="ov-bar"><i style="width:${wCur}%"></i></div>
+        ${wBase==null?'':`<div class="ov-bar-top"><span class="muted">上期</span><span class="mono">${rpQty(base)}</span></div>
+        <div class="ov-bar" style="opacity:.45"><i style="width:${wBase}%;background:var(--text-3)"></i></div>`}
+      </div>`;
+  }).join('')}</div>`;
+}
+
+/* ---------- B-04 / B-05 报表视图（§11.2：①6 KPI ②核心指标行 ③损耗总览 ④四榜 ⑤时段 ⑥餐段） ---------- */
+function rpRangeEcho(d){if(!d)return '';return d.FromDate===d.ToDate?String(d.FromDate||''):`${d.FromDate} ~ ${d.ToDate}`}
+function viewReports(){
+  const st=S.rp,d=st.data;
+  const fresh=d&&d.DataUpdatedAt?`<span class="ov-fresh"><span>数据更新时间</span> <b class="mono">${esc(ovClock(d.DataUpdatedAt))}</b></span>`:'';
+  const head=hd('报表',`${esc(DATA.store.name)}${d?' · '+esc(rpRangeEcho(d)):''}`,
+    `<div class="ov-ctrl">${fresh}<button class="btn sm" data-act="rp:export">导出 CSV</button>
+      <button class="btn sm ghost" data-act="rp:reload">刷新</button></div>`);
+  const flt=`<div class="adm-panel">${rpFilters(st,d,'rp')}</div>`;
+  if(st.state==='loading'&&!d)
+    return head+flt+`<div class="adm-panel"><div class="adm-panel-bd"><div class="ov-empty"><span>加载中…</span></div></div></div>`;
+  if(st.state==='error'&&!d)
+    return head+flt+`<div class="adm-bar bad"><span><span>报表加载失败</span>：${esc(st.error||'HTTP')}</span><span class="sp"></span><button class="btn sm" data-act="rp:reload">重试</button></div>`;
+  if(!d)return head+flt;
+  const errBar=st.state==='error'
+    ?`<div class="adm-bar bad"><span><span>刷新失败</span>：${esc(st.error||'HTTP')}</span><span class="sp"></span><button class="btn sm" data-act="rp:reload">重试</button></div>`:'';
+  const K=d.Kpis||{},has=!!d.HasData;
+  /* ① 6 KPI 卡（HasData=false → 主值 --、副行空；金额 null → —） */
+  const kpi=`<div class="ov-kpis" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+    ${ovKpiCard('出品数',has?rpQty(K.OutputQty):'--',rpCmp(d,'OutputQty','rate'))}
+    ${ovKpiCard('退单数',has?rpQty(K.CancelledQty):'--',has?`<span>${ovPct(K.CancelledRate)}</span> ${rpCmp(d,'CancelledQty','rate')}`:'')}
+    ${ovKpiCard('催单数',has?rpQty(K.RemindQty):'--',has?`<span>${rpQty(K.RemindCount)}</span> <span>次</span> ${rpCmp(d,'RemindQty','rate')}`:'')}
+    ${ovKpiCard('超时数',has?rpQty(K.TimeoutQty):'--',has?`<span>${ovPct(K.TimeoutRate)}</span> ${rpCmp(d,'TimeoutQty','rate')}`:'')}
+    ${ovKpiCard('退菜金额',has?rpMoney(K.CancelledAmount):'--',rpCmp(d,'CancelledAmount','rate'))}
+    ${ovKpiCard('报损数',has?rpQty(K.VoidQty):'--',has?`<span class="mono">${rpMoney(K.VoidAmount)}</span> ${rpCmp(d,'VoidQty','rate')}`:'')}
+  </div>`;
+  /* ② 核心指标行（小字 KPI） */
+  const core=[['订单',K.OrderCount,c=>rpQty(c)],['明细',K.DetailCount,c=>rpQty(c)],['出品',K.OutputQty,c=>rpQty(c)],
+    ['退单',K.CancelledQty,c=>rpQty(c)],['报损',K.VoidQty,c=>rpQty(c)],
+    ['平均出品',K.AvgProducedSeconds,c=>ovDur(c)],['P50 出品',K.P50ElapsedSeconds,c=>ovDur(c)],
+    ['P90 出品',K.P90ElapsedSeconds,c=>ovDur(c)],['超时率',K.TimeoutRate,c=>ovPct(c)],['越级完成率',K.SkipDoneRate,c=>ovPct(c)]];
+  const coreRow=`<div class="adm-panel"><div class="adm-panel-hd"><h2>核心指标</h2></div><div class="adm-panel-bd">
+    <div style="display:flex;flex-wrap:wrap;gap:14px 26px;align-items:baseline">${core.map(([n,v,f])=>
+      `<span style="display:inline-flex;align-items:baseline;gap:6px"><span class="muted">${esc(n)}</span><b class="mono" style="font-size:var(--fs-lg)">${has&&v!=null?f(v):'--'}</b></span>`).join('')}</div>
+    <div class="note" style="margin-top:10px">平均出品 = 总出品时长（起菜→制作完成）</div>
+  </div></div>`;
+  /* ③ 损耗总览（金额 null → —；AmountMissing → 脚注） */
+  const L=d.Loss||{};
+  const lossCell=(label,qty,amt)=>`<div class="ov-kpi"><div class="k">${esc(label)}</div>
+    <div class="v mono" style="font-size:var(--fs-xl)">${has?rpQty(qty):'--'} <span style="font-size:var(--fs-md)">份</span> / ${has?rpMoney(amt):'—'}</div></div>`;
+  const loss=`<div class="adm-panel"><div class="adm-panel-hd"><h2>损耗总览</h2></div><div class="adm-panel-bd">
+    <div class="ov-kpis" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0">
+      ${lossCell('退菜',L.CancelledQty,L.CancelledAmount)}
+      ${lossCell('报损',L.VoidQty,L.VoidAmount)}
+      ${lossCell('合计',L.TotalQty,L.TotalAmount)}
+    </div>
+    ${L.AmountMissing?`<div class="note" style="margin-top:10px"><span>部分行无金额数据</span> · <span>金额数据来自 POS，以 POS 账单为准</span></div>`:''}
+  </div></div>`;
+  /* ④ 四榜 */
+  const ranks=`<div class="ov-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    ${RP_RANKS.map(([k,title])=>rpRankPanel(d,k,title)).join('')}</div>`;
+  /* ⑤ 时段分布（餐别选中时数据已按餐别过滤，标题旁 hint 显示当前餐别） */
+  const hour=`<div class="adm-panel"><div class="adm-panel-hd"><h2>时段分布</h2>${st.meal?`<span class="hint">${esc(admTx(RP_MEAL_LABELS[st.meal]||st.meal))}</span>`:''}</div>
+    <div class="adm-panel-bd">${rpHourChart(d.HourDistribution)}</div></div>`;
+  /* ⑥ 餐段对比（餐别 ≠ 全部时隐藏本卡） */
+  const meal=st.meal?'':`<div class="adm-panel"><div class="adm-panel-hd"><h2>餐段对比</h2></div>
+    <div class="adm-panel-bd">${rpMealCmp(d.MealPeriodComparison)}</div></div>`;
+  return head+flt+errBar+kpi+coreRow+loss+ranks+hour+meal;
+}
+
+/* ---------- B-04/B-05 导出：前端本地拼 CSV（Q8，不新增服务端导出端点） ---------- */
+function rpExportCsv(){
+  const d=S.rp.data;
+  if(!d){toast(admTx('暂无数据'),'warn');return}
+  const T=s=>admTx(s);
+  const pct=v=>v==null?'':(Math.round(Number(v)*1000)/10).toFixed(1)+'%';
+  const rows=[];
+  const C=d.Comparison||{},K=d.Kpis||{},L=d.Loss||{};
+  const met=k=>((C.Metrics)||[]).find(x=>x.Metric===k)||{};
+  rows.push([T('区块'),T('指标'),T('数值'),T('基准'),T('变化率')]);
+  const kpiRow=(label,val,key)=>{const m=met(key);rows.push(['KPI',T(label),val==null?'':val,m.Baseline==null?'':m.Baseline,pct(m.DeltaPercent)])};
+  kpiRow('出品数',K.OutputQty,'OutputQty');
+  kpiRow('退单数',K.CancelledQty,'CancelledQty');
+  kpiRow('催单数',K.RemindQty,'RemindQty');
+  kpiRow('超时数',K.TimeoutQty,'TimeoutQty');
+  kpiRow('退菜金额',K.CancelledAmount,'CancelledAmount');
+  kpiRow('报损数',K.VoidQty,'VoidQty');
+  rows.push([]);
+  rows.push([T('榜单'),T('排名'),T('菜品'),T('份数'),T('占比')]);
+  RP_RANKS.forEach(([key,title])=>{
+    const rk=((d.Rankings||{})[key])||{Items:[]};
+    (rk.Items||[]).forEach(it=>rows.push([T(title),it.Rank,it.DishName==null?'':it.DishName,it.Qty,pct(it.Share)]));
+  });
+  rows.push([]);
+  rows.push([T('区块'),T('指标'),T('数量'),T('小计'),'']);
+  const lossRow=(label,qty,amt)=>rows.push([T('损耗总览'),T(label),qty==null?'':qty,amt==null?'':amt,'']);
+  lossRow('退菜',L.CancelledQty,L.CancelledAmount);
+  lossRow('报损',L.VoidQty,L.VoidAmount);
+  lossRow('合计',L.TotalQty,L.TotalAmount);
+  rows.push([]);
+  rows.push([T('时段分布'),'#',T('出品数'),T('合计'),T('退菜')+' / '+T('超时')]);
+  (d.HourDistribution||[]).forEach(h=>rows.push([T('时段分布'),String(h.Hour).padStart(2,'0'),h.OutputQty,h.TotalQty,h.CancelledQty+' / '+h.TimeoutQty]));
+  rows.push([]);
+  rows.push([T('餐段对比'),T('餐别'),T('出品数'),T('上期'),T('变化率')]);
+  (d.MealPeriodComparison||[]).forEach(m=>rows.push([T('餐段对比'),T(RP_MEAL_LABELS[m.MealPeriod]||m.MealPeriod||''),m.OutputQty,m.BaselineOutputQty==null?'':m.BaselineOutputQty,pct(m.OutputDeltaPercent)]));
+  rows.push([T('数据更新时间'),d.DataUpdatedAt||'']);
+  csvDownload('KDS_报表_'+d.FromDate+'_'+d.ToDate+'.csv',rows);
+  toast(admTx('导出 CSV'),'ok');
+}
+
+/* ---------- B-06 明细视图（§11.3：5 Tab / 关键字防抖 300ms / 页码 / 页脚合计 / 黄条 / 数据更新时间×2） ---------- */
+function rdOperator(v){
+  if(v==null||v==='')return '—';
+  const s=String(v);
+  return s.indexOf('PosEvent:')===0?admTx('POS 推送'):s;
+}
+function rdVoidReason(r){
+  if(r.VoidReasonCode==null)return Number(r.VoidQty)>0?`<span class="tag">待归因</span>`:'—';
+  return esc(admTx(soReasonLabel(r.VoidReasonCode,VD_REASONS)));
+}
+function rdCols(type){
+  const seq={h:'序号',cls:'num',c:r=>esc(r.Seq)};
+  const date={h:'日期',cls:'mono',c:r=>esc(r.BusinessDate||'—')};
+  const no={h:'单号',cls:'mono',c:r=>esc(r.PosOrderNo||'—')};
+  const tbl={h:'台号',c:r=>esc(r.TableNo||'—')};
+  const wt={h:'服务员',c:r=>esc(r.WaiterName||'—')};
+  const dish={h:'菜品',c:r=>`<b>${esc(r.DishName||'—')}</b>`};
+  const qty=f=>({h:'数量',cls:'num',c:r=>rpQty(f(r))});
+  const price={h:'单价',cls:'num',c:r=>rpMoney(r.UnitPrice)};
+  const amount={h:'小计',cls:'num',c:r=>rpMoney(r.Amount)};
+  const orderTime={h:'下单时间',cls:'mono',c:r=>esc(rpTime(r.OrderCreateTime))};
+  if(type==='Remind')return [seq,date,no,tbl,wt,dish,qty(r=>r.Qty),price,amount,orderTime,
+    {h:'催单时间',cls:'mono',c:r=>esc(rpTime(r.RemindAt))},
+    {h:'催单人',c:r=>esc(rdOperator(r.RemindBy))},
+    {h:'催单次数',cls:'num',c:r=>esc(r.RemindCount==null?'—':r.RemindCount)},
+    {h:'已等待(秒)',cls:'num',c:r=>ovDur(r.ElapsedSeconds)}];
+  if(type==='Timeout')return [seq,date,no,tbl,wt,dish,qty(r=>r.Qty),price,amount,orderTime,
+    {h:'制作完成时间',cls:'mono',c:r=>esc(rpTime(r.ProducedAt))},
+    {h:'出品耗时(秒)',cls:'num',c:r=>ovDur(r.ProducedSeconds)},
+    {h:'超时阈值(秒)',cls:'num',c:r=>ovDur(r.TotalTimeoutSeconds)},
+    {h:'超时秒数',cls:'num',c:r=>ovDur(r.TimeoutSeconds)}];
+  if(type==='Void')return [seq,date,no,tbl,wt,dish,qty(r=>r.Qty),
+    {h:'报损份数',cls:'num',c:r=>rpQty(r.VoidQty)},price,amount,orderTime,
+    {h:'报损时间',cls:'mono',c:r=>esc(rpTime(r.VoidAt))},
+    {h:'报损人',c:r=>esc(rdOperator(r.VoidBy))},
+    {h:'报损原因',c:r=>rdVoidReason(r)},
+    {h:'备注',c:r=>esc(r.VoidRemark||'—')}];
+  if(type==='All')return [seq,date,no,tbl,wt,dish,qty(r=>r.Qty),price,amount,orderTime,
+    {h:'工序',c:r=>esc(admTx(VD_STAGE_LABEL[r.Stage]||r.Stage||'—'))},
+    {h:'退菜份数',cls:'num',c:r=>rpQty(r.CancelledQty)},
+    {h:'催单次数',cls:'num',c:r=>esc(r.RemindCount==null?'—':r.RemindCount)},
+    {h:'超时秒数',cls:'num',c:r=>ovDur(r.TimeoutSeconds)},
+    {h:'报损份数',cls:'num',c:r=>rpQty(r.VoidQty)},
+    {h:'报损原因',c:r=>rdVoidReason(r)}];
+  return [seq,date,no,tbl,wt,dish,qty(r=>r.CancelledQty),price,amount,orderTime,
+    {h:'退菜时间',cls:'mono',c:r=>esc(rpTime(r.CancelAt))},
+    {h:'退菜人',c:r=>esc(rdOperator(r.CancelBy))},
+    {h:'退菜原因',c:r=>esc(r.CancelReason||'—')},
+    {h:'等待时长(秒)',cls:'num',c:r=>ovDur(r.ElapsedSeconds)}];
+}
+function rdSummaryLine(sum){
+  const s=sum||{Count:0,Qty:0,Amount:null,AmountCount:0};
+  const amt=s.Amount==null?'—':rpMoney(s.Amount);
+  const sep=(S.lang==='zh'||S.lang==='yue')?'：':': ';
+  return `${admTx('合计')}${sep}${rpQty(s.Count)} ${admTx('条')} / ${rpQty(s.Qty)} ${admTx('份')} / ${amt}`;
+}
+function rdPager(d,pg,pages){
+  const st=S.rd,sum=(d&&d.Summary)||{Count:0,Qty:0,Amount:null,AmountCount:0};
+  const nums=[],add=n=>{if(n>=1&&n<=pages&&nums.indexOf(n)<0)nums.push(n)};
+  if(pages<=7){for(let i=1;i<=pages;i++)add(i)}
+  else{add(1);add(pg-1);add(pg);add(pg+1);add(pages)}
+  nums.sort((a,b)=>a-b);
+  let prev=0;const seq=[];
+  nums.forEach(n=>{if(n-prev>1)seq.push('<span class="muted">…</span>');
+    seq.push(`<button class="btn sm ${n===pg?'on':''}" data-act="rd:page" data-v="${n}" ${n===pg?'disabled':''}>${n}</button>`);prev=n});
+  const partial=(sum.AmountCount!=null&&Number(sum.AmountCount)<Number(sum.Count));
+  return `<div class="adm-pager">
+      <span>${esc(rdSummaryLine(sum))}</span>${partial?`<span class="muted">（<span>部分行无金额数据</span>）</span>`:''}
+      <span class="sp"></span>
+      <label class="muted" for="rdSize">每页</label>
+      <select class="adm-inp" id="rdSize" data-sel="rd:size" style="width:auto">${[50,100,200].map(n=>`<option value="${n}" ${Number(st.pageSize)===n?'selected':''}>${n}</option>`).join('')}</select>
+      <button class="btn sm" data-act="rd:page" data-v="${pg-1}" ${pg<=1?'disabled':''}>‹</button>${seq.join('')}
+      <button class="btn sm" data-act="rd:page" data-v="${pg+1}" ${pg>=pages?'disabled':''}>›</button>
+      <span class="mono">${pg} / ${pages}</span>
+    </div>
+    <div class="adm-pager" style="border-top:0;padding-top:0"><span class="muted"><span>数据更新时间</span> <b class="mono">${esc(ovClock(d.DataUpdatedAt))}</b></span></div>`;
+}
+function rdTable(d){
+  const cols=rdCols(S.rd.type);
+  const rows=Array.isArray(d.Rows)?d.Rows:[];
+  const total=Number(d.Total)||0,size=Number(d.PageSize)||Number(S.rd.pageSize)||50;
+  const pages=Math.max(1,Math.ceil(total/size));
+  const pg=Math.min(Math.max(1,Number(d.Page)||Number(S.rd.page)||1),pages);
+  if(!rows.length)return `<div class="adm-panel-bd"><div class="ov-empty"><span>暂无明细</span></div></div>`+rdPager(d,pg,pages);
+  const th=cols.map(c=>`<th class="${c.cls||''}">${esc(c.h)}</th>`).join('');
+  const tr=rows.map(r=>`<tr>${cols.map(c=>`<td class="${c.cls||''}">${c.c(r)}</td>`).join('')}</tr>`).join('');
+  return `<div style="overflow-x:auto"><table class="adm-table" style="white-space:nowrap"><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table></div>`+rdPager(d,pg,pages);
+}
+function viewReportDetail(){
+  const st=S.rd,d=st.data;
+  const fresh=d&&d.DataUpdatedAt?`<span class="ov-fresh"><span>数据更新时间</span> <b class="mono">${esc(ovClock(d.DataUpdatedAt))}</b></span>`:'';
+  const head=hd('明细',`${esc(DATA.store.name)}${d?' · '+esc(rpRangeEcho(d)):''}`,
+    `<div class="ov-ctrl">${fresh}<button class="btn sm" data-act="rd:export">导出</button>
+      <button class="btn sm ghost" data-act="rd:reload">刷新</button></div>`);
+  const tabs=RD_TYPES.map(([v,n])=>`<button class="${st.type===v?'on':''}" data-act="rd:type" data-v="${v}">${esc(n)}</button>`).join('');
+  const cov=(d&&d.Coverage)||null;
+  const notice=(cov&&(cov.Partial||cov.Notice))
+    ?(cov.Notice==='ArchiveVolumeMissing'?'该月归档数据缺失':(cov.Notice==='ArchiveVolumeCorrupted'?'该月归档数据损坏':'更早的数据需归档卷支持，当前版本暂不可查')):'';
+  const covBar=notice?`<div class="adm-bar warn"><span>${esc(admTx(notice))}</span>${cov&&cov.MainFrom?`<span class="mono">${esc(cov.MainFrom)} ~ ${esc(cov.MainTo||'')}</span>`:''}</div>`:'';
+  const errBar=st.state==='error'
+    ?`<div class="adm-bar bad"><span><span>报表加载失败</span>：${esc(st.error||'HTTP')}</span><span class="sp"></span><button class="btn sm" data-act="rd:reload">重试</button></div>`:'';
+  let body='';
+  if(!d)body=`<div class="adm-panel-bd"><div class="ov-empty"><span>${st.state==='loading'?'加载中…':'暂无明细'}</span></div></div>`;
+  else body=rdTable(d);
+  const foot=d&&d.DataUpdatedAt?`<div class="adm-pager" style="border-top:0;background:transparent"><span class="muted"><span>数据更新时间</span> <b class="mono">${esc(ovClock(d.DataUpdatedAt))}</b></span></div>`:'';
+  return head+covBar+errBar+`<div class="adm-panel"><div class="adm-panel-hd" style="padding:10px 16px"><span class="seg" role="group">${tabs}</span></div>
+      ${rpFilters(st,d,'rd')}${body}</div>`+foot;
+}
+function rdExportCsv(){
+  const st=S.rd;
+  if(st.range==='custom'&&(!st.from||!st.to)){toast(admTx('日期区间不合法'),'warn');return}
+  const q=new URLSearchParams();
+  q.set('type',st.type||'Cancel');
+  rdWindowParams(q,st);
+  const kw=String(st.keyword||'').trim(); if(kw)q.set('keyword',kw);
+  q.set('export','csv');q.set('lang',rdCsvLang());
+  window.open(ADM_API+'/api/Admin/Reports/Details?'+q.toString(),'_blank');
+}
+/* ============================================================================
    7.5 语音播报模板编辑（B-13｜设计 docs/Design/voice-call.md §8 · §4 · §6.13）
    ----------------------------------------------------------------------------
    · 实时预览 / 字数 / 预计秒数 / 校验错误 / 高亮区间 全走服务端 POST Preview（D10：前端不复制变量替换与校验规则）
@@ -3000,6 +3607,24 @@ function act(a,ds,el){
     case 'adm:reload': admReload();return;
     case 'ov:range': S.ov.range=v;S.ov.date='';admLoadOverview();return;
     case 'ov:reload': admLoadOverview();return;
+    /* ---- 报表 B-04/B-05（§11.2）+ B-06 明细（§11.3） ---- */
+    case 'rp:range':{
+      if(v==='prev'&&S.rp.data&&!S.rp.data.PrevBusinessDate)return;
+      S.rp.range=v;S.rp.date='';
+      if(v==='custom'&&(!S.rp.from||!S.rp.to)){const td=rpToday(S.rp.data);S.rp.from=S.rp.from||td;S.rp.to=S.rp.to||td}
+      admLoadReport();return;
+    }
+    case 'rp:reload': admLoadReport();return;
+    case 'rp:export': rpExportCsv();return;
+    case 'rd:type': if(S.rd.type!==v){S.rd.type=v;S.rd.page=1;admLoadReportDetail()}return;
+    case 'rd:range':{
+      S.rd.range=v;S.rd.date='';
+      if(v==='custom'&&(!S.rd.from||!S.rd.to)){const td=rpToday(S.rp.data);S.rd.from=S.rd.from||td;S.rd.to=S.rd.to||td}
+      S.rd.page=1;admLoadReportDetail();return;
+    }
+    case 'rd:reload': admLoadReportDetail();return;
+    case 'rd:page':{const n=Math.max(1,Number(v)||1);if(n!==S.rd.page){S.rd.page=n;admLoadReportDetail()}return}
+    case 'rd:export': rdExportCsv();return;
     /* ---- 语音播报模板（B-13｜设计 voice-call.md §8） ---- */
     case 'tts:reload': admLoadVoice();return;
     case 'tts:scene':{
@@ -3143,6 +3768,11 @@ document.addEventListener('change',e=>{
   if(sel==='so:reason'&&S.so.drawer){S.so.drawer.reasonCode=Number(el.value)||0;soDrawerSync();return}
   if(sel==='vd:date'){S.vd.date=el.value;S.vd.all=false;S.vd.page=1;admLoadVoids();return}
   if(sel==='vd:reason'&&S.vd.drawer){S.vd.drawer.reasonCode=Number(el.value)||0;vdDrawerSync();return}
+  if(sel==='rp:meal'){S.rp.meal=el.value;admLoadReport();return}
+  if(sel==='rd:meal'){S.rd.meal=el.value;S.rd.page=1;admLoadReportDetail();return}
+  if(sel==='rd:size'){S.rd.pageSize=Number(el.value)||50;S.rd.page=1;admLoadReportDetail();return}
+  if(sel==='rp:from'||sel==='rp:to'){rpDateChanged('rp',sel.slice(3),el.value||'');return}
+  if(sel==='rd:from'||sel==='rd:to'){rpDateChanged('rd',sel.slice(3),el.value||'');return}
   if(a==='so:all'){S.so.all=el.checked;S.so.page=1;admLoadSoldOuts();return}
   if(a==='vd:all'){S.vd.all=el.checked;S.vd.page=1;admLoadVoids();return}
   if(a==='vd:pending'){S.vd.pending=el.checked;S.vd.page=1;admLoadVoids();return}
@@ -3224,6 +3854,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
   const el=e.target,a=el.dataset.act,f=el.dataset.f,id=el.id;
+  if(f==='rd:kw'){rdKeywordInput(el.value);return}
   if(id==='ttsBody'&&S.view==='voice'){
     const st=S.voice;if(!st.data)return;
     const key=voiceKey(st.kind,st.lang),item=voiceItemOf(st.kind,st.lang)||{};
@@ -3300,6 +3931,8 @@ function admOnAuthed(user,session){
   if(S.view==='voice')admLoadVoice();
   if(S.view==='soldout'){admLoadStoreCfg();admLoadSoldOuts();}
   if(S.view==='voids')admLoadVoids();
+  if(S.view==='reports')admLoadReport();
+  if(S.view==='reportDetail')admLoadReportDetail();
 }
 async function admGate(){
   S.authChecking=true;
@@ -3494,9 +4127,15 @@ async function admLoadOverview(){
   render();
 }
 /* 数据新鲜度：每 5 分钟自动刷新一次（PRD 10 §13.6.8 ⑥），切回页面时也刷新 */
-setInterval(()=>{
-  if(S.authed&&S.view==='overview'&&!document.hidden)admLoadOverview();
-},5*60*1000);
+function admAutoRefresh(){
+  if(!S.authed||document.hidden)return;
+  if(S.view==='overview')admLoadOverview();
+  else if(S.view==='reports')admLoadReport();
+  else if(S.view==='reportDetail')admLoadReportDetail();
+}
+setInterval(admAutoRefresh,5*60*1000);
+/* 页面可见性恢复时重拉（B-04/B-05/B-06 的数据更新时间口径同 B-03） */
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)admAutoRefresh()});
 
 (function(){
   const q=new URLSearchParams(location.search);

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Kds.Api.Contracts;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
+using Kds.Api.Reporting;
 using Kds.Api.Snapshot;
 using Kds.Core;
 using Kds.Core.Domain;
@@ -37,7 +38,8 @@ public sealed class LineCommandService(
     RevisionJournal journal,
     TerminalSyncService sync,
     CallService callService,
-    ILogger<LineCommandService> logger)
+    ILogger<LineCommandService> logger,
+    ReportDirtyTracker dirtyTracker)
 {
     private const string ActionStageComplete = "StageComplete";
     private const string ActionStageUndo = "StageUndo";
@@ -465,6 +467,9 @@ public sealed class LineCommandService(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：划单（含跨日行）提交后按 detail.BusinessDate 登记脏日（当日忽略）。
+        await MarkDetailDirtyAsync(line.DetailId, now, cancellationToken).ConfigureAwait(false);
+
         return null;
     }
 
@@ -564,6 +569,9 @@ public sealed class LineCommandService(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：撤销（含跨日行）提交后按 detail.BusinessDate 登记脏日（当日忽略）。
+        await MarkDetailDirtyAsync(line.DetailId, now, cancellationToken).ConfigureAwait(false);
 
         return null;
     }
@@ -902,13 +910,41 @@ public sealed class LineCommandService(
         line.CancelledQty,
     });
 
-    /// <summary>营业日：以 <c>BusinessDayStartHour</c> 为界（PRD 03 §2.13）。</summary>
-    private DateOnly BusinessDateOf(DateTimeOffset at)
+    /// <summary>
+    /// 报表 L3 脏日挂点（设计 §4.5）：写事务提交后读明细 <c>BusinessDate</c> 与门店
+    /// <c>BusinessDayStartHour</c>，调用 <see cref="ReportDirtyTracker.Mark"/>（当日 / 未来日由其内部忽略，B23）。
+    /// </summary>
+    private async Task MarkDetailDirtyAsync(Guid detailId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var startHour = 6;
+        var businessDate = await db.OrderDetails
+            .AsNoTracking()
+            .Where(detail => detail.DetailId == detailId)
+            .Select(detail => (DateOnly?)detail.BusinessDate)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (businessDate is null)
+        {
+            return;
+        }
+
+        var startHour = await db.StoreConfigs
+            .AsNoTracking()
+            .OrderBy(config => config.Uid)
+            .Select(config => (int?)config.BusinessDayStartHour)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false) ?? 6;
+        dirtyTracker.Mark(businessDate.Value, BusinessDateOf(now, startHour));
+    }
+
+    /// <summary>营业日：以 <c>BusinessDayStartHour</c> 为界（PRD 03 §2.13；未指定时按既有口径默认 6）。</summary>
+    private DateOnly BusinessDateOf(DateTimeOffset at) => BusinessDateOf(at, 6);
+
+    /// <summary>营业日：以 <c>BusinessDayStartHour</c> 为界（PRD 03 §2.13）。</summary>
+    private static DateOnly BusinessDateOf(DateTimeOffset at, int businessDayStartHour)
+    {
         var local = at.LocalDateTime;
         var date = DateOnly.FromDateTime(local);
-        return local.Hour < startHour ? date.AddDays(-1) : date;
+        return local.Hour < businessDayStartHour ? date.AddDays(-1) : date;
     }
 
     /// <summary>写库时间统一秒级精度（AGENTS.md 双引擎约定）。</summary>

@@ -35,6 +35,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 报表 CSV 列头 / 报损原因文案唯一真源 docs/Design/lang：随输出复制到 lang/，运行期直接读（不抄译文） -->
+    <Content Include="..\..\docs\Design\lang\zh-CN.json" Link="lang\zh-CN.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\docs\Design\lang\en-US.json" Link="lang\en-US.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\docs\Design\lang\zh-TW.json" Link="lang\zh-TW.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 作业屏原型随发布复制到 <publish>\prototype（架构方案 §3.8 / D14）；不进 bin，开发期仍走向上探 docs\ProtoType -->
     <Content Include="..\..\docs\ProtoType\**\*" Link="prototype\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

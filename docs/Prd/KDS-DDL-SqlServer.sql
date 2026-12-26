@@ -4,6 +4,8 @@
 -- 最低版本：SQL Server 2016（不支持 2000/2005/2008，见 §8.3）
 -- 与 SQLite 版（KDS-DDL-SQLite.sql）逐表对齐；差异仅类型映射与筛选索引语法
 -- 执行：在空库上按顺序执行；建表顺序已按依赖排列
+-- 增量：2026-12-27 报表聚合器（docs/Design/reporting.md §3.3）→ DailyStoreStat +3 列 / DailyDimStat +4 列；
+--       CREATE TABLE 内已含这 7 列，存量库升级见文末升级脚本段（索引/表数不变）
 -- ============================================================================
 
 -- ============================================================================
@@ -863,6 +865,9 @@ CREATE TABLE DailyStoreStat (
     VoidCount                       int              NOT NULL CONSTRAINT DF_Dss_Vc DEFAULT 0,
     VoidQty                         decimal(18,3)    NOT NULL CONSTRAINT DF_Dss_Vq DEFAULT 0,
     VoidAmount                      decimal(18,4)    NOT NULL CONSTRAINT DF_Dss_Va DEFAULT 0,
+    DoneCount                       int              NOT NULL CONSTRAINT DF_Dss_Done DEFAULT 0,    -- 报表聚合器增量：完成明细行数（WorkflowStage=Done）
+    CancelledAmountCount            int              NOT NULL CONSTRAINT DF_Dss_CaCnt DEFAULT 0,   -- 报表聚合器增量：退菜金额样本行数
+    VoidAmountCount                 int              NOT NULL CONSTRAINT DF_Dss_VaCnt DEFAULT 0,   -- 报表聚合器增量：报损金额样本行数
     UndoCount                       int              NOT NULL CONSTRAINT DF_Dss_Uc DEFAULT 0,
     UndoRate                        decimal(5,4)     NOT NULL CONSTRAINT DF_Dss_Ur DEFAULT 0,
     CrossDayOpenCount               int              NOT NULL CONSTRAINT DF_Dss_Cdoc DEFAULT 0,
@@ -900,6 +905,10 @@ CREATE TABLE DailyDimStat (
     CancelledCount                  int              NOT NULL CONSTRAINT DF_Dds_Cc DEFAULT 0,
     GiftCount                       int              NOT NULL CONSTRAINT DF_Dds_Gc DEFAULT 0,
     GiftQty                         decimal(18,3)    NOT NULL CONSTRAINT DF_Dds_Gq DEFAULT 0,
+    DoneCount                       int              NOT NULL CONSTRAINT DF_Dds_Done DEFAULT 0,    -- 报表聚合器增量：完成明细行数（WorkflowStage=Done）
+    CancelledAmountCount            int              NOT NULL CONSTRAINT DF_Dds_CaCnt DEFAULT 0,   -- 报表聚合器增量：退菜金额样本行数
+    VoidAmountCount                 int              NOT NULL CONSTRAINT DF_Dds_VaCnt DEFAULT 0,   -- 报表聚合器增量：报损金额样本行数
+    P50ElapsedSeconds               int              NULL,                                          -- 报表聚合器增量：餐别筛选下的单日 P50（可空、无默认）
     HqUploadedAt                    datetimeoffset   NULL,
     CreatedAt                       datetimeoffset   NOT NULL,
     CalcVersion                     int              NOT NULL CONSTRAINT DF_Dds_Cv DEFAULT 1
@@ -995,5 +1004,14 @@ CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
 ALTER TABLE VoiceTemplate ADD PreviousBody      nvarchar(500) NULL;
 ALTER TABLE VoiceTemplate ADD PreviousIsEnabled bit           NULL;
 ALTER TABLE CallLog       ADD SkipReason        nvarchar(32)  NULL;
+
+-- 报表聚合器（docs/Design/reporting.md §3.3；+7 列，索引/表数不变）
+ALTER TABLE DailyStoreStat ADD DoneCount            int NOT NULL CONSTRAINT DF_Dss_Done DEFAULT 0;
+ALTER TABLE DailyStoreStat ADD CancelledAmountCount int NOT NULL CONSTRAINT DF_Dss_CaCnt DEFAULT 0;
+ALTER TABLE DailyStoreStat ADD VoidAmountCount      int NOT NULL CONSTRAINT DF_Dss_VaCnt DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD DoneCount            int NOT NULL CONSTRAINT DF_Dds_Done DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD CancelledAmountCount int NOT NULL CONSTRAINT DF_Dds_CaCnt DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD VoidAmountCount      int NOT NULL CONSTRAINT DF_Dds_VaCnt DEFAULT 0;
+ALTER TABLE DailyDimStat   ADD P50ElapsedSeconds    int NULL;
 
 -- <<< KDS-UPGRADE-SCRIPT-END

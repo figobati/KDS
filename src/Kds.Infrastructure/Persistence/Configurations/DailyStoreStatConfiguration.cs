@@ -25,6 +25,8 @@ public sealed class DailyStoreStatConfiguration : IEntityTypeConfiguration<Daily
         builder.Property(x => x.CancelledCount).HasDefaultValue(0);
         builder.Property(x => x.CancelledQty).HasPrecision(18, 3).HasDefaultValue(0m);
         builder.Property(x => x.CancelledAmount).HasPrecision(18, 4).HasDefaultValue(0m);
+        builder.Property(x => x.CancelledAmountCount).HasDefaultValue(0);
+        builder.Property(x => x.DoneCount).HasDefaultValue(0);
         builder.Property(x => x.RemindCount).HasDefaultValue(0);
         builder.Property(x => x.RemindQty).HasPrecision(18, 3).HasDefaultValue(0m);
         builder.Property(x => x.GiftCount).HasDefaultValue(0);
@@ -46,6 +48,7 @@ public sealed class DailyStoreStatConfiguration : IEntityTypeConfiguration<Daily
         builder.Property(x => x.VoidCount).HasDefaultValue(0);
         builder.Property(x => x.VoidQty).HasPrecision(18, 3).HasDefaultValue(0m);
         builder.Property(x => x.VoidAmount).HasPrecision(18, 4).HasDefaultValue(0m);
+        builder.Property(x => x.VoidAmountCount).HasDefaultValue(0);
         builder.Property(x => x.UndoCount).HasDefaultValue(0);
         builder.Property(x => x.UndoRate).HasPrecision(5, 4).HasDefaultValue(0m);
         builder.Property(x => x.CrossDayOpenCount).HasDefaultValue(0);

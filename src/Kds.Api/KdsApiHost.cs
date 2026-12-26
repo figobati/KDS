@@ -9,6 +9,7 @@ using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
+using Kds.Api.Reporting;
 using Kds.Api.Seeding;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
@@ -22,6 +23,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -58,8 +60,9 @@ public static class KdsApiHost
     /// <summary>按参数装配 WebApplication（不启动）。</summary>
     /// <param name="options">宿主参数。</param>
     /// <param name="configuration">有效配置（Program 传入；单参重载 = 只走宿主默认配置源，测试用）。</param>
+    /// <param name="clock">Master 时钟（测试可注入固定时钟；缺省 <see cref="TimeProvider.System"/>）。</param>
     /// <returns>已注册端点、尚未监听的宿主。</returns>
-    public static WebApplication Build(KdsApiOptions options, IConfiguration? configuration = null)
+    public static WebApplication Build(KdsApiOptions options, IConfiguration? configuration = null, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -101,7 +104,7 @@ public static class KdsApiHost
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenAnyIP(options.Port));
 
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<TimeProvider>(clock ?? TimeProvider.System);
         builder.Services.AddDbContext<KdsDbContext>(db => ConfigureProvider(db, options));
 
         // 开发期 CORS：浏览器里的作业屏 / 管理端页面可能不在 Master 同源（file:// 或另一端口）。
@@ -153,6 +156,17 @@ public static class KdsApiHost
         // 管理端沽清审批流（设计 sold-out-void §5.1–§5.4：列表读 / Approve / Release）
         builder.Services.AddScoped<SoldOutAdminService>();
         builder.Services.AddScoped<AdminOverviewService>();
+        // 报表快照（设计 reporting.md §8.1）：IMemoryCache + 5 分钟 TTL slot，Summary/Details 子键挂 slot。
+        // 缓存到期时钟绑定 Master TimeProvider（B45：测试推固定时钟 5 分钟 → slot 与子键一同到期）。
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<IMemoryCache>(services =>
+            ReportSnapshotStore.CreateCache(services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ReportSnapshotStore>();
+        // 聚合报表端点业务（设计 reporting.md §6 / §7：Summary + Details/CSV；T2 读时补齐 / 今日实时 / 对比 / 榜单时段餐段）
+        builder.Services.AddScoped<AdminReportService>();
+        // 明细数据源（§9 抽象；本期只注册主库 Main，归档卷留阶段⑥）
+        builder.Services.AddScoped<MainReportDetailSource>();
+        builder.Services.AddScoped<IReportDetailDataSource>(services => services.GetRequiredService<MainReportDetailSource>());
         builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<PosEventService>();
 
@@ -173,6 +187,12 @@ public static class KdsApiHost
         // 沽清定时恢复 / 跨营业日失效（设计 sold-out-void §8.3 / D5）：每拍扫描到点恢复 / 跨日失效，周期 Kds:SoldOut:ExpiryScanSeconds（缺省 60s）
         builder.Services.AddSingleton<SoldOutExpiryHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<SoldOutExpiryHostedService>());
+
+        // 报表 L3 聚合（设计 reporting.md §4.1 / §4.3）：脏营业日登记（singleton）+ 聚合落库（scoped）+ 定时调度（每 60s 一拍）
+        builder.Services.AddSingleton<ReportDirtyTracker>();
+        builder.Services.AddScoped<ReportAggregator>();
+        builder.Services.AddSingleton<ReportAggregationHostedService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<ReportAggregationHostedService>());
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         if (options.FileLogEnabled)

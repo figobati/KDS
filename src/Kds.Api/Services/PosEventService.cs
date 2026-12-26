@@ -7,6 +7,7 @@ using System.Text.Unicode;
 using Kds.Api.Contracts;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
+using Kds.Api.Reporting;
 using Kds.Api.Snapshot;
 using Kds.Api.Validation;
 using Kds.Core;
@@ -85,7 +86,8 @@ public sealed class PosEventService(
     RevisionJournal journal,
     InboundSchemaValidator schemaValidator,
     IOptions<PosCapabilities> posCapabilities,
-    ILogger<PosEventService> logger)
+    ILogger<PosEventService> logger,
+    ReportDirtyTracker dirtyTracker)
 {
     private const string ActionOrderCreate = "OrderCreate";
     private const string ActionOrderUpdate = "OrderUpdate";
@@ -676,6 +678,10 @@ public sealed class PosEventService(
             throw;
         }
 
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：新行落在旧营业日（含补推旧营业日）→ 登记脏日；
+        // 当日 / 未来日由 ReportDirtyTracker.Mark 内部直接忽略（B23）。
+        dirtyTracker.Mark(businessDate, BusinessDateOf(now, businessDayStartHour));
+
         // 提交后进内存投影：新明细对 ActiveItems / Poll 增量立即可见（红线 1：屏端 0 查库）。
         var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
         var storeState = snapshot.Store;
@@ -747,6 +753,7 @@ public sealed class PosEventService(
             .ConfigureAwait(false);
 
         var mainLang = string.IsNullOrWhiteSpace(storeConfig?.MainLang) ? "zh-CN" : storeConfig.MainLang;
+        var businessDayStartHour = storeConfig?.BusinessDayStartHour ?? 6;
         var defaultTimeoutSeconds = storeConfig?.DefaultTotalTimeoutSeconds ?? 0;
 
         // ---- Payload 解析（Order.Update 变体已严格校验）----
@@ -1067,6 +1074,13 @@ public sealed class PosEventService(
             throw;
         }
 
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：改价 / 加菜 / 改名改的是历史营业日明细 → 登记脏日（当日忽略）。
+        var updateToday = BusinessDateOf(now, businessDayStartHour);
+        foreach (var pending in pendingChanges)
+        {
+            dirtyTracker.Mark(pending.Detail.BusinessDate, updateToday);
+        }
+
         // 提交后进内存投影：新增 / 变更行对 ActiveItems 与 Poll 增量立即可见（红线 1：屏端 0 查库）。
         var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
         var storeState = snapshot.Store;
@@ -1262,6 +1276,11 @@ public sealed class PosEventService(
         {
             return writeOutcome;
         }
+
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：退菜改的是 detail.BusinessDate 营业日 → 登记脏日（当日忽略）。
+        dirtyTracker.Mark(
+            detail.BusinessDate,
+            await ResolveTodayBusinessDateAsync(now, cancellationToken).ConfigureAwait(false));
 
         // 退菜触发点（PRD 05 §4.7.3 / D14，v6.99 定案）：POS 发起的 Item.Remove **不回执** Item.Cancelled
         // （POS 是发起方，重复回执有双方重复扣减风险）；Item.Cancelled 只用于 KDS 主动取消（跨日清理），
@@ -1785,6 +1804,13 @@ public sealed class PosEventService(
         if (writeOutcome is not null)
         {
             return writeOutcome;
+        }
+
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：催单累加 RemindQty / RemindCount → 登记脏日（当日忽略）。
+        var remindToday = await ResolveTodayBusinessDateAsync(now, cancellationToken).ConfigureAwait(false);
+        foreach (var detail in targets)
+        {
+            dirtyTracker.Mark(detail.BusinessDate, remindToday);
         }
 
         // 提交后进内存投影：催菜徽标（IsRemind、MergeKey 催菜位）在作业屏立即可见。
@@ -4383,6 +4409,11 @@ public sealed class PosEventService(
             return writeOutcome;
         }
 
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：POS 报损累加 VoidQty → 登记 detail.BusinessDate 脏日（当日忽略）。
+        dirtyTracker.Mark(
+            detail.BusinessDate,
+            await ResolveTodayBusinessDateAsync(now, cancellationToken).ConfigureAwait(false));
+
         // 提交后进内存投影：全量报损 → 终态行对作业屏不可见（增量落 DeletedDetails）；部分报损 → 行 upsert。
         var stationRules = snapshot.Stations.Select(station => station.Rule).ToList();
         var updatedLine = BuildLineState(
@@ -6068,6 +6099,21 @@ public sealed class PosEventService(
 
     private static DateTimeOffset ParseTimestamp(string raw)
         => DateTimeOffset.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+
+    /// <summary>
+    /// 报表 L3 脏日挂点用当前营业日：<c>BusinessDateOf(now, storeConfig.BusinessDayStartHour)</c>（设计 §4.5）。
+    /// 只读 1 次 <c>StoreConfig</c>，拿不到按既有口径兜底 6。
+    /// </summary>
+    private async Task<DateOnly> ResolveTodayBusinessDateAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var startHour = await db.StoreConfigs
+            .AsNoTracking()
+            .OrderBy(config => config.Uid)
+            .Select(config => (int?)config.BusinessDayStartHour)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false) ?? 6;
+        return BusinessDateOf(now, startHour);
+    }
 
     /// <summary>营业日：以 <c>BusinessDayStartHour</c> 为界（PRD 03 §2.13）。</summary>
     private static DateOnly BusinessDateOf(DateTimeOffset at, int businessDayStartHour)
