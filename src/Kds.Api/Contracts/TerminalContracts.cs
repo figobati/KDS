@@ -11,13 +11,21 @@ using System.Text.Json.Serialization;
 /// <param name="IsEnabled">该屏是否启用。</param>
 /// <param name="EnableScreenWindowControls">该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认 <see langword="false"/> = kiosk 固定屏）。</param>
 /// <param name="CardRows">每卡行数（屏级独立：<c>0</c> = 自动按卡片高度算（默认），<c>1~4</c> = 固定行数）。</param>
+/// <param name="EnableOperate">本屏是否有操作权限（<c>TerminalState.EnableOperate</c>；屏端按钮显隐数据源，设计 sold-out-void §9.3）。</param>
+/// <param name="SoldOutMode">门店沽清分流模式（<c>StoreState.SoldOutMode</c>：<c>PosConfirm</c>/<c>KdsDirect</c>/<c>PosOnly</c>；默认 <c>PosConfirm</c>）。</param>
+/// <param name="SupportsUnableToCook">POS 是否支持「做不了」回执（<c>PosCapabilities</c> options，默认 <see langword="true"/>；扩展字段，默认值向后兼容既有构造）。</param>
+/// <param name="SupportsSoldOut">POS 是否支持沽清回执（<c>PosCapabilities</c> options，默认 <see langword="true"/>；扩展字段，默认值向后兼容既有构造）。</param>
 public sealed record TerminalConfigResponse(
     string ErrorCode,
     Guid TerminalId,
     int ConfigVersion,
     bool IsEnabled,
     bool EnableScreenWindowControls,
-    int CardRows);
+    int CardRows,
+    bool EnableOperate = false,
+    string SoldOutMode = "PosConfirm",
+    bool SupportsUnableToCook = true,
+    bool SupportsSoldOut = true);
 
 /// <summary><c>PUT /api/Terminal/{terminalId}/CardRows</c> 请求：作业屏写本屏「每卡行数」，只改这一列。</summary>
 /// <remarks>

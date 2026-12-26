@@ -135,6 +135,9 @@ public static class KdsApiHost
             json.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
         });
 
+        // POS 能力位（设计 sold-out-void §9.3 / D9）：绑定 Kds:Pos:Capabilities，V1 默认全开，仅显式 false 降级
+        builder.Services.Configure<PosCapabilities>(builder.Configuration.GetSection("Kds:Pos:Capabilities"));
+
         // 配了 PosReceipts:EndpointUrl 走真实 HTTP 投递，否则回退日志占位（装配逻辑见 Outbox/OutboxServiceCollectionExtensions.cs）
         builder.Services.AddOutboxDelivery(builder.Configuration);
         builder.Services.AddSingleton<OutboxPump>();
