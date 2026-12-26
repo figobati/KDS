@@ -1,8 +1,11 @@
 namespace Kds.Api.Endpoints;
 
+using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Services;
+using Kds.Core.Auth;
 using Kds.Core.Domain.Enums;
+using Kds.Infrastructure.Voice;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -16,6 +19,9 @@ public static class VoiceEndpoints
 {
     /// <summary>离线补发动作名（PRD 08 §10.5.3：<c>CallTable</c>）。</summary>
     public const string ActionCallTable = "CallTable";
+
+    /// <summary>统一健康检查里语音自检的类别名（设计 §3.3：<c>Category="Voice"</c>）。</summary>
+    public const string HealthCategoryVoice = "Voice";
 
     /// <summary>注册叫号端点。</summary>
     /// <param name="app">端点路由。</param>
@@ -44,8 +50,158 @@ public static class VoiceEndpoints
             "/api/Terminal/{terminalId:guid}/ReportAction",
             HandleActionAsync);
 
+        MapVoiceAdminEndpoints(app);
+
         return app;
     }
+
+    /// <summary>注册语音叫号管理端端点（设计 §6.1 清单与鉴权：新 GET 一律 <c>RequireAdminSession</c>；写端点 <c>ConfigEdit</c> + <c>X-Kds-Request:1</c>）。</summary>
+    private static void MapVoiceAdminEndpoints(IEndpointRouteBuilder app)
+    {
+        // 模板矩阵（5 场景 × 3 语言 + 内置默认 + 变量表 + 样例，§6.2）
+        app.MapGet(
+            "/api/Admin/VoiceTemplates",
+            async (VoiceTemplateAdminService service, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service.GetMatrixAsync(cancellationToken).ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminSession();
+
+        // 保存模板（§6.3：校验 / 审计 / 缓存失效 / 幂等 / ExpectedVersion 乐观锁）
+        app.MapPut(
+            "/api/Admin/VoiceTemplates/{kind}/{lang}",
+            async (
+                string kind,
+                string lang,
+                VoiceTemplateSaveRequest request,
+                HttpContext httpContext,
+                VoiceTemplateAdminService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .SaveAsync(kind, lang, request, OperatorNameOf(httpContext), clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
+        // 恢复内置默认（§6.4：置 IsEnabled=false 不删行；无行 → 204；已是 false → 200 不变）
+        app.MapDelete(
+            "/api/Admin/VoiceTemplates/{kind}/{lang}",
+            async (
+                string kind,
+                string lang,
+                HttpContext httpContext,
+                VoiceTemplateAdminService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .DeleteAsync(kind, lang, OperatorNameOf(httpContext), clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                if (!outcome.IsSuccess)
+                {
+                    return Failure(outcome.Error!);
+                }
+
+                return outcome.Value!.NoContent ? TypedResults.NoContent() : Success(outcome.Value.Template!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
+        // 试播 / 预览（§6.5：不写任何表；Speak=true 有实际发声副作用 → 按写端点要求会话 + CSRF + ConfigEdit）
+        app.MapPost(
+            "/api/Admin/VoiceTemplates/Preview",
+            async (
+                VoiceTemplatePreviewRequest request,
+                VoiceTemplateAdminService service,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service.PreviewAsync(request, cancellationToken).ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
+        // 回滚到上一版（§6.6：1 步可逆、Version 只增；回滚源 = VoiceTemplate.Previous*）
+        app.MapPost(
+            "/api/Admin/VoiceTemplates/{kind}/{lang}/Rollback",
+            async (
+                string kind,
+                string lang,
+                VoiceTemplateRollbackRequest request,
+                HttpContext httpContext,
+                VoiceTemplateAdminService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .RollbackAsync(kind, lang, request, OperatorNameOf(httpContext), clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
+        // 审计历史（§6.7：读 OperationLog；limit 夹紧 1~50，缺省 20）
+        app.MapGet(
+            "/api/Admin/VoiceTemplates/{kind}/{lang}/History",
+            async (
+                string kind,
+                string lang,
+                int? limit,
+                VoiceTemplateAdminService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .GetHistoryAsync(kind, lang, limit, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminSession();
+
+        // 叫号记录（§6.11 补契约：businessDate/tableId/page/pageSize）
+        app.MapGet(
+            "/api/Admin/CallLogs",
+            async (
+                string? businessDate,
+                string? tableId,
+                int? page,
+                int? pageSize,
+                VoiceTemplateAdminService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .GetCallLogsAsync(businessDate, tableId, page, pageSize, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminSession();
+
+        // 语音自检（§3.3：ActiveProvider / EffectiveProvider / InstalledVoices / LangCoverage / QuietHoursValid / CooldownSeconds）
+        app.MapGet(
+            "/api/Admin/Voice/SelfCheck",
+            async (VoiceSelfCheckService service, CancellationToken cancellationToken) =>
+            {
+                var result = await service.CheckAsync(cancellationToken).ConfigureAwait(false);
+                return Success(result);
+            }).RequireAdminSession();
+
+        // 统一健康检查出口（PRD 09 §11.7.4）：本卡并入 Voice 类（Routing / Printing / I18n 自检尚未实现，不在本卡范围）
+        app.MapGet(
+            "/api/Admin/Health/SelfCheck",
+            async (VoiceSelfCheckService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var voice = await service.CheckAsync(cancellationToken).ConfigureAwait(false);
+                var items = voice.Items
+                    .Select(item => new HealthSelfCheckItemDto(item.Code, item.Severity, HealthCategoryVoice, item.Message))
+                    .ToArray();
+                var category = new HealthSelfCheckCategoryDto(
+                    HealthCategoryVoice,
+                    items.Count(item => item.Level == VoiceSelfCheckSeverities.Error),
+                    items.Count(item => item.Level == VoiceSelfCheckSeverities.Warn),
+                    items);
+                return Success(new HealthSelfCheckResponse(clock.GetLocalNow(), [category]));
+            }).RequireAdminSession();
+    }
+
+    /// <summary>操作人 = 登录账号 <c>UserAccount.UserName</c>（会话上下文取，不取请求体；设计 §6.8）。</summary>
+    private static string OperatorNameOf(HttpContext httpContext)
+        => (httpContext.Items[AdminSessionContext.ItemKey] as AdminSessionContext)?.Account.UserName ?? string.Empty;
 
     private static async Task<IResult> HandleActionAsync(
         Guid terminalId,

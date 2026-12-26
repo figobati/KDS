@@ -158,6 +158,8 @@ public static class KdsApiHost
         builder.Services.AddKdsVoice(builder.Configuration);
         // 语音叫号手动叫号服务（设计 voice-call.md §5.1）：冷却带锁 + 两阶段写 CallLog（scoped，与请求同 DbContext）
         builder.Services.AddScoped<CallService>();
+        // 语音模板管理端服务（设计 voice-call.md §6）：矩阵 / 保存 / 恢复默认 / 试播 / 回滚 / 历史 / 叫号记录（scoped，与请求同 DbContext）
+        builder.Services.AddScoped<VoiceTemplateAdminService>();
 
         // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）
         builder.Services.AddSingleton<HeartbeatHostedService>();
