@@ -8,6 +8,7 @@ using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
+using Kds.Api.Reporting;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
 using Kds.Core.Auth;
@@ -763,7 +764,8 @@ public sealed class SoldOutAdminApiTests
                 scope.ServiceProvider.GetRequiredService<MasterSnapshot>(),
                 scope.ServiceProvider.GetRequiredService<RevisionJournal>(),
                 Options.Create(new PosCapabilities { SupportsSoldOut = false }),
-                NullLogger<AdminOutboxService>.Instance);
+                NullLogger<AdminOutboxService>.Instance,
+                new ReportDirtyTracker());
 
             var outcome = await service.SoldOutAsync(
                 new AdminSoldOutRequest

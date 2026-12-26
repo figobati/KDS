@@ -7,6 +7,7 @@ using Dapper;
 using Kds.Api.Contracts;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
+using Kds.Api.Reporting;
 using Kds.Api.Snapshot;
 using Kds.Core;
 using Kds.Core.Domain;
@@ -39,7 +40,8 @@ public sealed class AdminOutboxService(
     MasterSnapshot snapshot,
     RevisionJournal journal,
     IOptions<PosCapabilities> posCapabilities,
-    ILogger<AdminOutboxService> logger)
+    ILogger<AdminOutboxService> logger,
+    ReportDirtyTracker dirtyTracker)
 {
     private const string OperatorFallback = "Admin";
     private const string ActionItemVoid = "ItemVoid";
@@ -217,6 +219,11 @@ public sealed class AdminOutboxService(
         {
             return Fail(ErrorCode.InternalError, "WriteConflict");
         }
+
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：管理端报损改的是 detailRow.BusinessDate 营业日 → 登记脏日（当日忽略）。
+        dirtyTracker.Mark(
+            detailRow.BusinessDate,
+            await ResolveTodayBusinessDateAsync(now, cancellationToken).ConfigureAwait(false));
 
         await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
 
@@ -1005,6 +1012,7 @@ public sealed class AdminOutboxService(
 
         var closedDetailIds = new List<Guid>();
         var outboxUids = new List<Guid>();
+        var closedBusinessDates = new HashSet<DateOnly>();
         if (candidates.Count > 0)
         {
             var orderIds = candidates.Select(detail => detail.OrderId).Distinct().ToList();
@@ -1084,6 +1092,7 @@ public sealed class AdminOutboxService(
 
                 closedDetailIds.Add(detail.DetailId);
                 outboxUids.Add(receipt.Uid);
+                closedBusinessDates.Add(detail.BusinessDate);
             }
         }
 
@@ -1096,6 +1105,13 @@ public sealed class AdminOutboxService(
         if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
         {
             return ApiOutcome<AdminCrossDayCloseResponse>.Fail(ApiError.From(ErrorCode.InternalError, "WriteConflict"));
+        }
+
+        // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：跨日关闭改的是历史营业日明细 → 逐营业日登记脏日（当日忽略）。
+        // 注：设计 §4.5 表另列 CrossDayResume，当前代码库无该方法（仅 CrossDayCloseAsync），未凭空新增。
+        foreach (var businessDate in closedBusinessDates)
+        {
+            dirtyTracker.Mark(businessDate, currentBusinessDate);
         }
 
         await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
@@ -1669,6 +1685,21 @@ public sealed class AdminOutboxService(
         }
 
         return name.Length <= 200 ? name : name[..200];
+    }
+
+    /// <summary>
+    /// 报表 L3 脏日挂点用当前营业日：<c>BusinessDateOf(now, storeConfig.BusinessDayStartHour)</c>（设计 §4.5）。
+    /// 只读 1 次 <c>StoreConfig</c>，拿不到按既有口径兜底 6。
+    /// </summary>
+    private async Task<DateOnly> ResolveTodayBusinessDateAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var startHour = await db.StoreConfigs
+            .AsNoTracking()
+            .OrderBy(config => config.Uid)
+            .Select(config => (int?)config.BusinessDayStartHour)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false) ?? 6;
+        return BusinessDateOf(now, startHour);
     }
 
     private static DateOnly BusinessDateOf(DateTimeOffset at, int businessDayStartHour)
