@@ -28,6 +28,7 @@ public sealed class CallLogConfiguration : IEntityTypeConfiguration<CallLog>
         builder.Property(x => x.Lang).HasMaxLength(16);
         builder.Property(x => x.TtsProvider).HasMaxLength(32);
         builder.Property(x => x.SpeakResult).IsRequired().HasMaxLength(16).HasDefaultValue("Skipped");
+        builder.Property(x => x.SkipReason).HasMaxLength(32);
         builder.Property(x => x.ErrorMessage).HasMaxLength(200);
         builder.Property(x => x.BusinessDate);
         builder.Property(x => x.CreatedAt);

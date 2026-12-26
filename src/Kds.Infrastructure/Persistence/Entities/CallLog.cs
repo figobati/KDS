@@ -19,6 +19,7 @@ public sealed class CallLog
     public string? Lang { get; set; }
     public string? TtsProvider { get; set; }
     public string SpeakResult { get; set; } = null!;
+    public string? SkipReason { get; set; }
     public string? ErrorMessage { get; set; }
     public DateOnly BusinessDate { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
