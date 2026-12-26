@@ -14,6 +14,7 @@ using Kds.Api.Services;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence;
+using Kds.Infrastructure.Printing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -148,6 +149,9 @@ public static class KdsApiHost
         builder.Services.AddScoped<AdminOverviewService>();
         builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<PosEventService>();
+
+        // 打印子系统入队侧（设计 §9.1 / §D10）：IPrintTaskSink（scoped，与划单写事务同一个 KdsDbContext）
+        builder.Services.AddKdsPrinting();
 
         // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）
         builder.Services.AddSingleton<HeartbeatHostedService>();
