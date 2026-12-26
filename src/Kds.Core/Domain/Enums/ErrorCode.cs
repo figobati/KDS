@@ -134,6 +134,21 @@ public enum ErrorCode
 
     /// <summary>语音模板无可回滚的上一版（HTTP 409 <c>Reason=NoPreviousBody</c>；语音叫号设计 §6.6 / §6.12）。</summary>
     VoiceTemplateNoPrevious,
+
+    /// <summary>沽清记录不存在（或已删除 / 他店；HTTP 404，设计 sold-out-void §5.6）。</summary>
+    SoldOutNotFound,
+
+    /// <summary>沽清记录当前状态不允许该迁移（HTTP 409，设计 sold-out-void §5.6）。</summary>
+    SoldOutInvalidTransition,
+
+    /// <summary>POS 未声明该能力（能力位 = false；HTTP 409，设计 sold-out-void §5.6）。</summary>
+    PosCapabilityUnsupported,
+
+    /// <summary>该明细已整行报损（HTTP 409，设计 sold-out-void §5.6）。</summary>
+    DetailVoided,
+
+    /// <summary>该明细没有报损可归因（<c>VoidQty=0</c>；HTTP 409，设计 sold-out-void §5.6）。</summary>
+    VoidNotFound,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>
