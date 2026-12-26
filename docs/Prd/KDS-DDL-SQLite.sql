@@ -334,7 +334,9 @@ CREATE TABLE VoiceTemplate (
     IsEnabled                       INTEGER NOT NULL DEFAULT 1,
     CreatedAt                       TEXT    NOT NULL,
     UpdatedAt                       TEXT    NOT NULL,
-    UpdatedBy                       TEXT
+    UpdatedBy                       TEXT,
+    PreviousBody                    TEXT,                       -- 上一版正文（回滚源；§6.9）
+    PreviousIsEnabled               INTEGER                     -- 上一版 IsEnabled
 );
 CREATE UNIQUE INDEX UX_VoiceTemplate ON VoiceTemplate (StoreId, TemplateKind, Lang);
 
@@ -793,6 +795,7 @@ CREATE TABLE CallLog (
     Lang                            TEXT,
     TtsProvider                     TEXT,
     SpeakResult                     TEXT    NOT NULL DEFAULT 'Skipped',
+    SkipReason                      TEXT,                       -- QuietHours / VoiceDisabled / TemplateEmpty / NoTts；NULL = 待播
     ErrorMessage                    TEXT,
     BusinessDate                    TEXT    NOT NULL,
     CreatedAt                       TEXT    NOT NULL
@@ -1042,5 +1045,10 @@ ALTER TABLE PrintJob ADD COLUMN TableCodeSnapshot   TEXT NULL;
 ALTER TABLE PrintJob ADD COLUMN ItemNameSnapshot    TEXT NULL;
 CREATE INDEX IX_PrintJob_Source ON PrintJob (SourceJobId);
 CREATE INDEX IX_PrintJob_Status ON PrintJob (Status, CreatedAt);
+
+-- 语音叫号（docs/Design/voice-call.md §7；+3 列，索引/表数不变）
+ALTER TABLE VoiceTemplate ADD COLUMN PreviousBody      TEXT;
+ALTER TABLE VoiceTemplate ADD COLUMN PreviousIsEnabled INTEGER;
+ALTER TABLE CallLog       ADD COLUMN SkipReason        TEXT;
 
 -- <<< KDS-UPGRADE-SCRIPT-END

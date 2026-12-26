@@ -131,6 +131,10 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SkipReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SpeakResult")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -3442,6 +3446,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(16)
                         .HasColumnType("TEXT")
                         .HasDefaultValue("zh-CN");
+
+                    b.Property<string>("PreviousBody")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool?>("PreviousIsEnabled")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("StoreId")
                         .IsRequired()

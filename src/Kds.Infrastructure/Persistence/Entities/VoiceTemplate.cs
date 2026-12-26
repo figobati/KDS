@@ -17,4 +17,6 @@ public sealed class VoiceTemplate
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public string? UpdatedBy { get; set; }
+    public string? PreviousBody { get; set; }
+    public bool? PreviousIsEnabled { get; set; }
 }
