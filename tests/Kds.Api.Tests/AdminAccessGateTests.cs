@@ -51,9 +51,11 @@ public sealed class AdminAccessGateTests
         // 17 个既有写端点（含 WindowControls）+ CardRows + Login + Logout + AdminAccess = 21
         // + 语音模板管理 4 个写端点（PUT/DELETE VoiceTemplates/{kind}/{lang} + Preview + Rollback）= 25
         // + 沽清审批流 2 个写端点（Approve + Release）= 27
-        Assert.Equal(27, guarded.Count);
+        // + 报损补归因 1 个写端点（POST /api/Admin/voids/{detailId:guid}/Reason）= 28
+        Assert.Equal(28, guarded.Count);
         Assert.Contains("POST /api/Admin/SoldOuts/{uid:guid}/Approve", guarded);
         Assert.Contains("POST /api/Admin/SoldOuts/{uid:guid}/Release", guarded);
+        Assert.Contains("POST /api/Admin/voids/{detailId:guid}/Reason", guarded);
         Assert.Contains("PUT /api/Admin/VoiceTemplates/{kind}/{lang}", guarded);
         Assert.Contains("DELETE /api/Admin/VoiceTemplates/{kind}/{lang}", guarded);
         Assert.Contains("POST /api/Admin/VoiceTemplates/Preview", guarded);
@@ -156,6 +158,7 @@ public sealed class AdminAccessGateTests
                  {
                      "/api/Admin/SoldOuts/{uid:guid}/Approve",
                      "/api/Admin/SoldOuts/{uid:guid}/Release",
+                     "/api/Admin/voids/{detailId:guid}/Reason",
                  })
         {
             var policy = FindPolicy(endpoints, route, "POST");
@@ -163,6 +166,12 @@ public sealed class AdminAccessGateTests
             Assert.True(policy!.SessionRequired);
             Assert.Equal(AdminPermission.VoidSoldOutRecover, policy.Permission);
         }
+
+        // 报损读端点（设计 sold-out-void §5.5.1 / §5.7）：GET /api/Admin/Voids 仅要求管理端会话
+        var voidsListPolicy = FindPolicy(endpoints, "/api/Admin/Voids", "GET");
+        Assert.NotNull(voidsListPolicy);
+        Assert.True(voidsListPolicy!.SessionRequired);
+        Assert.Null(voidsListPolicy.Permission);
 
         // 未知路由仍 404（中间件不对未知路由返 401）
         using var unknown = await host.Client.GetAsync("/api/Admin/does-not-exist");
