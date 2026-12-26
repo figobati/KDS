@@ -36,6 +36,7 @@ public sealed class LineCommandService(
     KdsDbContext db,
     RevisionJournal journal,
     TerminalSyncService sync,
+    CallService callService,
     ILogger<LineCommandService> logger)
 {
     private const string ActionStageComplete = "StageComplete";
@@ -167,6 +168,10 @@ public sealed class LineCommandService(
                 now)
             .ConfigureAwait(false);
 
+        // 自动叫号钩子（voice-call §5.2）：提交 + 快照更新 + 推送之后；内部全 catch 只记 Warning，绝不影响划单返回
+        await RunAutoAllExpoHookAsync(terminalId, line, plan, request.OperatorName, now, cancellationToken)
+            .ConfigureAwait(false);
+
         return ApiOutcome<BumpResponse>.Ok(new BumpResponse(
             ErrorCode.Ok.ToWireName(),
             updatedLine.DetailId,
@@ -270,7 +275,46 @@ public sealed class LineCommandService(
             now));
     }
 
-    /// <summary>推送增量到能看到这一行的屏；推送失败只记日志，**不影响已提交的写操作**。</summary>
+    /// <summary>
+    /// 自动叫号钩子（设计 <c>docs/Design/voice-call.md</c> §5.2）：把本次划单的
+    /// <c>plan.FromStage → plan.ToStage</c> 交给 <see cref="CallService.TryAutoAllExpoAsync"/>；
+    /// 后者内部已全 catch，这里再兜一层 —— 钩子任何异常只记 Warning，**绝不改变划单返回**。
+    /// </summary>
+    private async Task RunAutoAllExpoHookAsync(
+        Guid terminalId,
+        LineState line,
+        LineTransitionPlan plan,
+        string? operatorName,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await callService.TryAutoAllExpoAsync(
+                    line.Line.OrderId,
+                    line.Line.TableId,
+                    plan.FromStage,
+                    plan.ToStage,
+                    terminalId,
+                    operatorName,
+                    now,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception,
+                "自动叫号钩子异常（不影响划单返回）：detailId={DetailId} from={FromStage} to={ToStage}",
+                line.DetailId,
+                plan.FromStage,
+                plan.ToStage);
+        }
+    }
+
+    /// <summary>
+    /// 增量推送到能看到这一行的屏；推送失败只记日志，**不影响已提交的写操作**。
+    /// </summary>
     private async Task PublishAsync(RevisionEntry entry, DateTimeOffset now)
     {
         try

@@ -51,6 +51,12 @@ public sealed class CallService(
     /// <summary>手动叫号模板场景（<c>CallLog.TemplateKind</c>）。</summary>
     public const string TemplateCall = "Call";
 
+    /// <summary>自动叫号（全部到传菜）触发源（<c>CallLog.TriggerSource</c>，设计 §5.2）。</summary>
+    public const string TriggerAutoAllExpo = "AutoAllExpo";
+
+    /// <summary>自动叫号模板场景（<c>CallLog.TemplateKind</c>，设计 §5.2）。</summary>
+    public const string TemplateAllDone = VoiceVariables.SceneAllDone;
+
     private const string ReasonTerminalNotFound = "TerminalNotFound";
     private const string ReasonEnableCallDisabled = "EnableCallDisabled";
     private const string ReasonMissingTableId = "MissingTableId";
@@ -330,6 +336,264 @@ public sealed class CallService(
         return ApiOutcome<CallResponse>.Ok(response);
     }
 
+    /// <summary>
+    /// 自动叫号钩子（设计 <c>docs/Design/voice-call.md</c> §5.2）：卡片有效行全部到 <c>{Expo, Done}</c> 且本次划单
+    /// 至少一行从 <c>{Pending, Prep, Cook}</c> 推进到 <c>{Expo, Done}</c> 时，写一行
+    /// <c>CallLog(TriggerSource="AutoAllExpo", TemplateKind="AllDone", Lang=StoreConfig.DefaultLang)</c>，
+    /// 无跳过原因则入 TTS 队列。
+    /// </summary>
+    /// <param name="orderId">订单 <c>Uid</c>（卡片键 = <c>OrderId × TableId</c>，D10）。</param>
+    /// <param name="tableId">桌台 <c>Uid</c>（卡片键；同时也是 64 条带桌锁与冷却的键）。</param>
+    /// <param name="fromStage">本次划单写前工序（<c>plan.FromStage</c>）。</param>
+    /// <param name="toStage">本次划单写后工序（<c>plan.ToStage</c>）。</param>
+    /// <param name="terminalId">发起屏 <c>Uid</c>（「本屏」；落 <c>CallLog.TerminalId</c>，取重复次数）。</param>
+    /// <param name="operatorName">本次操作人（落 <c>CallLog.OperatorName</c>）。</param>
+    /// <param name="now">Master 时钟当前时刻（冷却 / 静音时段 / 营业日 / <c>CreatedAt</c> 基准）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>钩子结果（调用方只记日志；**本方法内部全 catch 只记 Warning，绝不抛出**）。</returns>
+    /// <remarks>
+    /// 判定顺序（任一不中即返回，不写行）：① <c>EnableWorkflowState</c> → ② <c>CallAutoOnAllExpo</c> →
+    /// ③ 本次跃迁 + 快照该卡有效行全部 ∈ {Expo, Done} 且至少 1 行 → ④ 模板 <c>AllDone@DefaultLang</c> + 渲染 +
+    /// §5.3 跳过原因 → ⑤ 桌锁内冷却 seek（与手动叫号同一组 64 条带、同一冷却窗口，命中即丢弃不写行）→
+    /// ⑥ 锁内 INSERT <c>CallLog</c> → 释放锁 → <c>skipReason==NULL</c> 入队。
+    /// 渲染放在锁外（Q1/Q2 只读点查，不参与竞态）；自动叫号**不看单屏 <c>EnableVoice</c> / <c>EnableCall</c>**（Q3）。
+    /// </remarks>
+    public async Task<AutoAllExpoOutcome> TryAutoAllExpoAsync(
+        Guid orderId,
+        Guid tableId,
+        WorkflowStage fromStage,
+        WorkflowStage toStage,
+        Guid? terminalId,
+        string? operatorName,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await TryAutoAllExpoCoreAsync(
+                    orderId,
+                    tableId,
+                    fromStage,
+                    toStage,
+                    terminalId,
+                    operatorName,
+                    now,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            // 设计 §5.2：内部全 catch 只记 Warning，绝不影响划单返回
+            logger.LogWarning(
+                exception,
+                "[Call] 自动叫号失败（不影响划单）：orderId={OrderId} tableId={TableId} from={FromStage} to={ToStage}",
+                orderId,
+                tableId,
+                fromStage,
+                toStage);
+            return AutoAllExpoOutcome.NotTriggered;
+        }
+    }
+
+    /// <summary>
+    /// 自动叫号「本次推进」判定（设计 §5.2）：仅 <c>fromStage ∈ {Pending, Prep, Cook}</c> ∧
+    /// <c>toStage ∈ {Expo, Done}</c> 才算「有一行从 &lt;Expo 推进到 {Expo, Done}」。
+    /// 批量划（<c>BumpPolicy.StageCompleteBatch</c>）逐行取 <c>plan</c>：任意一行满足即调
+    /// <see cref="TryAutoAllExpoAsync"/> 一次（一次划单最多触发 1 次）。
+    /// </summary>
+    /// <param name="fromStage">写前工序。</param>
+    /// <param name="toStage">写后工序。</param>
+    /// <returns>是否满足自动叫号的「推进」口径。</returns>
+    public static bool QualifiesAutoAllExpoTransition(WorkflowStage fromStage, WorkflowStage toStage)
+        => fromStage is WorkflowStage.Pending or WorkflowStage.Prep or WorkflowStage.Cook
+           && toStage is WorkflowStage.Expo or WorkflowStage.Done;
+
+    private async Task<AutoAllExpoOutcome> TryAutoAllExpoCoreAsync(
+        Guid orderId,
+        Guid tableId,
+        WorkflowStage fromStage,
+        WorkflowStage toStage,
+        Guid? terminalId,
+        string? operatorName,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var store = snapshot.Store;
+
+        // ① 流转总开关（二态门店没有 Expo 概念，D4）
+        if (!store.EnableWorkflowState)
+        {
+            return AutoAllExpoOutcome.NotTriggered;
+        }
+
+        // ② 自动叫号总开关
+        if (!store.CallAutoOnAllExpo)
+        {
+            return AutoAllExpoOutcome.NotTriggered;
+        }
+
+        // ③ 本次推进：仅当一行从 <Expo 推进到 {Expo, Done}（其它划单 / 撤销 / 报损 / 退菜直接返回）
+        if (!QualifiesAutoAllExpoTransition(fromStage, toStage))
+        {
+            return AutoAllExpoOutcome.NotTriggered;
+        }
+
+        // ③ 快照该卡有效行（排除 Cancelled/Closed/Void）全部 ∈ {Expo, Done}，且至少 1 行（0 查库，红线 1）
+        var validLines = new List<LineState>();
+        foreach (var line in snapshot.QueryLines())
+        {
+            if (line.Line.OrderId != orderId || line.Line.TableId != tableId)
+            {
+                continue;
+            }
+
+            if (line.Line.WorkflowStage is WorkflowStage.Cancelled or WorkflowStage.Void or WorkflowStage.Closed)
+            {
+                continue;
+            }
+
+            validLines.Add(line);
+        }
+
+        if (validLines.Count == 0)
+        {
+            return AutoAllExpoOutcome.NotTriggered;
+        }
+
+        foreach (var line in validLines)
+        {
+            if (line.Line.WorkflowStage is not (WorkflowStage.Expo or WorkflowStage.Done))
+            {
+                return AutoAllExpoOutcome.NotTriggered;
+            }
+        }
+
+        // ④ 模板解析（Lang = StoreConfig.DefaultLang，Q1 默认）+ 渲染（锁外：只读点查，不参与竞态）
+        var lang = store.DefaultLang;
+        var resolved = await templates.ResolveAsync(VoiceVariables.SceneAllDone, lang, cancellationToken).ConfigureAwait(false);
+        var templateBody = resolved?.Body;
+        var tableCode = ResolveTableCodeFromSnapshot(tableId, validLines);
+        var context = await BuildRenderContextAsync(lang, templateBody, tableCode, orderId, tableId, cancellationToken)
+            .ConfigureAwait(false);
+
+        var rendered = string.Empty;
+        if (!string.IsNullOrEmpty(templateBody))
+        {
+            var renderResult = VoiceTemplateRenderer.Render(templateBody, context);
+            rendered = renderResult.Text;
+            foreach (var warning in renderResult.Warnings)
+            {
+                logger.LogWarning(
+                    "[Call] 自动叫号模板渲染告警 {Code}：{Message}",
+                    warning.Code,
+                    warning.Message);
+            }
+        }
+
+        // §5.3 跳过原因优先级（terminal = null：自动叫号不判本屏 EnableVoice，Q3）
+        var skipReason = ResolveSkipReason(
+            templateBody,
+            terminal: null,
+            store,
+            now,
+            out var providerColumn,
+            out var providerName);
+
+        // ⑤ 桌锁关键段（与 §5.1 步骤 4 同一组 64 条带、同一冷却窗口）：冷却 seek → INSERT CallLog
+        var cooldown = Math.Max(0, store.CallCooldownSeconds);
+        Guid callLogUid;
+        var gate = TableLocks[(int)((uint)tableId.GetHashCode() % (uint)LockStripeCount)];
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // 冷却命中（同 §5.5 查询，任意 TriggerSource / 任意 SpeakResult）→ 丢弃，不写行
+            var hitAt = cooldown > 0
+                ? await FindCooldownHitAsync(store.StoreId, tableId, now.AddSeconds(-cooldown), cancellationToken)
+                    .ConfigureAwait(false)
+                : null;
+            if (hitAt is not null)
+            {
+                return AutoAllExpoOutcome.CooldownDropped;
+            }
+
+            callLogUid = Guid.NewGuid();
+            db.CallLogs.Add(new CallLog
+            {
+                Uid = callLogUid,
+                StoreId = store.StoreId,
+                OrderId = orderId,
+                TableId = tableId,
+                TableCodeSnapshot = string.IsNullOrEmpty(tableCode) ? null : tableCode,
+                TerminalId = terminalId,
+                OperatorName = operatorName,
+                TriggerSource = TriggerAutoAllExpo,
+                RenderedText = rendered.Length == 0 ? null : rendered,
+                TemplateKind = TemplateAllDone,
+                Lang = lang,
+                TtsProvider = providerColumn,
+                SpeakResult = VoiceSpeakResults.Skipped,
+                SkipReason = skipReason,
+                ErrorMessage = null,
+                BusinessDate = BusinessDateOf(now),
+                CreatedAt = TruncateToSeconds(now),
+            });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+
+        // ⑥ 释放锁 → skipReason == NULL 入队（非阻塞；重复次数取「本屏」CallRepeatCount，缺省 1）
+        var enqueued = false;
+        if (skipReason is null && providerName is not null)
+        {
+            var repeatCount = VoiceDispatchService.MinRepeatCount;
+            if (terminalId is { } screenId && snapshot.TryGetTerminal(screenId, out var screen))
+            {
+                repeatCount = Math.Clamp(screen.CallRepeatCount, VoiceDispatchService.MinRepeatCount, VoiceDispatchService.MaxRepeatCount);
+            }
+
+            var job = new VoiceJob(
+                callLogUid,
+                rendered,
+                lang,
+                Volume: store.TtsVolume,
+                Rate: store.TtsRate,
+                OutputDevice: options.OutputDevice,
+                RepeatCount: repeatCount,
+                ProviderName: providerName);
+            enqueued = queue.TryEnqueue(job);
+            if (!enqueued)
+            {
+                logger.LogWarning(
+                    "[Call] 自动叫号语音队列已满，CallLog={CallLogUid} 保留待播（不阻塞划单）",
+                    callLogUid);
+            }
+        }
+
+        return AutoAllExpoOutcome.Written(callLogUid, skipReason, enqueued);
+    }
+
+    /// <summary>自动叫号桌号快照：快照行 <c>TableNo</c> → 桌台主数据 <c>TableCode</c>（「快照桌号」，零反查）。</summary>
+    private string ResolveTableCodeFromSnapshot(Guid tableId, IReadOnlyList<LineState> lines)
+    {
+        foreach (var line in lines)
+        {
+            if (!string.IsNullOrWhiteSpace(line.TableNo))
+            {
+                return line.TableNo!;
+            }
+        }
+
+        if (snapshot.TryGetTable(tableId, out var table) && !string.IsNullOrWhiteSpace(table.TableCode))
+        {
+            return table.TableCode;
+        }
+
+        return string.Empty;
+    }
+
     private static SemaphoreSlim[] CreateTableLocks()
     {
         var locks = new SemaphoreSlim[LockStripeCount];
@@ -341,10 +605,10 @@ public sealed class CallService(
         return locks;
     }
 
-    /// <summary>跳过原因 + <c>TtsProvider</c> 列值（设计 §5.3 优先级 1~5）。</summary>
+    /// <summary>跳过原因 + <c>TtsProvider</c> 列值（设计 §5.3 优先级 1~5；<paramref name="terminal"/> 为 <see langword="null"/> = 自动叫号，不判本屏 <c>EnableVoice</c>）。</summary>
     private string? ResolveSkipReason(
         string? templateBody,
-        TerminalState terminal,
+        TerminalState? terminal,
         StoreState store,
         DateTimeOffset now,
         out string? providerColumn,
@@ -372,8 +636,8 @@ public sealed class CallService(
             return SkipQuietHours;
         }
 
-        // 3 手动叫号 ∧ !EnableVoice → VoiceDisabled（自动叫号不判此项）
-        if (!terminal.EnableVoice)
+        // 3 手动叫号 ∧ !EnableVoice → VoiceDisabled（自动叫号 terminal=null，不判此项，Q3）
+        if (terminal is not null && !terminal.EnableVoice)
         {
             return SkipVoiceDisabled;
         }
@@ -718,4 +982,33 @@ public sealed class CallService(
 
         public string? ItemName { get; set; }
     }
+}
+
+/// <summary>
+/// 自动叫号钩子结果（设计 <c>docs/Design/voice-call.md</c> §5.2；调用方只记日志，不据此改划单返回）。
+/// </summary>
+/// <param name="Triggered">是否写入一行 <c>CallLog</c>（条件不中 / 冷却命中 / 异常 = <see langword="false"/>）。</param>
+/// <param name="CallLogUid">写入的 <c>CallLog.Uid</c>。</param>
+/// <param name="SkipReason">跳过原因（<see langword="null"/> = 待播）。</param>
+/// <param name="Enqueued">是否已入 TTS 队列（仅 <c>SkipReason==null</c> 时可能为真）。</param>
+/// <param name="DroppedByCooldown">判定全中但冷却命中被丢弃（不写行）。</param>
+public sealed record AutoAllExpoOutcome(
+    bool Triggered,
+    Guid? CallLogUid,
+    string? SkipReason,
+    bool Enqueued,
+    bool DroppedByCooldown = false)
+{
+    /// <summary>未触发（任一判定不中 / 异常兜底）。</summary>
+    public static AutoAllExpoOutcome NotTriggered { get; } = new(false, null, null, false);
+
+    /// <summary>判定全中但冷却命中 → 丢弃（不写行）。</summary>
+    public static AutoAllExpoOutcome CooldownDropped { get; } = new(false, null, null, false, DroppedByCooldown: true);
+
+    /// <summary>已写一行 <c>CallLog</c>。</summary>
+    /// <param name="callLogUid">写入行主键。</param>
+    /// <param name="skipReason">跳过原因（<see langword="null"/> = 待播）。</param>
+    /// <param name="enqueued">是否入队。</param>
+    public static AutoAllExpoOutcome Written(Guid callLogUid, string? skipReason, bool enqueued)
+        => new(true, callLogUid, skipReason, enqueued);
 }
