@@ -81,6 +81,31 @@ public static class PosReceipts
     /// <summary>沽清时效：限量 <c>LimitQty</c> 份，售完自动沽清。</summary>
     public const string SoldOutTypeLimitedQty = "LimitedQty";
 
+    /// <summary>
+    /// <c>EventLog.ErrorCode</c> 告警码（设计 docs/Design/sold-out-void.md §6.2）：无未结束沽清记录、同品项同店同日已有
+    /// <c>Ended</c> 且 <c>ended.EndAt &gt; (item.StartAt ?? 信封 Timestamp)</c> → 迟到 <c>Active</c> 回传忽略不落库。
+    /// 只走 <c>EventLog.ErrorCode</c>，不进 HTTP <c>ErrorCode</c> 枚举。
+    /// </summary>
+    public const string AlertStaleSoldOutActive = "STALE_SOLDOUT_ACTIVE";
+
+    /// <summary>
+    /// <c>EventLog.ErrorCode</c> 告警码（§6.2 B）：无 <c>Requested</c>、同日有 <c>Ended</c> 且
+    /// <c>ended.EndAt ≥ 信封 Timestamp</c> → 迟到 <c>Rejected</c> 回传忽略不落库。不入 HTTP <c>ErrorCode</c> 枚举。
+    /// </summary>
+    public const string AlertStaleSoldOutRejected = "STALE_SOLDOUT_REJECTED";
+
+    /// <summary>
+    /// <c>EventLog.ErrorCode</c> 告警码（§6.2 B）：无 <c>Requested</c>、同日已有 <c>Rejected</c> 记录 → 重复
+    /// <c>Rejected</c> 回传忽略（幂等）不新建行。不入 HTTP <c>ErrorCode</c> 枚举。
+    /// </summary>
+    public const string AlertDuplicateSoldOutRejected = "DUPLICATE_SOLDOUT_REJECTED";
+
+    /// <summary>
+    /// <c>EventLog.ErrorCode</c> 告警码：<c>ITEM_SOLDOUT</c>（<c>common.schema.json#/$defs/ErrorCode</c> 闭集成员，
+    /// 沽清相关冲突）；只作告警/出站 <c>Error</c> 载体，不入 HTTP <c>ErrorCode</c> 枚举。
+    /// </summary>
+    public const string AlertItemSoldOut = "ITEM_SOLDOUT";
+
     /// <summary>退菜来源：POS（schema <c>Source</c> 枚举）。</summary>
     public const string CancelSourcePos = "Pos";
 
@@ -109,7 +134,7 @@ public static class PosReceipts
         "VOID_EXCEEDS_COMPLETED",
         "VERSION_CONFLICT",
         "STAGE_INVALID",
-        "ITEM_SOLDOUT",
+        AlertItemSoldOut,
         "POS_CLOCK_SKEW",
         "UNKNOWN_NOTIFY_STATE",
         "POS_ROLE_UNMAPPED",
