@@ -12,6 +12,7 @@ using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 /// <summary>
 /// 管理端出站触发服务（OBS-2）：报损 / 沽清 / 做不了 / 跨日清理 → 复用 <see cref="PosReceipts"/> 工厂入 Outbox。
@@ -32,6 +33,7 @@ public sealed class AdminOutboxService(
     KdsDbContext db,
     MasterSnapshot snapshot,
     RevisionJournal journal,
+    IOptions<PosCapabilities> posCapabilities,
     ILogger<AdminOutboxService> logger)
 {
     private const string OperatorFallback = "Admin";
@@ -42,12 +44,12 @@ public sealed class AdminOutboxService(
     private const string SoldOutModePosConfirm = "PosConfirm";
     private const string SoldOutModeKdsDirect = "KdsDirect";
     private const string SoldOutModePosOnly = "PosOnly";
-    private const string SoldOutStatusRequested = "Requested";
-    private const string SoldOutStatusActive = "Active";
     private const string SoldOutRequestedFromAdmin = "Admin";
     private const string CrossDayCloseReason = "跨日未完成自动清理";
     private const string CrossDayCloseReasonCode = "CrossDayAutoClose";
     private const string WireCodeSoldOutPosOnly = "SOLD_OUT_POS_ONLY";
+    private const string WireCodeSoldOutAlreadyActive = "SOLD_OUT_ALREADY_ACTIVE";
+    private const string SoldOutAlreadyActiveText = "该菜品已在沽清中";
     private const int ReasonMaxLength = 200;
     private const int RemarkMaxLength = 200;
     private const int OperatorMaxLength = 64;
@@ -291,12 +293,21 @@ public sealed class AdminOutboxService(
     /// <param name="now">Master 时钟当前时刻。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <remarks>
-    /// 按门店配置 <c>StoreConfig.SoldOutMode</c> 分流（PRD 08 §10.8.4 / 03 §2.18.3）：
-    /// <c>PosConfirm</c> → <c>SoldOutLog.Status=Requested</c> + 回执 <c>Mode=Request</c>；
-    /// <c>KdsDirect</c> → <c>SoldOutLog.Status=Active</c> + <c>DishItem.IsSoldOut=true</c> + 回执 <c>Mode=Notify</c>；
-    /// <c>PosOnly</c> → 拒绝（<c>SOLD_OUT_POS_ONLY</c>）。
+    /// <para>
+    /// 补齐校验 V5–V12（设计 <c>docs/Design/sold-out-void.md</c> §5.2；全部 <c>400 VALIDATION_FAILED</c> 短路，
+    /// 任一失败整单不写库）：<c>UntilTime</c> 必带未来 <c>EndAt</c>；非 <c>UntilTime</c> 不得带 <c>EndAt</c>；
+    /// <c>LimitedQty</c> 必带正 <c>LimitQty</c>；非 <c>LimitedQty</c> 不得带 <c>LimitQty</c>；
+    /// 目标已有 <c>Status=Active</c> 记录 → <c>409 SOLD_OUT_ALREADY_ACTIVE</c>（整单原子拒绝）。
+    /// </para>
+    /// <para>
+    /// 分流（<c>SoldOutMode</c> × 能力位 <c>SupportsSoldOut</c>）：
+    /// <c>PosOnly</c> → 409；<c>PosConfirm</c>+true → <c>Requested</c> + 回执 <c>Mode=Request</c>；
+    /// <c>KdsDirect</c>+true → <c>Active</c> + 回执 <c>Mode=Notify</c> + 翻 <c>IsSoldOut</c>（D3：限量未耗尽不翻）；
+    /// <c>SupportsSoldOut=false</c> → 本地生效 <c>Active</c>、不入队任何 Outbox、<c>LocalOnly=true</c>。
+    /// 建 <c>Active</c> 时同品项既有 <c>Requested</c> 行一并收口为 <c>Ended/Manual</c>（C10）。
+    /// </para>
     /// </remarks>
-    public async Task<ApiOutcome<AdminOutboxResponse>> SoldOutAsync(
+    public async Task<ApiOutcome<AdminSoldOutResponse>> SoldOutAsync(
         AdminSoldOutRequest request,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
@@ -315,39 +326,40 @@ public sealed class AdminOutboxService(
 
         if (string.Equals(soldOutMode, SoldOutModePosOnly, StringComparison.OrdinalIgnoreCase))
         {
-            return ApiOutcome<AdminOutboxResponse>.Fail(
+            return ApiOutcome<AdminSoldOutResponse>.Fail(
                 new ApiError(WireCodeSoldOutPosOnly, "该门店沽清只能由 POS 发起", null));
         }
 
         if (!string.Equals(soldOutMode, SoldOutModePosConfirm, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(soldOutMode, SoldOutModeKdsDirect, StringComparison.OrdinalIgnoreCase))
         {
-            return Fail(ErrorCode.ValidationFailed, "UnknownSoldOutMode:" + soldOutMode);
+            return FailSoldOut(ErrorCode.ValidationFailed, "UnknownSoldOutMode:" + soldOutMode);
         }
 
         if (request.Items is null || request.Items.Count == 0)
         {
-            return Fail(ErrorCode.ValidationFailed, "ItemsRequired");
+            return FailSoldOut(ErrorCode.ValidationFailed, "ItemsRequired");
         }
 
         if (request.ReasonCode is { } reasonCode
             && reasonCode is not (0 or 10 or 20 or 30 or 40 or 50 or 99))
         {
-            return Fail(ErrorCode.ValidationFailed, "UnknownSoldOutReasonCode:" + reasonCode);
+            return FailSoldOut(ErrorCode.ValidationFailed, "UnknownSoldOutReasonCode:" + reasonCode);
         }
 
         var remark = NormalizeOptional(request.Remark, RemarkMaxLength, "RemarkTooLong", out var remarkError);
         if (remarkError is not null)
         {
-            return ApiOutcome<AdminOutboxResponse>.Fail(remarkError);
+            return ApiOutcome<AdminSoldOutResponse>.Fail(remarkError);
         }
 
         var requestedBy = NormalizeOptional(request.RequestedBy, OperatorMaxLength, "RequestedByTooLong", out var operatorError);
         if (operatorError is not null)
         {
-            return ApiOutcome<AdminOutboxResponse>.Fail(operatorError);
+            return ApiOutcome<AdminSoldOutResponse>.Fail(operatorError);
         }
 
+        var writtenAt = TruncateToSeconds(now);
         var isKdsDirect = string.Equals(soldOutMode, SoldOutModeKdsDirect, StringComparison.OrdinalIgnoreCase);
 
         // 一次取全量（铁律 7：循环体内不发 SQL）
@@ -388,27 +400,61 @@ public sealed class AdminOutboxService(
         {
             if (item is null)
             {
-                return Fail(ErrorCode.ValidationFailed, "ItemNull");
+                return FailSoldOut(ErrorCode.ValidationFailed, "ItemNull");
             }
 
-            var soldOutType = string.IsNullOrWhiteSpace(item.SoldOutType) ? null : item.SoldOutType.Trim();
-            if (soldOutType is not null
-                && soldOutType is not (PosReceipts.SoldOutTypeUntilManual
-                    or PosReceipts.SoldOutTypeUntilTime
-                    or PosReceipts.SoldOutTypeLimitedQty))
+            // V4：SoldOutType 缺省 → UntilManual；非三值拒绝
+            var soldOutType = string.IsNullOrWhiteSpace(item.SoldOutType)
+                ? PosReceipts.SoldOutTypeUntilManual
+                : item.SoldOutType.Trim();
+            if (soldOutType is not (PosReceipts.SoldOutTypeUntilManual
+                or PosReceipts.SoldOutTypeUntilTime
+                or PosReceipts.SoldOutTypeLimitedQty))
             {
-                return Fail(ErrorCode.ValidationFailed, "UnknownSoldOutType:" + soldOutType);
+                return FailSoldOut(ErrorCode.ValidationFailed, "UnknownSoldOutType:" + soldOutType);
+            }
+
+            var isUntilTime = string.Equals(soldOutType, PosReceipts.SoldOutTypeUntilTime, StringComparison.Ordinal);
+            var isLimitedQty = string.Equals(soldOutType, PosReceipts.SoldOutTypeLimitedQty, StringComparison.Ordinal);
+
+            // V5–V7：EndAt 跨字段校验（仅 UntilTime 允许且必带，且必须晚于 now）
+            if (isUntilTime)
+            {
+                if (item.EndAt is null)
+                {
+                    return FailSoldOut(ErrorCode.ValidationFailed, "EndAtRequired");
+                }
+
+                if (item.EndAt.Value <= now)
+                {
+                    return FailSoldOut(ErrorCode.ValidationFailed, "EndAtNotFuture");
+                }
+            }
+            else if (item.EndAt is not null)
+            {
+                return FailSoldOut(ErrorCode.ValidationFailed, "EndAtNotAllowed");
+            }
+
+            // V8–V10：LimitQty 跨字段校验（仅 LimitedQty 允许且必带；任意类型必须为正；非 LimitedQty 不得带）
+            if (isLimitedQty && item.LimitQty is null)
+            {
+                return FailSoldOut(ErrorCode.ValidationFailed, "LimitQtyRequired");
             }
 
             if (item.LimitQty is { } limitQty && !QtyMath.IsPositive(limitQty))
             {
-                return Fail(ErrorCode.ValidationFailed, "LimitQtyNotPositive");
+                return FailSoldOut(ErrorCode.ValidationFailed, "LimitQtyNotPositive");
+            }
+
+            if (!isLimitedQty && item.LimitQty is not null)
+            {
+                return FailSoldOut(ErrorCode.ValidationFailed, "LimitQtyNotAllowed");
             }
 
             var resolved = ResolveSoldOutTargets(item, dishes, dishById, dishByCode, typeIdByCode);
             if (resolved.ErrorReason is not null)
             {
-                return Fail(ErrorCode.ValidationFailed, resolved.ErrorReason);
+                return FailSoldOut(ErrorCode.ValidationFailed, resolved.ErrorReason);
             }
 
             foreach (var dish in resolved.Dishes)
@@ -431,42 +477,88 @@ public sealed class AdminOutboxService(
 
         if (planned.Count == 0)
         {
-            return Fail(ErrorCode.ValidationFailed, "ItemsRequired");
+            return FailSoldOut(ErrorCode.ValidationFailed, "ItemsRequired");
         }
 
-        var writtenAt = TruncateToSeconds(now);
-        var operationUid = Guid.NewGuid();
-        var receiptMode = isKdsDirect ? PosReceipts.SoldOutModeNotify : PosReceipts.SoldOutModeRequest;
-        var receiptItems = planned.Select(entry => entry.ReceiptItem).ToList();
-        var receipt = PosReceipts.ItemSoldOutRequest(
-            storeId,
-            receiptMode,
-            receiptItems,
-            string.IsNullOrWhiteSpace(request.PosOrderNo) ? null : request.PosOrderNo.Trim(),
-            request.ReasonCode,
-            remark,
-            requestedBy,
-            writtenAt,
-            operationUid,
-            writtenAt);
+        // V12：目标已存在 Active 记录 → 409 SOLD_OUT_ALREADY_ACTIVE（整单原子拒绝，不写任何行）
+        var plannedDishIds = planned.Select(entry => entry.Dish.Uid).ToList();
+        var activeDishIds = await db.SoldOutLogs
+            .AsNoTracking()
+            .Where(log => !log.IsDeleted
+                && log.StoreId == storeId
+                && log.Status == SoldOutRules.StatusActive
+                && plannedDishIds.Contains(log.DishItemId))
+            .Select(log => log.DishItemId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (activeDishIds.Count > 0)
+        {
+            var conflictDishId = planned.First(entry => activeDishIds.Contains(entry.Dish.Uid)).Dish.Uid;
+            return ApiOutcome<AdminSoldOutResponse>.Fail(
+                new ApiError(WireCodeSoldOutAlreadyActive, SoldOutAlreadyActiveText, "DishItemId:" + conflictDishId));
+        }
+
+        // 分流（SoldOutMode × 能力位 SupportsSoldOut）：PosConfirm+true → Requested；KdsDirect+true → Active；
+        // SupportsSoldOut=false → 本地生效 Active（不入队任何 Outbox，LocalOnly=true）
+        var localOnly = !posCapabilities.Value.SupportsSoldOut;
+        var createsActive = isKdsDirect || localOnly;
+
+        // 建 Active 时同品项既有 Requested 行一并收口为 Ended/Manual（C10；一次取全量，铁律 7）
+        List<SoldOutLog> staleRequested = [];
+        if (createsActive)
+        {
+            staleRequested = await db.SoldOutLogs
+                .Where(log => !log.IsDeleted
+                    && log.StoreId == storeId
+                    && log.Status == SoldOutRules.StatusRequested
+                    && plannedDishIds.Contains(log.DishItemId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        OutboxMessage? receipt = null;
+        if (!localOnly)
+        {
+            var operationUid = Guid.NewGuid();
+            var receiptMode = isKdsDirect ? PosReceipts.SoldOutModeNotify : PosReceipts.SoldOutModeRequest;
+            var receiptItems = planned.Select(entry => entry.ReceiptItem).ToList();
+            receipt = PosReceipts.ItemSoldOutRequest(
+                storeId,
+                receiptMode,
+                receiptItems,
+                string.IsNullOrWhiteSpace(request.PosOrderNo) ? null : request.PosOrderNo.Trim(),
+                request.ReasonCode,
+                remark,
+                requestedBy,
+                writtenAt,
+                operationUid,
+                writtenAt);
+            db.OutboxMessages.Add(receipt);
+        }
 
         var businessDayStartHour = storeConfig?.BusinessDayStartHour ?? 6;
         var mainLang = storeConfig?.MainLang ?? snapshot.Store.MainLang;
         var businessDate = BusinessDateOf(writtenAt, businessDayStartHour);
         var actor = requestedBy ?? OperatorFallback;
+        var results = new List<AdminSoldOutItemResult>(planned.Count);
 
         foreach (var entry in planned)
         {
             var dish = entry.Dish;
             var requestedItem = entry.ReceiptItem;
+            var logUid = Guid.NewGuid();
+            var soldOutType = requestedItem.SoldOutType ?? PosReceipts.SoldOutTypeUntilManual;
+            var status = createsActive ? SoldOutRules.StatusActive : SoldOutRules.StatusRequested;
+            var dishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang);
+
             db.SoldOutLogs.Add(new SoldOutLog
             {
-                Uid = Guid.NewGuid(),
+                Uid = logUid,
                 StoreId = storeId,
                 DishItemId = dish.Uid,
                 DishTypeId = dish.DishTypeId,
-                DishNameSnapshot = ResolveDishNameSnapshot(dish.ItemName, mainLang),
-                SoldOutType = requestedItem.SoldOutType ?? PosReceipts.SoldOutTypeUntilManual,
+                DishNameSnapshot = dishNameSnapshot,
+                SoldOutType = soldOutType,
                 LimitQty = requestedItem.LimitQty,
                 SoldQty = 0m,
                 ReasonCode = request.ReasonCode ?? 0,
@@ -474,45 +566,72 @@ public sealed class AdminOutboxService(
                 StartAt = writtenAt,
                 EndAt = requestedItem.EndAt,
                 EndReason = null,
-                Status = isKdsDirect ? SoldOutStatusActive : SoldOutStatusRequested,
+                Status = status,
                 RequestedBy = requestedBy,
                 RequestedFrom = SoldOutRequestedFromAdmin,
-                ApprovedBy = isKdsDirect ? actor : null,
-                ApprovedAt = isKdsDirect ? writtenAt : null,
+                ApprovedBy = createsActive ? actor : null,
+                ApprovedAt = createsActive ? writtenAt : null,
                 BusinessDate = businessDate,
                 CreatedAt = writtenAt,
                 UpdatedAt = writtenAt,
                 IsDeleted = false,
             });
 
-            if (isKdsDirect && !dish.IsSoldOut)
+            var isEffective = SoldOutRules.IsEffective(status, soldOutType, requestedItem.LimitQty, 0m);
+
+            // D3：IsSoldOut 只在 Active 生效时为 true（LimitedQty 未耗尽不翻）
+            if (createsActive && isEffective && !dish.IsSoldOut)
             {
                 dish.IsSoldOut = true;
                 dish.UpdatedAt = writtenAt;
                 dish.UpdatedBy = "Admin:SoldOut";
             }
+
+            results.Add(new AdminSoldOutItemResult(
+                logUid,
+                dish.Uid,
+                requestedItem.ItemCode,
+                string.IsNullOrEmpty(dishNameSnapshot) ? null : dishNameSnapshot,
+                status,
+                soldOutType,
+                requestedItem.LimitQty,
+                isEffective));
         }
 
-        db.OutboxMessages.Add(receipt);
+        foreach (var stale in staleRequested)
+        {
+            stale.Status = SoldOutRules.StatusEnded;
+            stale.EndReason = SoldOutRules.EndManual;
+            stale.EndAt = writtenAt;
+            stale.UpdatedAt = writtenAt;
+        }
 
         if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
         {
-            return Fail(ErrorCode.InternalError, "WriteConflict");
+            return FailSoldOut(ErrorCode.InternalError, "WriteConflict");
         }
 
-        if (isKdsDirect)
+        if (createsActive)
         {
             await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
         }
 
         logger.LogInformation(
-            "管理端沽清已入队：mode={Mode} receiptMode={ReceiptMode} dishes={Dishes} eventType={EventType}",
+            "管理端沽清已写入：mode={Mode} localOnly={LocalOnly} createsActive={CreatesActive} dishes={Dishes} staleRequestedClosed={Closed} eventType={EventType}",
             soldOutMode,
-            receiptMode,
+            localOnly,
+            createsActive,
             planned.Count,
-            receipt.EventType);
+            staleRequested.Count,
+            receipt?.EventType);
 
-        return Ok(receipt, null);
+        return ApiOutcome<AdminSoldOutResponse>.Ok(new AdminSoldOutResponse(
+            ErrorCode.Ok.ToWireName(),
+            receipt?.EventType,
+            receipt?.Uid,
+            receipt?.IdempotencyKey,
+            localOnly,
+            results));
     }
 
     /// <summary>管理端跨日清理（<c>POST /api/Admin/crossday/close</c> → 出站 <c>Item.Cancelled</c>，<c>IsFullCancel=true</c>）。</summary>
@@ -901,6 +1020,9 @@ public sealed class AdminOutboxService(
 
     private static ApiOutcome<AdminOutboxResponse> Fail(ErrorCode code, string? reason = null)
         => ApiOutcome<AdminOutboxResponse>.Fail(ApiError.From(code, reason));
+
+    private static ApiOutcome<AdminSoldOutResponse> FailSoldOut(ErrorCode code, string? reason = null)
+        => ApiOutcome<AdminSoldOutResponse>.Fail(ApiError.From(code, reason));
 
     private static ApiOutcome<AdminOutboxResponse> Ok(OutboxMessage receipt, Guid? detailId)
         => ApiOutcome<AdminOutboxResponse>.Ok(new AdminOutboxResponse(
