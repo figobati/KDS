@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 /// 注册内容：<c>ITtsProvider</c>（<see cref="ConsoleTtsProvider"/> + <see cref="LocalSapiTtsProvider"/>）、
 /// <see cref="TtsProviderRegistry"/>、<see cref="VoiceOptions"/>（绑定 <c>Kds:Voice</c>）、<see cref="VoiceCallQueue"/>（有界 Channel）、
 /// <see cref="VoiceDispatchService"/>（单消费者 <c>BackgroundService</c>）、<see cref="VoiceSelfCheckService"/>（scoped）。
-/// <para>不在本卡：<c>VoiceTemplateCache</c>（模板缓存卡）、<c>CallService</c> / <c>VoiceTemplateAdminService</c>（属于 Kds.Api 的叫号/模板卡）。</para>
+/// <para><c>VoiceTemplateCache</c>（模板缓存 §4.5）已在此注册；不在本卡：<c>CallService</c> / <c>VoiceTemplateAdminService</c>（属于 Kds.Api 的叫号/模板卡）。</para>
 /// </remarks>
 public static class VoiceServiceCollectionExtensions
 {
@@ -30,6 +30,7 @@ public static class VoiceServiceCollectionExtensions
         services.AddSingleton<ITtsProvider>(provider => provider.GetRequiredService<LocalSapiTtsProvider>());
         services.AddSingleton<TtsProviderRegistry>();
         services.AddSingleton<VoiceCallQueue>();
+        services.AddSingleton<VoiceTemplateCache>();
         services.AddHostedService<VoiceDispatchService>();
         services.AddScoped<VoiceSelfCheckService>();
         return services;
