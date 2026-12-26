@@ -402,7 +402,108 @@ const ADM_I18N_EXTRA={
   '就餐人数，未登记时为空；如 4':{yue:'就餐人數，未登記時為空；如 4',en:'Guest count, empty when unknown; e.g. 4',de:'Gästezahl, leer wenn unbekannt; z. B. 4',ru:'Число гостей, пусто если неизвестно; напр. 4',ar:'عدد الضيوف، فارغ عند عدم التسجيل؛ مثل ٤'},
   '门店名；如 思乐餐厅':{yue:'門店名；如 思樂餐廳',en:'Store name; e.g. Sile Restaurant',de:'Filialname; z. B. Sile Restaurant',ru:'Название заведения; напр. Sile Restaurant',ar:'اسم المتجر؛ مثل مطعم سايل'},
   '停用':{yue:'停用',en:'Disabled',de:'Deaktiviert',ru:'Отключено',ar:'معطّل'},
-  '加载失败':{yue:'載入失敗',en:'Load failed',de:'Laden fehlgeschlagen',ru:'Ошибка загрузки',ar:'فشل التحميل'}
+  '加载失败':{yue:'載入失敗',en:'Load failed',de:'Laden fehlgeschlagen',ru:'Ошибка загрузки',ar:'فشل التحميل'},
+  /* ---- 沽清管理 B-16 + 报损（设计 sold-out-void.md §10 / §11）：六语补充 ---- */
+  "沽清管理":{yue:"沽清管理",en:"Sold-out management",de:"Ausverkauft-Verwaltung",ru:"Управление стоп-листом",ar:"إدارة نفاد الأطباق"},
+  "报损":{yue:"報損",en:"Item void",de:"Verlustmeldung",ru:"Списание",ar:"إتلاف"},
+  "报损记录":{yue:"報損記錄",en:"Void records",de:"Verlustprotokoll",ru:"Списания",ar:"سجلات الإتلاف"},
+  "可报损行":{yue:"可報損行",en:"Voidable lines",de:"Verlustfähige Positionen",ru:"Строки к списанию",ar:"سطور قابلة للإتلاف"},
+  "发起沽清":{yue:"發起沽清",en:"Mark sold out",de:"Ausverkauft melden",ru:"Отметить стоп",ar:"تسجيل النفاد"},
+  "补填报损原因":{yue:"補填報損原因",en:"Fill in void reason",de:"Verlustgrund nachtragen",ru:"Указать причину списания",ar:"إكمال سبب الإتلاف"},
+  "当前账号只有查看权限，无法发起沽清 / 审批 / 恢复售卖":{yue:"目前帳號只有查看權限，無法發起沽清 / 審批 / 恢復售賣",en:"View-only account — cannot mark sold out, approve, or resume",de:"Nur Lesezugriff – kein Ausverkauf, keine Freigabe, keine Wiederfreigabe",ru:"Только просмотр — нельзя отметить стоп, подтвердить или возобновить",ar:"حساب للعرض فقط — لا يمكن تسجيل النفاد أو الموافقة أو استئناف البيع"},
+  "当前账号只有查看权限，无法报损 / 补填原因":{yue:"目前帳號只有查看權限，無法報損 / 補填原因",en:"View-only account — cannot void or set reasons",de:"Nur Lesezugriff – keine Verluste, keine Gründe",ru:"Только просмотр — нельзя списать или указать причину",ar:"حساب للعرض فقط — لا يمكن الإتلاف أو تحديد السبب"},
+  "POS 不支持沽清事件，本次仅在 KDS 本地生效":{yue:"POS 不支援沽清事件，本次僅在 KDS 本地生效",en:"POS does not support sold-out events — applied locally in KDS only",de:"POS unterstützt keine Ausverkauft-Ereignisse – nur lokal in KDS wirksam",ru:"POS не поддерживает события стоп-листа — только локально в KDS",ar:"POS لا يدعم أحداث النفاد — يُطبَّق محلياً في KDS فقط"},
+  "当前模式：":{yue:"目前模式：",en:"Current mode: ",de:"Aktueller Modus: ",ru:"Текущий режим: ",ar:"الوضع الحالي: "},
+  "重试":{yue:"重試",en:"Retry",de:"Erneut versuchen",ru:"Повторить",ar:"إعادة المحاولة"},
+  "查询":{yue:"查詢",en:"Search",de:"Suchen",ru:"Поиск",ar:"بحث"},
+  "模式读取失败：{reason}":{yue:"模式讀取失敗：{reason}",en:"Failed to load mode: {reason}",de:"Modus konnte nicht geladen werden: {reason}",ru:"Не удалось загрузить режим: {reason}",ar:"تعذّر تحميل الوضع: {reason}"},
+  "加载失败：{reason}":{yue:"載入失敗：{reason}",en:"Load failed: {reason}",de:"Laden fehlgeschlagen: {reason}",ru:"Ошибка загрузки: {reason}",ar:"فشل التحميل: {reason}"},
+  "关键字":{yue:"關鍵字",en:"Keyword",de:"Stichwort",ru:"Ключевое слово",ar:"كلمة مفتاحية"},
+  "菜品名 / 编码":{yue:"菜品名 / 編碼",en:"Dish name / code",de:"Gericht / Code",ru:"Блюдо / код",ar:"اسم الطبق / الرمز"},
+  "审批":{yue:"審批",en:"Approved",de:"Freigabe",ru:"Утвердил",ar:"الموافقة"},
+  "限量 / 已售":{yue:"限量 / 已售",en:"Limit / Sold",de:"Limit / Verkauft",ru:"Лимит / продано",ar:"الحد / المباع"},
+  "开始 / 预计恢复":{yue:"開始 / 預計恢復",en:"Start / Resume at",de:"Start / Ende geplant",ru:"Начало / возобновление",ar:"البداية / الاستئناف المتوقع"},
+  "原因":{yue:"原因",en:"Reason",de:"Grund",ru:"Причина",ar:"السبب"},
+  "备注":{yue:"備註",en:"Note",de:"Notiz",ru:"Примечание",ar:"ملاحظة"},
+  "批准":{yue:"批准",en:"Approve",de:"Freigeben",ru:"Подтвердить",ar:"موافقة"},
+  "恢复售卖":{yue:"恢復售賣",en:"Resume selling",de:"Wieder freigeben",ru:"Возобновить продажу",ar:"استئناف البيع"},
+  "已批准":{yue:"已批准",en:"Approved",de:"Freigegeben",ru:"Подтверждено",ar:"تمت الموافقة"},
+  "已恢复售卖":{yue:"已恢復售賣",en:"Resumed",de:"Wieder freigegeben",ru:"Продажа возобновлена",ar:"تم استئناف البيع"},
+  "恢复售卖仅在本机生效，POS 菜单请在 POS 侧同步恢复":{yue:"恢復售賣僅在本機生效，POS 選單請在 POS 側同步恢復",en:"Resume applies to KDS only — restore the POS menu on the POS side",de:"Wiederfreigabe gilt nur für KDS – POS-Menü dort ebenfalls freigeben",ru:"Возобновление действует только в KDS — восстановите меню в POS",ar:"الاستئناف يسري على KDS فقط — استعد قائمة POS من جانبها"},
+  "暂无沽清记录":{yue:"暫無沽清記錄",en:"No records",de:"Keine Einträge",ru:"Нет записей",ar:"لا توجد سجلات"},
+  "该菜品已在沽清中":{yue:"該菜品已在沽清中",en:"Already sold out",de:"Bereits ausverkauft",ru:"Уже в стоп-листе",ar:"الطبق غير متوفر بالفعل"},
+  "本店仅 POS 可沽清":{yue:"本店僅 POS 可沽清",en:"POS only in this store",de:"In diesem Betrieb nur POS",ru:"В этом заведении только POS",ar:"POS فقط في هذا المتجر"},
+  "操作失败（{code}）：{reason}":{yue:"操作失敗（{code}）：{reason}",en:"Failed ({code}): {reason}",de:"Fehlgeschlagen ({code}): {reason}",ru:"Ошибка ({code}): {reason}",ar:"فشل ({code}): {reason}"},
+  "确认批准「{dish}」的沽清申请？":{yue:"確認批准「{dish}」的沽清申請？",en:"Approve sold-out request for \"{dish}\"?",de:"Ausverkauft-Anfrage für „{dish}“ freigeben?",ru:"Подтвердить стоп-лист для «{dish}»?",ar:"الموافقة على طلب نفاد «{dish}»؟"},
+  "确认恢复售卖「{dish}」？":{yue:"確認恢復售賣「{dish}」？",en:"Resume selling \"{dish}\"?",de:"„{dish}“ wieder freigeben?",ru:"Возобновить продажу «{dish}»?",ar:"استئناف بيع «{dish}»؟"},
+  "已提交沽清":{yue:"已提交沽清",en:"Sold-out submitted",de:"Ausverkauft gemeldet",ru:"Стоп-лист отправлен",ar:"تم إرسال النفاد"},
+  "选择菜品":{yue:"選擇菜品",en:"Select dishes",de:"Gerichte wählen",ru:"Выберите блюда",ar:"اختر الأطباق"},
+  "按品类多选":{yue:"按品類多選",en:"Batch by category",de:"Nach Kategorie wählen",ru:"Пакетно по категории",ar:"اختيار حسب الفئة"},
+  "搜索菜品名 / 编码":{yue:"搜尋菜品名 / 編碼",en:"Search dish name / code",de:"Gericht / Code suchen",ru:"Поиск блюда / кода",ar:"البحث باسم الطبق / الرمز"},
+  "至少选择 1 个菜品":{yue:"至少選擇 1 個菜品",en:"Select at least 1 dish",de:"Mindestens 1 Gericht wählen",ru:"Выберите хотя бы 1 блюдо",ar:"اختر طبقاً واحداً على الأقل"},
+  "限量份数":{yue:"限量份數",en:"Portions left",de:"Limitierte Portionen",ru:"Лимит порций",ar:"عدد الحصص المحدودة"},
+  "到点恢复时刻":{yue:"到點恢復時刻",en:"Resume at",de:"Wiederfreigabezeit",ru:"Время возобновления",ar:"وقت الاستئناف"},
+  "限量份数必须大于 0":{yue:"限量份數必須大於 0",en:"Limit must be greater than 0",de:"Limit muss größer als 0 sein",ru:"Лимит должен быть больше 0",ar:"يجب أن يكون الحد أكبر من 0"},
+  "请选择到点恢复时刻":{yue:"請選擇到點恢復時刻",en:"Pick a resume time",de:"Wiederfreigabezeit wählen",ru:"Укажите время возобновления",ar:"اختر وقت الاستئناف"},
+  "到点恢复时刻必须晚于现在":{yue:"到點恢復時刻必須晚於現在",en:"Resume time must be in the future",de:"Wiederfreigabezeit muss in der Zukunft liegen",ru:"Время возобновления должно быть в будущем",ar:"يجب أن يكون وقت الاستئناف لاحقاً للآن"},
+  "备注不能超过 200 字":{yue:"備註不能超過 200 字",en:"Note must be at most 200 characters",de:"Notiz höchstens 200 Zeichen",ru:"Примечание не более 200 символов",ar:"ألا يتجاوز الملاحظة 200 حرف"},
+  "时效":{yue:"時效",en:"Duration",de:"Dauer",ru:"Срок",ar:"المدة"},
+  "发起人":{yue:"發起人",en:"Requested by",de:"Gemeldet von",ru:"Инициатор",ar:"مقدّم الطلب"},
+  "已选 {n} 项":{yue:"已選 {n} 項",en:"{n} selected",de:"{n} ausgewählt",ru:"Выбрано: {n}",ar:"المحدد: {n}"},
+  "没有匹配的菜品":{yue:"沒有匹配的菜品",en:"No matching dishes",de:"Keine passenden Gerichte",ru:"Нет подходящих блюд",ar:"لا أطباق مطابقة"},
+  "已提交报损":{yue:"已提交報損",en:"Void submitted",de:"Verlust gemeldet",ru:"Списание оформлено",ar:"تم إرسال الإتلاف"},
+  "补填原因":{yue:"補填原因",en:"Set reason",de:"Grund nachtragen",ru:"Указать причину",ar:"تحديد السبب"},
+  "原因已保存":{yue:"原因已儲存",en:"Reason saved",de:"Grund gespeichert",ru:"Причина сохранена",ar:"تم حفظ السبب"},
+  "单号":{yue:"單號",en:"Order no.",de:"Bon-Nr.",ru:"№ заказа",ar:"رقم الطلب"},
+  "桌号":{yue:"檯號",en:"Table",de:"Tisch",ru:"Стол",ar:"طاولة"},
+  "行号":{yue:"行號",en:"Line",de:"Zeile",ru:"Строка",ar:"السطر"},
+  "份数":{yue:"份數",en:"Qty",de:"Menge",ru:"Кол-во",ar:"الكمية"},
+  "已报损":{yue:"已報損",en:"Voided",de:"Verlust",ru:"Списано",ar:"تم الإتلاف"},
+  "可报损":{yue:"可報損",en:"Voidable",de:"Verlustfähig",ru:"К списанию",ar:"قابل للإتلاف"},
+  "没有匹配的记录":{yue:"沒有匹配的記錄",en:"No records",de:"Keine Einträge",ru:"Нет записей",ar:"لا توجد سجلات"},
+  "待归因":{yue:"待歸因",en:"Reason missing",de:"Grund fehlt",ru:"Причина не указана",ar:"السبب ناقص"},
+  "POS 发起的报损未填原因，请补填":{yue:"POS 發起的報損未填原因，請補填",en:"POS-initiated voids without a reason — please fill in",de:"POS-Verluste ohne Grund – bitte ergänzen",ru:"Списания из POS без причины — укажите её",ar:"إتلافات POS بلا سبب — يرجى استكمالها"},
+  "报损份数":{yue:"報損份數",en:"Portions",de:"Verlustmenge",ru:"Кол-во списания",ar:"كمية الإتلاف"},
+  "报损原因":{yue:"報損原因",en:"Reason",de:"Verlustgrund",ru:"Причина списания",ar:"سبب الإتلاف"},
+  "报损时间":{yue:"報損時間",en:"Voided at",de:"Verlustzeit",ru:"Время списания",ar:"وقت الإتلاف"},
+  "报损人":{yue:"報損人",en:"Voided by",de:"Gemeldet von",ru:"Кто списал",ar:"من أتلف"},
+  "单号 / 桌号 / 菜品":{yue:"單號 / 桌號 / 菜品",en:"Order / table / dish",de:"Bon / Tisch / Gericht",ru:"Заказ / стол / блюдо",ar:"الطلب / الطاولة / الطبق"},
+  "只看待归因":{yue:"只看待歸因",en:"Missing reason only",de:"Nur ohne Grund",ru:"Только без причины",ar:"التي ينقصها السبب فقط"},
+  "报损记录与可报损行；POS 发起的待归因报损在此补填。":{yue:"報損記錄與可報損行；POS 發起的待歸因報損在此補填。",en:"Void records and voidable lines; POS voids missing a reason are completed here.",de:"Verlustprotokoll und verlustfähige Positionen; POS-Verluste ohne Grund hier ergänzen.",ru:"Списания и строки к списанию; списания из POS без причины заполняются здесь.",ar:"سجلات الإتلاف والسطور القابلة للإتلاف؛ إتلافات POS بلا سبب تُستكمل هنا."},
+  "报损份数必须大于 0":{yue:"報損份數必須大於 0",en:"Quantity must be greater than 0",de:"Menge muss größer als 0 sein",ru:"Количество должно быть больше 0",ar:"يجب أن تكون الكمية أكبر من 0"},
+  "报损份数超过可报损份数":{yue:"報損份數超過可報損份數",en:"Exceeds voidable portions",de:"Übersteigt die verlustfähige Menge",ru:"Превышает доступное к списанию",ar:"يتجاوز الكمية القابلة للإتلاف"},
+  "选择「其他」时必须填写备注":{yue:"選擇「其他」時必須填寫備註",en:"A note is required for \"Other\"",de:"Bei „Sonstiges“ ist eine Notiz Pflicht",ru:"Для «Другое» примечание обязательно",ar:"ملاحظة مطلوبة عند اختيار «أخرى»"},
+  "操作人不能超过 64 字":{yue:"操作人不能超過 64 字",en:"Operator must be at most 64 characters",de:"Bediener höchstens 64 Zeichen",ru:"Оператор не более 64 символов",ar:"ألا يتجاوز اسم المنفذ 64 حرفاً"},
+  "提交报损":{yue:"提交報損",en:"Submit",de:"Absenden",ru:"Списать",ar:"إرسال الإتلاف"},
+  "报损 · {dish}":{yue:"報損 · {dish}",en:"Void · {dish}",de:"Verlust · {dish}",ru:"Списание · {dish}",ar:"إتلاف · {dish}"},
+  "列表按营业日过滤；营业日留空 = 当前营业日。":{yue:"列表按營業日過濾；營業日留空 = 目前營業日。",en:"Filtered by business date; empty = current business day.",de:"Nach Geschäftstag gefiltert; leer = aktueller Geschäftstag.",ru:"Фильтр по бизнес-дню; пусто = текущий бизнес-день.",ar:"مُرشَّح بيوم العمل؛ الفراغ = يوم العمل الحالي."},
+  "剩 {n} 份":{yue:"剩 {n} 份",en:"{n} left",de:"{n} übrig",ru:"Осталось {n}",ar:"المتبقي {n}"},
+  "申请中":{yue:"申請中",en:"Requested",de:"Angefragt",ru:"Запрошено",ar:"مُقدَّم"},
+  "生效中":{yue:"生效中",en:"Active",de:"Aktiv",ru:"Активно",ar:"نشط"},
+  "POS 已拒绝":{yue:"POS 已拒絕",en:"Rejected by POS",de:"Von POS abgelehnt",ru:"Отклонено POS",ar:"رفضه POS"},
+  "已恢复":{yue:"已恢復",en:"Ended",de:"Beendet",ru:"Завершено",ar:"منتهٍ"},
+  "手动恢复":{yue:"手動恢復",en:"Until manual",de:"Bis manuell",ru:"До вручную",ar:"حتى الإيقاف اليدوي"},
+  "到点恢复":{yue:"到點恢復",en:"Until time",de:"Bis Zeitpunkt",ru:"До времени",ar:"حتى الوقت المحدد"},
+  "限量":{yue:"限量",en:"Limited quantity",de:"Limitiert",ru:"Лимит",ar:"كمية محدودة"},
+  "POS 确认后生效":{yue:"POS 確認後生效",en:"After POS confirms",de:"Nach POS-Bestätigung",ru:"После подтверждения POS",ar:"بعد تأكيد POS"},
+  "KDS 直接生效":{yue:"KDS 直接生效",en:"Direct in KDS",de:"Direkt in KDS",ru:"Сразу в KDS",ar:"مباشرة في KDS"},
+  "仅 POS 可沽清":{yue:"僅 POS 可沽清",en:"POS only",de:"Nur POS",ru:"Только POS",ar:"POS فقط"},
+  "未指定":{yue:"未指定",en:"Unspecified",de:"Nicht angegeben",ru:"Не указано",ar:"غير محدد"},
+  "食材售罄":{yue:"食材售罄",en:"Out of stock",de:"Zutaten aus",ru:"Ингредиенты закончились",ar:"نفدت المكونات"},
+  "设备故障":{yue:"設備故障",en:"Equipment down",de:"Gerät defekt",ru:"Оборудование сломано",ar:"عطل في الجهاز"},
+  "产能不足":{yue:"產能不足",en:"Capacity short",de:"Kapazität knapp",ru:"Не хватает мощности",ar:"نقص الطاقة"},
+  "质量不合格":{yue:"品質不合格",en:"Quality hold",de:"Qualitätsproblem",ru:"Проблема качества",ar:"مشكلة جودة"},
+  "临时停售":{yue:"臨時停售",en:"Manual stop",de:"Vorübergehend gestoppt",ru:"Временно остановлено",ar:"إيقاف مؤقت"},
+  "做错菜":{yue:"做錯菜",en:"Wrong dish",de:"Falsches Gericht",ru:"Перепутано блюдо",ar:"طبق خاطئ"},
+  "客人不满意":{yue:"客人不滿意",en:"Guest complaint",de:"Gast reklamiert",ru:"Жалоба гостя",ar:"شكوى ضيف"},
+  "超时太久":{yue:"超時太久",en:"Too late",de:"Zu spät",ru:"Слишком поздно",ar:"متأخر جداً"},
+  "打翻掉落":{yue:"打翻掉落",en:"Dropped",de:"Heruntergefallen",ru:"Уронили",ar:"سقط"},
+  "质量问题":{yue:"品質問題",en:"Quality issue",de:"Qualitätsproblem",ru:"Проблема качества",ar:"مشكلة جودة"},
+  "客人已离开":{yue:"客人已離開",en:"Guest left",de:"Gast gegangen",ru:"Гость ушёл",ar:"غادر الضيف"},
+  "操作失误":{yue:"操作失誤",en:"Operator error",de:"Bedienerfehler",ru:"Ошибка оператора",ar:"خطأ منفذ"},
+  "待处理":{yue:"待處理",en:"Pending",de:"Ausstehend",ru:"Ожидает",ar:"قيد الانتظار"},
+  "已退菜":{yue:"已退菜",en:"Cancelled",de:"Storniert",ru:"Возврат",ar:"ملغى"},
+  "已关闭":{yue:"已關閉",en:"Closed",de:"Geschlossen",ru:"Закрыто",ar:"مغلق"},
 };
 if(typeof KDS_I18N==='object')Object.assign(KDS_I18N,ADM_I18N_EXTRA);
 const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',role:'',perms:[],mustChange:false,pendingView:null,termOpen:{},
@@ -424,7 +525,12 @@ const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',
   /* 语音播报模板（B-13）：草稿只存浏览器内存（对话级），不落 localStorage（PRD 06 §5.1 铁律） */
   voice:{state:'idle',error:'',data:null,kind:'Call',lang:'zh-CN',drafts:{},preview:{},timer:null,seq:0,loading:false,
     saving:false,busy:'',speaking:false,showHelp:false,
-    history:{open:false,state:'idle',items:null,error:'',kind:'Call',lang:'zh-CN'}}};
+    history:{open:false,state:'idle',items:null,error:'',kind:'Call',lang:'zh-CN'}},
+  /* 沽清管理 B-16 / 报损（设计 sold-out-void.md §10）：列表/抽屉/配置缓存 */
+  so:{state:'idle',error:'',items:[],total:0,page:1,pageSize:100,date:'',all:false,status:'all',type:'all',kw:'',
+    cfg:null,cfgState:'idle',cfgError:'',drawer:null,busy:''},
+  vd:{tab:'records',state:'idle',error:'',items:[],total:0,page:1,pageSize:100,date:'',all:false,kw:'',pending:false,
+    drawer:null,busy:''}};
 const $=s=>document.querySelector(s);
 function applyLang(){
   /* <html lang/dir/data-lang> 与正文翻译统一由 KDSApplyLang() 在 render 末尾完成，
@@ -462,11 +568,13 @@ const NAV=[
   {grp:'配置',items:[{id:'terminals',label:'终端管理'},{id:'stations',label:'档口管理'},
     {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'},
     {id:'voice',label:'语音播报模板'}]},
-  {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'}]},
+  {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'},
+    {id:'soldout',label:'沽清管理'},{id:'voids',label:'报损'}]},
   {grp:'运维',items:[{id:'routing',label:'路由自检',shortcut:true}]}
 ];
 const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
-  dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted,voice:viewVoice};
+  dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted,voice:viewVoice,
+  soldout:viewSoldOut,voids:viewVoids};
 /* 管理端页面 → 权限点（权限门禁方案 §3.10 / §3.12）：过闸后按 S.perms 过滤导航与视图 */
 const NAV_PERM={overview:'VIEW_REPORTS',completed:'VIEW_REPORTS',terminals:'CONFIG_EDIT',stations:'CONFIG_EDIT',
   tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE'};
@@ -585,14 +693,17 @@ function setUrl(o){
 }
 function gotoView(v){
   if(!viewAllowed(v))return;
-  S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;S.voice.history.open=false;
+  S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;S.voice.history.open=false;S.so.drawer=null;S.vd.drawer=null;
   setUrl({view:v==='overview'?null:v,init:null});render();scrollTo(0,0);
   /* 语音播报模板：进入页面时按需拉矩阵（GET /api/Admin/VoiceTemplates） */
   if(v==='voice'&&S.voice.state!=='ok'&&S.voice.state!=='loading')admLoadVoice();
+  /* 沽清管理 B-16 + 报损：进页按需拉配置 / 列表 */
+  if(v==='soldout'){if(S.so.cfgState!=='ok'&&S.so.cfgState!=='loading')admLoadStoreCfg();admLoadSoldOuts();}
+  if(v==='voids')admLoadVoids();
   /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
   admFetchJson('/api/Auth/Me').catch(()=>{});
 }
-function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;S.voice.history.open=false;render()}
+function closeOverlays(){S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;S.voice.history.open=false;S.so.drawer=null;S.vd.drawer=null;render()}
 function sw(on,act,extra){return `<button class="adm-sw ${on?'on':''}" data-act="${act}" ${extra||''} aria-pressed="${!!on}"><i></i></button>`}
 function randHex(n){const h='0123456789ABCDEF';return Array.from({length:n},()=>h[Math.floor(Math.random()*16)]).join('')}
 function toggleArr(arr,v){const i=arr.indexOf(v);if(i>=0)arr.splice(i,1);else arr.push(v)}
@@ -800,6 +911,7 @@ function overlayHTML(){
   return (S.termEdit?drawerTerm():'')+(S.stEdit?drawerStation():'')+
     (S.tbl.drawer?drawerTable():'')+
     (S.scopeDraft?scopeDrawer():'')+(S.voice.history.open?drawerVoiceHistory():'')+
+    (S.so.drawer?drawerSoldOutApply():'')+(S.vd.drawer?(S.vd.drawer.kind==='reason'?drawerVoidReason():drawerVoidApply()):'')+
     (S.modal?(S.modal.kind==='term'?modalNewTerm():modalNewAccount()):'')+
     (S.confirm?modalConfirm():'');
 }
@@ -1292,6 +1404,464 @@ function viewCompleted(){
       <button class="btn sm" data-act="comp:page" data-v="${pg+1}" ${pg===pages?'disabled':''}>下一页</button>
       <button class="btn sm" data-act="comp:page" data-v="${pages}" ${pg===pages?'disabled':''}>»</button></div>
   </div>`;
+}
+
+/* ============================================================================
+   7.6 沽清管理 B-16 + 报损（设计 docs/Design/sold-out-void.md §10 / §7.2 / §11）
+   ----------------------------------------------------------------------------
+   · 列表：GET /api/Admin/SoldOuts；批准 POST …/{uid}/Approve；恢复 POST …/{uid}/Release；
+     发起 POST /api/Admin/SoldOuts；报损 GET /api/Admin/Voids（三用一表）→ POST /api/Admin/voids；
+     补归因 POST /api/Admin/voids/{detailId}/Reason。
+   · 模式徽标 / 能力位：优先 GET /api/Admin/StoreConfig（设计 §10.1 只读端点）；
+     当前仓库若无该端点（404）时回退首个启用终端 GET /api/Terminal/{id}/Config（同口径三字段）。
+   · 写权限：S.perms 含 VOID_SOLD_OUT_RECOVER 才可写（Viewer 只读 + 黄条，列表仍可读）。
+   ============================================================================ */
+const SO_PERM='VOID_SOLD_OUT_RECOVER';
+const SO_STATUS_LABEL={Requested:'申请中',Active:'生效中',Rejected:'POS 已拒绝',Ended:'已恢复'};
+const SO_TYPE_LABEL={UntilManual:'手动恢复',UntilTime:'到点恢复',LimitedQty:'限量'};
+const SO_MODE_LABEL={PosConfirm:'POS 确认后生效',KdsDirect:'KDS 直接生效',PosOnly:'仅 POS 可沽清'};
+const SO_REASONS=[[0,'未指定'],[10,'食材售罄'],[20,'设备故障'],[30,'产能不足'],[40,'质量不合格'],[50,'临时停售'],[99,'其他']];
+const VD_REASONS=[[0,'未指定'],[10,'做错菜'],[20,'客人不满意'],[30,'超时太久'],[40,'打翻掉落'],[50,'质量问题'],[60,'客人已离开'],[70,'操作失误'],[99,'其他']];
+const SO_STATUS_TAG={Requested:'warn',Active:'late',Rejected:'',Ended:'done'};
+const VD_STAGE_LABEL={Pending:'待处理',Prep:'待切配',Cook:'待制作',Expo:'待传菜',Done:'已完成',Void:'已报损',Cancelled:'已退菜',Closed:'已关闭'};
+function soCanWrite(){return (S.perms||[]).includes(SO_PERM)}
+function soMode(){return (S.so.cfg&&S.so.cfg.SoldOutMode)||'PosConfirm'}
+function soSupportsSoldOut(){return !S.so.cfg||S.so.cfg.SupportsSoldOut!==false}
+function soReasonLabel(code,list){const hit=(list||SO_REASONS).find(x=>x[0]===Number(code));return hit?hit[1]:(code==null?'—':String(code))}
+function soQty(v){if(v==null||v==='')return '—';const n=Number(v);return Number.isFinite(n)?String(Math.round(n*1000)/1000):'—'}
+function soAt(iso){if(!iso)return '—';const d=new Date(iso);if(isNaN(d.getTime()))return String(iso);const p=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())}
+
+/* ---------- 模式 / 能力位：GET /api/Admin/StoreConfig（缺端点时回退终端 /Config） ---------- */
+async function admLoadStoreCfg(){
+  if(S.so.cfgState==='loading')return;
+  S.so.cfgState='loading';S.so.cfgError='';
+  let cfg=null,err=null;
+  try{ cfg=await admFetchJson('/api/Admin/StoreConfig'); }
+  catch(e){
+    if(e&&e.SessionLost)return;
+    err=e;
+    try{
+      if(!liveSource()||!(DATA.terminals||[]).length)await admLoad();
+      const t=(DATA.terminals||[]).find(x=>x.enabled)||(DATA.terminals||[])[0];
+      if(t){
+        const c=await admFetchJson('/api/Terminal/'+encodeURIComponent(t.id)+'/Config');
+        cfg={SoldOutMode:c.SoldOutMode,Via:'TerminalConfig',
+          PosCapabilities:{SupportsSoldOut:c.SupportsSoldOut!==false,SupportsUnableToCook:c.SupportsUnableToCook!==false}};
+      }
+    }catch(e2){ if(e2&&e2.SessionLost)return; }
+  }
+  if(cfg){
+    const pc=cfg.PosCapabilities||{};
+    S.so.cfg={SoldOutMode:SO_MODE_LABEL[cfg.SoldOutMode]?cfg.SoldOutMode:'PosConfirm',
+      SupportsSoldOut:pc.SupportsSoldOut!==false,SupportsUnableToCook:pc.SupportsUnableToCook!==false,Via:cfg.Via||'StoreConfig'};
+    S.so.cfgState='ok';S.so.cfgError='';
+  }else{
+    S.so.cfg=null;S.so.cfgState='error';S.so.cfgError=(err&&(err.Reason||err.message))||'HTTP';
+  }
+  if(S.view==='soldout')render();
+}
+
+/* ---------- 列表数据：GET /api/Admin/SoldOuts · GET /api/Admin/Voids ---------- */
+function soQuery(){
+  const q=new URLSearchParams();
+  if(S.so.all)q.set('businessDate','all');else if(S.so.date)q.set('businessDate',S.so.date);
+  if(S.so.status&&S.so.status!=='all')q.set('status',S.so.status);
+  if(S.so.type&&S.so.type!=='all')q.set('soldOutType',S.so.type);
+  const kw=(S.so.kw||'').trim();if(kw)q.set('keyword',kw.slice(0,64));
+  q.set('page',String(S.so.page||1));q.set('pageSize',String(S.so.pageSize||100));
+  return q.toString();
+}
+async function admLoadSoldOuts(){
+  S.so.state='loading';S.so.error='';
+  if(S.view==='soldout')render();
+  try{
+    const res=await admFetchJson('/api/Admin/SoldOuts?'+soQuery());
+    S.so.items=(res&&res.Items)||[];S.so.total=Number(res&&res.Total)||0;S.so.state='ok';
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    S.so.state='error';S.so.error=(e&&(e.Reason||e.message))||String(e);
+  }
+  if(S.view==='soldout')render();
+}
+function vdQuery(){
+  const q=new URLSearchParams();
+  if(S.vd.all)q.set('businessDate','all');else if(S.vd.date)q.set('businessDate',S.vd.date);
+  const kw=(S.vd.kw||'').trim();if(kw)q.set('keyword',kw.slice(0,64));
+  if(S.vd.tab==='candidates')q.set('voidableOnly','true');
+  else if(S.vd.pending)q.set('reasonPending','true');
+  q.set('page',String(S.vd.page||1));q.set('pageSize',String(S.vd.pageSize||100));
+  return q.toString();
+}
+async function admLoadVoids(){
+  S.vd.state='loading';S.vd.error='';
+  if(S.view==='voids')render();
+  try{
+    const res=await admFetchJson('/api/Admin/Voids?'+vdQuery());
+    S.vd.items=(res&&res.Items)||[];S.vd.total=Number(res&&res.Total)||0;S.vd.state='ok';
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    S.vd.state='error';S.vd.error=(e&&(e.Reason||e.message))||String(e);
+  }
+  if(S.view==='voids')render();
+}
+
+/* ---------- B-16 沽清管理视图（设计 §10.1，字段级照抄） ---------- */
+function soRowActions(r){
+  const dish=esc(r.DishName||'');
+  if(r.Status==='Requested')return `<button class="btn sm primary" data-act="so:approve" data-id="${esc(r.Uid)}">${esc(admTx('批准'))}</button>
+    <button class="btn sm" data-act="so:release" data-id="${esc(r.Uid)}" data-dish="${dish}">${esc(admTx('恢复售卖'))}</button>`;
+  if(r.Status==='Active')return `<button class="btn sm" data-act="so:release" data-id="${esc(r.Uid)}" data-dish="${dish}">${esc(admTx('恢复售卖'))}</button>`;
+  return '<span class="muted">—</span>';
+}
+function viewSoldOut(){
+  const st=S.so,can=soCanWrite(),mode=soMode(),cfgOk=st.cfgState==='ok';
+  const roBar=can?'':`<div class="adm-bar warn"><span>${esc(admTx('当前账号只有查看权限，无法发起沽清 / 审批 / 恢复售卖'))}</span></div>`;
+  const capBar=(st.cfg&&st.cfg.SupportsSoldOut===false)?`<div class="adm-bar warn"><span>${esc(admTx('POS 不支持沽清事件，本次仅在 KDS 本地生效'))}</span></div>`:'';
+  const modeBar=cfgOk
+    ?`<div class="adm-bar"><span>${esc(admTx('当前模式：'))}<b class="tag blue">${esc(admTx(SO_MODE_LABEL[mode]))}</b></span>${mode==='PosOnly'?`<span class="muted">${esc(admTx('本店仅 POS 可沽清'))}</span>`:''}<span class="sp"></span></div>`
+    :(st.cfgState==='error'?`<div class="adm-bar warn"><span>${esc(admTrFmt('模式读取失败：{reason}',{reason:st.cfgError||'HTTP'}))}</span><span class="sp"></span><button class="btn sm" data-act="so:cfgReload">${esc(admTx('重试'))}</button></div>`:'');
+  const applyDis=(!can||mode==='PosOnly')?'disabled':'';
+  const statusOpts=`<option value="all" ${st.status==='all'?'selected':''}>${esc(admTx('全部'))}</option>`+
+    Object.keys(SO_STATUS_LABEL).map(k=>`<option value="${k}" ${st.status===k?'selected':''}>${esc(admTx(SO_STATUS_LABEL[k]))}</option>`).join('');
+  const typeOpts=`<option value="all" ${st.type==='all'?'selected':''}>${esc(admTx('全部'))}</option>`+
+    Object.keys(SO_TYPE_LABEL).map(k=>`<option value="${k}" ${st.type===k?'selected':''}>${esc(admTx(SO_TYPE_LABEL[k]))}</option>`).join('');
+  const size=st.pageSize,pages=Math.max(1,Math.ceil(st.total/size)),pg=Math.min(Math.max(1,st.page),pages);
+  let body='';
+  if(st.state==='error')body=`<div class="adm-bar bad"><span>${esc(admTrFmt('加载失败：{reason}',{reason:st.error||'HTTP'}))}</span><span class="sp"></span><button class="btn sm" data-act="so:reload">${esc(admTx('重试'))}</button></div>`;
+  else if(st.state==='loading'&&!st.items.length)body='<div class="empty">…</div>';
+  else{
+    const rows=(st.items||[]).map(r=>{
+      const statusTag=SO_STATUS_TAG[r.Status]||'';
+      const qty=r.SoldOutType==='LimitedQty'
+        ?`${soQty(r.LimitQty)} / ${soQty(r.SoldQty)}${r.RemainingQty!=null?`<div class="sub">${esc(admTrFmt('剩 {n} 份',{n:soQty(r.RemainingQty)}))}</div>`:''}`:'—';
+      const period=`${soAt(r.StartAt)}${(r.SoldOutType==='UntilTime'&&r.Status==='Active'&&r.EndAt)?`<div class="sub">→ ${soAt(r.EndAt)}</div>`:''}`;
+      const reason=`${esc(admTx(soReasonLabel(r.ReasonCode,SO_REASONS)))}${r.Remark?`<div class="sub">${esc(r.Remark)}</div>`:''}`;
+      const act=can?soRowActions(r):'<span class="muted">—</span>';
+      return `<tr>
+        <td><b>${esc(r.DishName||'—')}</b>${r.ItemCode?`<div class="sub">${esc(r.ItemCode)}</div>`:''}</td>
+        <td>${esc(admTx(SO_TYPE_LABEL[r.SoldOutType]||r.SoldOutType||'—'))}</td>
+        <td class="num">${qty}</td>
+        <td class="mono">${period}</td>
+        <td title="${esc(r.Remark||'')}">${reason}</td>
+        <td class="mono">${esc(r.BusinessDate||'—')}</td>
+        <td><span class="tag ${statusTag}">${esc(admTx(SO_STATUS_LABEL[r.Status]||r.Status||'—'))}</span></td>
+        <td>${r.ApprovedBy?`${esc(r.ApprovedBy)}<div class="sub">${soAt(r.ApprovedAt)}</div>`:'—'}</td>
+        <td>${act}</td></tr>`;
+    }).join('');
+    body=`<table class="adm-table"><thead><tr>
+      <th>${esc(admTx('菜品'))}</th><th>${esc(admTx('类型'))}</th><th class="num">${esc(admTx('限量 / 已售'))}</th>
+      <th>${esc(admTx('开始 / 预计恢复'))}</th><th>${esc(admTx('原因'))}</th><th>${esc(admTx('营业日'))}</th>
+      <th>${esc(admTx('状态'))}</th><th>${esc(admTx('审批'))}</th><th>${esc(admTx('操作'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="9"><div class="empty">${esc(admTx('暂无沽清记录'))}</div></td></tr>`}</tbody></table>
+      <div class="adm-pager"><span>${esc(admTrFmt('共 {n} 条',{n:st.total}))}</span><span class="sp"></span>
+        <button class="btn sm" data-act="so:page" data-v="${pg-1}" ${pg<=1?'disabled':''}>‹</button>
+        <span>${pg} / ${pages}</span>
+        <button class="btn sm" data-act="so:page" data-v="${pg+1}" ${pg>=pages?'disabled':''}>›</button></div>`;
+  }
+  return hd(admTx('沽清管理'),admTx('列表按营业日过滤；营业日留空 = 当前营业日。'),
+    `<button class="btn sm ghost" data-act="so:reload">${esc(admTx('刷新'))}</button>
+     <button class="btn primary" data-act="so:apply" ${applyDis}>${esc(admTx('发起沽清'))}</button>`)+
+    roBar+modeBar+capBar+
+    `<div class="adm-panel">
+      <div class="adm-filters">
+        <div class="adm-field"><label>${esc(admTx('营业日'))}</label><input class="adm-inp" type="date" data-sel="so:date" value="${esc(st.date)}" ${st.all?'disabled':''}></div>
+        <label class="chk"><input type="checkbox" data-act="so:all" ${st.all?'checked':''}> ${esc(admTx('全部'))}</label>
+        <div class="adm-field"><label>${esc(admTx('状态'))}</label><select class="adm-inp" data-sel="so:status">${statusOpts}</select></div>
+        <div class="adm-field"><label>${esc(admTx('类型'))}</label><select class="adm-inp" data-sel="so:type">${typeOpts}</select></div>
+        <div class="adm-field"><label>${esc(admTx('关键字'))}</label><input class="adm-inp" data-f="so:kw" maxlength="64" value="${esc(st.kw)}" placeholder="${esc(admTx('菜品名 / 编码'))}"></div>
+        <span class="sp"></span><button class="btn sm" data-act="so:search">${esc(admTx('查询'))}</button>
+      </div>${body}</div>`;
+}
+
+/* ---------- 发起沽清抽屉（§10.1：单品搜索 + 品类多选 + 时效 + 原因 + 备注 + 发起人） ---------- */
+function drawerSoldOutApply(){
+  const d=S.so.drawer;if(!d)return '';
+  const can=soCanWrite();
+  const kw=(d.kw||'').trim().toLowerCase();
+  const dishes=(S.dishEdit||[]).filter(x=>x.enabled!==false);
+  const list=dishes.filter(x=>!kw||((x.name||'')+' '+(x.code||'')).toLowerCase().includes(kw));
+  const picked=d.picked||[];
+  const typeChips=(DATA.types||[]).filter(ty=>ty.id).map(ty=>{
+    const ids=dishes.filter(x=>x.type===ty.id).map(x=>x.id);
+    if(!ids.length)return '';
+    const all=ids.every(id=>picked.includes(id));
+    return `<button class="chip ${all?'on':''}" data-act="so:pickType" data-v="${esc(ty.id)}">${esc(ty.name)}</button>`;
+  }).join('');
+  const dishChips=list.map(it=>`<button class="chip ${picked.includes(it.id)?'on':''}" data-act="so:pick" data-v="${esc(it.id)}">${esc(it.name)}${it.code?`<span class="muted"> · ${esc(it.code)}</span>`:''}</button>`).join('');
+  const seg=['UntilManual','UntilTime','LimitedQty'].map(t=>`<button class="${d.soldOutType===t?'on':''}" data-act="so:type" data-v="${t}">${esc(admTx(SO_TYPE_LABEL[t]))}</button>`).join('');
+  const reasonOpts=SO_REASONS.map(([c,l])=>`<option value="${c}" ${Number(d.reasonCode)===c?'selected':''}>${esc(admTx(l))}</option>`).join('');
+  return `<div class="adm-scrim" data-act="so:close"></div>
+  <aside class="adm-drawer" role="dialog" aria-modal="true">
+    <div class="adm-drawer-hd"><h2>${esc(admTx('发起沽清'))}</h2><span class="sp"></span><button class="adm-x" data-act="so:close" aria-label="${esc(admTx('关闭'))}">×</button></div>
+    <div class="adm-drawer-bd">
+      <div class="drawer-sec"><span class="sec-lbl">${esc(admTx('选择菜品'))}</span>
+        <div class="adm-chips">${typeChips}</div>
+        <div class="scope-row"><input class="adm-inp" data-f="so:drawerKw" value="${esc(d.kw||'')}" placeholder="${esc(admTx('搜索菜品名 / 编码'))}" maxlength="64" style="width:220px"></div>
+        <div class="adm-chips" style="max-height:210px;overflow:auto">${dishChips||`<div class="empty">${esc(admTx('没有匹配的菜品'))}</div>`}</div>
+        <div class="note">${esc(admTx('按品类多选'))}</div>
+      </div>
+      <div class="drawer-sec"><span class="sec-lbl">${esc(admTx('时效'))}</span>
+        <div class="seg">${seg}</div>
+        ${d.soldOutType==='LimitedQty'?`<div class="adm-field"><label>${esc(admTx('限量份数'))}</label><input class="adm-inp" type="number" min="0.001" step="0.001" data-f="so:limitQty" value="${esc(d.limitQty)}"></div>`:''}
+        ${d.soldOutType==='UntilTime'?`<div class="adm-field"><label>${esc(admTx('到点恢复时刻'))}</label><input class="adm-inp" type="datetime-local" data-f="so:endAt" value="${esc(d.endAt)}"></div>`:''}
+      </div>
+      <div class="grid2">
+        <div class="adm-field"><label>${esc(admTx('原因'))}</label><select class="adm-inp" data-sel="so:reason">${reasonOpts}</select></div>
+        <div class="adm-field"><label>${esc(admTx('发起人'))}</label><input class="adm-inp" maxlength="64" data-f="so:reqBy" value="${esc(d.requestedBy||'')}"></div>
+      </div>
+      <div class="adm-field"><label>${esc(admTx('备注'))}</label><textarea class="adm-inp" style="height:auto;min-height:60px" maxlength="200" data-f="so:remark">${esc(d.remark||'')}</textarea></div>
+      <div class="adm-bar warn" id="soErr" style="display:none"></div>
+    </div>
+    <div class="adm-drawer-ft"><span class="muted" id="soSel">${esc(admTrFmt('已选 {n} 项',{n:picked.length}))}</span><span class="sp"></span>
+      <button class="btn ghost" data-act="so:close">${esc(admTx('取消'))}</button>
+      <button class="btn primary" id="soSubmit" data-act="so:submit" ${can?'':'disabled'}>${esc(admTx('发起沽清'))}</button></div>
+  </aside>`;
+}
+function soDrawerErr(d){
+  if(!(d.picked||[]).length)return admTx('至少选择 1 个菜品');
+  if(d.soldOutType==='LimitedQty'){const n=Number(d.limitQty);if(String(d.limitQty==null?'':d.limitQty).trim()===''||!Number.isFinite(n)||n<=0)return admTx('限量份数必须大于 0')}
+  if(d.soldOutType==='UntilTime'){if(!d.endAt)return admTx('请选择到点恢复时刻');const t=new Date(d.endAt).getTime();if(isNaN(t)||t<=Date.now())return admTx('到点恢复时刻必须晚于现在')}
+  if(String(d.remark||'').length>200)return admTx('备注不能超过 200 字');
+  return '';
+}
+function soDrawerSync(){
+  const d=S.so.drawer;if(!d)return;
+  const sel=$('#soSel');if(sel)sel.textContent=admTrFmt('已选 {n} 项',{n:(d.picked||[]).length});
+  const err=soDrawerErr(d),box=$('#soErr');
+  if(box){if(err){box.style.display='';box.textContent=err}else{box.style.display='none';box.textContent=''}}
+  const btn=$('#soSubmit');if(btn)btn.disabled=!soCanWrite()||!!err;
+}
+function soApprove(uid){
+  if(!soCanWrite())return;
+  const r=(S.so.items||[]).find(x=>x.Uid===uid);
+  const dish=r?String(r.DishName||''):'';
+  confirmBox(admTrFmt('确认批准「{dish}」的沽清申请？',{dish:dish}),()=>soDoAction('approve',uid,dish));
+}
+async function soDoAction(kind,uid,dish){
+  if(!soCanWrite()||S.so.busy)return;
+  S.so.busy=kind;render();
+  const path='/api/Admin/SoldOuts/'+encodeURIComponent(uid)+(kind==='approve'?'/Approve':'/Release');
+  try{
+    await admSendJson('POST',path,{});
+    S.so.busy='';
+    if(kind==='approve')toast(admTx('已批准'),'ok');
+    else{
+      let msg=admTx('已恢复售卖');
+      if(soMode()==='PosConfirm'&&soSupportsSoldOut())msg+=' · '+admTx('恢复售卖仅在本机生效，POS 菜单请在 POS 侧同步恢复');
+      toast(msg,'ok');
+    }
+    await admLoadSoldOuts();
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    S.so.busy='';
+    const code=e&&e.ErrorCode,reason=(e&&(e.Reason||e.message))||'';
+    toast(admTrFmt('操作失败（{code}）：{reason}',{code:code||'HTTP',reason:reason||''}),'bad');
+    await admLoadSoldOuts();
+  }
+}
+function soSubmitApply(){
+  const d=S.so.drawer;if(!d||!soCanWrite()||S.so.busy)return;
+  const err=soDrawerErr(d);if(err){toast(err,'warn');return}
+  const items=(d.picked||[]).map(id=>{
+    const it=(S.dishEdit||[]).find(x=>x.id===id)||{};
+    const o={DishItemId:id,ItemCode:it.code||null,SoldOutType:d.soldOutType||'UntilManual'};
+    if(d.soldOutType==='LimitedQty')o.LimitQty=Number(d.limitQty);
+    if(d.soldOutType==='UntilTime')o.EndAt=new Date(d.endAt).toISOString();
+    return o;
+  });
+  const payload={Items:items,ReasonCode:Number(d.reasonCode)||0,
+    Remark:String(d.remark||'').trim()||null,RequestedBy:String(d.requestedBy||'').trim()||S.me||null};
+  S.so.busy='apply';render();
+  (async()=>{
+    try{
+      const res=await admSendJson('POST','/api/Admin/SoldOuts',payload);
+      S.so.busy='';S.so.drawer=null;
+      const local=!!(res&&res.LocalOnly);
+      toast(admTx(local?'POS 不支持沽清事件，本次仅在 KDS 本地生效':'已提交沽清'),local?'warn':'ok');
+      S.so.page=1;await admLoadSoldOuts();
+    }catch(e){
+      if(e&&e.SessionLost)return;
+      S.so.busy='';
+      const code=e&&e.ErrorCode,reason=(e&&(e.Reason||e.message))||'';
+      if(code==='SOLD_OUT_ALREADY_ACTIVE')toast(admTx('该菜品已在沽清中'),'bad');
+      else if(code==='SOLD_OUT_POS_ONLY')toast(admTx('本店仅 POS 可沽清'),'bad');
+      else toast(admTrFmt('操作失败（{code}）：{reason}',{code:code||'HTTP',reason:reason||''}),'bad');
+      render();
+    }
+  })();
+}
+
+/* ---------- 报损视图（设计 §10.2 / §7.2：可报损行 + 报损记录 + 待归因补填） ---------- */
+function vdPager(st,pg,pages){
+  return `<div class="adm-pager"><span>${esc(admTrFmt('共 {n} 条',{n:st.total}))}</span><span class="sp"></span>
+    <button class="btn sm" data-act="vd:page" data-v="${pg-1}" ${pg<=1?'disabled':''}>‹</button>
+    <span>${pg} / ${pages}</span>
+    <button class="btn sm" data-act="vd:page" data-v="${pg+1}" ${pg>=pages?'disabled':''}>›</button></div>`;
+}
+function viewVoids(){
+  const st=S.vd,can=soCanWrite();
+  const roBar=can?'':`<div class="adm-bar warn"><span>${esc(admTx('当前账号只有查看权限，无法报损 / 补填原因'))}</span></div>`;
+  const pendBar=(st.tab==='records'&&st.pending)?`<div class="adm-bar warn"><span>${esc(admTx('POS 发起的报损未填原因，请补填'))}</span></div>`:'';
+  const tabs=`<span class="seg" role="group">
+    <button class="${st.tab==='candidates'?'on':''}" data-act="vd:tab" data-v="candidates">${esc(admTx('可报损行'))}</button>
+    <button class="${st.tab==='records'?'on':''}" data-act="vd:tab" data-v="records">${esc(admTx('报损记录'))}</button></span>`;
+  const size=st.pageSize,pages=Math.max(1,Math.ceil(st.total/size)),pg=Math.min(Math.max(1,st.page),pages);
+  let body='';
+  if(st.state==='error')body=`<div class="adm-bar bad"><span>${esc(admTrFmt('加载失败：{reason}',{reason:st.error||'HTTP'}))}</span><span class="sp"></span><button class="btn sm" data-act="vd:reload">${esc(admTx('重试'))}</button></div>`;
+  else if(st.state==='loading'&&!st.items.length)body='<div class="empty">…</div>';
+  else if(st.tab==='candidates'){
+    const rows=(st.items||[]).map(r=>`<tr>
+      <td class="mono">${esc(r.PosOrderNo||'—')}</td><td>${esc(r.TableNo||'—')}</td><td class="num">${esc(r.LineNo)}</td>
+      <td><b>${esc(r.DishName||'—')}</b></td>
+      <td class="num">${soQty(r.Qty)}</td><td class="num">${soQty(r.CompletedQty)}</td><td class="num">${soQty(r.VoidQty)}</td>
+      <td class="num"><b>${soQty(r.VoidableQty)}</b></td>
+      <td>${esc(admTx(VD_STAGE_LABEL[r.WorkflowStage]||r.WorkflowStage||'—'))}</td>
+      <td><button class="btn sm primary" data-act="vd:openApply" data-id="${esc(r.DetailId)}" ${(!can||Number(r.VoidableQty)<=0)?'disabled':''}>${esc(admTx('报损'))}</button></td></tr>`).join('');
+    body=`<table class="adm-table"><thead><tr><th>${esc(admTx('单号'))}</th><th>${esc(admTx('桌号'))}</th><th class="num">${esc(admTx('行号'))}</th><th>${esc(admTx('菜品'))}</th>
+      <th class="num">${esc(admTx('份数'))}</th><th class="num">${esc(admTx('已划'))}</th><th class="num">${esc(admTx('已报损'))}</th><th class="num">${esc(admTx('可报损'))}</th>
+      <th>${esc(admTx('状态'))}</th><th>${esc(admTx('操作'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="10"><div class="empty">${esc(admTx('没有匹配的记录'))}</div></td></tr>`}</tbody></table>`+vdPager(st,pg,pages);
+  }else{
+    const rows=(st.items||[]).map(r=>{
+      const reason=r.VoidReasonCode==null?`<span class="tag">${esc(admTx('待归因'))}</span>`:esc(admTx(soReasonLabel(r.VoidReasonCode,VD_REASONS)));
+      return `<tr>
+        <td class="mono">${esc(r.PosOrderNo||'—')}</td><td>${esc(r.TableNo||'—')}</td><td><b>${esc(r.DishName||'—')}</b></td>
+        <td class="num"><b>${soQty(r.VoidQty)}</b></td><td>${reason}</td><td>${esc(r.VoidRemark||'—')}</td>
+        <td class="mono">${soAt(r.VoidAt)}</td><td>${esc(r.VoidBy||'—')}</td>
+        <td><button class="btn sm" data-act="vd:openReason" data-id="${esc(r.DetailId)}" ${can?'':'disabled'}>${esc(admTx('补填原因'))}</button></td></tr>`;
+    }).join('');
+    body=`<table class="adm-table"><thead><tr><th>${esc(admTx('单号'))}</th><th>${esc(admTx('桌号'))}</th><th>${esc(admTx('菜品'))}</th><th class="num">${esc(admTx('报损份数'))}</th>
+      <th>${esc(admTx('报损原因'))}</th><th>${esc(admTx('备注'))}</th><th>${esc(admTx('报损时间'))}</th><th>${esc(admTx('报损人'))}</th><th>${esc(admTx('操作'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="9"><div class="empty">${esc(admTx('没有匹配的记录'))}</div></td></tr>`}</tbody></table>`+vdPager(st,pg,pages);
+  }
+  const pendChk=st.tab==='records'?`<label class="chk"><input type="checkbox" data-act="vd:pending" ${st.pending?'checked':''}> ${esc(admTx('只看待归因'))}</label>`:'';
+  return hd(admTx('报损'),admTx('报损记录与可报损行；POS 发起的待归因报损在此补填。'),
+    `${tabs}<button class="btn sm ghost" data-act="vd:reload">${esc(admTx('刷新'))}</button>`)+
+    roBar+pendBar+
+    `<div class="adm-panel">
+      <div class="adm-filters">
+        <div class="adm-field"><label>${esc(admTx('营业日'))}</label><input class="adm-inp" type="date" data-sel="vd:date" value="${esc(st.date)}" ${st.all?'disabled':''}></div>
+        <label class="chk"><input type="checkbox" data-act="vd:all" ${st.all?'checked':''}> ${esc(admTx('全部'))}</label>
+        <div class="adm-field"><label>${esc(admTx('关键字'))}</label><input class="adm-inp" data-f="vd:kw" maxlength="64" value="${esc(st.kw)}" placeholder="${esc(admTx('单号 / 桌号 / 菜品'))}"></div>
+        ${pendChk}
+        <span class="sp"></span><button class="btn sm" data-act="vd:search">${esc(admTx('查询'))}</button>
+      </div>${body}</div>`;
+}
+function vdInfoHTML(r){
+  const cell=(k,v)=>`<div class="adm-field"><label>${esc(admTx(k))}</label><div class="mono">${esc(String(v==null?'—':v))}</div></div>`;
+  return `<div class="grid2">
+    ${cell('单号',r.PosOrderNo)}${cell('桌号',r.TableNo)}
+    ${cell('行号',r.LineNo)}${cell('菜品',r.DishName)}
+    ${cell('份数',soQty(r.Qty))}${cell('已划',soQty(r.CompletedQty))}
+    ${cell('已报损',soQty(r.VoidQty))}${cell('可报损',soQty(r.VoidableQty))}</div>`;
+}
+function drawerVoidApply(){
+  const d=S.vd.drawer;if(!d)return '';
+  const r=d.row||{},can=soCanWrite();
+  const reasonOpts=VD_REASONS.map(([c,l])=>`<option value="${c}" ${Number(d.reasonCode)===c?'selected':''}>${esc(admTx(l))}</option>`).join('');
+  const needOther=Number(d.reasonCode)===99;
+  return `<div class="adm-scrim" data-act="vd:close"></div>
+  <aside class="adm-drawer" role="dialog" aria-modal="true">
+    <div class="adm-drawer-hd"><h2>${esc(admTrFmt('报损 · {dish}',{dish:r.DishName||''}))}</h2><span class="sp"></span><button class="adm-x" data-act="vd:close" aria-label="${esc(admTx('关闭'))}">×</button></div>
+    <div class="adm-drawer-bd">
+      ${vdInfoHTML(r)}
+      <div class="grid2">
+        <div class="adm-field"><label>${esc(admTx('报损份数'))}</label><input class="adm-inp" type="number" min="0.001" step="0.001" data-f="vd:voidQty" value="${esc(d.voidQty)}"></div>
+        <div class="adm-field"><label>${esc(admTx('报损原因'))}</label><select class="adm-inp" data-sel="vd:reason">${reasonOpts}</select></div>
+      </div>
+      <div class="adm-field"><label>${esc(admTx('备注'))}${needOther?' *':''} <span class="muted" id="vdRemarkCount">${String(d.remark||'').length} / 200</span></label>
+        <textarea class="adm-inp" style="height:auto;min-height:64px" maxlength="200" data-f="vd:remark">${esc(d.remark||'')}</textarea></div>
+      <div class="adm-field"><label>${esc(admTx('操作人'))}</label><input class="adm-inp" maxlength="64" data-f="vd:voidedBy" value="${esc(d.voidedBy||'')}"></div>
+      <div class="adm-bar warn" id="vdErr" style="display:none"></div>
+    </div>
+    <div class="adm-drawer-ft"><span class="sp"></span>
+      <button class="btn ghost" data-act="vd:close">${esc(admTx('取消'))}</button>
+      <button class="btn primary" id="vdSubmit" data-act="vd:submit" ${can?'':'disabled'}>${esc(admTx('提交报损'))}</button></div>
+  </aside>`;
+}
+function drawerVoidReason(){
+  const d=S.vd.drawer;if(!d)return '';
+  const r=d.row||{},can=soCanWrite();
+  const reasonOpts=VD_REASONS.map(([c,l])=>`<option value="${c}" ${Number(d.reasonCode)===c?'selected':''}>${esc(admTx(l))}</option>`).join('');
+  const needOther=Number(d.reasonCode)===99;
+  return `<div class="adm-scrim" data-act="vd:close"></div>
+  <aside class="adm-drawer" role="dialog" aria-modal="true">
+    <div class="adm-drawer-hd"><h2>${esc(admTx('补填报损原因'))}</h2><span class="sp"></span><button class="adm-x" data-act="vd:close" aria-label="${esc(admTx('关闭'))}">×</button></div>
+    <div class="adm-drawer-bd">
+      ${vdInfoHTML(r)}
+      <div class="adm-field"><label>${esc(admTx('报损原因'))}</label><select class="adm-inp" data-sel="vd:reason">${reasonOpts}</select></div>
+      <div class="adm-field"><label>${esc(admTx('备注'))}${needOther?' *':''} <span class="muted" id="vdRemarkCount">${String(d.remark||'').length} / 200</span></label>
+        <textarea class="adm-inp" style="height:auto;min-height:64px" maxlength="200" data-f="vd:remark">${esc(d.remark||'')}</textarea></div>
+      <div class="adm-bar warn" id="vdErr" style="display:none"></div>
+    </div>
+    <div class="adm-drawer-ft"><span class="sp"></span>
+      <button class="btn ghost" data-act="vd:close">${esc(admTx('取消'))}</button>
+      <button class="btn primary" id="vdSubmit" data-act="vd:submit" ${can?'':'disabled'}>${esc(admTx('保存'))}</button></div>
+  </aside>`;
+}
+function vdApplyErr(d){
+  const q=Number(d.voidQty),max=Number(d.row&&d.row.VoidableQty)||0;
+  if(String(d.voidQty==null?'':d.voidQty).trim()===''||!Number.isFinite(q)||q<=0)return admTx('报损份数必须大于 0');
+  if(q>max)return admTx('报损份数超过可报损份数');
+  if(Number(d.reasonCode)===99&&!String(d.remark||'').trim())return admTx('选择「其他」时必须填写备注');
+  if(String(d.remark||'').length>200)return admTx('备注不能超过 200 字');
+  if(String(d.voidedBy||'').length>64)return admTx('操作人不能超过 64 字');
+  return '';
+}
+function vdReasonErr(d){
+  if(Number(d.reasonCode)===99&&!String(d.remark||'').trim())return admTx('选择「其他」时必须填写备注');
+  if(String(d.remark||'').length>200)return admTx('备注不能超过 200 字');
+  return '';
+}
+function vdDrawerErr(d){if(!d)return '';return d.kind==='reason'?vdReasonErr(d):vdApplyErr(d)}
+function vdDrawerSync(){
+  const d=S.vd.drawer;if(!d)return;
+  const cnt=$('#vdRemarkCount');if(cnt)cnt.textContent=String(d.remark||'').length+' / 200';
+  const err=vdDrawerErr(d),box=$('#vdErr');
+  if(box){if(err){box.style.display='';box.textContent=err}else{box.style.display='none';box.textContent=''}}
+  const btn=$('#vdSubmit');if(btn)btn.disabled=!soCanWrite()||!!err;
+}
+function vdSubmitApply(){
+  const d=S.vd.drawer;if(!d||d.kind!=='apply'||!soCanWrite()||S.vd.busy)return;
+  const err=vdApplyErr(d);if(err){toast(err,'warn');return}
+  const payload={DetailId:d.detailId,VoidQty:Number(d.voidQty),VoidReasonCode:Number(d.reasonCode)||0,
+    VoidRemark:String(d.remark||'').trim()||null,VoidedBy:String(d.voidedBy||'').trim()||S.me||null};
+  S.vd.busy='apply';render();
+  (async()=>{
+    try{
+      await admSendJson('POST','/api/Admin/voids',payload);
+      S.vd.busy='';S.vd.drawer=null;toast(admTx('已提交报损'),'ok');
+      await admLoadVoids();
+    }catch(e){
+      if(e&&e.SessionLost)return;
+      S.vd.busy='';
+      const code=e&&e.ErrorCode,reason=(e&&(e.Reason||e.message))||'';
+      toast(admTrFmt('操作失败（{code}）：{reason}',{code:code||'HTTP',reason:reason||''}),'bad');
+      if(code==='VOID_EXCEEDS_COMPLETED'||code==='DETAIL_VOIDED'||code==='DETAIL_NOT_FOUND'||code==='DETAIL_CLOSED'||code==='DETAIL_CANCELLED'){S.vd.drawer=null;await admLoadVoids();return}
+      render();
+    }
+  })();
+}
+function vdSubmitReason(){
+  const d=S.vd.drawer;if(!d||d.kind!=='reason'||!soCanWrite()||S.vd.busy)return;
+  const err=vdReasonErr(d);if(err){toast(err,'warn');return}
+  const payload={VoidReasonCode:Number(d.reasonCode)||0,VoidRemark:String(d.remark||'').trim()||null};
+  S.vd.busy='reason';render();
+  (async()=>{
+    try{
+      await admSendJson('POST','/api/Admin/voids/'+encodeURIComponent(d.detailId)+'/Reason',payload);
+      S.vd.busy='';S.vd.drawer=null;toast(admTx('原因已保存'),'ok');
+      await admLoadVoids();
+    }catch(e){
+      if(e&&e.SessionLost)return;
+      S.vd.busy='';
+      const code=e&&e.ErrorCode,reason=(e&&(e.Reason||e.message))||'';
+      toast(admTrFmt('操作失败（{code}）：{reason}',{code:code||'HTTP',reason:reason||''}),'bad');
+      if(code==='VOID_NOT_FOUND'||code==='DETAIL_NOT_FOUND'){S.vd.drawer=null;await admLoadVoids();return}
+      render();
+    }
+  })();
 }
 
 /* ============================================================================
@@ -1945,6 +2515,16 @@ function handleField(f,v){
   else if(f==='na:user'&&S.modal)S.modal.user=v;
   else if(f==='na:disp'&&S.modal)S.modal.disp=v;
   else if(f==='na:role'&&S.modal)S.modal.role=v;
+  else if(f==='so:kw')S.so.kw=v;
+  else if(f==='vd:kw')S.vd.kw=v;
+  else if(f==='so:drawerKw'&&S.so.drawer)S.so.drawer.kw=v;
+  else if(f==='so:limitQty'&&S.so.drawer)S.so.drawer.limitQty=v;
+  else if(f==='so:endAt'&&S.so.drawer)S.so.drawer.endAt=v;
+  else if(f==='so:remark'&&S.so.drawer)S.so.drawer.remark=v;
+  else if(f==='so:reqBy'&&S.so.drawer)S.so.drawer.requestedBy=v;
+  else if(f==='vd:voidQty'&&S.vd.drawer)S.vd.drawer.voidQty=v;
+  else if(f==='vd:remark'&&S.vd.drawer)S.vd.drawer.remark=v;
+  else if(f==='vd:voidedBy'&&S.vd.drawer)S.vd.drawer.voidedBy=v;
 }
 function rerenderKeepFocus(a,el){
   const pos=el.selectionStart,val=el.value;
@@ -1997,6 +2577,8 @@ function render(){
   </div>`+overlayHTML();
   /* 每次重建 DOM 后统一落语言：文案翻译 + <html lang/dir/data-lang> + 字体栈元数据 */
   KDSApplyLang(S.lang);
+  if(S.so.drawer)soDrawerSync();
+  if(S.vd.drawer)vdDrawerSync();
 }
 
 /* ---------- 事件：统一 act() 分发（对齐 v2） ---------- */
@@ -2471,6 +3053,56 @@ function act(a,ds,el){
       try{navigator.clipboard.writeText(text).then(()=>toast(admTx('已复制'),'ok'),()=>{})}catch(err){}
       return;
     }
+    /* ---- 沽清管理 B-16（设计 sold-out-void.md §10.1） ---- */
+    case 'so:cfgReload': admLoadStoreCfg();return;
+    case 'so:reload': admLoadSoldOuts();return;
+    case 'so:search': S.so.page=1;admLoadSoldOuts();return;
+    case 'so:page': S.so.page=Math.max(1,Number(v)||1);admLoadSoldOuts();return;
+    case 'so:apply':
+      if(soCanWrite()&&soMode()!=='PosOnly'){
+        S.so.drawer={picked:[],kw:'',soldOutType:'UntilManual',limitQty:'',endAt:'',reasonCode:0,remark:'',requestedBy:S.me||''};
+        render();
+      }
+      return;
+    case 'so:close': S.so.drawer=null;render();return;
+    case 'so:pick': {const d=S.so.drawer;if(!d)return;toggleArr(d.picked,v);render();return;}
+    case 'so:pickType': {
+      const d=S.so.drawer;if(!d)return;
+      const ids=(S.dishEdit||[]).filter(x=>x.enabled!==false&&x.type===v).map(x=>x.id);
+      if(!ids.length)return;
+      const all=ids.every(id=>d.picked.includes(id));
+      ids.forEach(id=>{const i=d.picked.indexOf(id);if(all){if(i>=0)d.picked.splice(i,1)}else if(i<0)d.picked.push(id)});
+      render();return;
+    }
+    case 'so:type': if(S.so.drawer){S.so.drawer.soldOutType=v;render()}return;
+    case 'so:submit': soSubmitApply();return;
+    case 'so:approve': soApprove(id);return;
+    case 'so:release': {
+      if(!soCanWrite())return;
+      const r=(S.so.items||[]).find(x=>x.Uid===id);
+      const dish=(r&&r.DishName)||ds.dish||'';
+      confirmBox(admTrFmt('确认恢复售卖「{dish}」？',{dish:dish}),()=>soDoAction('release',id,dish));
+      return;
+    }
+    /* ---- 报损（设计 §10.2 / §7.2） ---- */
+    case 'vd:reload': admLoadVoids();return;
+    case 'vd:search': S.vd.page=1;admLoadVoids();return;
+    case 'vd:page': S.vd.page=Math.max(1,Number(v)||1);admLoadVoids();return;
+    case 'vd:tab': if(S.vd.tab!==v){S.vd.tab=v;S.vd.page=1;admLoadVoids()}return;
+    case 'vd:openApply': {
+      const row=(S.vd.items||[]).find(x=>x.DetailId===id);
+      if(!row||!soCanWrite())return;
+      S.vd.drawer={kind:'apply',detailId:id,row,voidQty:'1',reasonCode:0,remark:'',voidedBy:S.me||''};
+      render();return;
+    }
+    case 'vd:openReason': {
+      const row=(S.vd.items||[]).find(x=>x.DetailId===id);
+      if(!row||!soCanWrite())return;
+      S.vd.drawer={kind:'reason',detailId:id,row,reasonCode:row.VoidReasonCode==null?0:Number(row.VoidReasonCode),remark:row.VoidRemark||''};
+      render();return;
+    }
+    case 'vd:close': S.vd.drawer=null;render();return;
+    case 'vd:submit': if(S.vd.drawer&&S.vd.drawer.kind==='apply')vdSubmitApply();else vdSubmitReason();return;
     case 'noop': return;
   }
 }
@@ -2505,6 +3137,15 @@ document.addEventListener('change',e=>{
   const el=e.target,a=el.dataset.act,sel=el.dataset.sel,pick=el.dataset.pick,num=el.dataset.num,f=el.dataset.f,
     scope=el.dataset.scope,pickArea=el.dataset.pickarea;
   if(a==='tts:scene'||a==='tts:lang'){act(a,{v:el.value},el);return}
+  if(sel==='so:date'){S.so.date=el.value;S.so.all=false;S.so.page=1;admLoadSoldOuts();return}
+  if(sel==='so:status'){S.so.status=el.value;S.so.page=1;admLoadSoldOuts();return}
+  if(sel==='so:type'){S.so.type=el.value;S.so.page=1;admLoadSoldOuts();return}
+  if(sel==='so:reason'&&S.so.drawer){S.so.drawer.reasonCode=Number(el.value)||0;soDrawerSync();return}
+  if(sel==='vd:date'){S.vd.date=el.value;S.vd.all=false;S.vd.page=1;admLoadVoids();return}
+  if(sel==='vd:reason'&&S.vd.drawer){S.vd.drawer.reasonCode=Number(el.value)||0;vdDrawerSync();return}
+  if(a==='so:all'){S.so.all=el.checked;S.so.page=1;admLoadSoldOuts();return}
+  if(a==='vd:all'){S.vd.all=el.checked;S.vd.page=1;admLoadVoids();return}
+  if(a==='vd:pending'){S.vd.pending=el.checked;S.vd.page=1;admLoadVoids();return}
   if(sel==='tbl:area'){S.tbl.area=el.value;render();return}
   if(sel==='tbl:screen'){
     S.tbl.screen=el.value;
@@ -2571,7 +3212,15 @@ document.addEventListener('change',e=>{
   if(a==='login:remember'){S.login.remember=el.checked;return}
   if(a==='wz:meal'){S.wz.meals[+el.dataset.v]=el.checked;return}
   if(a==='wz:ack'){S.wz.ack=el.checked;return}
-  if(f){handleField(f,el.value);return}
+  if(f){
+    handleField(f,el.value);
+    if(f==='so:kw'){S.so.page=1;admLoadSoldOuts();return}
+    if(f==='vd:kw'){S.vd.page=1;admLoadVoids();return}
+    if(f==='so:drawerKw'){render();return}
+    if(S.so.drawer)soDrawerSync();
+    if(S.vd.drawer)vdDrawerSync();
+    return;
+  }
 });
 document.addEventListener('input',e=>{
   const el=e.target,a=el.dataset.act,f=el.dataset.f,id=el.id;
@@ -2582,7 +3231,7 @@ document.addEventListener('input',e=>{
     if(val===String(item.Body==null?'':item.Body))delete st.drafts[key];else st.drafts[key]=val;
     voiceMarkPending(key);voicePaint();voiceSchedulePreview();return;
   }
-  if(f){handleField(f,el.value);return}
+  if(f){handleField(f,el.value);if(S.so.drawer)soDrawerSync();if(S.vd.drawer)vdDrawerSync();return}
   if(id==='scopeKw'){
     if(!S.scopeDraft)return;
     const pos=el.selectionStart;S.scopeDraft.kw=el.value;render();
@@ -2601,7 +3250,7 @@ document.addEventListener('input',e=>{
   else if(id==='wzPwd2')S.wz.pwd2=el.value;
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&(S.confirm||S.modal||S.termEdit||S.stEdit||S.tbl.drawer||S.scopeDraft||S.voice.history.open))closeOverlays();
+  if(e.key==='Escape'&&(S.confirm||S.modal||S.termEdit||S.stEdit||S.tbl.drawer||S.scopeDraft||S.voice.history.open||S.so.drawer||S.vd.drawer))closeOverlays();
 });
 
 /* ============================================================================
@@ -2649,6 +3298,8 @@ function admOnAuthed(user,session){
   admLoad();
   admLoadOverview();
   if(S.view==='voice')admLoadVoice();
+  if(S.view==='soldout'){admLoadStoreCfg();admLoadSoldOuts();}
+  if(S.view==='voids')admLoadVoids();
 }
 async function admGate(){
   S.authChecking=true;
