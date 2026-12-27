@@ -30,6 +30,9 @@ TestResults/
 # coder 的 git worktree（每张卡一个）
 .worktrees/
 
+# 本地工具索引缓存
+.gitnexus/
+
 # 打包/备份文件（大二进制不入库）
 *.zip
 *.zip.bak
