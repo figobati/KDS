@@ -1139,7 +1139,8 @@ public sealed class VoiceTemplateAdminTests
         Assert.DoesNotContain(voice.Items, item => item.Severity == "Error");
 
         var unified = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
-        var category = Assert.Single(unified.Categories);
+        Assert.Equal(new[] { "Voice", "Logs", "Database" }, unified.Categories.Select(item => item.Category).ToArray());
+        var category = unified.Categories.Single(item => item.Category == "Voice");
         Assert.Equal("Voice", category.Category);
         Assert.Equal(0, category.Errors);
         Assert.Equal(voice.Items.Count(item => item.Severity == "Warn"), category.Warnings);
@@ -1158,7 +1159,7 @@ public sealed class VoiceTemplateAdminTests
         // CallCooldownSeconds=0 → Warn: CallCooldownZero（跨机器确定）
         await UpdateStoreAsync(host, store => store.CallCooldownSeconds = 0);
         var withWarn = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
-        var warnCategory = Assert.Single(withWarn.Categories);
+        var warnCategory = withWarn.Categories.Single(item => item.Category == "Voice");
         Assert.Contains(
             warnCategory.Items,
             item => item.Code == "CallCooldownZero" && item.Level == "Warn" && !string.IsNullOrWhiteSpace(item.Detail));
@@ -1168,7 +1169,7 @@ public sealed class VoiceTemplateAdminTests
         // 配置非法静音时段 → 自检 Error 计入统一出口
         await UpdateStoreAsync(host, store => store.CallQuietHours = "25:00-26:00");
         var healthWithError = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
-        var categoryWithError = Assert.Single(healthWithError.Categories);
+        var categoryWithError = healthWithError.Categories.Single(item => item.Category == "Voice");
         Assert.Equal(1, categoryWithError.Errors);
         Assert.Contains(categoryWithError.Items, item => item.Code == "VoiceQuietHoursInvalid" && item.Level == "Error");
     }

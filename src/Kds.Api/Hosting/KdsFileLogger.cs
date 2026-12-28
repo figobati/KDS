@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Kds.Api.Configuration;
+using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -26,6 +27,12 @@ public sealed class KdsFileLoggerOptions
 
     /// <summary>普通日志保留天数（按文件名日期，缺省 30，最小 7）。</summary>
     public int RetentionDays { get; init; } = 30;
+
+    /// <summary>
+    /// 运行期夹取前的原始保留天数（仅当 <see cref="RetentionDays"/> 因低于下限 7 被夹取时非空；
+    /// 供 <c>LOG_RETENTION_DAYS_CLAMPED</c> 告警与 selfcheck <c>Logs</c> 类使用）。
+    /// </summary>
+    public int? RetentionDaysClampedFrom { get; init; }
 
     /// <summary>超过 N 天压缩归档到 <c>archive\</c>（缺省 7）。</summary>
     public int CompressAfterDays { get; init; } = 7;
@@ -63,6 +70,49 @@ public sealed class KdsFileLoggerOptions
             MaxTotalMb = options.MaxTotalMb,
             CrashRetentionDays = options.CrashRetentionDays,
             TimeProvider = timeProvider ?? TimeProvider.System,
+        };
+    }
+
+    /// <summary>
+    /// 按 <c>StoreConfig</c> 派生文件日志参数（设计 <c>docs/Design/archive-businessday-logs.md</c> §10.2；
+    /// C18：StoreConfig 为准，缺省 / 非法值兜底 <see cref="KdsApiOptions"/>，<c>LogRetentionDays</c> 运行期夹取最小 7）。
+    /// </summary>
+    /// <param name="storeConfig">门店配置（<c>StoreConfig</c> 行）。</param>
+    /// <param name="apiOptions">宿主参数（日志根 / 单文件上限 / 兜底值）。</param>
+    /// <param name="clock">可选时钟（缺省系统时钟）。</param>
+    /// <returns>文件日志参数（<see cref="RetentionDaysClampedFrom"/> 非空 = 发生过下限夹取）。</returns>
+    public static KdsFileLoggerOptions FromStoreConfig(
+        StoreConfig storeConfig,
+        KdsApiOptions apiOptions,
+        TimeProvider? clock = null)
+    {
+        ArgumentNullException.ThrowIfNull(storeConfig);
+        ArgumentNullException.ThrowIfNull(apiOptions);
+
+        var baseOptions = FromApiOptions(apiOptions, clock);
+        var sourceRetention = storeConfig.LogRetentionDays > 0 ? storeConfig.LogRetentionDays : apiOptions.RetentionDays;
+        int? clampedFrom = null;
+        if (sourceRetention < 7)
+        {
+            clampedFrom = sourceRetention;
+            sourceRetention = 7;
+        }
+
+        return new KdsFileLoggerOptions
+        {
+            LogsRoot = baseOptions.LogsRoot,
+            FileSizeLimitMb = baseOptions.FileSizeLimitMb,
+            FileSizeLimitBytes = baseOptions.FileSizeLimitBytes,
+            RetentionDays = sourceRetention,
+            RetentionDaysClampedFrom = clampedFrom,
+            CompressAfterDays = storeConfig.LogCompressAfterDays >= 0
+                ? storeConfig.LogCompressAfterDays
+                : apiOptions.CompressAfterDays,
+            MaxTotalMb = storeConfig.LogMaxTotalMb > 0 ? storeConfig.LogMaxTotalMb : apiOptions.MaxTotalMb,
+            CrashRetentionDays = storeConfig.CrashLogRetentionDays > 0
+                ? storeConfig.CrashLogRetentionDays
+                : apiOptions.CrashRetentionDays,
+            TimeProvider = baseOptions.TimeProvider,
         };
     }
 }
@@ -1017,37 +1067,29 @@ public static class KdsLogMaintenance
     }
 }
 
-/// <summary>日志维护后台任务：启动后执行一次 + 每 6 小时一次。</summary>
+/// <summary>
+/// 日志维护后台任务：<b>仅启动后首跑一次</b>（设计 <c>docs/Design/archive-businessday-logs.md</c> §10.2 / C1 / C18）。
+/// </summary>
+/// <remarks>
+/// 周期性日志保留已并入统一维护宿主 <c>MaintenanceHostedService</c> 的 P1（接 <c>StoreConfig</c>），
+/// 本服务只保留启动兜底首跑（启动时 DB 可能未就绪 → 用 <see cref="KdsApiOptions"/> 派生的参数），取消原 6h 周期。
+/// </remarks>
 public sealed class KdsLogMaintenanceService(
     KdsApiOptions options,
     ILogger<KdsLogMaintenanceService> logger) : BackgroundService
 {
-    /// <summary>清理周期。</summary>
-    public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
-
     /// <inheritdoc />
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var logOptions = KdsFileLoggerOptions.FromApiOptions(options);
-        while (!stoppingToken.IsCancellationRequested)
+        try
         {
-            try
-            {
-                KdsLogMaintenance.RunOnce(logOptions, DateTimeOffset.Now);
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(exception, "日志清理任务异常（忽略）");
-            }
-
-            try
-            {
-                await Task.Delay(Interval, stoppingToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
+            KdsLogMaintenance.RunOnce(KdsFileLoggerOptions.FromApiOptions(options), DateTimeOffset.Now);
         }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "日志清理首跑异常（忽略）");
+        }
+
+        return Task.CompletedTask;
     }
 }

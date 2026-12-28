@@ -7,6 +7,7 @@ using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
+using Kds.Api.Maintenance;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
 using Kds.Api.Reporting;
@@ -195,9 +196,16 @@ public static class KdsApiHost
         builder.Services.AddHostedService(services => services.GetRequiredService<ReportAggregationHostedService>());
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
+        // 统一维护宿主（设计 archive-businessday-logs §8.2）：营业日切换 P0 + 日志保留 P1 + DB 维护 P6 + 维护记录 P7
+        builder.Services.AddSingleton<MaintenanceState>();
+        builder.Services.AddScoped<MaintenanceService>();
+        builder.Services.AddScoped<MaintenanceSelfCheckService>();
+        builder.Services.AddSingleton<MaintenanceHostedService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<MaintenanceHostedService>());
+
         if (options.FileLogEnabled)
         {
-            // 日志清理后台任务：启动后执行一次 + 每 6h 一次
+            // 日志清理后台任务：仅启动后首跑一次（周期保留已并入 MaintenanceHostedService P1）
             builder.Services.AddHostedService<KdsLogMaintenanceService>();
         }
 

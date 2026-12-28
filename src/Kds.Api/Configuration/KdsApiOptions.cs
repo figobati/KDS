@@ -2,6 +2,7 @@ namespace Kds.Api.Configuration;
 
 using Kds.Api.Hosting;
 using Kds.Infrastructure.Seed;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting.WindowsServices;
 
@@ -57,6 +58,36 @@ public sealed class KdsApiOptions
 
     /// <summary>备份根（<c>Kds:BackupPath</c>，缺省 <c>&lt;DataRoot&gt;\backup</c>；本阶段契约先定）。</summary>
     public string? BackupPath { get; init; }
+
+    /// <summary>归档卷根（<c>Kds:ArchivePath</c>，缺省 <c>&lt;主库目录&gt;\archive</c>；设计 §附录 C）。</summary>
+    public string? ArchivePath { get; init; }
+
+    /// <summary>
+    /// 归档卷根的有效绝对路径（设计 §附录 C 的 <c>KdsApiOptions.ArchiveRootPath</c>）：
+    /// <see cref="ArchivePath"/> 非空时以它为准（相对路径按 <see cref="DataRoot"/> / <see cref="ContentRootPath"/> 解析），
+    /// 否则缺省 <c>&lt;主库目录&gt;\archive</c>（SQLite 取连接串 <c>Data Source</c> 所在目录；非 SQLite 取 <see cref="DataRoot"/>）。
+    /// </summary>
+    public string ArchiveRootPath
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(ArchivePath))
+            {
+                var configured = ArchivePath.Trim();
+                if (Path.IsPathRooted(configured))
+                {
+                    return Path.GetFullPath(configured);
+                }
+
+                var anchor = DataRoot ?? ContentRootPath ?? AppContext.BaseDirectory;
+                return Path.GetFullPath(Path.Combine(anchor, configured));
+            }
+
+            var databaseDirectory = ResolveSqliteDatabaseDirectory();
+            var root = databaseDirectory ?? DataRoot ?? ContentRootPath ?? AppContext.BaseDirectory;
+            return Path.Combine(root, "archive");
+        }
+    }
 
     /// <summary>站点配置文件（<c>Kds:SiteConfigPath</c>，缺省 <c>&lt;DataRoot&gt;\config\kds.json</c>）。</summary>
     public string? SiteConfigPath { get; init; }
@@ -192,6 +223,7 @@ public sealed class KdsApiOptions
             DataRoot = paths.DataRoot,
             LogsPath = paths.LogsPath,
             BackupPath = paths.BackupPath,
+            ArchivePath = string.IsNullOrWhiteSpace(configuration["Kds:ArchivePath"]) ? null : configuration["Kds:ArchivePath"],
             SiteConfigPath = paths.SiteConfigPath,
             // 服务 profile 不预置演示订单；开发（Console）开箱有菜可划（可用站点/环境变量覆盖）
             SeedDemoOrders = ReadBool(configuration, "Kds:SeedDemoOrders", defaultValue: !isServiceProfile),
@@ -222,6 +254,32 @@ public sealed class KdsApiOptions
                 ? outboxBatch
                 : 50,
         };
+    }
+
+    private string? ResolveSqliteDatabaseDirectory()
+    {
+        if (string.Equals(DatabaseProvider, ProviderSqlServer, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(ConnectionString))
+        {
+            return null;
+        }
+
+        try
+        {
+            var dataSource = new SqliteConnectionStringBuilder(ConnectionString).DataSource;
+            if (string.IsNullOrWhiteSpace(dataSource)
+                || string.Equals(dataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var directory = Path.GetDirectoryName(Path.GetFullPath(dataSource));
+            return string.IsNullOrWhiteSpace(directory) ? null : directory;
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static string BuildDefaultConnectionString(string provider, string databaseFullPath)
