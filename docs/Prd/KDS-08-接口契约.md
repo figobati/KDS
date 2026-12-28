@@ -554,6 +554,9 @@
 | **`FORBIDDEN`** | 403 | 无权限（缺 `X-Kds-Request: 1` / 非管理端账号 / 缺权限点） | 按 `Reason` 处理：`MissingCsrfHeader` / `NotAdmin` / `MissingPermission:{WIRE_CODE}` |
 | `TERMINAL_DISABLED` | 403 | 终端已在管理端停用（`IsEnabled = 0`） | 屏上提示"本终端已被停用，请联系管理员" |
 | `WORKFLOW_DISABLED` | 409 | 流转未开启却提交阶段操作 | 降级为二态划单 |
+| **`ARCHIVE_VOLUME_MISSING`** | 409 | **归档卷不存在**（卷行缺失 / 卷文件丢失 / `Status=Deleted`；`Reason=Volume:{yyyy-MM}`；归档设计附录 B / Q1，只增不改） | 检查卷文件与 `ArchiveVolume` 登记；恢复备份或联系运维 |
+| **`ARCHIVE_VOLUME_CORRUPTED`** | 409 | **归档卷已损坏**（`Status=Corrupted` / 打不开 / integrity_check 或 Checksum 失败；`Reason=Volume:{yyyy-MM}`） | 从备份恢复并重校验；勿重试写 |
+| **`ARCHIVE_SCHEMA_UNSUPPORTED`** | 409 | **归档卷 `SchemaVersion` 高于当前程序支持**（`Reason=Volume:{yyyy-MM}`） | 升级到较新版本程序后再查历史单 |
 | `INTERNAL_ERROR` | 500 | 服务内部错误 | 可重试（幂等保证） |
 
 > **v7.15 补注（补推甄别）**：不新增错误码——归档单号重放与超龄订单均复用 `ORDER_NOT_FOUND`，差异只在 `Reason`（`OrderArchived` / `OrderTooOld`）；POS 侧对它置 `KdsOutbox.Status=4`（无需推送）并终止重试（`docs/POS-补推甄别契约.md` §5.4）。

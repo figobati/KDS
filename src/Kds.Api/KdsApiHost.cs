@@ -222,6 +222,9 @@ public static class KdsApiHost
         builder.Services.AddScoped<ArchiveHeaderSweepService>();
         builder.Services.AddScoped<ArchiveSealService>();
         builder.Services.AddScoped<ArchiveSelfCheckService>();
+        // 归档只读查询三端点（卡 4：List/Query/Export；只读会话每卷 1 条 Mode=ReadOnly 连接、用完即关）
+        builder.Services.AddScoped<ArchiveQueryService>();
+        builder.Services.AddScoped<ArchiveExportService>();
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         // 统一维护宿主（设计 archive-businessday-logs §8.2）：营业日切换 P0 + 日志保留 P1 + DB 维护 P6 + 维护记录 P7
@@ -280,6 +283,7 @@ public static class KdsApiHost
         app.MapKdsApi();
         app.MapAdminOutboxEndpoints();
         app.MapAdminDiagnosticsEndpoints();
+        app.MapAdminArchiveEndpoints();
         app.MapAuthEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）

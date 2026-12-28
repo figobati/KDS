@@ -43,6 +43,7 @@ public static class ErrorCodeHttpStatus
         "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" or "SOLD_OUT_NOT_FOUND" => 404,
         "VOICE_TEMPLATE_NO_PREVIOUS" or "SOLD_OUT_INVALID_TRANSITION" or "POS_CAPABILITY_UNSUPPORTED"
             or "DETAIL_VOIDED" or "VOID_NOT_FOUND" => 409,
+        "ARCHIVE_VOLUME_MISSING" or "ARCHIVE_VOLUME_CORRUPTED" or "ARCHIVE_SCHEMA_UNSUPPORTED" => 409,
         "INTERNAL_ERROR" => 500,
         _ => 409,
     };
@@ -102,6 +103,9 @@ public static class ErrorCodeText
         ErrorCode.PosCapabilityUnsupported => "POS 未声明该能力",
         ErrorCode.DetailVoided => "该明细已整行报损",
         ErrorCode.VoidNotFound => "该明细没有报损可归因",
+        ErrorCode.ArchiveVolumeMissing => "归档卷不存在",
+        ErrorCode.ArchiveVolumeCorrupted => "归档卷已损坏",
+        ErrorCode.ArchiveSchemaUnsupported => "归档卷版本过高，当前程序不支持",
         _ => code.ToString(),
     };
 }
