@@ -76,6 +76,32 @@ public static class ArchiveVolumeLayout
 }
 
 /// <summary>
+/// 封卷附加原语（<see cref="IArchiveStore"/> 接口外的加法能力；设计 §6.2）：由卷存储实现提供，
+/// 供 <c>ArchiveSealService</c> 在封卷时传入 Master 时钟、并回填 <c>ArchiveVolume.BusinessDateFrom/To</c>（卷内 <c>MIN/MAX</c>）。
+/// <para>接口保持 <see cref="IArchiveStore"/> 不变（卡 1 定稿）；业务层用 <c>is IArchiveVolumeStoreProbe</c> 探测并回退到接口方法。</para>
+/// </summary>
+public interface IArchiveVolumeStoreProbe
+{
+    /// <summary>封卷（使用调用方提供的 Master 时钟写 <c>ArchiveMeta.SealedAt</c>）。</summary>
+    /// <param name="volume">卷描述。</param>
+    /// <param name="sealedAt">封卷时刻（秒级；调用方 = Master 时钟）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>封卷结果。</returns>
+    Task<SealResult> SealAsync(ArchiveVolumeDescriptor volume, DateTimeOffset sealedAt, CancellationToken ct);
+
+    /// <summary>卷内 <c>OrderHeader.BusinessDate</c> 的 MIN / MAX（空卷返回 null）。</summary>
+    /// <param name="volumeMonth">卷月份 <c>yyyy-MM</c>。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>营业日边界；卷内无订单头时为 null。</returns>
+    Task<ArchiveBusinessDateBounds?> ReadBusinessDateBoundsAsync(string volumeMonth, CancellationToken ct);
+}
+
+/// <summary>卷内订单头营业日边界（<c>MIN/MAX(BusinessDate)</c>，设计 §3.3 / §6.2 步 6）。</summary>
+/// <param name="From">最小营业日。</param>
+/// <param name="To">最大营业日。</param>
+public sealed record ArchiveBusinessDateBounds(DateOnly From, DateOnly To);
+
+/// <summary>
 /// SQLite 归档卷存储（设计 §4 / §4.3 / D2 / D3 / D23）。
 /// <para>
 /// 卷 = 与主库同结构的三表子集 SQLite 文件（<c>ArchiveMeta</c> + <c>OrderHeader</c> + <c>OrderDetail</c> + <c>OperationLog</c>）；
@@ -83,7 +109,7 @@ public static class ArchiveVolumeLayout
 /// 写路径：读主库（短连接）→ 卷单事务 <c>INSERT OR IGNORE</c>（主键幂等）→ 提交；主库删除由 <c>ArchiveMoveService</c> 走 EF <c>ExecuteDeleteAsync</c>（两段事务）。
 /// </para>
 /// </summary>
-public sealed class SqliteArchiveStore : IArchiveStore
+public sealed class SqliteArchiveStore : IArchiveStore, IArchiveVolumeStoreProbe
 {
     /// <summary>卷引擎标识（写 <c>ArchiveVolume.Engine</c>）。</summary>
     public const string EngineSqlite = "Sqlite";
@@ -320,6 +346,12 @@ CREATE TABLE IF NOT EXISTS OperationLog (
             await connection.OpenAsync(ct).ConfigureAwait(false);
             await ConfigureWriteConnectionAsync(connection, ct).ConfigureAwait(false);
 
+            // B13 封卷后写保护：已封卷的卷（ArchiveMeta.SealedAt 非空）不再走写入路径（只读连接仍可用）。
+            if (existed)
+            {
+                await EnsureNotSealedForWriteAsync(connection, volumeMonth, ct).ConfigureAwait(false);
+            }
+
             await using (var schema = connection.CreateCommand())
             {
                 schema.CommandText = SchemaSql + "\n" + ArchiveMetaSchemaSql;
@@ -336,6 +368,10 @@ CREATE TABLE IF NOT EXISTS OperationLog (
                 meta.Parameters.AddWithValue("$kds", _kdsVersion);
                 await meta.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
+        }
+        catch (ArchiveStoreException)
+        {
+            throw;
         }
         catch (OperationCanceledException)
         {
@@ -519,7 +555,11 @@ CREATE TABLE IF NOT EXISTS OperationLog (
         => throw new NotSupportedException("SqliteArchiveStore.DeleteBatchAsync：主库删除由 ArchiveMoveService 走 EF ExecuteDeleteAsync（D3 / D23）");
 
     /// <inheritdoc />
-    public async Task<SealResult> SealAsync(ArchiveVolumeDescriptor volume, CancellationToken ct)
+    public Task<SealResult> SealAsync(ArchiveVolumeDescriptor volume, CancellationToken ct)
+        => SealAsync(volume, DateTimeOffset.Now, ct);
+
+    /// <inheritdoc />
+    public async Task<SealResult> SealAsync(ArchiveVolumeDescriptor volume, DateTimeOffset sealedAt, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(volume);
         ArchiveVolumeLayout.ValidateMonth(volume.VolumeMonth);
@@ -529,12 +569,12 @@ CREATE TABLE IF NOT EXISTS OperationLog (
             throw new ArchiveStoreException(ArchiveStoreErrorCodes.VolumeMissing, $"归档卷文件不存在：{volume.VolumeMonth}");
         }
 
+        var normalizedSealedAt = TruncateToSecond(sealedAt);
         try
         {
             int headerCount;
             int detailCount;
             string checksum;
-            var sealedAt = TruncateToSecond(DateTimeOffset.Now);
 
             await using (var connection = new SqliteConnection(BuildConnectionString(volume.VolumeMonth, SqliteOpenMode.ReadWrite)))
             {
@@ -572,7 +612,7 @@ CREATE TABLE IF NOT EXISTS OperationLog (
                         + "VALUES ($month, $schema, $sealedAt, $headers, $details, $checksum, $kds);";
                     meta.Parameters.AddWithValue("$month", volume.VolumeMonth);
                     meta.Parameters.AddWithValue("$schema", ArchiveSchemaVersion.Current);
-                    meta.Parameters.AddWithValue("$sealedAt", sealedAt.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture));
+                    meta.Parameters.AddWithValue("$sealedAt", normalizedSealedAt.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture));
                     meta.Parameters.AddWithValue("$headers", headerCount);
                     meta.Parameters.AddWithValue("$details", detailCount);
                     meta.Parameters.AddWithValue("$checksum", checksum);
@@ -595,7 +635,7 @@ CREATE TABLE IF NOT EXISTS OperationLog (
                 detailCount,
                 sizeBytes,
                 checksum,
-                sealedAt);
+                normalizedSealedAt);
         }
         catch (ArchiveStoreException)
         {
@@ -693,6 +733,42 @@ CREATE TABLE IF NOT EXISTS OperationLog (
         catch (SqliteException exception)
         {
             return new ArchiveVerifyResult(false, ArchiveVerifyFailureCodes.IntegrityCheckFailed, exception.Message);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ArchiveBusinessDateBounds?> ReadBusinessDateBoundsAsync(string volumeMonth, CancellationToken ct)
+    {
+        ArchiveVolumeLayout.ValidateMonth(volumeMonth);
+        var absolutePath = ArchiveVolumeLayout.AbsoluteFilePath(_archiveRootPath, volumeMonth);
+        if (!File.Exists(absolutePath))
+        {
+            throw new ArchiveStoreException(ArchiveStoreErrorCodes.VolumeMissing, $"归档卷文件不存在：{volumeMonth}");
+        }
+
+        try
+        {
+            await using var connection = new SqliteConnection(BuildConnectionString(volumeMonth, SqliteOpenMode.ReadOnly));
+            await connection.OpenAsync(ct).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT MIN(\"BusinessDate\"), MAX(\"BusinessDate\") FROM \"OrderHeader\";";
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await reader.ReadAsync(ct).ConfigureAwait(false) || reader.IsDBNull(0) || reader.IsDBNull(1))
+            {
+                return null;
+            }
+
+            var from = DateOnly.Parse(reader.GetString(0), CultureInfo.InvariantCulture);
+            var to = DateOnly.Parse(reader.GetString(1), CultureInfo.InvariantCulture);
+            return new ArchiveBusinessDateBounds(from, to);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (SqliteException exception)
+        {
+            throw new ArchiveStoreException(ClassifySqliteError(exception), $"读取卷内营业日边界失败：{volumeMonth}", exception);
         }
     }
 
@@ -813,6 +889,30 @@ CREATE TABLE IF NOT EXISTS OperationLog (
         await using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;";
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 封卷后写保护（B13 / 设计 §6.2）：已封卷的卷（<c>ArchiveMeta.SealedAt</c> 非空）拒绝任何写入路径。
+    /// 表不存在/未建（旧卷半成品）视为未封卷，交给后续建表逻辑。
+    /// </summary>
+    private static async Task EnsureNotSealedForWriteAsync(SqliteConnection connection, string volumeMonth, CancellationToken ct)
+    {
+        object? sealedAt;
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT SealedAt FROM ArchiveMeta LIMIT 1;";
+            sealedAt = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        }
+        catch (SqliteException exception) when (exception.SqliteErrorCode == 1)
+        {
+            return;
+        }
+
+        if (sealedAt is not null and not DBNull)
+        {
+            throw new ArchiveStoreException(ArchiveStoreErrorCodes.Sealed, $"卷已封卷，禁止写入：{volumeMonth}");
+        }
     }
 
     private static string ClassifySqliteError(SqliteException exception)

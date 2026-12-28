@@ -1,5 +1,6 @@
 namespace Kds.Api.Endpoints;
 
+using Kds.Api.Archive;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.Services;
@@ -22,6 +23,9 @@ public static class VoiceEndpoints
 
     /// <summary>统一健康检查里语音自检的类别名（设计 §3.3：<c>Category="Voice"</c>）。</summary>
     public const string HealthCategoryVoice = "Voice";
+
+    /// <summary>统一健康检查里归档自检的类别名（设计 archive-businessday-logs §10.6：<c>Category="Archive"</c>）。</summary>
+    public const string HealthCategoryArchive = ArchiveSelfCheckService.CategoryArchive;
 
     /// <summary>注册叫号端点。</summary>
     /// <param name="app">端点路由。</param>
@@ -181,23 +185,58 @@ public static class VoiceEndpoints
                 return Success(result);
             }).RequireAdminSession();
 
-        // 统一健康检查出口（PRD 09 §11.7.4）：本卡并入 Voice 类（Routing / Printing / I18n 自检尚未实现，不在本卡范围）
+        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类（Routing / Printing / I18n 自检尚未实现，不在本卡范围）+
+        // Archive 类（设计 archive-businessday-logs §10.6 / §4.6）；任一服务异常 → 该类别 1 条 Error，不拖垮整响应
         app.MapGet(
             "/api/Admin/Health/SelfCheck",
-            async (VoiceSelfCheckService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            async (
+                VoiceSelfCheckService service,
+                ArchiveSelfCheckService archiveSelfCheck,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
             {
-                var voice = await service.CheckAsync(cancellationToken).ConfigureAwait(false);
-                var items = voice.Items
-                    .Select(item => new HealthSelfCheckItemDto(item.Code, item.Severity, HealthCategoryVoice, item.Message))
-                    .ToArray();
-                var category = new HealthSelfCheckCategoryDto(
-                    HealthCategoryVoice,
-                    items.Count(item => item.Level == VoiceSelfCheckSeverities.Error),
-                    items.Count(item => item.Level == VoiceSelfCheckSeverities.Warn),
-                    items);
-                return Success(new HealthSelfCheckResponse(clock.GetLocalNow(), [category]));
+                var checkedAt = clock.GetLocalNow();
+                var categories = new List<HealthSelfCheckCategoryDto>();
+
+                try
+                {
+                    var voice = await service.CheckAsync(cancellationToken).ConfigureAwait(false);
+                    var items = voice.Items
+                        .Select(item => new HealthSelfCheckItemDto(item.Code, item.Severity, HealthCategoryVoice, item.Message))
+                        .ToArray();
+                    categories.Add(BuildHealthCategory(HealthCategoryVoice, items));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    categories.Add(BuildHealthCategory(
+                        HealthCategoryVoice,
+                        [new HealthSelfCheckItemDto("VoiceSelfCheckFailed", VoiceSelfCheckSeverities.Error, HealthCategoryVoice, exception.Message)]));
+                }
+
+                try
+                {
+                    var archiveItems = await archiveSelfCheck.CheckAsync(cancellationToken).ConfigureAwait(false);
+                    categories.Add(BuildHealthCategory(HealthCategoryArchive, archiveItems));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    categories.Add(BuildHealthCategory(
+                        HealthCategoryArchive,
+                        [new HealthSelfCheckItemDto("ArchiveSelfCheckFailed", ArchiveSelfCheckLevels.Error, HealthCategoryArchive, exception.Message)]));
+                }
+
+                return Success(new HealthSelfCheckResponse(checkedAt, categories));
             }).RequireAdminSession();
     }
+
+    private static HealthSelfCheckCategoryDto BuildHealthCategory(
+        string category,
+        IReadOnlyList<HealthSelfCheckItemDto> items)
+        => new(
+            category,
+            items.Count(item => item.Level == VoiceSelfCheckSeverities.Error),
+            items.Count(item => item.Level == VoiceSelfCheckSeverities.Warn),
+            items);
 
     /// <summary>操作人 = 登录账号 <c>UserAccount.UserName</c>（会话上下文取，不取请求体；设计 §6.8）。</summary>
     private static string OperatorNameOf(HttpContext httpContext)

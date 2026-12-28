@@ -197,16 +197,23 @@ public static class KdsApiHost
         builder.Services.AddSingleton<ReportAggregationHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<ReportAggregationHostedService>());
 
-        // 归档卷存储 + MOVE Phase A / Phase B（设计 archive-businessday-logs.md §4–§5）：
-        // 卷存储按宿主参数解析卷根（{主库目录}/archive）建 SqliteArchiveStore；维护宿主调度属卡 6（本处只注册服务）。
+        // 归档卷存储 + MOVE Phase A / Phase B（设计 archive-businessday-logs.md §4–§5）+ 封卷 / 巡检 / selfcheck（§6 / §10.6）：
+        // 卷存储按宿主参数解析卷根（{主库目录}/archive）建 SqliteArchiveStore；VACUUM 按 Kds:Archive:VacuumOnSeal（缺省 true，Q12）；
+        // 维护宿主调度属卡 6（本处只注册服务）。
+        builder.Services.AddSingleton(services => ArchivePaths.Resolve(services.GetRequiredService<KdsApiOptions>()));
         builder.Services.AddSingleton<IArchiveStore>(services =>
         {
             var apiOptions = services.GetRequiredService<KdsApiOptions>();
-            var archivePaths = ArchivePaths.Resolve(apiOptions);
-            return new SqliteArchiveStore(archivePaths.RootPath, apiOptions.ConnectionString);
+            var archivePaths = services.GetRequiredService<ArchivePaths>();
+            var configuration = services.GetRequiredService<IConfiguration>();
+            var vacuumOnSeal = !bool.TryParse(configuration[ArchiveSealService.VacuumOnSealConfigurationKey], out var configured) || configured;
+            return new SqliteArchiveStore(archivePaths.RootPath, apiOptions.ConnectionString, vacuumOnSeal);
         });
+        builder.Services.AddSingleton<ArchiveRuntimeState>();
         builder.Services.AddScoped<ArchiveMoveService>();
         builder.Services.AddScoped<ArchiveHeaderSweepService>();
+        builder.Services.AddScoped<ArchiveSealService>();
+        builder.Services.AddScoped<ArchiveSelfCheckService>();
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         if (options.FileLogEnabled)
