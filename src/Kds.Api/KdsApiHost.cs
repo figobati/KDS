@@ -214,6 +214,9 @@ public static class KdsApiHost
         builder.Services.AddScoped<ArchiveHeaderSweepService>();
         builder.Services.AddScoped<ArchiveSealService>();
         builder.Services.AddScoped<ArchiveSelfCheckService>();
+        // 归档只读查询三端点（卡 4：List/Query/Export；只读会话每卷 1 条 Mode=ReadOnly 连接、用完即关）
+        builder.Services.AddScoped<ArchiveQueryService>();
+        builder.Services.AddScoped<ArchiveExportService>();
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         if (options.FileLogEnabled)
@@ -260,6 +263,7 @@ public static class KdsApiHost
 
         app.MapKdsApi();
         app.MapAdminOutboxEndpoints();
+        app.MapAdminArchiveEndpoints();
         app.MapAuthEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）

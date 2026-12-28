@@ -145,6 +145,91 @@ CREATE INDEX IF NOT EXISTS IX_Archive_Detail_Time  ON OrderDetail (BusinessDate,
 ANALYZE;
 """;
 
+    /// <summary>
+    /// 卷内 <c>OrderDetail</c> 只读投影列（<c>Archive/Query</c> Lines / 导出明细共用；列序 = <see cref="ArchiveDetailRow"/> 构造序）。
+    /// </summary>
+    public const string DetailSelectColumnsSql =
+        "d.\"DetailId\", d.\"OrderId\", h.\"PosOrderNo\", d.\"LineNo\", d.\"DishItemId\", d.\"DishName\", d.\"Spec\", d.\"Taste\", "
+        + "d.\"Method\", d.\"Qty\", d.\"CompletedQty\", d.\"CancelledQty\", d.\"VoidQty\", d.\"QtyStepSnapshot\", d.\"Unit\", "
+        + "d.\"WorkflowStage\", d.\"StageStatus\", d.\"IsGift\", d.\"GiftQty\", d.\"IsRush\", d.\"IsRemind\", d.\"RemindCount\", "
+        + "d.\"IsTimeout\", d.\"TotalTimeoutSeconds\", d.\"TimeoutSeconds\", d.\"ProducedSeconds\", d.\"ProducedAt\", h.\"OrderCreateTime\", "
+        + "d.\"CancelAt\", d.\"CancelBy\", d.\"CancelReason\", d.\"VoidAt\", d.\"VoidReasonCode\", d.\"VoidRemark\", d.\"VoidBy\", "
+        + "d.\"RemindAt\", d.\"RemindBy\", d.\"BusinessDate\", d.\"MealPeriod\", d.\"TableNo\", d.\"WaiterName\", d.\"UnitPrice\", "
+        + "d.\"Amount\", d.\"StageElapsedSeconds\", d.\"IsCrossDay\", d.\"CrossDayDays\", d.\"Version\", d.\"IsDeleted\"";
+
+    /// <summary>
+    /// 导出流式明细 SQL（营业日区间升序；走 <c>IX_Archive_Detail_Time</c>，B23；设计与 <c>ArchiveExportService</c> 的 CSV/NDJSON 排序同口径：
+    /// <c>BusinessDate ASC, PosOrderNo ASC, LineNo ASC, DetailId ASC</c>）。
+    /// </summary>
+    public const string DetailsAscSql =
+        "SELECT " + DetailSelectColumnsSql + " FROM \"OrderDetail\" d INNER JOIN \"OrderHeader\" h ON h.\"OrderId\" = d.\"OrderId\""
+        + " WHERE d.\"BusinessDate\" >= $from AND d.\"BusinessDate\" <= $to"
+        + " ORDER BY d.\"BusinessDate\" ASC, h.\"PosOrderNo\" ASC, d.\"LineNo\" ASC, d.\"DetailId\" ASC;";
+
+    /// <summary>按订单取该单明细（<c>Archive/Query</c> Lines；走 <c>IX_Archive_Detail_Order</c>）。</summary>
+    public const string DetailsByOrderIdSql =
+        "SELECT " + DetailSelectColumnsSql + " FROM \"OrderDetail\" d INNER JOIN \"OrderHeader\" h ON h.\"OrderId\" = d.\"OrderId\""
+        + " WHERE d.\"OrderId\" = $orderId"
+        + " ORDER BY d.\"LineNo\" ASC, d.\"DetailId\" ASC;";
+
+    /// <summary>卷内 <c>OrderHeader</c> 全 25 列（列序 = 主库 DDL；NDJSON 导出「OrderHeader 25 列」用）。</summary>
+    public const string OrderHeaderSelectColumnsSql =
+        "h.\"OrderId\", h.\"StoreId\", h.\"PosOrderNo\", h.\"OrderType\", h.\"GuestCount\", h.\"TableUids\", h.\"PosSource\", "
+        + "h.\"IsSharedTable\", h.\"IsHeld\", h.\"OrderCreateTime\", h.\"ReceivedAt\", h.\"CompletedAt\", h.\"BusinessDate\", "
+        + "h.\"MealPeriod\", h.\"Remark\", h.\"NoticeName\", h.\"NoticeAt\", h.\"OrderStatus\", h.\"Version\", h.\"HqUploadedAt\", "
+        + "h.\"CreatedAt\", h.\"CreatedBy\", h.\"UpdatedAt\", h.\"UpdatedBy\", h.\"IsDeleted\"";
+
+    /// <summary>导出流式订单头 SQL（营业日区间升序；NDJSON 每订单一行）。</summary>
+    public const string OrderHeadersAscSql =
+        "SELECT " + OrderHeaderSelectColumnsSql + " FROM \"OrderHeader\" h"
+        + " WHERE h.\"BusinessDate\" >= $from AND h.\"BusinessDate\" <= $to"
+        + " ORDER BY h.\"BusinessDate\" ASC, h.\"PosOrderNo\" ASC, h.\"OrderId\" ASC;";
+
+    /// <summary>
+    /// 卷内订单头查询 SQL（<see cref="ArchiveQuerySession.QueryOrdersAsync"/>；B23 禁全卷扫描）：
+    /// 必须至少带 <paramref name="hasDateRange"/>（<c>$from</c>/<c>$to</c>）或 <paramref name="hasPosOrderNo"/>（<c>$posOrderNo</c>）之一；
+    /// 按单号查（无日期区间）走 <c>IX_Archive_Order_No</c>；带日期区间走 <c>IX_Archive_Order_Time</c>。
+    /// </summary>
+    /// <param name="hasDateRange">是否带营业日区间条件。</param>
+    /// <param name="hasPosOrderNo">是否带 <c>PosOrderNo</c> 精确条件。</param>
+    /// <param name="hasLimit">是否带 <c>LIMIT $limit</c>。</param>
+    /// <returns>参数化 SQL（<c>$from</c> / <c>$to</c> / <c>$posOrderNo</c> / <c>$limit</c>）。</returns>
+    public static string BuildOrdersQuerySql(bool hasDateRange, bool hasPosOrderNo, bool hasLimit)
+    {
+        if (!hasDateRange && !hasPosOrderNo)
+        {
+            throw new ArgumentException("卷查询必须带 PosOrderNo 或营业日区间（禁止全卷扫描）");
+        }
+
+        var sql = new StringBuilder(
+            "SELECT h.\"OrderId\", h.\"PosOrderNo\", h.\"OrderType\", h.\"GuestCount\", h.\"TableUids\", h.\"OrderCreateTime\", "
+            + "h.\"CompletedAt\", h.\"BusinessDate\", h.\"MealPeriod\", h.\"OrderStatus\", h.\"Version\", h.\"Remark\", "
+            + "h.\"NoticeName\", h.\"NoticeAt\", "
+            + "(SELECT COUNT(*) FROM \"OrderDetail\" d WHERE d.\"OrderId\" = h.\"OrderId\"), "
+            + "(SELECT COALESCE(SUM(d.\"Qty\"), 0) FROM \"OrderDetail\" d WHERE d.\"OrderId\" = h.\"OrderId\") "
+            + "FROM \"OrderHeader\" h WHERE ");
+        var clauses = new List<string>(2);
+        if (hasDateRange)
+        {
+            clauses.Add("h.\"BusinessDate\" >= $from AND h.\"BusinessDate\" <= $to");
+        }
+
+        if (hasPosOrderNo)
+        {
+            clauses.Add("h.\"PosOrderNo\" = $posOrderNo");
+        }
+
+        sql.Append(string.Join(" AND ", clauses));
+        sql.Append(" ORDER BY h.\"BusinessDate\" ASC, h.\"PosOrderNo\" ASC, h.\"OrderId\" ASC");
+        if (hasLimit)
+        {
+            sql.Append(" LIMIT $limit");
+        }
+
+        sql.Append(';');
+        return sql.ToString();
+    }
+
     private const int InChunkSize = 400;
 
     private readonly string _archiveRootPath;
@@ -798,9 +883,22 @@ CREATE TABLE IF NOT EXISTS OperationLog (
                 }
 
                 var connection = new SqliteConnection(BuildConnectionString(month, SqliteOpenMode.ReadOnly));
-                await connection.OpenAsync(ct).ConfigureAwait(false);
-                connections[month] = connection;
-                await EnsureReadableMetaAsync(connection, month, ct).ConfigureAwait(false);
+                try
+                {
+                    await connection.OpenAsync(ct).ConfigureAwait(false);
+                    await EnsureReadableMetaAsync(connection, month, ct).ConfigureAwait(false);
+                    connections[month] = connection;
+                }
+                catch (SqliteException exception)
+                {
+                    await connection.DisposeAsync().ConfigureAwait(false);
+                    throw new ArchiveStoreException(ClassifySqliteError(exception), $"卷损坏或无法打开：{month}", exception);
+                }
+                catch
+                {
+                    await connection.DisposeAsync().ConfigureAwait(false);
+                    throw;
+                }
             }
 
             return new SqliteArchiveQuerySession(months, connections);
@@ -1151,7 +1249,7 @@ CREATE TABLE IF NOT EXISTS OperationLog (
         return rows;
     }
 
-    private static Type[] ResolvePropertyTypes<TEntity>(IReadOnlyList<string> columns)
+    internal static Type[] ResolvePropertyTypes<TEntity>(IReadOnlyList<string> columns)
     {
         var entityType = typeof(TEntity);
         var types = new Type[columns.Count];
@@ -1166,7 +1264,7 @@ CREATE TABLE IF NOT EXISTS OperationLog (
     }
 
     /// <summary>把卷内 DB 值按实体属性 CLR 类型投影为 <see cref="ArchiveChecksum"/> 可规范化的 CLR 值（null/bool/decimal/DateOnly/DateTimeOffset/Guid/枚举名/字符串）。</summary>
-    private static object? ToCanonicalValue(Type propertyType, object? dbValue)
+    internal static object? ToCanonicalValue(Type propertyType, object? dbValue)
     {
         if (dbValue is null or DBNull)
         {
@@ -1254,17 +1352,60 @@ CREATE TABLE IF NOT EXISTS OperationLog (
 }
 
 /// <summary>
+/// 归档只读查询会话的加法能力（<see cref="ArchiveQuerySession"/> 接口外的读取原语；设计与卡 4 收口）：
+/// <c>Archive/Query</c> 的按单明细、导出流式明细/订单头、以及只读安全探针（B22）。
+/// <para>
+/// 由 <c>SqliteArchiveQuerySession</c> 实现（卡 1 定型的 <see cref="ArchiveQuerySession"/> 抽象不改签名），
+/// 业务层用 <c>session is IArchiveReadExtras</c> 探测；所有方法都在 <c>Mode=ReadOnly</c> 连接上执行，且禁止无过滤全卷扫描。
+/// </para>
+/// </summary>
+public interface IArchiveReadExtras
+{
+    /// <summary>按订单 ID 取卷内该单全部明细（<c>WHERE d.OrderId = @id</c>，走 <c>IX_Archive_Detail_Order</c>；含 <c>IsDeleted=1</c> 行，归档保真）。</summary>
+    /// <param name="volumeMonth">已挂载的卷月份 <c>yyyy-MM</c>。</param>
+    /// <param name="orderId">订单 ID。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>明细行（<c>LineNo ASC, DetailId ASC</c>）。</returns>
+    Task<IReadOnlyList<ArchiveDetailRow>> QueryDetailsByOrderIdAsync(string volumeMonth, Guid orderId, CancellationToken ct);
+
+    /// <summary>流式读营业日区间内明细（升序：<c>BusinessDate, PosOrderNo, LineNo, DetailId</c>；走 <c>IX_Archive_Detail_Time</c>；导出用）。</summary>
+    /// <param name="volumeMonth">已挂载的卷月份 <c>yyyy-MM</c>。</param>
+    /// <param name="from">营业日起（含）。</param>
+    /// <param name="to">营业日止（含）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>明细行流。</returns>
+    IAsyncEnumerable<ArchiveDetailRow> StreamDetailsAscAsync(string volumeMonth, DateOnly from, DateOnly to, CancellationToken ct);
+
+    /// <summary>流式读营业日区间内订单头全 25 列（升序：<c>BusinessDate, PosOrderNo, OrderId</c>；NDJSON 导出用）。</summary>
+    /// <param name="volumeMonth">已挂载的卷月份 <c>yyyy-MM</c>。</param>
+    /// <param name="from">营业日起（含）。</param>
+    /// <param name="to">营业日止（含）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>列名 → 规范 CLR 值（顺序 = <see cref="ArchiveChecksum.OrderHeaderColumns"/>）。</returns>
+    IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamOrderHeadersAsync(string volumeMonth, DateOnly from, DateOnly to, CancellationToken ct);
+
+    /// <summary>
+    /// 在只读连接上执行一条非查询 SQL（只读安全探针 / B22）：连接以 <c>Mode=ReadOnly</c> 打开，
+    /// 任何 INSERT/UPDATE/DDL 由 SQLite 自然抛 <c>SqliteException</c>（<c>SQLITE_READONLY</c>=8），本类不包装、不重试。
+    /// </summary>
+    /// <param name="sql">要执行的 SQL（无参数）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>影响行数（只读连接上写语句不会返回正常值）。</returns>
+    Task<int> ExecuteNonQueryAsync(string sql, CancellationToken ct);
+}
+
+/// <summary>
 /// SQLite 卷只读查询会话（设计 §4.2 / §7.1 / D13）：每卷一条 <c>Mode=ReadOnly</c> 连接（≤ 3 卷，<c>Pooling=False</c>），
 /// <see cref="DisposeAsync"/> 立即关闭全部连接；**不在主库连接上 ATTACH**。
-/// <para>本卡（卡 2）提供只读会话骨架与卷读查询原语（<c>Archive/Query</c> 三端点与报表明细归档段路由在卡 4 / 卡 5 接入）。</para>
+/// <para>卡 2 提供只读会话骨架与卷读查询原语；卡 4 补 <see cref="IArchiveReadExtras"/>（按单明细 / 导出流式 / 只读探针）供三端点接入。</para>
 /// </summary>
-internal sealed class SqliteArchiveQuerySession : ArchiveQuerySession
+public sealed class SqliteArchiveQuerySession : ArchiveQuerySession, IArchiveReadExtras
 {
     private readonly IReadOnlyList<string> _months;
     private readonly Dictionary<string, SqliteConnection> _connections;
     private bool _disposed;
 
-    public SqliteArchiveQuerySession(IReadOnlyList<string> months, Dictionary<string, SqliteConnection> connections)
+    internal SqliteArchiveQuerySession(IReadOnlyList<string> months, Dictionary<string, SqliteConnection> connections)
     {
         _months = months;
         _connections = connections;
@@ -1358,31 +1499,23 @@ internal sealed class SqliteArchiveQuerySession : ArchiveQuerySession
             throw new ArgumentException($"卷未挂载：{request.VolumeMonth}", nameof(request));
         }
 
-        var sql = new StringBuilder(
-            "SELECT h.\"OrderId\", h.\"PosOrderNo\", h.\"OrderType\", h.\"GuestCount\", h.\"TableUids\", h.\"OrderCreateTime\", "
-            + "h.\"CompletedAt\", h.\"BusinessDate\", h.\"MealPeriod\", h.\"OrderStatus\", h.\"Version\", h.\"Remark\", "
-            + "h.\"NoticeName\", h.\"NoticeAt\", "
-            + "(SELECT COUNT(*) FROM \"OrderDetail\" d WHERE d.\"OrderId\" = h.\"OrderId\"), "
-            + "(SELECT COALESCE(SUM(d.\"Qty\"), 0) FROM \"OrderDetail\" d WHERE d.\"OrderId\" = h.\"OrderId\") "
-            + "FROM \"OrderHeader\" h WHERE h.\"BusinessDate\" >= $from AND h.\"BusinessDate\" <= $to");
-        if (!string.IsNullOrWhiteSpace(request.PosOrderNo))
+        // 禁全卷扫描（设计 §7.5 ④ / B23）：按单号查可不带日期区间（走 IX_Archive_Order_No）；否则必须带营业日区间。
+        var hasDateRange = !(request.FromBusinessDate == default && request.ToBusinessDate == default);
+        var hasPosOrderNo = !string.IsNullOrWhiteSpace(request.PosOrderNo);
+        if (!hasDateRange && !hasPosOrderNo)
         {
-            sql.Append(" AND h.\"PosOrderNo\" = $posOrderNo");
+            throw new ArgumentException("卷查询必须带 PosOrderNo 或营业日区间（禁止全卷扫描）", nameof(request));
         }
-
-        sql.Append(" ORDER BY h.\"BusinessDate\" ASC, h.\"PosOrderNo\" ASC, h.\"OrderId\" ASC");
-        if (request.Limit > 0)
-        {
-            sql.Append(" LIMIT $limit");
-        }
-
-        sql.Append(';');
 
         await using var command = connection.CreateCommand();
-        command.CommandText = sql.ToString();
-        command.Parameters.AddWithValue("$from", request.FromBusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        command.Parameters.AddWithValue("$to", request.ToBusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        if (!string.IsNullOrWhiteSpace(request.PosOrderNo))
+        command.CommandText = SqliteArchiveStore.BuildOrdersQuerySql(hasDateRange, hasPosOrderNo, request.Limit > 0);
+        if (hasDateRange)
+        {
+            command.Parameters.AddWithValue("$from", request.FromBusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue("$to", request.ToBusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        if (hasPosOrderNo)
         {
             command.Parameters.AddWithValue("$posOrderNo", request.PosOrderNo);
         }
@@ -1463,84 +1596,174 @@ internal sealed class SqliteArchiveQuerySession : ArchiveQuerySession
         _connections.Clear();
     }
 
+    // ── IArchiveReadExtras（卡 4：按单明细 / 导出流式 / 只读探针）───────────────────────────
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ArchiveDetailRow>> QueryDetailsByOrderIdAsync(string volumeMonth, Guid orderId, CancellationToken ct)
+    {
+        EnsureNotDisposed();
+        if (!_connections.TryGetValue(volumeMonth, out var connection))
+        {
+            throw new ArgumentException($"卷未挂载：{volumeMonth}", nameof(volumeMonth));
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = SqliteArchiveStore.DetailsByOrderIdSql;
+        // 卷内 Guid 由 Microsoft.Data.Sqlite 存大写 "D" 文本（与主库同口径），参数须同形才能命中 IX_Archive_Detail_Order。
+        command.Parameters.AddWithValue("$orderId", orderId.ToString("D").ToUpperInvariant());
+        return await ReadDetailRowsAsync(command, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ArchiveDetailRow> StreamDetailsAscAsync(
+        string volumeMonth,
+        DateOnly from,
+        DateOnly to,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        EnsureNotDisposed();
+        if (!_connections.TryGetValue(volumeMonth, out var connection))
+        {
+            throw new ArgumentException($"卷未挂载：{volumeMonth}", nameof(volumeMonth));
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = SqliteArchiveStore.DetailsAscSql;
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            yield return ReadDetailRow(reader);
+        }
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<IReadOnlyDictionary<string, object?>> StreamOrderHeadersAsync(
+        string volumeMonth,
+        DateOnly from,
+        DateOnly to,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        EnsureNotDisposed();
+        if (!_connections.TryGetValue(volumeMonth, out var connection))
+        {
+            throw new ArgumentException($"卷未挂载：{volumeMonth}", nameof(volumeMonth));
+        }
+
+        var columns = ArchiveChecksum.OrderHeaderColumns;
+        var propertyTypes = SqliteArchiveStore.ResolvePropertyTypes<OrderHeader>(columns);
+        await using var command = connection.CreateCommand();
+        command.CommandText = SqliteArchiveStore.OrderHeadersAscSql;
+        command.Parameters.AddWithValue("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var values = new Dictionary<string, object?>(columns.Count, StringComparer.Ordinal);
+            for (var index = 0; index < columns.Count; index++)
+            {
+                values[columns[index]] = SqliteArchiveStore.ToCanonicalValue(
+                    propertyTypes[index],
+                    reader.IsDBNull(index) ? null : reader.GetValue(index));
+            }
+
+            yield return values;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<int> ExecuteNonQueryAsync(string sql, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        EnsureNotDisposed();
+        var first = _connections.Values.FirstOrDefault()
+            ?? throw new InvalidOperationException("只读会话未挂载任何卷");
+        await using var command = first.CreateCommand();
+        command.CommandText = sql;
+        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     private static async Task<IReadOnlyList<ArchiveDetailRow>> QueryDetailsOnVolumeAsync(
         SqliteConnection connection,
         ArchiveDetailQuery query,
         int limit,
         CancellationToken ct)
     {
-        var sql = new StringBuilder(
-            "SELECT d.\"DetailId\", d.\"OrderId\", h.\"PosOrderNo\", d.\"LineNo\", d.\"DishItemId\", d.\"DishName\", d.\"Spec\", d.\"Taste\", "
-            + "d.\"Method\", d.\"Qty\", d.\"CompletedQty\", d.\"CancelledQty\", d.\"VoidQty\", d.\"QtyStepSnapshot\", d.\"Unit\", "
-            + "d.\"WorkflowStage\", d.\"StageStatus\", d.\"IsGift\", d.\"GiftQty\", d.\"IsRush\", d.\"IsRemind\", d.\"RemindCount\", "
-            + "d.\"IsTimeout\", d.\"TotalTimeoutSeconds\", d.\"TimeoutSeconds\", d.\"ProducedSeconds\", d.\"ProducedAt\", h.\"OrderCreateTime\", "
-            + "d.\"CancelAt\", d.\"CancelBy\", d.\"CancelReason\", d.\"VoidAt\", d.\"VoidReasonCode\", d.\"VoidRemark\", d.\"VoidBy\", "
-            + "d.\"RemindAt\", d.\"RemindBy\", d.\"BusinessDate\", d.\"MealPeriod\", d.\"TableNo\", d.\"WaiterName\", d.\"UnitPrice\", "
-            + "d.\"Amount\", d.\"StageElapsedSeconds\", d.\"IsCrossDay\", d.\"CrossDayDays\", d.\"Version\", d.\"IsDeleted\" "
-            + "FROM \"OrderDetail\" d INNER JOIN \"OrderHeader\" h ON h.\"OrderId\" = d.\"OrderId\"");
+        var sql = new StringBuilder("SELECT " + SqliteArchiveStore.DetailSelectColumnsSql
+            + " FROM \"OrderDetail\" d INNER JOIN \"OrderHeader\" h ON h.\"OrderId\" = d.\"OrderId\"");
 
         await using var command = connection.CreateCommand();
         AppendDetailFilter(sql, command, query.FromBusinessDate, query.ToBusinessDate, query.Filter);
         sql.Append(" ORDER BY d.\"BusinessDate\" DESC, h.\"PosOrderNo\" ASC, d.\"LineNo\" ASC, d.\"DetailId\" ASC LIMIT $limit;");
         command.CommandText = sql.ToString();
         command.Parameters.AddWithValue("$limit", limit);
+        return await ReadDetailRowsAsync(command, ct).ConfigureAwait(false);
+    }
 
+    private static async Task<IReadOnlyList<ArchiveDetailRow>> ReadDetailRowsAsync(SqliteCommand command, CancellationToken ct)
+    {
         var rows = new List<ArchiveDetailRow>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            rows.Add(new ArchiveDetailRow(
-                Guid.Parse(Text(reader, 0)!),
-                Guid.Parse(Text(reader, 1)!),
-                Text(reader, 2)!,
-                reader.IsDBNull(3) ? 0 : Convert.ToInt32(reader.GetValue(3), CultureInfo.InvariantCulture),
-                reader.IsDBNull(4) ? null : Guid.Parse(Text(reader, 4)!),
-                Text(reader, 5)!,
-                Text(reader, 6),
-                Text(reader, 7),
-                Text(reader, 8),
-                reader.IsDBNull(9) ? 0m : Convert.ToDecimal(reader.GetValue(9), CultureInfo.InvariantCulture),
-                reader.IsDBNull(10) ? 0m : Convert.ToDecimal(reader.GetValue(10), CultureInfo.InvariantCulture),
-                reader.IsDBNull(11) ? 0m : Convert.ToDecimal(reader.GetValue(11), CultureInfo.InvariantCulture),
-                reader.IsDBNull(12) ? 0m : Convert.ToDecimal(reader.GetValue(12), CultureInfo.InvariantCulture),
-                reader.IsDBNull(13) ? 0m : Convert.ToDecimal(reader.GetValue(13), CultureInfo.InvariantCulture),
-                Text(reader, 14)!,
-                Text(reader, 15),
-                Text(reader, 16),
-                Bool(reader, 17),
-                reader.IsDBNull(18) ? 0m : Convert.ToDecimal(reader.GetValue(18), CultureInfo.InvariantCulture),
-                Bool(reader, 19),
-                Bool(reader, 20),
-                reader.IsDBNull(21) ? 0 : Convert.ToInt32(reader.GetValue(21), CultureInfo.InvariantCulture),
-                Bool(reader, 22),
-                reader.IsDBNull(23) ? 0 : Convert.ToInt32(reader.GetValue(23), CultureInfo.InvariantCulture),
-                NullableInt(reader, 24),
-                NullableInt(reader, 25),
-                Time(reader, 26),
-                Time(reader, 27),
-                Time(reader, 28),
-                Text(reader, 29),
-                Text(reader, 30),
-                Time(reader, 31),
-                NullableInt(reader, 32),
-                Text(reader, 33),
-                Text(reader, 34),
-                Time(reader, 35),
-                Text(reader, 36),
-                Date(reader, 37),
-                Text(reader, 38),
-                Text(reader, 39),
-                Text(reader, 40),
-                NullableDecimal(reader, 41),
-                NullableDecimal(reader, 42),
-                NullableInt(reader, 43),
-                Bool(reader, 44),
-                reader.IsDBNull(45) ? 0 : Convert.ToInt32(reader.GetValue(45), CultureInfo.InvariantCulture),
-                reader.IsDBNull(46) ? 0 : Convert.ToInt32(reader.GetValue(46), CultureInfo.InvariantCulture),
-                Bool(reader, 47)));
+            rows.Add(ReadDetailRow(reader));
         }
 
         return rows;
+    }
+
+    private static ArchiveDetailRow ReadDetailRow(SqliteDataReader reader)
+    {
+        return new ArchiveDetailRow(
+            Guid.Parse(Text(reader, 0)!),
+            Guid.Parse(Text(reader, 1)!),
+            Text(reader, 2)!,
+            reader.IsDBNull(3) ? 0 : Convert.ToInt32(reader.GetValue(3), CultureInfo.InvariantCulture),
+            reader.IsDBNull(4) ? null : Guid.Parse(Text(reader, 4)!),
+            Text(reader, 5)!,
+            Text(reader, 6),
+            Text(reader, 7),
+            Text(reader, 8),
+            reader.IsDBNull(9) ? 0m : Convert.ToDecimal(reader.GetValue(9), CultureInfo.InvariantCulture),
+            reader.IsDBNull(10) ? 0m : Convert.ToDecimal(reader.GetValue(10), CultureInfo.InvariantCulture),
+            reader.IsDBNull(11) ? 0m : Convert.ToDecimal(reader.GetValue(11), CultureInfo.InvariantCulture),
+            reader.IsDBNull(12) ? 0m : Convert.ToDecimal(reader.GetValue(12), CultureInfo.InvariantCulture),
+            reader.IsDBNull(13) ? 0m : Convert.ToDecimal(reader.GetValue(13), CultureInfo.InvariantCulture),
+            Text(reader, 14)!,
+            Text(reader, 15),
+            Text(reader, 16),
+            Bool(reader, 17),
+            reader.IsDBNull(18) ? 0m : Convert.ToDecimal(reader.GetValue(18), CultureInfo.InvariantCulture),
+            Bool(reader, 19),
+            Bool(reader, 20),
+            reader.IsDBNull(21) ? 0 : Convert.ToInt32(reader.GetValue(21), CultureInfo.InvariantCulture),
+            Bool(reader, 22),
+            reader.IsDBNull(23) ? 0 : Convert.ToInt32(reader.GetValue(23), CultureInfo.InvariantCulture),
+            NullableInt(reader, 24),
+            NullableInt(reader, 25),
+            Time(reader, 26),
+            Time(reader, 27),
+            Time(reader, 28),
+            Text(reader, 29),
+            Text(reader, 30),
+            Time(reader, 31),
+            NullableInt(reader, 32),
+            Text(reader, 33),
+            Text(reader, 34),
+            Time(reader, 35),
+            Text(reader, 36),
+            Date(reader, 37),
+            Text(reader, 38),
+            Text(reader, 39),
+            Text(reader, 40),
+            NullableDecimal(reader, 41),
+            NullableDecimal(reader, 42),
+            NullableInt(reader, 43),
+            Bool(reader, 44),
+            reader.IsDBNull(45) ? 0 : Convert.ToInt32(reader.GetValue(45), CultureInfo.InvariantCulture),
+            reader.IsDBNull(46) ? 0 : Convert.ToInt32(reader.GetValue(46), CultureInfo.InvariantCulture),
+            Bool(reader, 47));
     }
 
     private static void AppendDetailFilter(
