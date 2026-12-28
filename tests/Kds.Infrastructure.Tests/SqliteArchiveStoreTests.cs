@@ -279,6 +279,111 @@ public sealed class SqliteArchiveStoreTests
         Assert.Equal(ArchiveVerifyFailureCodes.SchemaTooNew, verify.FailureCode);
     }
 
+    // ── B13 封卷后写保护：OpenOrCreateAsync 写入路径被拒，只读会话仍可用 ──────
+
+    [Fact]
+    public async Task B13_OpenOrCreate_OnSealedVolume_ThrowsSealed_AndReadSessionStillWorks()
+    {
+        await using var env = ArchiveTestEnvironment.Create();
+        var orderId = Guid.NewGuid();
+        var detailId = Guid.NewGuid();
+        await using (var db = env.CreateContext())
+        {
+            db.OrderHeaders.Add(NewHeader(orderId, "P20261020-0003", BusinessDate, At));
+            db.OrderDetails.Add(NewDetail(detailId, orderId, 1, BusinessDate, At));
+            await db.SaveChangesAsync();
+        }
+
+        var store = env.CreateStore();
+        await store.OpenOrCreateAsync("2026-10", CancellationToken.None);
+        var request = new MoveBatchRequest("2026-10", StoreId, [orderId], BusinessDate, BusinessDate, At);
+        await store.MoveBatchAsync(request, CancellationToken.None);
+        var descriptor = new ArchiveVolumeDescriptor("2026-10", StoreId, "archive/2026/2026-10/orders-2026-10.db", "Sqlite");
+        await store.SealAsync(descriptor, CancellationToken.None);
+
+        // 封卷后 OpenOrCreateAsync（写入路径）→ 拒绝 Sealed，不重建/不覆写卷。
+        var openRejected = await Assert.ThrowsAsync<ArchiveStoreException>(() => store.OpenOrCreateAsync("2026-10", CancellationToken.None));
+        Assert.Equal(ArchiveStoreErrorCodes.Sealed, openRejected.Code);
+
+        var moveRejected = await Assert.ThrowsAsync<ArchiveStoreException>(() => store.MoveBatchAsync(request, CancellationToken.None));
+        Assert.Equal(ArchiveStoreErrorCodes.Sealed, moveRejected.Code);
+
+        // 只读会话仍可用；卷内行数不变。
+        var counts = await store.CountBatchAsync("2026-10", [orderId], CancellationToken.None);
+        Assert.Equal(new ArchiveCounts(1, 1), counts);
+        await using var session = await store.OpenReadSessionAsync(["2026-10"], CancellationToken.None);
+        var orders = await session.QueryOrdersAsync(
+            new ArchiveQueryRequest("2026-10", BusinessDate, BusinessDate, "P20261020-0003", null, 10),
+            CancellationToken.None);
+        Assert.Single(orders);
+    }
+
+    // ── 封卷原语：显式 SealedAt（Master 时钟）+ 卷内营业日边界探测 ─────────────
+
+    [Fact]
+    public async Task SealAsync_WithExplicitSealedAt_WritesItToMeta_AndProbeReadsBusinessDateBounds()
+    {
+        await using var env = ArchiveTestEnvironment.Create();
+        var orderId = Guid.NewGuid();
+        var detailId = Guid.NewGuid();
+        await using (var db = env.CreateContext())
+        {
+            db.OrderHeaders.Add(NewHeader(orderId, "P20261020-0004", BusinessDate, At));
+            db.OrderDetails.Add(NewDetail(detailId, orderId, 1, BusinessDate, At));
+            await db.SaveChangesAsync();
+        }
+
+        var store = env.CreateStore();
+        await store.OpenOrCreateAsync("2026-10", CancellationToken.None);
+        await store.MoveBatchAsync(
+            new MoveBatchRequest("2026-10", StoreId, [orderId], BusinessDate, BusinessDate, At),
+            CancellationToken.None);
+
+        var descriptor = new ArchiveVolumeDescriptor("2026-10", StoreId, "archive/2026/2026-10/orders-2026-10.db", "Sqlite");
+        var sealedAt = new DateTimeOffset(2026, 12, 29, 8, 0, 0, TimeSpan.FromHours(8));
+        var probe = Assert.IsAssignableFrom<IArchiveVolumeStoreProbe>(store);
+        var result = await probe.SealAsync(descriptor, sealedAt, CancellationToken.None);
+        Assert.Equal(sealedAt, result.SealedAt);
+
+        // 卷内 ArchiveMeta.SealedAt 用传入的 Master 时钟（秒级 ISO-8601 带偏移）。
+        var volumePath = env.ArchiveRootPath + "/2026/2026-10/orders-2026-10.db";
+        await using (var connection = new SqliteConnection(ReadOnlyConnectionString(volumePath)))
+        {
+            await connection.OpenAsync();
+            await using var meta = connection.CreateCommand();
+            meta.CommandText = "SELECT SealedAt FROM ArchiveMeta LIMIT 1;";
+            Assert.Equal("2026-12-29T08:00:00+08:00", Convert.ToString(await meta.ExecuteScalarAsync(), CultureInfo.InvariantCulture));
+        }
+
+        var bounds = await probe.ReadBusinessDateBoundsAsync("2026-10", CancellationToken.None);
+        Assert.Equal(new ArchiveBusinessDateBounds(BusinessDate, BusinessDate), bounds);
+    }
+
+    // ── B16 SchemaVersion=0（非法/缺失）→ 读侧按 Corrupted；Verify 判 MetaMissing ──
+
+    [Fact]
+    public async Task B16_SchemaVersionZero_OpenReadSessionCorrupted_VerifyReturnsMetaMissing()
+    {
+        await using var env = ArchiveTestEnvironment.Create();
+        var store = env.CreateStore();
+        await store.OpenOrCreateAsync("2026-10", CancellationToken.None);
+        var volumePath = env.ArchiveRootPath + "/2026/2026-10/orders-2026-10.db";
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = volumePath, Pooling = false }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE ArchiveMeta SET SchemaVersion = 0;";
+            await update.ExecuteNonQueryAsync();
+        }
+
+        var exception = await Assert.ThrowsAsync<ArchiveStoreException>(() => store.OpenReadSessionAsync(["2026-10"], CancellationToken.None));
+        Assert.Equal(ArchiveStoreErrorCodes.Corrupted, exception.Code);
+
+        var verify = await store.VerifyAsync(new ArchiveVolumeDescriptor("2026-10", StoreId, null, "Sqlite"), CancellationToken.None);
+        Assert.False(verify.Ok);
+        Assert.Equal(ArchiveVerifyFailureCodes.MetaMissing, verify.FailureCode);
+    }
+
     // ── 辅助：临时环境 / 造数 / DDL 解析 ─────────────────────────────────────
 
     private static string ReadOnlyConnectionString(string path)
