@@ -56,3 +56,6 @@ desktop.ini
 # GitNexus / Claude Code 工具自述（不入库）
 CLAUDE.md
 .claude/
+
+# 验收构建/测试的独立输出目录（不碰在跑的 bin，避免停 :5000）
+.artifacts-verify/
