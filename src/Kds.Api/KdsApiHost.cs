@@ -2,6 +2,7 @@ namespace Kds.Api;
 
 using System.Net;
 using System.Text.Json.Serialization;
+using Kds.Api.Archive;
 using Kds.Api.Configuration;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
@@ -14,6 +15,8 @@ using Kds.Api.Seeding;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Ports;
+using Kds.Infrastructure.Archive;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Printing;
 using Kds.Infrastructure.Voice;
@@ -193,6 +196,17 @@ public static class KdsApiHost
         builder.Services.AddScoped<ReportAggregator>();
         builder.Services.AddSingleton<ReportAggregationHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<ReportAggregationHostedService>());
+
+        // 归档卷存储 + MOVE Phase A / Phase B（设计 archive-businessday-logs.md §4–§5）：
+        // 卷存储按宿主参数解析卷根（{主库目录}/archive）建 SqliteArchiveStore；维护宿主调度属卡 6（本处只注册服务）。
+        builder.Services.AddSingleton<IArchiveStore>(services =>
+        {
+            var apiOptions = services.GetRequiredService<KdsApiOptions>();
+            var archivePaths = ArchivePaths.Resolve(apiOptions);
+            return new SqliteArchiveStore(archivePaths.RootPath, apiOptions.ConnectionString);
+        });
+        builder.Services.AddScoped<ArchiveMoveService>();
+        builder.Services.AddScoped<ArchiveHeaderSweepService>();
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
         if (options.FileLogEnabled)
