@@ -1,5 +1,6 @@
 namespace Kds.Api.Endpoints;
 
+using Kds.Api.Archive;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.CrossDay;
@@ -24,6 +25,9 @@ public static class VoiceEndpoints
 
     /// <summary>统一健康检查里语音自检的类别名（设计 §3.3：<c>Category="Voice"</c>）。</summary>
     public const string HealthCategoryVoice = "Voice";
+
+    /// <summary>统一健康检查里归档自检的类别名（设计 archive-businessday-logs §10.6：<c>Category="Archive"</c>）。</summary>
+    public const string HealthCategoryArchive = ArchiveSelfCheckService.CategoryArchive;
 
     /// <summary>统一健康检查里文件日志自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
     public const string HealthCategoryLogs = "Logs";
@@ -192,12 +196,13 @@ public static class VoiceEndpoints
                 return Success(result);
             }).RequireAdminSession();
 
-        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类（Routing / Printing / I18n 自检尚未实现，不在本卡范围）+
-        // Logs / Database 类（设计 archive-businessday-logs §10.6）；任一服务异常 → 该类别 1 条 Error，不拖垮整响应
+        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类 + Archive / Logs / Database / CrossDay 4 类
+        // （设计 archive-businessday-logs §10.6）；任一服务异常 → 该类别 1 条 Error，不拖垮整响应
         app.MapGet(
             "/api/Admin/Health/SelfCheck",
             async (
                 VoiceSelfCheckService service,
+                ArchiveSelfCheckService archiveSelfCheck,
                 MaintenanceSelfCheckService maintenanceSelfCheck,
                 CrossDayScanService crossDayService,
                 TimeProvider clock,
@@ -219,6 +224,18 @@ public static class VoiceEndpoints
                     categories.Add(BuildHealthCategory(
                         HealthCategoryVoice,
                         [new HealthSelfCheckItemDto("VoiceSelfCheckFailed", VoiceSelfCheckSeverities.Error, HealthCategoryVoice, exception.Message)]));
+                }
+
+                try
+                {
+                    var archiveItems = await archiveSelfCheck.CheckAsync(cancellationToken).ConfigureAwait(false);
+                    categories.Add(BuildHealthCategory(HealthCategoryArchive, archiveItems));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    categories.Add(BuildHealthCategory(
+                        HealthCategoryArchive,
+                        [new HealthSelfCheckItemDto("ArchiveSelfCheckFailed", ArchiveSelfCheckLevels.Error, HealthCategoryArchive, exception.Message)]));
                 }
 
                 try
