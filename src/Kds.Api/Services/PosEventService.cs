@@ -1246,6 +1246,10 @@ public sealed class PosEventService(
             detail.WorkflowStage = QtyMath.IsPositive(detail.CompletedQty) ? WorkflowStage.Done : WorkflowStage.Cancelled;
             detail.StageStatus = StageStatus.Completed;
             detail.StatusUpdatedAt = writtenAt;
+
+            // 清零挂点（设计 archive-businessday-logs §9.1）：POS 退菜进入终态 Cancelled/Done → 跨日标记清零
+            detail.IsCrossDay = false;
+            detail.CrossDayDays = 0;
         }
 
         detail.Version += 1;
@@ -1591,6 +1595,10 @@ public sealed class PosEventService(
             detail.Version += 1;
             detail.UpdatedAt = writtenAt;
             detail.UpdatedBy = updatedBy;
+
+            // 清零挂点（设计 archive-businessday-logs §9.1）：整单取消进入终态 Cancelled → 跨日标记清零
+            detail.IsCrossDay = false;
+            detail.CrossDayDays = 0;
 
             relationByTableId.TryGetValue(detail.TableId, out var relation);
             dishById.TryGetValue(detail.DishItemId ?? Guid.Empty, out var dish);
@@ -4375,6 +4383,10 @@ public sealed class PosEventService(
             detail.StageStatus = StageStatus.Completed;
             detail.NotifyState = (int)NotifyState.Voided;
             detail.StatusUpdatedAt = writtenAt;
+
+            // 清零挂点（设计 archive-businessday-logs §9.1）：入站报损整行进入终态 Void → 跨日标记清零
+            detail.IsCrossDay = false;
+            detail.CrossDayDays = 0;
         }
 
         detail.Version += 1;
