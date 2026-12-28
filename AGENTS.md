@@ -126,6 +126,15 @@ npx ajv-cli compile -s schema/outbound.schema.json -r schema/common.schema.json
 - 干完一张卡，往 `.hermes/journal/<年>-<月>.md` 当天小节追加 3~5 行
 - 一次只干一件事；重构与功能改动分开
 
+## 测试先行（TDD，硬约束）
+
+- **每张实现卡先写测试案例，再改代码。** 卡面必须有「测试案例」段（列用例名 + 断言 + 运行命令）；coder 先落用例（红）→ 实现到绿 → 全量回归。
+- **每次改动必须跑全量测试项目，全绿才算完成：**
+  - 后端：`dotnet test Kds.sln -c Release`（tests/ 下 6 个 xUnit 工程：Core / Api / Workflow / App / Printing / Infrastructure）
+  - 前端原型：`npm test --prefix tests/web`（Playwright + 本机 Edge，真 Kds.Api 实例 + app.html 交互）
+- 完成报告必须贴原始测试输出（各工程通过/失败数）；任何一项失败不得报 done。
+- 没有测试案例、或没有测试输出的实现卡，PM 不验收、直接打回。
+
 ## 变更记录
 
 - `2026-11-02` PM 建立：读 PRD v6.99，建本文件；工作目录绑定 `/home/tommy/software/kds`
@@ -133,3 +142,4 @@ npx ajv-cli compile -s schema/outbound.schema.json -r schema/common.schema.json
 - `2026-11-02` 借鉴菜么么规范补工程铁律：业务层不感知 DB 差异、时间字段格式统一、禁 N+1、日志零反查、测试隔离与禁空断言
 - `2026-11-09` 建立需求变更流：外部群 CR 台账（`docs/requirements/变更台账.md` + `changes/`），内部群评审后回填结论；外部群守则独立成 `AGENTS-external.md`
 - `2026-11-13` 项目主目录迁到 Windows D 盘：`/home/tommy/software/kds` → `/mnt/d/work/KDS`（对应 `D:\work\KDS`）；仓库设 `core.filemode=false`（drvfs 无权限位）；旧目录保留为 `kds.bak-20261113`
+- `2026-12-28` PM 加「测试先行」硬约束：每张实现卡卡面必须有测试案例段（先写用例再改代码）；每次改动必跑全量测试（后端 `dotnet test Kds.sln -c Release` + 前端 `tests/web` 的 `npm test`），完成报告贴原始输出；没测试不验收。
