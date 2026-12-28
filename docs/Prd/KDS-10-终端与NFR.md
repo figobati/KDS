@@ -962,7 +962,7 @@ ALTER DATABASE [Kds_S001] MODIFY FILE (
 -- ④ 读写不互斥（报表不阻塞划单）
 ALTER DATABASE [Kds_S001] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
 
--- ⑤ EF Core 迁移（29 张表 + 72 索引）
+-- ⑤ EF Core 迁移（29 张表 + 77 索引）
 -- ⑥ 种子数据（StoreConfig / 5 个语音模板 / 3 个打印模板）
 ```
 

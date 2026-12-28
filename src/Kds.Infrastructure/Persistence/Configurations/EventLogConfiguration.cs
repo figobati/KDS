@@ -33,5 +33,6 @@ public sealed class EventLogConfiguration : IEntityTypeConfiguration<EventLog>
 
         builder.HasIndex(x => x.EventId, "UX_EventLog_EventId").IsUnique();
         builder.HasIndex(x => new { x.EventType, x.ReceivedAt }, "IX_EventLog_Type_Time");
+        builder.HasIndex(x => x.ReceivedAt, "IX_EventLog_Time");
     }
 }

@@ -48,6 +48,7 @@ public sealed class OperationLogConfiguration : IEntityTypeConfiguration<Operati
         builder.HasIndex(x => new { x.OrderId, x.CreatedAt }, "IX_OperationLog_Order");
         builder.HasIndex(x => new { x.TerminalId, x.CreatedAt }, "IX_OperationLog_Terminal");
         builder.HasIndex(x => new { x.TerminalId, x.BusinessDate, x.CreatedAt }, "IX_OperationLog_Biz");
+        builder.HasIndex(x => new { x.BusinessDate, x.Action }, "IX_OperationLog_Biz_Action");
         builder.HasIndex(x => new { x.TerminalId, x.BusinessDate, x.IsUndoable, x.RevertedAt }, "IX_OperationLog_Undo");
         builder.HasIndex(x => x.ClientEventId, "UX_OperationLog_ClientEventId").IsUnique().HasFilter("\"ClientEventId\" IS NOT NULL");
         builder.HasIndex(x => x.BatchUid, "IX_OperationLog_Batch");
