@@ -368,6 +368,8 @@ public sealed class LineCommandService(
             : null;
         var advancesToNextStation = plan.Advances;
         var nextStationId = ResolveNextStation(line, plan);
+        // 清零挂点（设计 archive-businessday-logs §9.1）：划单进入终态 Done（或 Void）→ 跨日标记清零
+        var clearsCrossDay = toStage is WorkflowStage.Done or WorkflowStage.Void;
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
@@ -394,6 +396,9 @@ public sealed class LineCommandService(
                     .SetProperty(detail => detail.StageElapsedSeconds, detail => stageElapsedSeconds ?? detail.StageElapsedSeconds)
                     .SetProperty(detail => detail.StageBeginTime, detail => stageBeginTime ?? detail.StageBeginTime)
                     .SetProperty(detail => detail.SkippedStages, detail => skippedStages ?? detail.SkippedStages)
+                    // 清零挂点（设计 §9.1）：进入终态 Done/Void 时清 IsCrossDay/CrossDayDays；未终态保留原值
+                    .SetProperty(detail => detail.IsCrossDay, detail => clearsCrossDay ? false : detail.IsCrossDay)
+                    .SetProperty(detail => detail.CrossDayDays, detail => clearsCrossDay ? 0 : detail.CrossDayDays)
                     // 档口只在推进到下一站时重算（BumpContracts：进入下一站才重算）；部分划单保留原值
                     .SetProperty(detail => detail.CurrentStationId, detail => advancesToNextStation ? nextStationId : detail.CurrentStationId),
                 cancellationToken)

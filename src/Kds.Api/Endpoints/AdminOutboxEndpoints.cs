@@ -2,6 +2,7 @@ namespace Kds.Api.Endpoints;
 
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
+using Kds.Api.CrossDay;
 using Kds.Api.Services;
 using Kds.Core.Auth;
 using Microsoft.AspNetCore.Builder;
@@ -108,6 +109,39 @@ internal static class AdminOutboxEndpoints
             {
                 var outcome = await service
                     .CrossDayCloseAsync(request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);
+
+        // 跨日未完成清单（设计 archive-businessday-logs §9.4；读端点仅要求管理端会话）
+        app.MapGet(
+            "/api/Admin/CrossDay/List",
+            async (
+                string? mode,
+                int? page,
+                int? pageSize,
+                CrossDayQueryService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .GetListAsync(mode, page, pageSize, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminSession();
+
+        // 跨日清理恢复（设计 §9.6；VoidSoldOutRecover + CSRF，不发 POS 回执）
+        app.MapPost(
+            "/api/Admin/CrossDay/Resume",
+            async (
+                AdminCrossDayResumeRequest? request,
+                HttpContext httpContext,
+                CrossDayResumeService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .ResumeAsync(request, OperatorNameOf(httpContext), clock.GetLocalNow(), cancellationToken)
                     .ConfigureAwait(false);
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             }).RequireAdminPermission(AdminPermission.VoidSoldOutRecover);

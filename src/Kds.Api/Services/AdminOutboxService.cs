@@ -57,8 +57,16 @@ public sealed class AdminOutboxService(
     private const string ReasonDeviceKeyMismatch = "DeviceKeyMismatch";
     private const string ReasonEnableOperateDisabled = "EnableOperateDisabled";
     private const string ReasonSupportsUnableToCook = "SupportsUnableToCook";
+    /// <summary>跨日清理原因闭集（设计 §9.2 / §9.3）：管理端手工关闭。</summary>
+    public const string ClosedReasonManual = "CrossDayManual";
+
+    /// <summary>跨日清理原因闭集（设计 §9.2 / §9.3）：自动策略关闭。</summary>
+    public const string ClosedReasonAutoClose = "CrossDayAutoClose";
+
+    /// <summary>跨日自动策略操作人（维护宿主 P0 钩子触发）。</summary>
+    public const string CrossDaySystemActor = "System";
+
     private const string CrossDayCloseReason = "跨日未完成自动清理";
-    private const string CrossDayCloseReasonCode = "CrossDayAutoClose";
     private const string WireCodeSoldOutPosOnly = "SOLD_OUT_POS_ONLY";
     private const string WireCodeSoldOutAlreadyActive = "SOLD_OUT_ALREADY_ACTIVE";
     private const string SoldOutAlreadyActiveText = "该菜品已在沽清中";
@@ -175,6 +183,10 @@ public sealed class AdminOutboxService(
             detailRow.StageStatus = StageStatus.Completed;
             detailRow.NotifyState = (int)NotifyState.Voided;
             detailRow.StatusUpdatedAt = writtenAt;
+
+            // 清零挂点（设计 §9.1）：报损进入终态 Void → 跨日标记清零
+            detailRow.IsCrossDay = false;
+            detailRow.CrossDayDays = 0;
         }
 
         detailRow.Version += 1;
@@ -949,20 +961,17 @@ public sealed class AdminOutboxService(
     /// <param name="request">跨日清理请求（<c>DetailIds</c> 省略/为空 = 清理全部跨营业日未完成明细）。</param>
     /// <param name="now">Master 时钟当前时刻。</param>
     /// <param name="cancellationToken">取消令牌。</param>
+    /// <remarks>
+    /// 设计 <c>docs/Design/archive-businessday-logs.md</c> §9.5（C7/C8）：管理端手工清理恒 <c>ClosedReason=CrossDayManual</c>
+    /// （<see cref="AdminCrossDayCloseRequest.Reason"/> 仅供内部/自动策略使用，HTTP 忽略）；隐式批量候选 =
+    /// <c>WorkflowStage NOT IN (Done, Cancelled, Void, Closed)</c>（含 <c>Pending</c>，C9）。
+    /// </remarks>
     public async Task<ApiOutcome<AdminCrossDayCloseResponse>> CrossDayCloseAsync(
         AdminCrossDayCloseRequest? request,
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
-        var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
-        var storeConfig = await db.StoreConfigs
-            .AsNoTracking()
-            .OrderBy(config => config.Uid)
-            .FirstOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-        var businessDayStartHour = storeConfig?.BusinessDayStartHour ?? 6;
-        var writtenAt = TruncateToSeconds(now);
-        var currentBusinessDate = BusinessDateOf(writtenAt, businessDayStartHour);
+        var (_, today) = await ResolveBusinessDayAsync(now, cancellationToken).ConfigureAwait(false);
         var actor = NormalizeOptional(request?.ClosedBy, OperatorMaxLength, "ClosedByTooLong", out var operatorError);
         if (operatorError is not null)
         {
@@ -998,18 +1007,75 @@ public sealed class AdminOutboxService(
         }
         else
         {
-            // 隐式批量：所有仍在制（Prep / Cook / Expo）且营业日早于当前营业日的明细
+            // 隐式批量（C9）：所有营业日早于当前营业日且非终态的明细（含 Pending，不再只限 Prep/Cook/Expo）
             candidates = await db.OrderDetails
                 .Where(detail => !detail.IsDeleted
-                    && (detail.WorkflowStage == WorkflowStage.Prep
-                        || detail.WorkflowStage == WorkflowStage.Cook
-                        || detail.WorkflowStage == WorkflowStage.Expo)
-                    && detail.BusinessDate < currentBusinessDate)
+                    && detail.BusinessDate < today
+                    && detail.WorkflowStage != WorkflowStage.Done
+                    && detail.WorkflowStage != WorkflowStage.Cancelled
+                    && detail.WorkflowStage != WorkflowStage.Void
+                    && detail.WorkflowStage != WorkflowStage.Closed)
                 .OrderBy(detail => detail.DetailId)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
 
+        return await CloseCrossDayCandidatesAsync(
+            candidates, actor, ClosedReasonManual, today, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 跨日自动关闭（设计 §9.2 <c>AutoClose</c> 策略）：复用 <see cref="CrossDayCloseAsync"/> 同一核心
+    /// （<c>ClosedReason=CrossDayAutoClose</c>、<c>OperatorName=System</c>）。
+    /// </summary>
+    /// <param name="thresholdDays">阈值 <c>CrossDayAutoCloseDays</c>（≤0 = 不自动关）。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminCrossDayCloseResponse>> CrossDayAutoCloseAsync(
+        int thresholdDays,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        if (thresholdDays <= 0)
+        {
+            return ApiOutcome<AdminCrossDayCloseResponse>.Ok(
+                new AdminCrossDayCloseResponse(ErrorCode.Ok.ToWireName(), 0, [], []));
+        }
+
+        var (_, today) = await ResolveBusinessDayAsync(now, cancellationToken).ConfigureAwait(false);
+        var candidates = await db.OrderDetails
+            .Where(detail => !detail.IsDeleted
+                && detail.IsCrossDay
+                && detail.CrossDayDays >= thresholdDays
+                && detail.WorkflowStage != WorkflowStage.Done
+                && detail.WorkflowStage != WorkflowStage.Cancelled
+                && detail.WorkflowStage != WorkflowStage.Void
+                && detail.WorkflowStage != WorkflowStage.Closed)
+            .OrderBy(detail => detail.DetailId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return await CloseCrossDayCandidatesAsync(
+            candidates, CrossDaySystemActor, ClosedReasonAutoClose, today, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>跨日关闭核心（手工 / 自动共用；设计 §9.5）。</summary>
+    private async Task<ApiOutcome<AdminCrossDayCloseResponse>> CloseCrossDayCandidatesAsync(
+        List<OrderDetail> candidates,
+        string actor,
+        string closedReason,
+        DateOnly today,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (closedReason is not (ClosedReasonManual or ClosedReasonAutoClose))
+        {
+            return ApiOutcome<AdminCrossDayCloseResponse>.Fail(
+                ApiError.From(ErrorCode.ValidationFailed, "UnknownClosedReason:" + closedReason));
+        }
+
+        var writtenAt = TruncateToSeconds(now);
+        var storeId = await ResolveStoreIdAsync(cancellationToken).ConfigureAwait(false);
         var closedDetailIds = new List<Guid>();
         var outboxUids = new List<Guid>();
         var closedBusinessDates = new HashSet<DateOnly>();
@@ -1044,6 +1110,7 @@ public sealed class AdminOutboxService(
                     continue;
                 }
 
+                var fromStage = detail.WorkflowStage;
                 var line = ToLineSnapshot(detail);
                 var operationUid = Guid.NewGuid();
                 var receipt = PosReceipts.ItemCancelled(
@@ -1062,7 +1129,9 @@ public sealed class AdminOutboxService(
                 detail.StageStatus = StageStatus.Completed;
                 detail.NotifyState = (int)NotifyState.Closed;
                 detail.ClosedAt = writtenAt;
-                detail.ClosedReason = CrossDayCloseReasonCode;
+                detail.ClosedReason = closedReason;
+                detail.IsCrossDay = true;
+                detail.CrossDayDays = BusinessDay.CrossDayDays(today, detail.BusinessDate);
                 detail.StatusUpdatedAt = writtenAt;
                 detail.Version += 1;
                 detail.UpdatedAt = writtenAt;
@@ -1077,14 +1146,17 @@ public sealed class AdminOutboxService(
                     Action = ActionCrossDayClose,
                     OrderId = detail.OrderId,
                     DetailId = detail.DetailId,
+                    Stage = fromStage,
+                    FromStage = fromStage,
+                    ToStage = WorkflowStage.Closed,
                     Qty = remaining,
                     VersionAt = detail.Version,
                     IsUndoable = false,
                     ClientEventId = null,
-                    AfterState = TruncateForLog($"CrossDayClose:{detail.DetailId:N}:{remaining}"),
+                    AfterState = TruncateForLog($"CrossDayClose:{detail.DetailId:N}:{FormatQty(remaining)}:{closedReason}"),
                     Result = ResultSuccess,
-                    Remark = CrossDayCloseReasonCode,
-                    BusinessDate = header.BusinessDate,
+                    Remark = closedReason,
+                    BusinessDate = detail.BusinessDate,
                     OccurredAt = writtenAt,
                     CreatedAt = writtenAt,
                 });
@@ -1108,22 +1180,47 @@ public sealed class AdminOutboxService(
         }
 
         // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：跨日关闭改的是历史营业日明细 → 逐营业日登记脏日（当日忽略）。
-        // 注：设计 §4.5 表另列 CrossDayResume，当前代码库无该方法（仅 CrossDayCloseAsync），未凭空新增。
         foreach (var businessDate in closedBusinessDates)
         {
-            dirtyTracker.Mark(businessDate, currentBusinessDate);
+            dirtyTracker.Mark(businessDate, today);
         }
 
         await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
 
         logger.LogInformation(
-            "管理端跨日清理已入队：closed={Closed} eventType={EventType}",
+            "跨日清理已入队：closed={Closed} reason={Reason} eventType={EventType}",
             closedDetailIds.Count,
+            closedReason,
             PosReceipts.EventItemCancelled);
 
         return ApiOutcome<AdminCrossDayCloseResponse>.Ok(
             new AdminCrossDayCloseResponse(ErrorCode.Ok.ToWireName(), closedDetailIds.Count, closedDetailIds, outboxUids));
     }
+
+    /// <summary>解析有效营业日（<c>max(BusinessDateOf(now), lastSwitch)</c>；设计 §8.1 / C20）。</summary>
+    private async Task<(StoreConfig? StoreConfig, DateOnly Today)> ResolveBusinessDayAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var storeConfig = await db.StoreConfigs
+            .AsNoTracking()
+            .OrderBy(config => config.Uid)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var startHour = storeConfig?.BusinessDayStartHour ?? 6;
+        var lastSwitch = await FindLastBusinessDaySwitchAsync(cancellationToken).ConfigureAwait(false);
+        return (storeConfig, BusinessDay.EffectiveToday(now, startHour, lastSwitch));
+    }
+
+    /// <summary>最近一次营业日切换标记（<c>OperationLog(Action='BusinessDaySwitch')</c> 的最大 <c>BusinessDate</c>）。</summary>
+    private async Task<DateOnly?> FindLastBusinessDaySwitchAsync(CancellationToken cancellationToken)
+        => await db.OperationLogs
+            .AsNoTracking()
+            .Where(log => log.Action == "BusinessDaySwitch" && log.BusinessDate != null)
+            .OrderByDescending(log => log.BusinessDate)
+            .Select(log => log.BusinessDate)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
 
     /// <summary>
     /// <c>GET /api/Admin/Voids</c>：报损候选 / 报损记录 / 待归因（三用一表；设计 §5.5.1）。
@@ -1712,6 +1809,10 @@ public sealed class AdminOutboxService(
     private static string TruncateForLog(string value)
         => value.Length <= 200 ? value : value[..200];
 
+    /// <summary>数量日志文本（定点 3 位小数去尾零，<c>2.000 → "2"</c>；与既有 OperationLog 数量文本一致）。</summary>
+    private static string FormatQty(decimal value)
+        => value.ToString("0.###", CultureInfo.InvariantCulture);
+
     private static DateTimeOffset TruncateToSeconds(DateTimeOffset value)
     {
         var offset = value.Offset;
@@ -1984,6 +2085,9 @@ public sealed class AdminCrossDayCloseRequest
 
     /// <summary>清理人（可选，≤64）。</summary>
     public string? ClosedBy { get; init; }
+
+    /// <summary>关闭原因（仅内部/自动策略用；管理端 HTTP 忽略，恒 <c>CrossDayManual</c>）。闭集 <c>CrossDayAutoClose</c> / <c>CrossDayManual</c>。</summary>
+    public string? Reason { get; init; }
 }
 
 /// <summary>管理端出站触发响应（单条回执）：<c>ErrorCode=OK</c> + 入队回执标识。</summary>

@@ -52,7 +52,9 @@ public sealed class AdminAccessGateTests
         // + 语音模板管理 4 个写端点（PUT/DELETE VoiceTemplates/{kind}/{lang} + Preview + Rollback）= 25
         // + 沽清审批流 2 个写端点（Approve + Release）= 27
         // + 报损补归因 1 个写端点（POST /api/Admin/voids/{detailId:guid}/Reason）= 28
-        Assert.Equal(28, guarded.Count);
+        // + 跨日恢复 1 个写端点（POST /api/Admin/CrossDay/Resume，卡 7）= 29
+        Assert.Equal(29, guarded.Count);
+        Assert.Contains("POST /api/Admin/CrossDay/Resume", guarded);
         Assert.Contains("POST /api/Admin/SoldOuts/{uid:guid}/Approve", guarded);
         Assert.Contains("POST /api/Admin/SoldOuts/{uid:guid}/Release", guarded);
         Assert.Contains("POST /api/Admin/voids/{detailId:guid}/Reason", guarded);

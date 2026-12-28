@@ -427,7 +427,7 @@ public sealed class MaintenanceTests
 
         var baseline = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
         Assert.Equal(
-            new[] { "Voice", "Logs", "Database" },
+            new[] { "Voice", "Logs", "Database", "CrossDay" },
             baseline.Categories.Select(category => category.Category).ToArray());
         var logs = baseline.Categories.Single(category => category.Category == "Logs");
         Assert.Equal(0, logs.Errors);
