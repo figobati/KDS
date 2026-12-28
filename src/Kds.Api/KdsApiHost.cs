@@ -175,9 +175,11 @@ public static class KdsApiHost
         builder.Services.AddSingleton<ReportSnapshotStore>();
         // 聚合报表端点业务（设计 reporting.md §6 / §7：Summary + Details/CSV；T2 读时补齐 / 今日实时 / 对比 / 榜单时段餐段）
         builder.Services.AddScoped<AdminReportService>();
-        // 明细数据源（§9 抽象；本期只注册主库 Main，归档卷留阶段⑥）
+        // 明细数据源（§9 抽象；Main 主库 + Archive 归档卷段：设计 archive-businessday-logs.md §7.1）
         builder.Services.AddScoped<MainReportDetailSource>();
         builder.Services.AddScoped<IReportDetailDataSource>(services => services.GetRequiredService<MainReportDetailSource>());
+        builder.Services.AddScoped<ArchiveReportDetailSource>();
+        builder.Services.AddScoped<IReportDetailDataSource>(services => services.GetRequiredService<ArchiveReportDetailSource>());
         builder.Services.AddScoped<AuthService>();
         builder.Services.AddScoped<PosEventService>();
 
