@@ -5,11 +5,11 @@
 
 **技术栈**：**.NET 10（LTS）/ C# 14**　**数据库**：SQLite（门店默认）/ SQL Server **2016+（推荐，最低 2012）**；2008 暂不实现（见 07 号文件 §8.3.5，后期绕不开再评估）
 **数据访问**：EF Core 10（写 + 迁移）+ Dapper（读 / 报表 / 批量），边界见 07 号文件 §8.4
-**DDL**：[KDS-DDL-SQLite.sql](KDS-DDL-SQLite.sql) ／ [KDS-DDL-SqlServer.sql](KDS-DDL-SqlServer.sql)（**29 表 / 72 索引**，双引擎逐表对齐）
+**DDL**：[KDS-DDL-SQLite.sql](KDS-DDL-SQLite.sql) ／ [KDS-DDL-SqlServer.sql](KDS-DDL-SqlServer.sql)（**29 表 / 77 索引**，双引擎逐表对齐）
 **架构**：**Windows 服务宿主（Master + Kestrel 固定端口）+ 客户端壳（WPF + WebView2）/ 浏览器**，一个程序多角色，按订单号分片队列（v7.12 服务化）
 
 > **三份专项文档（v6.68 起独立）**：
-> [KDS-数据库性能设计.md](KDS-数据库性能设计.md) — 热路径不查库、EF Core 七条纪律、SQLite 调优、72 个索引用途归类、性能验收
+> [KDS-数据库性能设计.md](KDS-数据库性能设计.md) — 热路径不查库、EF Core 七条纪律、SQLite 调优、77 个索引用途归类、性能验收
 > [KDS-数据库选型指南.md](KDS-数据库选型指南.md) — SQLite vs SQL Server 场景选择、**与 POS 共用实例的专项分析**、SQL 2008 决策树、迁移路径
 > [KDS-实施检查表.md](KDS-实施检查表.md) — **装店 SOP**（9 阶段逐项勾选、三项自检、POS 联调、应急预案、一页速查）
 >
@@ -49,7 +49,7 @@
 | 11 | [KDS-11-总部汇总与上云.md](KDS-11-总部汇总与上云.md) | §14 | 上云策略、**上报接口契约**、能力协商、本地保留三模式 | 后端、云端团队 |
 | 12 | [KDS-12-打印子系统.md](KDS-12-打印子系统.md) | §16 | 打印三层架构、三类票据、**版式折行规则**、队列与自检 | 后端、实施 |
 | 13 | [KDS-13-项目结构与附录.md](KDS-13-项目结构与附录.md) | §15 + 附录 | 解决方案结构、术语表、待确认项 | 全体 |
-| — | [KDS-DDL-SQLite.sql](KDS-DDL-SQLite.sql) | — | **门店运行库 DDL**（29 表 / 72 索引，可执行） | 后端、DBA |
+| — | [KDS-DDL-SQLite.sql](KDS-DDL-SQLite.sql) | — | **门店运行库 DDL**（29 表 / 77 索引，可执行） | 后端、DBA |
 | — | [KDS-DDL-SqlServer.sql](KDS-DDL-SqlServer.sql) | — | **SQL Server DDL**（2016+，与 SQLite 逐表对齐） | 后端、DBA |
 | — | [KDS-数据库性能设计.md](KDS-数据库性能设计.md) | §8.5 展开 | **热路径不查库**、EF Core/Dapper 纪律、SQLite 调优、索引用途归类、监控与验收 | 后端、DBA |
 | — | [KDS-数据库选型指南.md](KDS-数据库选型指南.md) | §8.2–§8.3 展开 | **SQLite vs SQL Server 选型**、与 POS 共用实例的四种方式、SQL 2008 决策树、迁移路径 | 售前、实施、客户 IT |
@@ -118,6 +118,6 @@
 | 版本 | **v7.12** |
 | 章节数 | 16 章 + 2 附录 + 5 份配套文件（2 DDL + 3 专项） |
 | 数据表 | **29 张**（含 1 张 V1.1 功能预留表 `TerminalPane`：**V1 建表、不开放配置入口**） |
-| 索引 | **72 个**（双引擎一致） |
+| 索引 | **77 个**（双引擎一致） |
 | 接口 | **85 个 REST 端点（88 条方法）+ 9 个 Hub 方法** |
 | 待确认项 | 见 13 号文件附录 B（15 行 = **已决 15 + 真待定 0**）——**v7.12 已全部定稿，0 条待定**，不再有阻塞实现口径的未决事项 |

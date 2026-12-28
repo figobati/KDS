@@ -1087,7 +1087,7 @@ StationIndex（单例，配置变更时重建）：
 
 **索引建议**：`IX_OperationLog_Order (OrderId, CreatedAt)`；`UX_OperationLog_ClientEventId`；`IX_OperationLog_Terminal (TerminalId, CreatedAt)`；**`IX_OperationLog_Undo (TerminalId, CreatedAt, IsUndoable, RevertedAt)`** —— 支撑屏幕【我的操作】抽屉的可撤销清单查询（§2.19.4）；**`IX_OperationLog_Batch (BatchUid)`**（v7.5）—— 支撑整批撤销定位。
 
-> **索引基线（v7.13 对账定稿：仍是 72）**：v7.5 新增 `IX_OperationLog_Batch`（+1），v7.7 删除 `IX_Station_Role`（−1），两者抵消 → **主库索引净额仍为 72**，`RedoOfOperationUid` 数据量小、按需再评估，暂不建。故 **README / 10 号 / 数据库性能设计的"72 索引"口径不需要改**（v7.5 当年"72 → 73"的说法漏算了 v7.7 的删索引，以本行为准）；两份 DDL 实测 `CREATE INDEX` 语句数 = **72**。
+> **索引基线（2026-12-29 归档/营业日/日志对账定稿：77）**：v7.5 新增 `IX_OperationLog_Batch`（+1），v7.7 删除 `IX_Station_Role`（−1），两者抵消 → 72；打印子系统（`docs/Design/print-subsystem.md` §9.4）索引净额 **72 → 75**（删 1 建 1 + 新建 3，见两份 DDL 升级脚本段）；本次归档/营业日/日志（`docs/Design/archive-businessday-logs.md` §3.1）新增 `IX_OperationLog_Biz_Action (BusinessDate, Action)`、`IX_EventLog_Time (ReceivedAt)`（+2）→ **主库索引净额 77**，`RedoOfOperationUid` 数据量小、按需再评估，暂不建。**README / 10 号 / 数据库性能设计的"77 索引"口径按本行为准**；两份 DDL 实测 `CREATE INDEX` 语句数 = **77**。
 
 ### 9.13 EventLog 原始事件日志表
 

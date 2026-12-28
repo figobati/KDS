@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 /// <summary>
-/// 建库契约测试：迁移产物必须与 <c>docs/Prd/KDS-DDL-SQLite.sql</c> 对齐（29 表 / 75 索引）、双引擎 DDL 逐表对齐，且模型不漂移。
+/// 建库契约测试：迁移产物必须与 <c>docs/Prd/KDS-DDL-SQLite.sql</c> 对齐（29 表 / 77 索引）、双引擎 DDL 逐表对齐，且模型不漂移。
 /// </summary>
 public sealed partial class SchemaContractTests
 {
@@ -41,7 +41,7 @@ public sealed partial class SchemaContractTests
     }
 
     [Fact]
-    public async Task Migrate_CreatesExactly75Indexes_MatchingDdl()
+    public async Task Migrate_CreatesExactly77Indexes_MatchingDdl()
     {
         using var database = new SqliteTestDatabase();
         await using var context = database.CreateContext();
@@ -51,7 +51,7 @@ public sealed partial class SchemaContractTests
         var actual = SqliteTestDatabase.ReadUserIndexNames(context).Order(StringComparer.Ordinal).ToList();
         var expected = DdlContract.IndexNames.Order(StringComparer.Ordinal).ToList();
 
-        Assert.Equal(75, expected.Count);
+        Assert.Equal(77, expected.Count);
         Assert.Equal(expected, actual);
     }
 
@@ -166,7 +166,7 @@ public sealed partial class SchemaContractTests
         Assert.Equal(1, await ScalarAsync(context, "SELECT COUNT(*) FROM pragma_table_info('VoiceTemplate') WHERE name = 'PreviousBody' AND type = 'TEXT' AND \"notnull\" = 0;"));
         Assert.Equal(1, await ScalarAsync(context, "SELECT COUNT(*) FROM pragma_table_info('VoiceTemplate') WHERE name = 'PreviousIsEnabled' AND type = 'INTEGER' AND \"notnull\" = 0;"));
         Assert.Equal(1, await ScalarAsync(context, "SELECT COUNT(*) FROM pragma_table_info('CallLog') WHERE name = 'SkipReason' AND type = 'TEXT' AND \"notnull\" = 0;"));
-        Assert.Equal(75, SqliteTestDatabase.ReadUserIndexNames(context).Count);
+        Assert.Equal(77, SqliteTestDatabase.ReadUserIndexNames(context).Count);
         Assert.Equal(29, SqliteTestDatabase.ReadUserTableNames(context).Count);
 
         // 存量行保留，新列默认 NULL
@@ -211,7 +211,7 @@ public sealed partial class SchemaContractTests
 
         Assert.Equal(2, await ScalarAsync(context, "SELECT COUNT(*) FROM pragma_table_info('VoiceTemplate') WHERE name IN ('PreviousBody', 'PreviousIsEnabled');"));
         Assert.Equal(1, await ScalarAsync(context, "SELECT COUNT(*) FROM pragma_table_info('CallLog') WHERE name = 'SkipReason';"));
-        Assert.Equal(75, SqliteTestDatabase.ReadUserIndexNames(context).Count);
+        Assert.Equal(77, SqliteTestDatabase.ReadUserIndexNames(context).Count);
     }
 
     private static string RepoFile(string relativePath)

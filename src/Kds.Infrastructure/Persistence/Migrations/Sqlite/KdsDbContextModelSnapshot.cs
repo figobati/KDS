@@ -865,6 +865,8 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.HasKey("Uid");
 
+                    b.HasIndex(new[] { "ReceivedAt" }, "IX_EventLog_Time");
+
                     b.HasIndex(new[] { "EventType", "ReceivedAt" }, "IX_EventLog_Type_Time");
 
                     b.HasIndex(new[] { "EventId" }, "UX_EventLog_EventId")
@@ -1042,6 +1044,8 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.HasIndex(new[] { "BatchUid" }, "IX_OperationLog_Batch");
 
                     b.HasIndex(new[] { "TerminalId", "BusinessDate", "CreatedAt" }, "IX_OperationLog_Biz");
+
+                    b.HasIndex(new[] { "BusinessDate", "Action" }, "IX_OperationLog_Biz_Action");
 
                     b.HasIndex(new[] { "OrderId", "CreatedAt" }, "IX_OperationLog_Order");
 

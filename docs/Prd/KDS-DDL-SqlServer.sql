@@ -6,6 +6,8 @@
 -- 执行：在空库上按顺序执行；建表顺序已按依赖排列
 -- 增量：2026-12-27 报表聚合器（docs/Design/reporting.md §3.3）→ DailyStoreStat +3 列 / DailyDimStat +4 列；
 --       CREATE TABLE 内已含这 7 列，存量库升级见文末升级脚本段（索引/表数不变）
+-- 增量：2026-12-29 归档/营业日/日志（docs/Design/archive-businessday-logs.md §3.1）→ +2 索引
+--       （IX_OperationLog_Biz_Action / IX_EventLog_Time），索引基线 75 → 77；表数 29 / 零新列，存量库升级见文末升级脚本段
 -- ============================================================================
 
 -- ============================================================================
@@ -598,6 +600,7 @@ CREATE INDEX IX_OperationLog_Biz ON OperationLog (TerminalId, BusinessDate, Crea
 CREATE INDEX IX_OperationLog_Undo ON OperationLog (TerminalId, BusinessDate, IsUndoable, RevertedAt);
 CREATE UNIQUE INDEX UX_OperationLog_ClientEventId ON OperationLog (ClientEventId) WHERE ClientEventId IS NOT NULL;
 CREATE INDEX IX_OperationLog_Batch ON OperationLog (BatchUid);   -- v7.5：整批撤销定位（索引 72 → 73）
+CREATE INDEX IX_OperationLog_Biz_Action ON OperationLog (BusinessDate, Action);   -- 归档/营业日/日志（§3.1）：切换标记查重 / 跨日计数 / Logs 查询（索引 75 → 77）
 
 -- §9.13 原始事件日志
 CREATE TABLE EventLog (
@@ -619,6 +622,7 @@ CREATE TABLE EventLog (
 );
 CREATE UNIQUE INDEX UX_EventLog_EventId ON EventLog (EventId);
 CREATE INDEX IX_EventLog_Type_Time ON EventLog (EventType, ReceivedAt);
+CREATE INDEX IX_EventLog_Time ON EventLog (ReceivedAt);   -- 归档/营业日/日志（§3.1）：不带 EventType 的日期区间查询
 
 -- §9.14 出站回执待发表
 CREATE TABLE OutboxMessage (
@@ -1013,5 +1017,9 @@ ALTER TABLE DailyDimStat   ADD DoneCount            int NOT NULL CONSTRAINT DF_D
 ALTER TABLE DailyDimStat   ADD CancelledAmountCount int NOT NULL CONSTRAINT DF_Dds_CaCnt DEFAULT 0;
 ALTER TABLE DailyDimStat   ADD VoidAmountCount      int NOT NULL CONSTRAINT DF_Dds_VaCnt DEFAULT 0;
 ALTER TABLE DailyDimStat   ADD P50ElapsedSeconds    int NULL;
+
+-- 归档/营业日/日志（docs/Design/archive-businessday-logs.md §3.1；+2 索引，表/列不变，索引 75 → 77）
+CREATE INDEX IX_OperationLog_Biz_Action ON OperationLog (BusinessDate, Action);
+CREATE INDEX IX_EventLog_Time ON EventLog (ReceivedAt);
 
 -- <<< KDS-UPGRADE-SCRIPT-END
