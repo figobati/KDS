@@ -149,6 +149,15 @@ public enum ErrorCode
 
     /// <summary>该明细没有报损可归因（<c>VoidQty=0</c>；HTTP 409，设计 sold-out-void §5.6）。</summary>
     VoidNotFound,
+
+    /// <summary>归档卷不存在（卷行缺失 / 文件丢 / <c>Deleted</c>；HTTP 409，<c>Reason=Volume:{month}</c>；归档设计附录 B / Q1）。</summary>
+    ArchiveVolumeMissing,
+
+    /// <summary>归档卷已损坏（<c>Status=Corrupted</c> / 打不开 / integrity/checksum 失败；HTTP 409，<c>Reason=Volume:{month}</c>）。</summary>
+    ArchiveVolumeCorrupted,
+
+    /// <summary>归档卷 <c>SchemaVersion</c> 高于当前程序支持（HTTP 409，<c>Reason=Volume:{month}</c>）。</summary>
+    ArchiveSchemaUnsupported,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>
