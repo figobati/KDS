@@ -1189,6 +1189,38 @@ html[data-contrast="hi"] .wk-card.v2card .wk-row.done{opacity:.62}
 .wk-detail-ft .wk-call:hover:not(:disabled){border-color:var(--brand);color:var(--brand-ink)}
 .wk-detail-ft .wk-call.off,.wk-detail-ft .wk-call:disabled{opacity:.45;cursor:not-allowed}
 .wk-detail-ft .wk-call-cd{font-variant-numeric:tabular-nums;font-weight:600;font-size:12px;color:var(--text-2)}
+/* 分裂按钮（选中划 / 整桌划 二选一）：主按钮 + 箭头命中区拼成一个圆角整体，中间一条分隔线。
+   主按钮 data-act 随 S.tbump 切换（tpickBump / twhole），箭头只开菜单；箭头永远可点，
+   主按钮禁用态沿用 .btn:disabled（opacity .45） */
+.wk-split{display:inline-flex;align-items:stretch;flex:1.4;min-width:0}
+.wk-detail-ft > .wk-split{flex:1.4;min-width:0}
+.wk-split>.btn{flex:1 1 auto;min-width:0;padding-inline:6px 8px;overflow:hidden;text-overflow:ellipsis;
+  border-start-end-radius:0;border-end-end-radius:0}
+.wk-split-arrow{flex:none;width:38px;min-width:38px;margin-inline-start:-1px;padding:0;
+  display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--brand);border-inline-start-color:rgba(255,255,255,.35);
+  border-start-start-radius:0;border-end-start-radius:0;
+  border-start-end-radius:var(--r);border-end-end-radius:var(--r);
+  background:var(--brand);color:var(--on-brand);cursor:pointer;touch-action:manipulation;
+  transition:background .12s,border-color .12s}
+.wk-split-arrow svg{width:14px;height:14px;flex:none}
+.wk-split-arrow:hover,.wk-split-arrow[aria-expanded="true"]{background:var(--brand-hi);border-color:var(--brand-hi);
+  border-inline-start-color:rgba(255,255,255,.45)}
+.wk-split-arrow:active{filter:brightness(.96)}
+.wk-split-arrow:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;z-index:1}
+/* 分裂按钮快捷菜单：body 级 fixed 面板，贴着箭头向上弹、右对齐箭头；点击区 ≥44px，
+   配色 / 圆角 / 阴影沿用 .kds-ops-* 弹窗系列 */
+.wk-bumpmenu{position:fixed;z-index:10040;min-width:168px;padding:4px;display:flex;flex-direction:column;gap:2px;
+  border:1px solid var(--border);border-radius:10px;background:var(--bg-surface);
+  box-shadow:0 12px 30px rgba(8,12,18,.22)}
+.wk-bumpmenu>button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 12px;
+  border:0;border-radius:8px;background:transparent;color:var(--text);font-family:inherit;
+  font-size:var(--fs-md);font-weight:700;text-align:start;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+.wk-bumpmenu>button:hover{background:var(--ctl-bg)}
+.wk-bumpmenu>button.on{background:var(--brand-tint);color:var(--brand-ink)}
+.wk-bumpmenu>button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.wk-bumpmenu-chk{flex:none;width:16px;text-align:center;font-weight:800;color:var(--brand-ink)}
+.wk-bumpmenu-t{flex:1;min-width:0}
 /* 部分划数量弹窗 */
 .kds-part-card{width:min(420px,96vw)}
 .kds-part-sub{font-size:var(--fs-md);color:var(--text-2);font-weight:700}
