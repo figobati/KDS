@@ -557,6 +557,9 @@ const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dty
   /* 右栏：pick 勾选的行 id（换卡 / 换工序即作废）、cf 全部划的二次确认、dsort 明细排序；
      tpick 是桌台模式右栏的勾选（DetailId 字符串），与菜品模式的 pick 互不复用 */
   pick:[], cf:false, dsort:'table', tpick:[],
+  /* 桌台右栏分裂按钮当前动作：'pick' = 选中划 / 'whole' = 整桌划。
+     只存内存（刷新回默认 pick）；切视图 / 换桌 / 换工序都不重置，保留用户选的动作 */
+  tbump:'pick',
   q:'',kb:false,login:{emp:'',pin:'',err:'',fails:0,lockUntil:0,back:false},
   /* 当前操作人：op 是屏上显示的名字，opId 是登录页的工号（换人时预填） */
   op:'张师傅',opId:'1001',
@@ -1148,15 +1151,21 @@ function detailHead(){
 function detailActions(){
   if(S.view==='combo')return '';
   if(S.view==='table'){
-    /* 桌台模式右栏底部：叫号 / 整桌划 / 选中划 / 部分划（催菜由 POS 发起，KDS 不提供）。
+    /* 桌台模式右栏底部：叫号 / 分裂按钮（选中划 ▾ 整桌划）/ 部分划（催菜由 POS 发起，KDS 不提供）。
        叫号复用 callBtnHTML（自带隐藏 + 冷却倒计时）；已切配只读视角与 busy 时划单类按钮禁用；
+       分裂按钮主按钮按 S.tbump 输出 data-act（pick→tpickBump / whole→twhole），划单逻辑仍由
+       KDS_CLIENT 第 9 节拦截；箭头永远可点（只切换动作，不执行）；
        部分划只在「恰好勾中 1 个品项」时可用（弹出数量键盘，按 QtyStepSnapshot 校验）。 */
     const t=tableByNo(S.sel)||TABLES[0]||null;
     const dis=completedView()||kdsClientBusy();
     const pickedN=(S.tpick||[]).length;
+    const whole=tableBumpMode()==='whole';
+    const bumpDis=dis||(!whole&&!pickedN);
     return `<div class="wk-detail-ft">${callBtnHTML(t)}
-      <button type="button" class="btn" data-act="twhole"${dis?' disabled':''}>整桌划</button>
-      <button type="button" class="btn primary" data-act="tpickBump"${dis||!pickedN?' disabled':''}>选中划</button>
+      <span class="wk-split">
+        <button type="button" class="btn primary wk-split-main" data-act="${whole?'twhole':'tpickBump'}"${bumpDis?' disabled':''}>${esc(appTr(whole?'整桌划':'选中划'))}</button>
+        <button type="button" class="wk-split-arrow" data-act="tbumpMenu" aria-haspopup="menu" aria-expanded="false" aria-label="切换划单方式" title="切换划单方式">${kdsIcon('chevronDown')}</button>
+      </span>
       <button type="button" class="btn" data-act="tpart"${dis||pickedN!==1?' disabled':''}>部分划</button></div>`;
   }
   return `<div class="wk-detail-ft"><button class="btn" data-act="noop">催菜</button>
@@ -1188,6 +1197,57 @@ function toggleTablePick(id){
     const r=[...document.querySelectorAll('.wk-drow[data-act="tpick"]')].find(x=>x.dataset.v===keep);
     if(r)r.focus();
   }
+}
+/* ---------- 桌台右栏分裂按钮的快捷菜单（选中划 / 整桌划 二选一） ----------
+   纯 DOM，挂在 body 上（fixed 贴着箭头向上弹、右对齐箭头），不参与 #root 重绘；
+   菜单只切 S.tbump，点主体才执行划单（data-act 由 detailActions() 按 S.tbump 输出）。
+   点菜单外 / ESC / renderBoard() / renderDetailOnly() 重绘前都收掉，轮询不残留旧菜单。 */
+let __bumpMenu=null;
+function tableBumpMode(){return S.tbump==='whole'?'whole':'pick'}
+function closeBumpMenu(){
+  if(__bumpMenu){__bumpMenu.remove();__bumpMenu=null}
+  document.querySelectorAll('.wk-split-arrow[aria-expanded="true"]').forEach(b=>b.setAttribute('aria-expanded','false'));
+}
+function setTableBumpMode(v){
+  if(v!=='pick'&&v!=='whole')return;
+  S.tbump=v;
+  closeBumpMenu();
+  renderDetailOnly();
+  if(typeof KDSApplyLang==='function')KDSApplyLang(S.set.lang);
+}
+function openBumpMenu(arrow){
+  closeStageMenu();
+  closeBumpMenu();
+  const cur=tableBumpMode();
+  const menu=document.createElement('div');
+  menu.className='wk-bumpmenu';menu.setAttribute('role','menu');
+  [['pick','选中划'],['whole','整桌划']].forEach(([v,zh])=>{
+    const b=document.createElement('button');
+    b.type='button';b.setAttribute('role','menuitemradio');
+    b.dataset.act='tbumpSet';b.dataset.v=v;
+    const on=cur===v;
+    if(on)b.className='on';
+    b.setAttribute('aria-checked',String(on));
+    const chk=document.createElement('span');chk.className='wk-bumpmenu-chk';chk.setAttribute('aria-hidden','true');chk.textContent=on?'✓':'';
+    const tx=document.createElement('span');tx.className='wk-bumpmenu-t';tx.textContent=appTr(zh);
+    b.appendChild(chk);b.appendChild(tx);
+    menu.appendChild(b);
+  });
+  document.body.appendChild(menu);
+  /* 贴着箭头上沿向上弹；上方放不下才改到箭头下方；对齐箭头（LTR 右对齐 / RTL 左对齐，
+     即逻辑上的 inline-end 对齐），两侧留 8px 安全边 */
+  const r=arrow.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
+  const rtl=(document.documentElement.dir||document.dir||'')==='rtl';
+  const left=Math.max(8,Math.min(rtl?r.left:r.right-w,innerWidth-w-8));
+  let top=r.top-h-8;
+  if(top<8)top=Math.min(r.bottom+8,innerHeight-h-8);
+  menu.style.left=left+'px';menu.style.top=Math.max(8,top)+'px';
+  __bumpMenu=menu;
+  arrow.setAttribute('aria-expanded','true');
+}
+function toggleBumpMenu(arrow){
+  if(__bumpMenu){closeBumpMenu();return}
+  openBumpMenu(arrow);
 }
 /* ---------- 桌台模式「部分划」数量弹窗 ----------
    只在右栏恰好勾中 1 个品项时打开（data-act="tpart"）；弹窗挂在 body 上，
@@ -1548,6 +1608,7 @@ function detailHTML(){
     ${detailPagerHTML(pg)}${detailActions()}</aside>`;
 }
 function renderDetailOnly(){
+  closeBumpMenu();                /* 右栏重绘（勾选 / 切模式 / 翻页）后旧菜单不再对应屏上的箭头，先收掉 */
   const cur=$('.wk-detail');if(cur)cur.outerHTML=detailHTML();
 }
 /* 右栏高度固定，按真实行高反推每页条数；容器不由内容撑开，不会自我收缩 */
@@ -2109,6 +2170,7 @@ function renderBoard(){
      值没变（因别的原因重绘）→ 原样恢复选区。 */
   const caret=(act&&act.dataset&&act.dataset.act==='q'&&act.value===String(S.q))?[act.selectionStart,act.selectionEnd]:null;
   closeStageMenu();               /* 菜单挂在 body 上，重绘前先收掉，避免残留在旧位置上 */
+  closeBumpMenu();                /* 同上：桌台右栏分裂按钮的下拉菜单也挂在 body 上 */
   syncCardRows();                 /* 渲染前同步定行数，DOM 与状态永不脱节 */
   const shown=filtered();
   /* 选中的那桌划完就从列表里消失了：把选中项挪到第一张还看得见的卡上，
@@ -2604,6 +2666,8 @@ document.addEventListener('click',e=>{
   else if(a==='pick'){toggleMergePick(v)}
   else if(a==='tpick'){toggleTablePick(v)}
   else if(a==='tpart'){openPartModal()}
+  else if(a==='tbumpMenu'){e.stopPropagation();toggleBumpMenu(el)}
+  else if(a==='tbumpSet'){setTableBumpMode(v)}
   else if(a==='mkick'){clearMergeLines([v])}
   else if(a==='msort'){S.dsort=v==='wait'?'wait':'table';paintMerge()}
   else if(a==='mselX'){selectDishCard(S.sel)}
@@ -2740,6 +2804,15 @@ document.addEventListener('dblclick',e=>{
 document.addEventListener('click',e=>{
   if(__stageMenu&&!e.target.closest('.v2-menu')&&!e.target.closest('.v2-arrowbtn'))closeStageMenu();
 });
+/* 分裂按钮下拉菜单：点菜单外 / 点别处即收起。用 capture 注册（原型脚本先于 KDS_CLIENT 执行），
+   这样 KDS_CLIENT 第 9 节 capture 里 stopImmediatePropagation 之前菜单已收掉 —— 点右栏行、
+   部分划等被数据层接管的点击也不会留下浮在屏上的旧菜单。 */
+document.addEventListener('click',e=>{
+  if(!__bumpMenu)return;
+  const t=e.target;
+  if(t&&t.closest&&(t.closest('.wk-bumpmenu')||t.closest('.wk-split-arrow')))return;
+  closeBumpMenu();
+},true);
 /* 登录页语言下拉：change 而非 click，选中即整页重绘并落到 ?lang= / 本机设置 */
 document.addEventListener('change',e=>{
   const el=e.target.closest&&e.target.closest('[data-sel]');if(!el)return;
@@ -2809,6 +2882,7 @@ document.addEventListener('keydown',e=>{
   /* 设置页没有顶栏 / 导轨，Esc 就是「返回作业屏」 */
   if(S.page==='settings'&&e.key==='Escape'){gotoPage('board');return}
   if(S.page!=='board'||S.kb)return;
+  if(e.key==='Escape'&&__bumpMenu){closeBumpMenu();return}
   if(e.key==='Escape'&&__stageMenu){closeStageMenu();return}
   if(e.target.matches('input,textarea'))return;
   /* 菜品行支持键盘划单（触屏之外的兜底），回车/空格等同点一下 */
@@ -3839,6 +3913,12 @@ function watchFlow(){
     } else if (act === 'tpart') {
       /* 桌台模式右栏「部分划」：打开 body 级数量弹窗 */
       if (typeof openPartModal === 'function') { openPartModal(); }
+    } else if (act === 'tbumpMenu') {
+      /* 桌台右栏分裂按钮的下拉箭头：开 / 关快捷菜单（原型层 toggleBumpMenu，只切动作不执行划单） */
+      if (typeof toggleBumpMenu === 'function') { toggleBumpMenu(el); }
+    } else if (act === 'tbumpSet') {
+      /* 菜单项「选中划 / 整桌划」：设 S.tbump → 关菜单 → 重绘右栏（不直接划单） */
+      if (typeof setTableBumpMode === 'function') { setTableBumpMode(el.dataset.v); }
     } else if (act === 'tpickBump' || act === 'twhole') {
       var twTable = TABLES.filter(function (x) { return x.no === S.sel; })[0] ||
         TAKEOUT.filter(function (x) { return x.no === S.sel; })[0] || null;
