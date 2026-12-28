@@ -101,7 +101,9 @@ public sealed record DetailRowDto(
     string? NoticeName = null,
     string? OrderNoticeName = null,
     bool SoldOutPending = false,
-    decimal QtyStepSnapshot = 1m);
+    decimal QtyStepSnapshot = 1m,
+    bool IsCrossDay = false,
+    int CrossDayDays = 0);
 
 /// <summary>卡片摘要（桌台模式带 <c>OrderId</c>/<c>TableId</c>；菜品模式带 <c>DishName</c>/<c>Stage</c>/<c>MergeKey</c>）。</summary>
 public sealed record CardSummaryDto(
