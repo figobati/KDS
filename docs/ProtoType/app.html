@@ -83,6 +83,15 @@ const APP_I18N_EXTRA={
   '按桌台号':{yue:'按檯號',en:'By table',de:'Nach Tisch',ru:'По столу',ar:'حسب الطاولة'},
   '按等待时长':{yue:'按等候時間',en:'By wait',de:'Nach Wartezeit',ru:'По ожиданию',ar:'حسب الانتظار'},
   '选中划':{yue:'揀中劃',en:'Clear picked',de:'Auswahl erledigen',ru:'Закрыть выбранные',ar:'إنهاء المحدد'},
+  '整桌划':{yue:'整桌劃',en:'Clear table',de:'Tisch erledigen',ru:'Закрыть стол',ar:'إنهاء الطاولة'},
+  '部分划':{yue:'部分劃',en:'Partial bump',de:'Teilweise abhaken',ru:'Частичное закрытие',ar:'إنهاء جزئي'},
+  '退格':{yue:'退格',en:'Backspace',de:'Löschen',ru:'Удалить',ar:'مسح'},
+  '未选择品项':{yue:'未揀選品項',en:'No item selected',de:'Kein Posten gewählt',ru:'Позиция не выбрана',ar:'لم يتم اختيار صنف'},
+  '请输入数量':{yue:'請輸入數量',en:'Enter a quantity',de:'Menge eingeben',ru:'Введите количество',ar:'أدخل الكمية'},
+  '数量必须大于 0':{yue:'數量必須大於 0',en:'Quantity must be greater than 0',de:'Menge muss größer als 0 sein',ru:'Количество должно быть больше 0',ar:'يجب أن تكون الكمية أكبر من 0'},
+  '不能超过剩余 {n}':{yue:'不能超過剩餘 {n}',en:'Cannot exceed remaining {n}',de:'Darf Rest {n} nicht überschreiten',ru:'Не больше остатка {n}',ar:'لا يتجاوز المتبقي {n}'},
+  '必须是 {n} 的倍数':{yue:'必須是 {n} 的倍數',en:'Must be a multiple of {n}',de:'Muss ein Vielfaches von {n} sein',ru:'Должно быть кратно {n}',ar:'يجب أن يكون من مضاعفات {n}'},
+  '剩 {n} {u}':{yue:'剩 {n} {u}',en:'{n} {u} left',de:'{n} {u} übrig',ru:'Осталось {n} {u}',ar:'المتبقي {n} {u}'},
   '全部划':{yue:'全部劃',en:'Clear all',de:'Alle erledigen',ru:'Закрыть все',ar:'إنهاء الكل'},
   '划菜':{yue:'劃菜',en:'Bump',de:'Abhaken',ru:'Отметить',ar:'تأشير'},
   '确认全部划单？':{yue:'確認全部劃單？',en:'Clear every line listed?',de:'Alle gelisteten Positionen erledigen?',
@@ -545,8 +554,9 @@ const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dty
   stage:'待切配', completed:null, marks:{},
   pg:1, cols:2, rows:2, railCollapsed:false, detailCollapsed:false, kbCollapsed:false,
   dpg:1, dRows:6, kbAlpha:false, cardPg:{}, cardRows:3, cardRowPx:0, cardNarrow:false,
-  /* 右栏：pick 勾选的行 id（换卡 / 换工序即作废）、cf 全部划的二次确认、dsort 明细排序 */
-  pick:[], cf:false, dsort:'table',
+  /* 右栏：pick 勾选的行 id（换卡 / 换工序即作废）、cf 全部划的二次确认、dsort 明细排序；
+     tpick 是桌台模式右栏的勾选（DetailId 字符串），与菜品模式的 pick 互不复用 */
+  pick:[], cf:false, dsort:'table', tpick:[],
   q:'',kb:false,login:{emp:'',pin:'',err:'',fails:0,lockUntil:0,back:false},
   /* 当前操作人：op 是屏上显示的名字，opId 是登录页的工号（换人时预填） */
   op:'张师傅',opId:'1001',
@@ -572,6 +582,8 @@ const KDS_OPS={apiBase:'',terminalId:'',
   config:{enableOperate:false,soldOutMode:'PosConfirm',supportsUnableToCook:true,supportsSoldOut:true},
   utc:{open:false,row:null,reason:'',busy:false,cd:{},timer:null},
   so:{open:false,state:'idle',items:[],error:'',picked:[],reasonCode:0,soldOutType:'UntilManual',limitQty:'',endAt:'',busy:false,remainByName:{},remainSig:''}};
+/* 桌台模式「部分划」数量弹窗（body 级 DOM，轮询 / 重绘不丢输入） */
+const KDS_PART={open:false,row:null,input:'1',busy:false};
 const KDS_UTC_CD_SECONDS=60;
 const KDS_SO_REASONS=[[0,'未指定'],[10,'食材售罄'],[20,'设备故障'],[30,'产能不足'],[40,'质量不合格'],[50,'临时停售'],[99,'其他']];
 const KDS_SO_TYPES=[['UntilManual','手动恢复'],['UntilTime','到点恢复'],['LimitedQty','限量']];
@@ -769,7 +781,7 @@ function closeStageMenu(){
 function chooseStage(stage,done){
   hideToast();                    /* 换工序后旧提示里的「撤回」会串到别的工序，先收掉 */
   S.stage=stage;S.completed=done?stage:null;
-  S.pg=1;S.cardPg={};S.dpg=1;S.pick=[];S.cf=false;
+  S.pg=1;S.cardPg={};S.dpg=1;S.pick=[];S.cf=false;S.tpick=[];
   render();
 }
 function openStageMenu(stage,arrow){
@@ -1135,10 +1147,204 @@ function detailHead(){
 }
 function detailActions(){
   if(S.view==='combo')return '';
-  if(S.view==='table')return `<div class="wk-detail-ft"><button class="btn" data-act="noop">催菜</button>
-    <button class="btn" data-act="noop">划单</button><button class="btn primary" data-act="noop">叫号</button></div>`;
+  if(S.view==='table'){
+    /* 桌台模式右栏底部：叫号 / 整桌划 / 选中划 / 部分划（催菜由 POS 发起，KDS 不提供）。
+       叫号复用 callBtnHTML（自带隐藏 + 冷却倒计时）；已切配只读视角与 busy 时划单类按钮禁用；
+       部分划只在「恰好勾中 1 个品项」时可用（弹出数量键盘，按 QtyStepSnapshot 校验）。 */
+    const t=tableByNo(S.sel)||TABLES[0]||null;
+    const dis=completedView()||kdsClientBusy();
+    const pickedN=(S.tpick||[]).length;
+    return `<div class="wk-detail-ft">${callBtnHTML(t)}
+      <button type="button" class="btn" data-act="twhole"${dis?' disabled':''}>整桌划</button>
+      <button type="button" class="btn primary" data-act="tpickBump"${dis||!pickedN?' disabled':''}>选中划</button>
+      <button type="button" class="btn" data-act="tpart"${dis||pickedN!==1?' disabled':''}>部分划</button></div>`;
+  }
   return `<div class="wk-detail-ft"><button class="btn" data-act="noop">催菜</button>
     <button class="btn primary" data-act="noop">划单</button></div>`;
+}
+/* ---------- 桌台模式右栏勾选 / 批量划（只作用于 S.view === 'table'） ----------
+   S.tpick 存 DetailId 字符串（独立于菜品模式的 S.pick）；行身份来自 detailRows() 的 __kds。
+   选中态跨 detailPage 翻页保留；数据重建 / 换桌 / 换工序 / 切视图时清掉已不存在的 id。 */
+function tablePickKeepSet(){
+  if(S.view!=='table')return new Set();
+  return new Set(detailRows().map(r=>r.__kds&&r.__kds.DetailId!=null?String(r.__kds.DetailId):'').filter(Boolean));
+}
+function dropTablePick(){
+  if(!Array.isArray(S.tpick))S.tpick=[];
+  const keep=tablePickKeepSet();
+  S.tpick=S.tpick.filter(id=>keep.has(String(id)));
+}
+function toggleTablePick(id){
+  if(S.view!=='table'||id==null)return;
+  if(!Array.isArray(S.tpick))S.tpick=[];
+  const key=String(id),i=S.tpick.indexOf(key);
+  if(i>=0)S.tpick.splice(i,1);else S.tpick.push(key);
+  /* 只重绘右栏；键盘 / 触屏点行后焦点留在原来那一行 */
+  const act=document.activeElement;
+  const keep=act&&act.classList&&act.classList.contains('wk-drow')?act.dataset.v:null;
+  renderDetailOnly();
+  if(typeof KDSApplyLang==='function')KDSApplyLang(S.set.lang);
+  if(keep){
+    const r=[...document.querySelectorAll('.wk-drow[data-act="tpick"]')].find(x=>x.dataset.v===keep);
+    if(r)r.focus();
+  }
+}
+/* ---------- 桌台模式「部分划」数量弹窗 ----------
+   只在右栏恰好勾中 1 个品项时打开（data-act="tpart"）；弹窗挂在 body 上，
+   轮询 / 整屏重绘都碰不到它，输入只存在 KDS_PART.input 里，不会丢。
+   步长取行的 QtyStepSnapshot（缺省 1）：< 1 时出小数点键，按步长校验「倍数」。 */
+function partStepOf(row){
+  const s=Number(row&&row.QtyStepSnapshot);
+  return (isFinite(s)&&s>0)?s:1;
+}
+function partStepDecimals(step){
+  const s=String(Math.round(Number(step)*1000)/1000),i=s.indexOf('.');
+  return i<0?0:s.length-i-1;
+}
+function partNumText(n){
+  const v=Math.round((Number(n)||0)*1000)/1000;
+  return String(v);
+}
+function partQtyValue(input){
+  const s=String(input==null?'':input).trim();
+  if(!s||s==='.')return NaN;
+  return Number(s);
+}
+function partIsMultiple(q,step){
+  const u=1000000,qi=Math.round(q*u),si=Math.round(step*u);
+  return si>0&&qi%si===0;
+}
+function partErrText(row,input){
+  if(!row)return appTr('未选择品项');
+  const step=partStepOf(row);
+  const q=partQtyValue(input);
+  if(!isFinite(q))return appTr('请输入数量');
+  if(!(q>0))return appTr('数量必须大于 0');
+  if(q>Number(row.RemainingQty)+1e-9)return appTr('不能超过剩余 {n}',{n:partNumText(row.RemainingQty)});
+  if(!partIsMultiple(q,step))return appTr('必须是 {n} 的倍数',{n:partNumText(step)});
+  return '';
+}
+function partPickedRow(){
+  const ids=(S.tpick||[]);
+  if(ids.length!==1)return null;
+  const id=String(ids[0]);
+  const row=detailRows().map(r=>r.__kds).filter(r=>r&&String(r.DetailId)===id)[0]||null;
+  if(!row)return null;
+  /* 右栏会列出该桌所有工序的行（含已推进到后续工序的）；部分划只允许当前工序待做行 */
+  const c=window.KDS_CLIENT;
+  if(c&&typeof c.isPending==='function'&&!c.isPending(row))return null;
+  return Number(row.RemainingQty)>0?row:null;
+}
+function openPartModal(){
+  if(S.view!=='table'||completedView())return;
+  if((S.tpick||[]).length!==1||kdsClientBusy())return;
+  const row=partPickedRow();
+  if(!row||!(Number(row.RemainingQty)>0))return;
+  KDS_PART.open=true;KDS_PART.row=row;KDS_PART.input='1';KDS_PART.busy=false;
+  renderPartModal();
+}
+function closePartModal(){
+  if(KDS_PART.busy)return;
+  KDS_PART.open=false;KDS_PART.row=null;KDS_PART.busy=false;
+  const m=document.getElementById('kdsPartModal');if(m)m.remove();
+}
+/* 数据层 rebuild 后同步弹窗里的行快照（版本号 / 剩余份数），输入值原样保留 */
+function partSyncRow(){
+  if(!KDS_PART.open||!KDS_PART.row)return;
+  const id=String(KDS_PART.row.DetailId);
+  const rows=(window.KDS_CLIENT&&window.KDS_CLIENT.rows)?window.KDS_CLIENT.rows():[];
+  const fresh=rows.filter(r=>r&&String(r.DetailId)===id)[0];
+  if(fresh)KDS_PART.row=fresh;
+  partModalSync();
+}
+function partModalSync(){
+  const st=KDS_PART;if(!st.open||!st.row)return;
+  const row=st.row,unit=row.Unit||'份';
+  const sub=document.getElementById('kdsPartSub');
+  if(sub)sub.textContent=appTr('剩 {n} {u}',{n:partNumText(row.RemainingQty),u:unit});
+  const disp=document.getElementById('kdsPartDisp');
+  if(disp)disp.textContent=String(st.input==null?'':st.input);
+  const err=partErrText(row,st.input);
+  const eb=document.getElementById('kdsPartErr');if(eb)eb.textContent=st.busy?'':err;
+  const ok=document.getElementById('kdsPartOk');
+  if(ok){ok.disabled=st.busy||!!err;ok.textContent=st.busy?appTr('提交中…'):appTr('确定');}
+}
+function renderPartModal(){
+  const st=KDS_PART;
+  if(!st.open||!st.row)return;
+  let m=document.getElementById('kdsPartModal');
+  if(!m){
+    m=document.createElement('div');m.id='kdsPartModal';m.className='kds-ops-mask kds-part-mask';
+    m.setAttribute('data-i18n-skip','');
+    document.body.appendChild(m);
+    m.addEventListener('click',e=>{
+      if(e.target===m){closePartModal();return}
+      const b=e.target.closest&&e.target.closest('[data-part]');if(!b)return;
+      const cmd=b.getAttribute('data-part'),v=b.getAttribute('data-v');
+      if(cmd==='close')closePartModal();
+      else if(cmd==='key')partPress(v);
+      else if(cmd==='submit')submitPart();
+    });
+  }
+  const row=st.row;
+  const allowDec=partStepOf(row)<1;
+  const keys=['1','2','3','4','5','6','7','8','9'].map(k=>
+    `<button type="button" class="kds-part-key" data-part="key" data-v="${k}">${k}</button>`);
+  if(allowDec)keys.push(`<button type="button" class="kds-part-key" data-part="key" data-v=".">.</button>`);
+  keys.push(`<button type="button" class="kds-part-key${allowDec?'':' wide'}" data-part="key" data-v="0">0</button>`);
+  keys.push(`<button type="button" class="kds-part-key del" data-part="key" data-v="del" aria-label="${esc(appTr('退格'))}">⌫</button>`);
+  m.innerHTML=`<div class="kds-ops-card kds-part-card" role="dialog" aria-modal="true">
+    <div class="kds-ops-hd"><b>${esc(appTr('部分划'))} · ${esc(row.DishName||'')}</b><button type="button" class="kds-ops-x" data-part="close" aria-label="${esc(appTr('关闭'))}">×</button></div>
+    <div class="kds-ops-bd">
+      <div class="kds-part-sub" id="kdsPartSub"></div>
+      <div class="kds-part-disp" id="kdsPartDisp"></div>
+      <div class="kds-part-err" id="kdsPartErr"></div>
+      <div class="kds-part-pad">${keys.join('')}</div>
+    </div>
+    <div class="kds-part-ft">
+      <button type="button" class="kds-part-btn" data-part="key" data-v="clr">${esc(appTr('清空'))}</button>
+      <button type="button" class="kds-part-btn" data-part="close">${esc(appTr('取消'))}</button>
+      <button type="button" class="kds-part-btn primary" id="kdsPartOk" data-part="submit">${esc(appTr('确定'))}</button>
+    </div>
+  </div>`;
+  partModalSync();
+}
+function partPress(v){
+  const st=KDS_PART;if(!st.open||st.busy)return;
+  let cur=String(st.input==null?'':st.input);
+  const step=partStepOf(st.row||{});
+  const allowDec=step<1,maxDec=partStepDecimals(step);
+  if(v==='clr'){st.input='';}
+  else if(v==='del'){st.input=cur.slice(0,-1);}
+  else if(v==='.'){if(!allowDec||cur.indexOf('.')>=0)return;st.input=(cur===''?'0':cur)+'.';}
+  else if(/^[0-9]$/.test(v)){
+    if(cur==='0')cur='';
+    if(cur.indexOf('.')>=0&&((cur.split('.')[1]||'').length>=maxDec))return;
+    if(cur.replace('.','').length>=6)return;
+    st.input=cur+v;
+  }
+  partModalSync();
+}
+async function submitPart(){
+  const st=KDS_PART;
+  if(!st.open||!st.row||st.busy)return;
+  if(partErrText(st.row,st.input)){partModalSync();return;}
+  const row=st.row,qty=partQtyValue(st.input);
+  st.busy=true;partModalSync();
+  let res=null;
+  try{
+    if(window.KDS_CLIENT&&typeof window.KDS_CLIENT.bumpQty==='function')res=await window.KDS_CLIENT.bumpQty(row,qty);
+    else res={ok:false,code:'UNAVAILABLE'};
+  }catch(e){res={ok:false,code:(e&&e.message)||'NETWORK'};}
+  st.busy=false;
+  if(res&&res.ok){
+    closePartModal();
+    S.tpick=[];
+    renderDetailOnly();
+    return;
+  }
+  /* 失败：数据层已按现有报错码 toast；弹窗保持打开，数量与选中都留着让师傅改。 */
+  partModalSync();
 }
 /* ============================================================================
    4.5 菜品模式右栏：选中卡的逐桌明细 + 批量划
@@ -1323,8 +1529,18 @@ function detailHTML(){
       body+=`<div class="wk-sec"><div class="wk-sec-t">${ST[r.st]||r.st} · ${groups[r.st].length} 道</div>`;
     }
     const color=r.tone==='timeout'?'var(--st-timeout)':r.tone==='warn'?'var(--st-warn)':r.tone==='hold'?'var(--st-added)':'inherit';
-    body+=`<div class="wk-drow"><div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
-      <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}">${esc(r.w)}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
+    const krow=S.view==='table'&&r.__kds&&r.__kds.DetailId!=null?r.__kds:null;
+    if(krow){
+      /* 桌台模式右栏：整行可勾选；行内「做不了」按钮自带 data-act，点它不会触发勾选 */
+      const id=String(krow.DetailId),on=(S.tpick||[]).indexOf(id)>=0;
+      body+=`<div class="wk-drow tpickable${on?' pick':''}" data-act="tpick" data-v="${esc(id)}" role="checkbox" aria-checked="${on}" tabindex="0">
+        <span class="mrd-chk wk-dchk" aria-hidden="true"></span>
+        <div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
+        <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}">${esc(r.w)}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
+    }else{
+      body+=`<div class="wk-drow"><div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
+        <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}">${esc(r.w)}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
+    }
     if(i===pg.rows.length-1)body+='</div>';
   });
   return `<aside class="wk-detail"><div class="wk-detail-hd">${detailHead()}</div>
@@ -1897,10 +2113,11 @@ function renderBoard(){
   const shown=filtered();
   /* 选中的那桌划完就从列表里消失了：把选中项挪到第一张还看得见的卡上，
      否则右栏详情还停在一张已经不存在的桌上 */
-  if(S.view==='table'&&shown.length&&!shown.some(x=>x.no===S.sel)){S.sel=shown[0].no;S.dpg=1}
+  if(S.view==='table'&&shown.length&&!shown.some(x=>x.no===S.sel)){S.sel=shown[0].no;S.dpg=1;S.tpick=[]}
   /* 菜品模式同理：选中的卡被划空 / 被筛掉后，右栏不能还停在一张不存在的卡上 */
   if(S.view==='merge'&&shown.length&&!shown.some(x=>x.key===S.sel)){S.sel=shown[0].key;S.dpg=1}
   if(S.view==='merge')dropMergePick();
+  if(S.view==='table')dropTablePick();
   const paged=pageSlice(shown);
   renderBoardContent(shown,paged,paged.pages);
   /* 翻页 / refit / 选卡等路径直接调 renderBoard() 绕过 render()，
@@ -2320,7 +2537,7 @@ document.addEventListener('click',e=>{
   else if(a==='dpgNext'){S.dpg++;renderDetailOnly()}
   else if(a==='page'){gotoPage(v)}
   else if(a==='openAdmin'){ if(window.KDS_ADMIN) window.KDS_ADMIN.open(); }
-  else if(a==='v2stage'){hideToast();S.stage=v;S.completed=null;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;render()}
+  else if(a==='v2stage'){hideToast();S.stage=v;S.completed=null;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;S.tpick=[];render()}
   else if(a==='v2stageMenu'){e.stopPropagation();openStageMenu(v,el)}
   else if(a==='mark'){
     /* 待处理视角：点一行＝划单（v2 markDish）。这一行随即从卡上消失、卡头剩余数 −1，
@@ -2328,6 +2545,7 @@ document.addEventListener('click',e=>{
     const t=tableByNo(v);if(!t||completedView())return;
     const i=+el.dataset.i,d=t.dishes[i];if(!d)return;
     const key=markKey(v,i),stage=S.stage;
+    if(S.sel!==v)S.tpick=[];
     S.marks[key]=true;S.sel=v;S.dpg=1;
     renderBoard();
     const name=DISH[d.d]||d.d;
@@ -2341,6 +2559,7 @@ document.addEventListener('click',e=>{
     const t=tableByNo(v);if(!t||!completedView())return;
     const i=+el.dataset.i,d=t.dishes[i];if(!d)return;
     const key=markKey(v,i);
+    if(S.sel!==v)S.tpick=[];
     delete S.marks[key];S.sel=v;S.dpg=1;
     renderBoard();
     showToast(`${DISH[d.d]||d.d} 已撤销划菜`);
@@ -2359,6 +2578,7 @@ document.addEventListener('click',e=>{
     const keys=t.dishes.map((d,i)=>markKey(v,i)).filter(k=>!S.marks[k]);
     if(!keys.length)return;
     keys.forEach(k=>S.marks[k]=true);
+    if(S.sel!==v)S.tpick=[];
     S.sel=v;S.cardPg[v]=1;S.dpg=1;
     renderBoard();
     showToast(`${t.no} · 已整桌划 ${keys.length} 道`,()=>{
@@ -2367,7 +2587,7 @@ document.addEventListener('click',e=>{
     },5000);
   }
   else if(a==='view'){
-    S.view=v;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;S.scope=v==='combo'?'all':S.scope;
+    S.view=v;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;S.tpick=[];S.scope=v==='combo'?'all':S.scope;
     /* 菜品模式的选中键是 MergeKey（不是菜名）：同一道菜按规格 / 称重拆卡时，
        只有 key 能唯一指向屏上那一张 */
     S.sel=v==='table'?TABLES[0].no:(source()[0]?(v==='merge'?source()[0].key:source()[0].tb):'');
@@ -2382,6 +2602,8 @@ document.addEventListener('click',e=>{
     __mcardTimer=setTimeout(()=>selectDishCard(v),200);
   }
   else if(a==='pick'){toggleMergePick(v)}
+  else if(a==='tpick'){toggleTablePick(v)}
+  else if(a==='tpart'){openPartModal()}
   else if(a==='mkick'){clearMergeLines([v])}
   else if(a==='msort'){S.dsort=v==='wait'?'wait':'table';paintMerge()}
   else if(a==='mselX'){selectDishCard(S.sel)}
@@ -2392,8 +2614,8 @@ document.addEventListener('click',e=>{
   else if(a==='mprint'){printMergeLines()}
   else if(a==='mnav'){scrollMerge(Number(el.dataset.dir||1))}
   else if(a==='dtype'){S.dtype=v;S.pg=1;S.dpg=1;S.pick=[];S.cf=false;render()}
-  else if(a==='sel'){S.sel=v;S.dpg=1;render()}
-  else if(a==='expand'){e.stopPropagation();S.sel=v;S.expand=!S.expand;render()}
+  else if(a==='sel'){if(S.sel!==v)S.tpick=[];S.sel=v;S.dpg=1;render()}
+  else if(a==='expand'){e.stopPropagation();if(S.sel!==v)S.tpick=[];S.sel=v;S.expand=!S.expand;render()}
   else if(a==='kbMode'){S.kbAlpha=(v==='abc');render()}
   else if(a==='cardPg'){
     const t=tableByNo(v);if(!t)return;
@@ -2401,6 +2623,7 @@ document.addEventListener('click',e=>{
     const cur=S.cardPg[v]||1,dir=Number(el.dataset.dir||1);
     /* 左右两个方向都能翻：右箭头循环到下一页，左箭头回到上一页（第 1 页回末页） */
     S.cardPg[v]=dir<0?((cur-2+pages)%pages+1):(cur%pages+1);
+    if(S.sel!==v)S.tpick=[];
     S.sel=v;S.dpg=1;renderBoard();
   }
   else if(a==='key'){
@@ -2462,7 +2685,7 @@ document.addEventListener('click',e=>{
     /* 显示模式＝作业屏的「桌台 / 菜品」视图（顶上那组 tab 是同一份状态） */
     /* 菜品模式本期只有合并形态：显示模式＝菜品就落到 merge，不再有单菜平铺 */
     S.view=(v==='菜品')?'merge':'table';
-    S.scope='station';S.pg=1;S.dpg=1;
+    S.scope='station';S.pg=1;S.dpg=1;S.tpick=[];
     const first=S.view==='table'?filtered()[0]:(source()[0]||null);
     S.sel=first?(S.view==='table'?first.no:first.key):'';
     applyLayoutCfg();render();
@@ -3183,6 +3406,10 @@ function watchFlow(){
     });
 
     appliedStage = S.stage;
+    /* 选中态清理（t_46fd4433）：只保留当前选中桌台明细里仍存在的 DetailId */
+    if (typeof dropTablePick === 'function') { dropTablePick(); }
+    /* 「部分划」弹窗开着时刷新行快照（版本号 / 剩余份数），输入值不动 */
+    if (typeof partSyncRow === 'function') { partSyncRow(); }
   }
 
   /* 首次进入挑一个「有菜可划」的工序：大厅综合屏能看三道工序，默认停在空工序上
@@ -3226,12 +3453,16 @@ function watchFlow(){
   }
 
   async function bumpRow(row, qty) {
-    var want = Number(qty) || 1;
+    /* 下界 = 步长（step||1）：小数步长菜（0.5 / 0.1）的 qty 不能被夹成 1 */
+    var step = Number(row && row.QtyStepSnapshot);
+    if (!(step > 0)) { step = 1; }
+    var want = Number(qty);
+    if (!(want > 0)) { want = step; }
     var remaining = Number(row.RemainingQty) || 0;
     var payload = {
       DetailId: row.DetailId,
       Stage: row.Stage,
-      Qty: Math.max(1, Math.min(want, Math.max(1, remaining))),
+      Qty: Math.max(step, Math.min(want, Math.max(step, remaining))),
       Version: row.Version,
       ClientEventId: uuid(),
       OperatorName: opName(),
@@ -3371,6 +3602,42 @@ function watchFlow(){
 
     await refresh({ force: true });
     reportBump(list, done, failure, mode);
+  }
+
+  /* 部分划（桌台模式右栏「部分划」弹窗）：按弹窗选定的份数划一行。
+     成功 toast 带真实份数（bumpRows 的 mode='one' 文案写死 1 份，不能复用）；
+     失败沿用现有报错码口径 toast（称重菜不可分份额外补一句说明，不改后端）。 */
+  async function bumpRowQty(row, qty) {
+    if (!row || busy) { return { ok: false, code: 'BUSY' }; }
+    busy = true;
+    var done = [], failure = null;
+    try {
+      var outcome = await bumpRow(row, qty);
+      if (outcome.ok) {
+        done.push(outcome);
+        lastOp[outcome.detailId] = { operationUid: outcome.operationUid, version: outcome.version };
+      } else {
+        failure = outcome;
+      }
+    } catch (err) {
+      failure = { code: (err && err.message) || 'NETWORK', dishName: row.DishName };
+    } finally {
+      busy = false;
+    }
+    await refresh({ force: true });
+    if (done.length && !failure) {
+      var last = done[done.length - 1];
+      var msg = last.advances
+        ? last.dishName + ' · 已划完，工序推进到「' + stageLabel(last.toStage) + '」'
+        : last.dishName + ' · 已划 ' + fmtQty(last.qty) + ' 份，剩 ' + fmtQty(last.remaining) + ' 份';
+      showToast(msg, function () { undoOperations(done); }, 5000);
+      return { ok: true };
+    }
+    var code = failure ? failure.code : 'UNKNOWN';
+    var suffix = code === 'WEIGHED_ITEM_NOT_SPLITTABLE' ? '（称重菜不可分份）' : '';
+    showToast((row.DishName || '') + ' · 划单失败：' + code + suffix);
+    if (code === 'VERSION_CONFLICT') { refresh({ force: true }); }
+    return { ok: false, code: code };
   }
 
   function reportBump(list, done, failure, mode) {
@@ -3566,6 +3833,31 @@ function watchFlow(){
       var cardLines = mergeLinesOf(S.sel).map(function (line) { return line.__kds; });
       S.cf = false;
       bumpRows(cardLines, 'all');
+    } else if (act === 'tpick') {
+      /* 桌台模式右栏勾选：走原型层 toggleTablePick（切 S.tpick + 只重绘右栏） */
+      if (typeof toggleTablePick === 'function') { toggleTablePick(el.dataset.v); }
+    } else if (act === 'tpart') {
+      /* 桌台模式右栏「部分划」：打开 body 级数量弹窗 */
+      if (typeof openPartModal === 'function') { openPartModal(); }
+    } else if (act === 'tpickBump' || act === 'twhole') {
+      var twTable = TABLES.filter(function (x) { return x.no === S.sel; })[0] ||
+        TAKEOUT.filter(function (x) { return x.no === S.sel; })[0] || null;
+      var twPicked = {};
+      if (act === 'tpickBump') {
+        (S.tpick || []).forEach(function (id) { twPicked[String(id)] = true; });
+      }
+      var twView = stageView(S.stage);
+      var twRows = twTable ? twTable.dishes.map(function (d) { return d.__kds; })
+        .filter(function (row) {
+          if (!row) { return false; }
+          /* 整桌划 / 选中划 = 与卡尾【划菜】同语义：只划本工序待做行（后续工序的行不在本页签可划范围） */
+          if (act === 'twhole') { return isPending(row, twView); }
+          return twPicked[String(row.DetailId)] === true && isPending(row, twView);
+        }) : [];
+      if (!completedView() && twRows.length) {
+        S.tpick = [];
+        bumpRows(twRows, 'all');
+      }
     } else {
       handled = false;
     }
@@ -4255,6 +4547,9 @@ function watchFlow(){
     refreshNow: refreshNow,
     isBusy: function () { return busy; },
     bump: bumpRows,
+    bumpQty: bumpRowQty,
+    isPending: function (row) { return isPending(row, stageView(S.stage)); },
+    partState: function () { return { open: KDS_PART.open, input: KDS_PART.input, busy: KDS_PART.busy, detailId: KDS_PART.row ? KDS_PART.row.DetailId : null }; },
     undo: undoOperations,
     poll: pollOnce,
     connectHub: startHub,
