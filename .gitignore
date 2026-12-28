@@ -53,3 +53,6 @@ desktop.ini
 
 # 原型重整临时备份
 *.bak-*
+# GitNexus / Claude Code 工具自述（不入库）
+CLAUDE.md
+.claude/
