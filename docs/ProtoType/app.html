@@ -150,6 +150,9 @@ const APP_I18N_EXTRA={
   "提交中…":{yue:"提交中…",en:"Submitting…",de:"Wird gesendet…",ru:"Отправка…",ar:"جارٍ الإرسال…"},
   "加载中…":{yue:"載入中…",en:"Loading…",de:"Lädt…",ru:"Загрузка…",ar:"جارٍ التحميل…"},
   "重试":{yue:"重試",en:"Retry",de:"Erneut versuchen",ru:"Повторить",ar:"إعادة المحاولة"},
+  /* ---- 顶栏「手动刷新」按钮（title / aria-label） ---- */
+  "刷新数据":{yue:"重新整理資料",en:"Refresh data",de:"Daten aktualisieren",ru:"Обновить данные",ar:"تحديث البيانات"},
+  "刷新中…":{yue:"重新整理緊…",en:"Refreshing…",de:"Aktualisiert…",ru:"Обновление…",ar:"جارٍ التحديث…"},
 };
 Object.keys(APP_I18N_EXTRA).forEach(k=>{KDS_I18N[k]=APP_I18N_EXTRA[k]});
 /* 倒计时文案（带 {t}）：编译成 KDS_PAT 模板，KDSText 会把 mm:ss 回填进译文 */
@@ -687,6 +690,42 @@ function kbdIcon(){
     <rect x="15.4" y="8.5" width="2.6" height="2.6" rx=".6" fill="currentColor"/>
     <rect x="6" y="13.4" width="12" height="2.9" rx=".8" fill="currentColor"/></svg>`;
 }
+/* ---------- 顶栏「手动刷新」（数据对不上时人工确认）----------
+   点一下立刻强制拉一次全量（KDS_CLIENT.refreshNow → refresh({force:true})），
+   刷新期间按钮禁用 + 图标旋转，结束恢复。只额外插一次全量拉取，不改写
+   轮询（pollOnce）与 SignalR 推送通道的任何逻辑。 */
+const KDS_REFRESH={busy:false};
+function refreshIcon(){
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M4.6 12a7.4 7.4 0 0 1 12.7-5.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <path d="M17.8 3.2v4h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M19.4 12a7.4 7.4 0 0 1-12.7 5.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    <path d="M6.2 20.8v-4h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function refreshBtnLabel(){return appTr(KDS_REFRESH.busy?'刷新中…':'刷新数据')}
+function paintRefreshBtn(){
+  const b=document.getElementById('wkRefreshBtn');
+  if(!b)return;
+  b.classList.toggle('busy',KDS_REFRESH.busy);
+  b.disabled=KDS_REFRESH.busy;
+  b.setAttribute('aria-disabled',KDS_REFRESH.busy?'true':'false');
+  b.setAttribute('aria-busy',KDS_REFRESH.busy?'true':'false');
+  const lb=refreshBtnLabel();
+  b.title=lb;b.setAttribute('aria-label',lb);
+}
+function manualRefresh(){
+  if(KDS_REFRESH.busy)return;
+  const c=window.KDS_CLIENT;
+  /* 数据接入层还没跑起来（首帧渲染早于它）时不做任何事，等下次点击即可 */
+  if(!c||(typeof c.refreshNow!=='function'&&typeof c.refresh!=='function'))return;
+  KDS_REFRESH.busy=true;
+  paintRefreshBtn();
+  let p;
+  try{p=(typeof c.refreshNow==='function')?c.refreshNow():c.refresh({force:true});}
+  catch(e){p=Promise.resolve();}
+  Promise.resolve(p).then(done,done);
+  function done(){KDS_REFRESH.busy=false;paintRefreshBtn();}
+}
 /* v2 顶栏红框控件：工序阶段 + 桌台/菜品 两组胶囊。
    按 v2 的 .scope / .tabs 形状语言等比收进 52px 顶栏：浅灰圆角槽 + 9px 按钮圆角、
    品牌蓝选中、线框下拉箭头，中间的发丝竖分隔线保留。
@@ -805,6 +844,9 @@ function topbar(extra){
       <button class="wk-panel-toggle wk-kb-toggle ${S.kbCollapsed?'off':''}" data-act="kbToggle"
         title="${S.kbCollapsed?'展开键盘':'收起键盘'}" aria-label="${S.kbCollapsed?'展开键盘':'收起键盘'}"
         aria-pressed="${!S.kbCollapsed}">${kbdIcon()}</button>
+      <button class="wk-panel-toggle wk-refresh-btn ${KDS_REFRESH.busy?'busy':''}" id="wkRefreshBtn" data-act="refresh"
+        title="${esc(refreshBtnLabel())}" aria-label="${esc(refreshBtnLabel())}"
+        aria-busy="${KDS_REFRESH.busy?'true':'false'}"${KDS_REFRESH.busy?' disabled aria-disabled="true"':''}>${refreshIcon()}</button>
     </div>
     <div class="wk-clock">${hh}:${mm}</div>
     ${S.page==='board'?v2TopbarHTML():''}
@@ -1356,7 +1398,9 @@ function pagerHTML(pages,total){
   </div>`;
 }
 
-/* ---------- 左侧固定键盘占位：搜索 + 123/ABC + 单列大键 + 空格 + 退格/清空 ---------- */
+/* ---------- 左侧固定键盘占位：搜索 + 123/ABC + 单列大键 + 空格 + 退格/清空 ----------
+   键帽 tabindex=-1（同管理端登录软键盘）：不进 Tab 顺序、按下不抢搜索框焦点，
+   配合 document 上的 pointerdown/mousedown 拦截（kdsKbHold）把光标留在搜索框里。 */
 function kbdockHTML(){
   const nums=['1','2','3','4','5','6','7','8','9','0'];
   const alpha='QWERTYUIOPASDFGHJKLZXCVBNM'.split('');
@@ -1365,15 +1409,15 @@ function kbdockHTML(){
     <div class="wk-kbsearch">
       <input class="wk-q" value="${esc(S.q)}" placeholder="搜索桌号 / 品名" data-act="q" aria-label="搜索桌号或品名">
       <div class="wk-kbtabs">
-        <button class="wk-kbtab ${!isA?'on':''}" data-act="kbMode" data-v="num">123</button>
-        <button class="wk-kbtab ${isA?'on':''}" data-act="kbMode" data-v="abc">ABC</button>
+        <button class="wk-kbtab ${!isA?'on':''}" data-act="kbMode" data-v="num" tabindex="-1">123</button>
+        <button class="wk-kbtab ${isA?'on':''}" data-act="kbMode" data-v="abc" tabindex="-1">ABC</button>
       </div>
     </div>
-    <div class="wk-kbkeys ${isA?'abc':''}">${keys.map(k=>`<button data-act="key" data-v="${k}">${k}</button>`).join('')}</div>
-    <button class="wk-kbspace" data-act="key" data-v="space">空格</button>
+    <div class="wk-kbkeys ${isA?'abc':''}">${keys.map(k=>`<button data-act="key" data-v="${k}" tabindex="-1">${k}</button>`).join('')}</div>
+    <button class="wk-kbspace" data-act="key" data-v="space" tabindex="-1">空格</button>
     <div class="wk-kbft">
-      <button class="wk-kbdel" data-act="key" data-v="del" aria-label="退格">⌫</button>
-      <button class="wk-kbclear" data-act="key" data-v="clr">清空</button>
+      <button class="wk-kbdel" data-act="key" data-v="del" aria-label="退格" tabindex="-1">⌫</button>
+      <button class="wk-kbclear" data-act="key" data-v="clr" tabindex="-1">清空</button>
     </div>
   </aside>`;
 }
@@ -1791,8 +1835,63 @@ async function submitSo(){
   }
 }
 
+/* ---------- 搜索框焦点联动（软键盘展开时）----------
+   软键盘展开（S.kbCollapsed===false）＝作业屏的输入目标是底座里的搜索框：
+   · 首次渲染 / 展开键盘后，焦点落在 [data-act="q"]；
+   · 点键帽、点别处操作完（重绘把焦点丢回 body）后，焦点回来；
+   · 键帽本身 tabindex=-1 且按下不抢焦点（见 kdsKbHold），光标一直留在搜索框里。
+   三类情况不抢：① 键盘收起（底座不在 DOM 里）；② 别的输入控件正聚焦（设置页输入、
+   管理端登录框、做不了原因、沽清数量…）或有弹窗开着；③ 划单 / 撤单进行中（数据层 busy）。 */
+function kdsIsTextTarget(el){
+  if(!el||el.nodeType!==1)return false;
+  const tag=String(el.tagName||'').toUpperCase();
+  return tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||el.isContentEditable===true;
+}
+function kdsOtherInputFocused(){
+  const a=document.activeElement;
+  if(!a||a===document.body||a===document.documentElement)return false;
+  if(a.dataset&&a.dataset.act==='q')return false;      /* 搜索框自己不算「别的输入」 */
+  return kdsIsTextTarget(a);
+}
+function kdsOverlayOpen(){
+  if(KDS_OPS.utc.open||KDS_OPS.so.open)return true;
+  try{if(window.KDS_ADMIN&&window.KDS_ADMIN.state&&window.KDS_ADMIN.state().open)return true}catch(e){}
+  return false;
+}
+function kdsClientBusy(){
+  try{return !!(window.KDS_CLIENT&&typeof window.KDS_CLIENT.isBusy==='function'&&window.KDS_CLIENT.isBusy())}catch(e){return false}
+}
+/* caret：重绘前搜索框里的选区 [start,end]；恢复时原样放回（键帽接着从原光标位置输入） */
+function focusBoardSearch(caret){
+  if(S.page!=='board'||S.kbCollapsed)return false;
+  if(kdsOverlayOpen()||kdsClientBusy())return false;
+  const inp=document.querySelector('.wk-kbdock .wk-q[data-act="q"]');
+  if(!inp)return false;
+  const cur=document.activeElement;
+  if(cur&&cur!==inp&&cur!==document.body&&cur!==document.documentElement&&kdsIsTextTarget(cur))return false;
+  if(cur!==inp){
+    try{inp.focus({preventScroll:true})}catch(e){try{inp.focus()}catch(e2){return false}}
+  }
+  if(document.activeElement!==inp)return false;
+  try{
+    const len=inp.value.length;
+    const a=caret&&caret[0]!=null?Math.max(0,Math.min(caret[0],len)):len;
+    const b=caret&&caret[1]!=null?Math.max(a,Math.min(caret[1],len)):a;
+    inp.setSelectionRange(a,b);
+  }catch(e){}
+  return true;
+}
+
 /* ---------- 作业屏主渲染 ---------- */
 function renderBoard(){
+  /* 重绘会把 #root 整块换新、原焦点节点随之消失：先在重绘前记下两件事 ——
+     ① 这次该不该把焦点还给搜索框（别的输入 / 弹窗 / 划单撤单占用时不抢）；
+     ② 搜索框光标在哪儿（重绘后原样恢复，光标不跳回开头）。 */
+  const keepFocus=kdsOtherInputFocused()||kdsOverlayOpen()||kdsClientBusy();
+  const act=document.activeElement;
+  /* 搜索框的值变了（键帽 / 清空 / 物理输入）→ 重绘后光标放到末尾，别把光标钉回改动前的位置；
+     值没变（因别的原因重绘）→ 原样恢复选区。 */
+  const caret=(act&&act.dataset&&act.dataset.act==='q'&&act.value===String(S.q))?[act.selectionStart,act.selectionEnd]:null;
   closeStageMenu();               /* 菜单挂在 body 上，重绘前先收掉，避免残留在旧位置上 */
   syncCardRows();                 /* 渲染前同步定行数，DOM 与状态永不脱节 */
   const shown=filtered();
@@ -1807,6 +1906,8 @@ function renderBoard(){
   /* 翻页 / refit / 选卡等路径直接调 renderBoard() 绕过 render()，
      会重建 DOM 冲掉翻译 —— 这里兜底再落一次语言（幂等，原文有缓存）。 */
   KDSApplyLang(S.set.lang);
+  /* 软键盘展开时焦点回落到搜索框（重绘前已判定「别的输入 / 弹窗 / busy 占用」的不抢） */
+  if(!keepFocus)focusBoardSearch(caret);
 }
 /* 容器尺寸变化时（含导轨折叠）重算列×行并重绘；token 防止与交互重绘竞态 */
 let __fitToken=0;
@@ -2202,6 +2303,7 @@ document.addEventListener('click',e=>{
     /* .wk-flow 自身宽度不变，ResizeObserver 不会触发，必须显式重算列×行 */
     requestAnimationFrame(()=>refit());
   }
+  else if(a==='refresh'){manualRefresh()}
   else if(a==='minimize'){
     /* 顶栏窗口控制：只有 WebView2 宿主（Kds.App）能收；浏览器直接打开时判空安全空转 */
     try{if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('minimize')}catch(err){}
@@ -2433,6 +2535,28 @@ document.addEventListener('input',e=>{
   }
   if(e.target.dataset.act==='q'){S.q=e.target.value;S.pg=1;S.dpg=1;const p=e.target.selectionStart;render();
     const n=$('[data-act="q"]');if(n){n.focus();n.setSelectionRange(p,p)}}
+});
+/* 软键盘键帽不抢搜索框焦点（与管理端登录软键盘同一做法）：
+   pointerdown / mousedown 对底座里的非输入控件 preventDefault —— 焦点不离开搜索框，
+   click 照常派发；键帽的 tabindex=-1 则保证它们不进 Tab 顺序。 */
+function kdsKbHold(ev){
+  const t=ev.target&&ev.target.closest?ev.target.closest('.wk-kbdock'):null;
+  if(!t)return;
+  if(ev.target.closest('input,textarea,select'))return;
+  ev.preventDefault();
+}
+document.addEventListener('pointerdown',kdsKbHold);
+document.addEventListener('mousedown',kdsKbHold);
+/* 焦点滑到页面空白（activeElement 回到 body / 空）时回落到搜索框；
+   有新的焦点（含别的输入控件）/ 弹窗开着 / 划单撤单中则不动。 */
+document.addEventListener('focusout',()=>{
+  if(S.page!=='board'||S.kbCollapsed)return;
+  setTimeout(()=>{
+    if(S.page!=='board'||S.kbCollapsed)return;
+    const a=document.activeElement;
+    if(a&&a!==document.body&&a!==document.documentElement)return;
+    focusBoardSearch();
+  },0);
 });
 
 /* ---------- 触摸翻页：滑动手势 + 方向键 + 视口变化重排 ---------- */
@@ -2682,6 +2806,13 @@ function watchFlow(){
 .kds-ops-item.on .chk{border-color:var(--brand);background:var(--brand)}
 .kds-ops-item .bdg-soldout{margin-inline-start:0}
 .kds-ops-sel{font-size:var(--fs-sm);color:var(--text-2)}
+/* 顶栏「手动刷新」（紧邻 kbToggle 键盘开关）：沿用 .wk-panel-toggle 方钮；
+   刷新中图标旋转 + 置灰不可点（按钮同时带 disabled），结束自动恢复 */
+.wk-refresh-btn svg{width:18px;height:18px;display:block}
+.wk-refresh-btn.busy{color:var(--text-3);border-color:var(--border);cursor:progress;pointer-events:none}
+.wk-refresh-btn.busy svg{animation:kds-refspin .8s linear infinite}
+@keyframes kds-refspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.wk-refresh-btn.busy svg{animation:none}}
 </style>
 <script>
 /* ============================================================================
@@ -2748,6 +2879,7 @@ function watchFlow(){
   var signature = '';         /* 「数据没变就不重绘」的签名 */
   var inflight = false;
   var busy = false;           /* 划单 / 撤单进行中：轮询让路，避免自己打断自己 */
+  var refreshWaiters = [];    /* 手动刷新排队：当前 refresh 收尾后立刻补一次 force 全量 */
   var appliedStage = null;    /* 当前 TABLES / marks 是按哪个工序摊出来的 */
   var lastError = '';
   var errorNotified = false;
@@ -3179,7 +3311,23 @@ function watchFlow(){
       handleFetchError(err);
     } finally {
       inflight = false;
+      /* 有排队的手动刷新：这次 refresh 一收尾就立刻补拉，别让 inflight 守卫把点击吞掉 */
+      if (refreshWaiters.length) {
+        var nextWaiters = refreshWaiters; refreshWaiters = [];
+        for (var wi = 0; wi < nextWaiters.length; wi++) { nextWaiters[wi](); }
+      }
     }
+  }
+
+  /* 手动刷新（顶栏按钮）：保证这次点击真的再拉一次全量。
+     后台正好有 refresh 在途中（首帧 / 划单后 / 轮询 RequiredFullSync）时先排队，
+     等它收尾立刻补一次 force 全量，而不是直接 return 什么都不做。 */
+  function refreshNow() {
+    return new Promise(function (resolve) {
+      function run() { refresh({ force: true }).then(resolve, resolve); }
+      if (inflight) { refreshWaiters.push(run); }
+      else { run(); }
+    });
   }
 
   /* ---------- 8. 划单 / 撤单 ---------- */
@@ -4104,6 +4252,8 @@ function watchFlow(){
     rows: function () { return rows; },
     revision: function () { return revision; },
     refresh: refresh,
+    refreshNow: refreshNow,
+    isBusy: function () { return busy; },
     bump: bumpRows,
     undo: undoOperations,
     poll: pollOnce,
