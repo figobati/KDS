@@ -11,8 +11,11 @@ using Kds.Infrastructure.Persistence.Entities;
 /// </summary>
 public static class ReportCalcVersion
 {
-    /// <summary>当前口径版本（含 <c>DoneCount</c> / <c>CancelledAmountCount</c> / <c>VoidAmountCount</c> / <c>P50ElapsedSeconds</c> 的首版）。</summary>
-    public const int Current = 1;
+    /// <summary>
+    /// 当前口径版本。v1 = 首版（<c>DoneCount</c> / <c>CancelledAmountCount</c> / <c>VoidAmountCount</c> / <c>P50ElapsedSeconds</c>）；
+    /// v2 = 跨日计数产出（<c>CrossDayOpenCount</c> / <c>CrossDayClosedCount</c>，设计 <c>docs/Design/archive-businessday-logs.md</c> §9.8 C11）。
+    /// </summary>
+    public const int Current = 2;
 }
 
 /// <summary>
@@ -28,7 +31,13 @@ public static class ReportCalcVersion
 /// </summary>
 public static class ReportStatBuilder
 {
-    public const int CalcVersion = 1;
+    public const int CalcVersion = ReportCalcVersion.Current;
+
+    /// <summary>跨日清理原因：自动清理（设计 §9.8）。</summary>
+    private const string ClosedReasonCrossDayAutoClose = "CrossDayAutoClose";
+
+    /// <summary>跨日清理原因：手工清理（设计 §9.8）。</summary>
+    private const string ClosedReasonCrossDayManual = "CrossDayManual";
 
     /// <summary>从一天的明细事实算一次：DailyStoreStat + DailyDimStat（与落库行同构，字段逐一对齐 §3.1/§3.2）。</summary>
     public static ReportDayStat Build(ReportDayInput input)
@@ -89,8 +98,8 @@ public static class ReportStatBuilder
             VoidAmountCount = storeAcc.VoidAmountCount,
             UndoCount = 0,                     // C17：不产出（恒 0）
             UndoRate = 0m,                     // C17：不产出（恒 0）
-            CrossDayOpenCount = 0,             // C17：不产出
-            CrossDayClosedCount = 0,           // C17：不产出
+            CrossDayOpenCount = storeAcc.CrossDayOpenCount,     // 卡9 / §9.8：仍挂着的跨日明细数（只落 L3）
+            CrossDayClosedCount = storeAcc.CrossDayClosedCount, // 卡9 / §9.8：被跨日清理的明细数（只落 L3）
             HqUploadedAt = null,               // 新行 null；已有行由 Aggregator 保留旧值
             DoneCount = storeAcc.DoneCount,
             CreatedAt = input.BuiltAt,         // TruncateToSeconds 由调用方完成；Builder 原样写入
@@ -414,6 +423,10 @@ public static class ReportStatBuilder
 
         public int DoneCount { get; private set; }
 
+        public int CrossDayOpenCount { get; private set; }
+
+        public int CrossDayClosedCount { get; private set; }
+
         public int SkipDoneCount { get; private set; }
 
         public int VoidCount { get; private set; }
@@ -512,6 +525,19 @@ public static class ReportStatBuilder
                     SkipDoneCount++;
                 }
             }
+
+            // 跨日计数（卡9 / §9.8）：仅门店级 L3（DailyDimStat 不消费这两值）
+            if (r.IsCrossDay
+                && r.WorkflowStage is not (WorkflowStage.Done or WorkflowStage.Cancelled or WorkflowStage.Void or WorkflowStage.Closed))
+            {
+                CrossDayOpenCount++;
+            }
+
+            if (r.WorkflowStage == WorkflowStage.Closed
+                && r.ClosedReason is ClosedReasonCrossDayAutoClose or ClosedReasonCrossDayManual)
+            {
+                CrossDayClosedCount++;
+            }
         }
 
         /// <summary>全店 <c>AvgElapsedSeconds</c>：无样本为 0（AwayFromZero）。</summary>
@@ -579,7 +605,8 @@ public sealed record ReportDetailFact(
     decimal? UnitPrice, decimal? Amount, int RemindCount, bool IsRemind,
     decimal VoidQty, bool ProducedAtSet, int? ProducedSeconds, bool IsTimeout,
     WorkflowStage WorkflowStage, string? SkippedStages,
-    MealPeriod? MealPeriod, OrderType OrderType, int OrderCreateLocalHour);
+    MealPeriod? MealPeriod, OrderType OrderType, int OrderCreateLocalHour,
+    bool IsCrossDay = false, string? ClosedReason = null);
 
 public sealed record ReportOrderFact(Guid OrderId, OrderType OrderType, int? GuestCount);
 
