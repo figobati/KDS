@@ -764,6 +764,19 @@ public sealed class PosEventService(
         var remark = hasRemark ? ResolveLocalized(remarkElement, mainLang) : null;
         var lines = ParseLines(payload.GetProperty("Lines"));
 
+        // Order.Update 的 Payload.Tables 可选（schema 允许）：仅用于老单加菜回退时的按码匹配（TableId → TableCode）。
+        var payloadTableCodes = new Dictionary<Guid, string>();
+        if (payload.TryGetProperty("Tables", out var updateTablesElement))
+        {
+            foreach (var payloadTable in ParseTables(updateTablesElement))
+            {
+                if (payloadTable.TableId != Guid.Empty && !string.IsNullOrWhiteSpace(payloadTable.TableCode))
+                {
+                    payloadTableCodes[payloadTable.TableId] = payloadTable.TableCode;
+                }
+            }
+        }
+
         // 改单对象：同 PosOrderNo 且未归档；找不到 → ORDER_NOT_FOUND（404）。
         // 注意：SQLite provider 不支持 DateTimeOffset 的 ORDER BY（见 journal 坑），排序键只用 Guid / int。
         var header = await db.OrderHeaders
@@ -899,16 +912,34 @@ public sealed class PosEventService(
             }
             else
             {
+                var effectiveLine = line;
                 if (line.SourceTableId is { } sourceTableId
                     && sourceTableId != Guid.Empty
                     && !relationByTableId.ContainsKey(sourceTableId))
                 {
-                    return ApiOutcome<PosEventResponse>.Fail(
-                        ApiError.From(ErrorCode.ValidationFailed, $"UnknownSourceTable:LineNo:{line.LineNo}"));
+                    // 老单加菜兼容（t_125cec18）：老单 OrderTableRel.TableId 存的是 UID 化前的旧标识（OrderZhuoTai.UID），
+                    // POS 现发 SourceTableId = BaseZhuoTai.UID，对不上 → 只读侧回退匹配（不改老单 rel.TableId、不迁移）。
+                    payloadTableCodes.TryGetValue(sourceTableId, out var payloadTableCode);
+                    var fallbackRelation = ResolveLegacySourceTableRelation(payloadTableCode, relations);
+                    if (fallbackRelation is null)
+                    {
+                        return ApiOutcome<PosEventResponse>.Fail(
+                            ApiError.From(ErrorCode.ValidationFailed, $"UnknownSourceTable:LineNo:{line.LineNo}"));
+                    }
+
+                    logger.LogInformation(
+                        "Order.Update 老单回退命中：posOrderNo={PosOrderNo} lineNo={LineNo} sourceTableId={SourceTableId} relationTableId={RelationTableId}",
+                        posOrderNo,
+                        line.LineNo,
+                        sourceTableId,
+                        fallbackRelation.TableId);
+
+                    // 回退命中后改挂到命中的 relation，后续走 BuildNewDetail 原逻辑（变量/幂等/限量扣减/沽清行为不变）。
+                    effectiveLine = line with { SourceTableId = fallbackRelation.TableId };
                 }
 
                 var built = BuildNewDetail(
-                    line,
+                    effectiveLine,
                     giftQty,
                     header.OrderId,
                     fireAt: writtenAt,
@@ -5752,6 +5783,50 @@ public sealed class PosEventService(
         detail.Version += 1;
         detail.UpdatedAt = writtenAt;
         detail.UpdatedBy = updatedBy;
+    }
+
+    /// <summary>
+    /// 老单加菜回退匹配（t_125cec18，只读侧兼容）：UID 化前建的老单 <c>OrderTableRel.TableId</c> 存的是旧标识
+    /// （<c>OrderZhuoTai.UID</c>），POS 现在发 <c>SourceTableId = BaseZhuoTai.UID</c> 与关联对不上。
+    /// 仅在 <c>relationByTableId</c> 未命中时调用；命中后不改老单 <c>TableId</c>、不迁移数据。
+    /// </summary>
+    /// <remarks>
+    /// 优先级：① 按桌台码匹配 <c>TableCodeSnapshot</c>（<c>SourceTableId</c> 在本次报文 <c>Payload.Tables</c> 里
+    /// 带出 <c>TableCode</c> 时可用，多桌台 / 拆台也能唯一挂对）；② 该单唯一 Active 关联（单桌台老单）。
+    /// 多个 Active 关联且按码未命中 → 返回 <see langword="null"/>（调用方仍返回 400 UnknownSourceTable，无法唯一判定）。
+    /// </remarks>
+    private static OrderTableRel? ResolveLegacySourceTableRelation(
+        string? payloadTableCode,
+        IReadOnlyList<OrderTableRel> relations)
+    {
+        var activeRelations = relations.Where(relation => relation.Status == "Active").ToList();
+        if (activeRelations.Count == 0)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(payloadTableCode))
+        {
+            OrderTableRel? codeMatched = null;
+            var codeMatchCount = 0;
+            foreach (var relation in activeRelations)
+            {
+                if (!string.Equals(relation.TableCodeSnapshot, payloadTableCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                codeMatched = relation;
+                codeMatchCount++;
+            }
+
+            if (codeMatchCount == 1)
+            {
+                return codeMatched;
+            }
+        }
+
+        return activeRelations.Count == 1 ? activeRelations[0] : null;
     }
 
     private static BuiltLine BuildNewDetail(
