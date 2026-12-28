@@ -100,7 +100,8 @@ public sealed record DetailRowDto(
     bool IsSoldOut = false,
     string? NoticeName = null,
     string? OrderNoticeName = null,
-    bool SoldOutPending = false);
+    bool SoldOutPending = false,
+    decimal QtyStepSnapshot = 1m);
 
 /// <summary>卡片摘要（桌台模式带 <c>OrderId</c>/<c>TableId</c>；菜品模式带 <c>DishName</c>/<c>Stage</c>/<c>MergeKey</c>）。</summary>
 public sealed record CardSummaryDto(
