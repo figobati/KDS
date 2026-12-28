@@ -8,6 +8,10 @@ using Kds.Core.Domain.Enums;
 /// <remarks>
 /// 字段与 <c>OrderDetail</c> 一一对应；<see cref="RemainingQty"/> / <see cref="IsTerminal"/> 是派生量，
 /// 不落库、不建列（设计 §1.4）。
+/// <para>
+/// <see cref="IsCrossDay"/> / <see cref="CrossDayDays"/> 是展示字段最小集（设计 archive-businessday-logs §9.7）：
+/// 尾部带默认值，既有 <c>new LineSnapshot(…)</c> 构造零改动；取自 <c>OrderDetail</c> 同名列。
+/// </para>
 /// </remarks>
 public readonly record struct LineSnapshot(
     Guid DetailId,
@@ -30,7 +34,9 @@ public readonly record struct LineSnapshot(
     DateTimeOffset? LastFireAt,
     DateTimeOffset? ProducedAt,
     int TotalTimeoutSeconds,
-    Guid? CurrentStationId)
+    Guid? CurrentStationId,
+    bool IsCrossDay = false,
+    int CrossDayDays = 0)
 {
     /// <summary>剩余待制作份数（设计 §1.4：来自 <see cref="QtyMath.Remaining"/>，不落库）。</summary>
     public decimal RemainingQty => QtyMath.Remaining(Qty, CancelledQty, CompletedQty);
