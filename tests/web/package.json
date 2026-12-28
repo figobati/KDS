@@ -1,0 +1,16 @@
+{
+  "name": "kds-web-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KDS 前端原型（docs/ProtoType/app.html）端到端测试：Playwright + 本机 Edge + 真 Kds.Api 隔离宿主",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5"
+  }
+}
