@@ -945,7 +945,7 @@ public sealed class CrossDayTests
 
         var health = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
         Assert.Equal(
-            new[] { "Voice", "Logs", "Database", "CrossDay" },
+            new[] { "Voice", "Archive", "Logs", "Database", "CrossDay" },
             health.Categories.Select(category => category.Category).ToArray());
         var crossDay = health.Categories.Single(category => category.Category == "CrossDay");
         Assert.Contains(crossDay.Items, item => item.Code == "CrossDayModeInvalid" && item.Level == "Warn");
