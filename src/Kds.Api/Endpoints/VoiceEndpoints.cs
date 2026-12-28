@@ -3,6 +3,8 @@ namespace Kds.Api.Endpoints;
 using Kds.Api.Archive;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
+using Kds.Api.CrossDay;
+using Kds.Api.Maintenance;
 using Kds.Api.Services;
 using Kds.Core.Auth;
 using Kds.Core.Domain.Enums;
@@ -26,6 +28,15 @@ public static class VoiceEndpoints
 
     /// <summary>统一健康检查里归档自检的类别名（设计 archive-businessday-logs §10.6：<c>Category="Archive"</c>）。</summary>
     public const string HealthCategoryArchive = ArchiveSelfCheckService.CategoryArchive;
+
+    /// <summary>统一健康检查里文件日志自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
+    public const string HealthCategoryLogs = "Logs";
+
+    /// <summary>统一健康检查里数据库自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
+    public const string HealthCategoryDatabase = "Database";
+
+    /// <summary>统一健康检查里跨日未完成自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
+    public const string HealthCategoryCrossDay = "CrossDay";
 
     /// <summary>注册叫号端点。</summary>
     /// <param name="app">端点路由。</param>
@@ -185,13 +196,15 @@ public static class VoiceEndpoints
                 return Success(result);
             }).RequireAdminSession();
 
-        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类（Routing / Printing / I18n 自检尚未实现，不在本卡范围）+
-        // Archive 类（设计 archive-businessday-logs §10.6 / §4.6）；任一服务异常 → 该类别 1 条 Error，不拖垮整响应
+        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类 + Archive / Logs / Database / CrossDay 4 类
+        // （设计 archive-businessday-logs §10.6）；任一服务异常 → 该类别 1 条 Error，不拖垮整响应
         app.MapGet(
             "/api/Admin/Health/SelfCheck",
             async (
                 VoiceSelfCheckService service,
                 ArchiveSelfCheckService archiveSelfCheck,
+                MaintenanceSelfCheckService maintenanceSelfCheck,
+                CrossDayScanService crossDayService,
                 TimeProvider clock,
                 CancellationToken cancellationToken) =>
             {
@@ -223,6 +236,42 @@ public static class VoiceEndpoints
                     categories.Add(BuildHealthCategory(
                         HealthCategoryArchive,
                         [new HealthSelfCheckItemDto("ArchiveSelfCheckFailed", ArchiveSelfCheckLevels.Error, HealthCategoryArchive, exception.Message)]));
+                }
+
+                try
+                {
+                    var logs = await maintenanceSelfCheck.CheckLogsAsync(cancellationToken).ConfigureAwait(false);
+                    categories.Add(BuildHealthCategory(HealthCategoryLogs, logs));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    categories.Add(BuildHealthCategory(
+                        HealthCategoryLogs,
+                        [new HealthSelfCheckItemDto("LogsSelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryLogs, exception.Message)]));
+                }
+
+                try
+                {
+                    var database = await maintenanceSelfCheck.CheckDatabaseAsync(cancellationToken).ConfigureAwait(false);
+                    categories.Add(BuildHealthCategory(HealthCategoryDatabase, database));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    categories.Add(BuildHealthCategory(
+                        HealthCategoryDatabase,
+                        [new HealthSelfCheckItemDto("DatabaseSelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryDatabase, exception.Message)]));
+                }
+
+                try
+                {
+                    var crossDay = await crossDayService.CheckSelfCheckAsync(cancellationToken).ConfigureAwait(false);
+                    categories.Add(BuildHealthCategory(HealthCategoryCrossDay, crossDay));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    categories.Add(BuildHealthCategory(
+                        HealthCategoryCrossDay,
+                        [new HealthSelfCheckItemDto("CrossDaySelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryCrossDay, exception.Message)]));
                 }
 
                 return Success(new HealthSelfCheckResponse(checkedAt, categories));

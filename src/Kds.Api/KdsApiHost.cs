@@ -6,8 +6,11 @@ using Kds.Api.Archive;
 using Kds.Api.Configuration;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
+using Kds.Api.CrossDay;
+using Kds.Api.Diagnostics;
 using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
+using Kds.Api.Maintenance;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
 using Kds.Api.Reporting;
@@ -156,6 +159,11 @@ public static class KdsApiHost
         builder.Services.AddScoped<LineCommandService>();
         builder.Services.AddScoped<AdminCommandService>();
         builder.Services.AddScoped<AdminOutboxService>();
+        // 跨日未完成（设计 archive-businessday-logs §9）：扫描/三策略（P0 钩子）+ 清单查询 + 恢复
+        builder.Services.AddScoped<CrossDayScanService>();
+        builder.Services.AddScoped<IBusinessDaySwitchHook>(services => services.GetRequiredService<CrossDayScanService>());
+        builder.Services.AddScoped<CrossDayQueryService>();
+        builder.Services.AddScoped<CrossDayResumeService>();
         // 管理端沽清审批流（设计 sold-out-void §5.1–§5.4：列表读 / Approve / Release）
         builder.Services.AddScoped<SoldOutAdminService>();
         builder.Services.AddScoped<AdminOverviewService>();
@@ -216,9 +224,20 @@ public static class KdsApiHost
         builder.Services.AddScoped<ArchiveSelfCheckService>();
         builder.Services.AddSingleton(_ => Kds.Api.Validation.InboundSchemaValidator.Load());
 
+        // 统一维护宿主（设计 archive-businessday-logs §8.2）：营业日切换 P0 + 日志保留 P1 + DB 维护 P6 + 维护记录 P7
+        builder.Services.AddSingleton<MaintenanceState>();
+        builder.Services.AddScoped<MaintenanceService>();
+        builder.Services.AddScoped<MaintenanceSelfCheckService>();
+        // 管理端日志 / 诊断包 / 数据库状态（设计 archive-businessday-logs §10.1 / §10.3 / §10.5）
+        builder.Services.AddScoped<AdminLogsService>();
+        builder.Services.AddScoped<DbStatusService>();
+        builder.Services.AddScoped<DiagnosticsPackageService>();
+        builder.Services.AddSingleton<MaintenanceHostedService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<MaintenanceHostedService>());
+
         if (options.FileLogEnabled)
         {
-            // 日志清理后台任务：启动后执行一次 + 每 6h 一次
+            // 日志清理后台任务：仅启动后首跑一次（周期保留已并入 MaintenanceHostedService P1）
             builder.Services.AddHostedService<KdsLogMaintenanceService>();
         }
 
@@ -260,6 +279,7 @@ public static class KdsApiHost
 
         app.MapKdsApi();
         app.MapAdminOutboxEndpoints();
+        app.MapAdminDiagnosticsEndpoints();
         app.MapAuthEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
