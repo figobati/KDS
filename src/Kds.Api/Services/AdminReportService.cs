@@ -488,8 +488,24 @@ public sealed class AdminReportService(
     /// <summary>失败原因：<c>lang</c> 不在白名单（<c>zh-CN|en-US|zh-TW</c>）。</summary>
     public const string ReasonInvalidLang = "InvalidLang";
 
-    /// <summary><c>Coverage.Notice</c>：归档卷数据源未实现（本期夹取主库段，§7.6）。</summary>
+    /// <summary><c>Coverage.Notice</c>：归档卷数据源未实现 / 未启用（<c>ArchiveEnabled=false</c> 时夹取主库段，§7.6）。</summary>
     public const string NoticeArchiveUnavailable = "ArchiveUnavailable";
+
+    /// <summary><c>Coverage.Notice</c>：归档段卷缺失（卷行不存在 / <c>Deleted</c> / 文件丢失；§7.1）。</summary>
+    public const string NoticeArchiveVolumeMissing = "ArchiveVolumeMissing";
+
+    /// <summary><c>Coverage.Notice</c>：归档段卷损坏（<c>Corrupted</c> / 文件打不开 / <c>SchemaTooNew</c>；§7.1）。</summary>
+    public const string NoticeArchiveVolumeCorrupted = "ArchiveVolumeCorrupted";
+
+    /// <summary>失败原因：归档段跨 &gt; 3 卷（§7.1 ② / B21）。</summary>
+    public const string ReasonArchiveVolumesExceeded = "ArchiveVolumesExceeded";
+
+    /// <summary>失败原因：含归档段时 <c>skip &gt; 10000</c>（§7.1 ⑥ 内存归并上限）。</summary>
+    public const string ReasonPageTooDeep = "PageTooDeep";
+
+    private const int DetailMaxArchiveVolumes = 3;
+
+    private const int DetailArchiveMaxSkip = 10000;
 
     private const int DetailKeywordMaxLength = 64;
 
@@ -597,54 +613,115 @@ public sealed class AdminReportService(
             rowDtos));
     }
 
-    /// <summary>明细 Summary 生成（全量筛选 <c>COUNT/SUM</c>，不随 page 变；§7.4）。</summary>
+    /// <summary>
+    /// 明细 Summary 生成（全量筛选 <c>COUNT/SUM</c>，不随 page 变；§7.4）：
+    /// 按段路由逐段相加（主库段 + 状态 Ok 的归档段；归档段内部 = 卷 + 主库残留 UNION）。
+    /// </summary>
     private async Task<ReportDetailSummaryDto> LoadDetailSummaryAsync(DetailsPlan plan, CancellationToken cancellationToken)
     {
-        if (plan.MainSegment is not { } main)
+        if (plan.Routes.Count == 0)
         {
             return new ReportDetailSummaryDto(0, 0m, null, 0);
         }
 
-        var source = ResolveMainSource();
-        var query = new ReportDetailQuery(
-            plan.Type,
-            main.From,
-            main.To,
-            plan.MealPeriod,
-            plan.Keyword,
-            plan.Page,
-            plan.PageSize,
-            (plan.Page - 1) * plan.PageSize);
-        var row = await source.SumAsync(query, cancellationToken).ConfigureAwait(false);
-        return new ReportDetailSummaryDto(row.Count, row.Qty, row.Amount, row.AmountCount);
+        var skip = (plan.Page - 1) * plan.PageSize;
+        var count = 0;
+        var qty = 0m;
+        var amount = 0m;
+        var amountCount = 0;
+        foreach (var route in plan.Routes)
+        {
+            var query = new ReportDetailQuery(
+                plan.Type,
+                route.Segment.From,
+                route.Segment.To,
+                plan.MealPeriod,
+                plan.Keyword,
+                plan.Page,
+                plan.PageSize,
+                skip);
+            var row = await route.Source.SumAsync(query, cancellationToken).ConfigureAwait(false);
+            count += row.Count;
+            qty += row.Qty;
+            amountCount += row.AmountCount;
+            if (row.AmountCount > 0)
+            {
+                amount += row.Amount ?? 0m;
+            }
+        }
+
+        return new ReportDetailSummaryDto(
+            count,
+            Round6(qty),
+            amountCount == 0 ? null : Round6(amount),
+            amountCount);
     }
 
-    /// <summary>明细当前页生成（SQL 排序 + 分页 + 跨页连续 <c>Seq</c>；§7.2）。</summary>
+    /// <summary>
+    /// 明细当前页生成（§7.2）：纯主库请求走既有 SQL 分页（§7.1 ⑩ 零变化）；
+    /// 含归档段时各段取 <c>Take=skip+size</c>（不偏移）→ 统一排序键内存归并 → 取 <c>[skip, skip+size)</c>，
+    /// <c>Seq</c> 跨段连续，<c>Source</c> 取行自带标记（卷行 <c>Archive</c> / 主库残留与主库段 <c>Main</c>）。
+    /// </summary>
     private async Task<IReadOnlyList<ReportDetailRowDto>> LoadDetailPageAsync(
         DetailsPlan plan,
         CancellationToken cancellationToken)
     {
-        if (plan.MainSegment is not { } main)
+        if (plan.Routes.Count == 0)
         {
             return [];
         }
 
-        var source = ResolveMainSource();
         var skip = (plan.Page - 1) * plan.PageSize;
-        var query = new ReportDetailQuery(
-            plan.Type,
-            main.From,
-            main.To,
-            plan.MealPeriod,
-            plan.Keyword,
-            plan.Page,
-            plan.PageSize,
-            skip);
-        var rows = await source.PageAsync(query, cancellationToken).ConfigureAwait(false);
-        var rowDtos = new List<ReportDetailRowDto>(rows.Count);
-        for (var i = 0; i < rows.Count; i++)
+
+        // 纯主库请求路径完全不变。
+        if (plan.Routes.Count == 1 && plan.Routes[0].Segment.Kind == ReportDetailPlanner.KindMain)
         {
-            rowDtos.Add(ToDetailRowDto(rows[i], skip + i + 1, main.Kind));
+            var mainRoute = plan.Routes[0];
+            var mainQuery = new ReportDetailQuery(
+                plan.Type,
+                mainRoute.Segment.From,
+                mainRoute.Segment.To,
+                plan.MealPeriod,
+                plan.Keyword,
+                plan.Page,
+                plan.PageSize,
+                skip);
+            var mainRows = await mainRoute.Source.PageAsync(mainQuery, cancellationToken).ConfigureAwait(false);
+            var direct = new List<ReportDetailRowDto>(mainRows.Count);
+            for (var i = 0; i < mainRows.Count; i++)
+            {
+                direct.Add(ToDetailRowDto(mainRows[i], skip + i + 1, mainRoute.Segment.Kind));
+            }
+
+            return direct;
+        }
+
+        var take = skip + plan.PageSize;
+        var candidates = new List<ReportDetailRow>();
+        foreach (var route in plan.Routes)
+        {
+            var query = new ReportDetailQuery(
+                plan.Type,
+                route.Segment.From,
+                route.Segment.To,
+                plan.MealPeriod,
+                plan.Keyword,
+                Page: 1,
+                PageSize: take,
+                Skip: 0);
+            var rows = await route.Source.PageAsync(query, cancellationToken).ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                candidates.Add(row.Source is null ? row with { Source = route.Segment.Kind } : row);
+            }
+        }
+
+        candidates.Sort(ArchiveReportDetailSource.RowComparison(plan.Type));
+        var rowDtos = new List<ReportDetailRowDto>(Math.Min(plan.PageSize, Math.Max(0, candidates.Count - skip)));
+        for (var index = skip; index < candidates.Count && rowDtos.Count < plan.PageSize; index++)
+        {
+            var row = candidates[index];
+            rowDtos.Add(ToDetailRowDto(row, index + 1, row.Source ?? ReportDetailPlanner.KindMain));
         }
 
         return rowDtos;
@@ -719,21 +796,20 @@ public sealed class AdminReportService(
         {
             writer.NewLine = "\r\n";
             await writer.WriteLineAsync(header).ConfigureAwait(false);
-            if (plan.MainSegment is { } main)
+            var seq = 0;
+            foreach (var route in plan.Routes)
             {
-                var source = ResolveMainSource();
                 var query = new ReportDetailQuery(
                     plan.Type,
-                    main.From,
-                    main.To,
+                    route.Segment.From,
+                    route.Segment.To,
                     plan.MealPeriod,
                     plan.Keyword,
                     Page: 1,
                     PageSize: 1,
                     Skip: 0);
 
-                var seq = 0;
-                await foreach (var row in source.StreamAsync(query, cancellationToken).ConfigureAwait(false))
+                await foreach (var row in route.Source.StreamAsync(query, cancellationToken).ConfigureAwait(false))
                 {
                     seq++;
                     var line = string.Join(",", columnKeys.Select(key =>
@@ -824,10 +900,74 @@ public sealed class AdminReportService(
 
         var window = windowOutcome.Value!;
         var segments = ReportDetailPlanner.Plan(window.FromDate, window.ToDate, retentionStart);
-        var archiveAvailable = detailDataSources.Any(source => source.IsAvailable
-            && string.Equals(source.Kind, ReportDetailPlanner.KindArchive, StringComparison.Ordinal));
+        var archiveSource = ResolveArchiveSource();
+        var archiveSegments = segments
+            .Where(segment => segment.Kind == ReportDetailPlanner.KindArchive)
+            .ToList();
         var mainSegment = segments.FirstOrDefault(segment => segment.Kind == ReportDetailPlanner.KindMain);
-        var coverage = BuildCoverage(segments, mainSegment, window.FromDate, window.ToDate, archiveAvailable);
+        var skip = (pageNumber - 1) * size;
+
+        // §7.1 ②：归档源可用且归档段 > 3 卷 → 400（不夹取、不静默）；源不可用时维持既有夹取（B41/B42）。
+        if (archiveSource is not null && archiveSegments.Count > DetailMaxArchiveVolumes)
+        {
+            return FailDetails<DetailsPlan>(ReasonArchiveVolumesExceeded);
+        }
+
+        // §7.1 ⑥：含归档段时 skip 上限（跨段 / 卷 + 残留内存归并行数上限）。
+        if (!isExport && archiveSource is not null && archiveSegments.Count > 0 && skip > DetailArchiveMaxSkip)
+        {
+            return FailDetails<DetailsPlan>(ReasonPageTooDeep);
+        }
+
+        // §7.1 ③：一次查询判定全请求涉及月份的卷状态（禁 N+1）。
+        IReadOnlyList<ReportArchiveSegmentInspection> inspections = [];
+        if (archiveSource is not null && archiveSegments.Count > 0)
+        {
+            inspections = await archiveSource.InspectSegmentsAsync(
+                    archiveSegments
+                        .Select(segment => segment.VolumeMonth ?? MonthOf(segment.From))
+                        .Distinct(StringComparer.Ordinal)
+                        .ToList(),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var stateByMonth = inspections.ToDictionary(
+            inspection => inspection.VolumeMonth,
+            inspection => inspection.State,
+            StringComparer.Ordinal);
+        var coverage = BuildCoverage(
+            segments,
+            mainSegment,
+            archiveSegments,
+            stateByMonth,
+            archiveAvailable: archiveSource is not null,
+            window.FromDate,
+            window.ToDate);
+
+        // 实查段 = 主库段 + 状态 Ok 的归档段（Missing/Corrupted 段不查、不拿残留充数；§7.1 ④）。
+        var mainSource = mainSegment is null ? null : ResolveMainSource();
+        var routes = new List<DetailsPlan.DetailSegmentRoute>();
+        foreach (var segment in segments)
+        {
+            if (segment.Kind == ReportDetailPlanner.KindMain)
+            {
+                if (mainSource is not null)
+                {
+                    routes.Add(new DetailsPlan.DetailSegmentRoute(segment, mainSource));
+                }
+
+                continue;
+            }
+
+            if (archiveSource is not null
+                && segment.VolumeMonth is { } month
+                && stateByMonth.TryGetValue(month, out var state)
+                && state == ReportArchiveSegmentState.Ok)
+            {
+                routes.Add(new DetailsPlan.DetailSegmentRoute(segment, archiveSource));
+            }
+        }
 
         return ApiOutcome<DetailsPlan>.Ok(new DetailsPlan(
             normalizedType,
@@ -839,7 +979,7 @@ public sealed class AdminReportService(
             pageNumber,
             size,
             csvLang,
-            mainSegment,
+            routes,
             coverage));
     }
 
@@ -936,21 +1076,57 @@ public sealed class AdminReportService(
     private static ReportCoverageDto BuildCoverage(
         IReadOnlyList<ReportDetailSegment> segments,
         ReportDetailSegment? mainSegment,
+        IReadOnlyList<ReportDetailSegment> archiveSegments,
+        IReadOnlyDictionary<string, ReportArchiveSegmentState> stateByMonth,
+        bool archiveAvailable,
         DateOnly from,
-        DateOnly to,
-        bool archiveAvailable)
+        DateOnly to)
     {
-        var archiveSegments = segments
-            .Where(segment => segment.Kind == ReportDetailPlanner.KindArchive)
-            .ToList();
         if (archiveSegments.Count == 0)
         {
             return new ReportCoverageDto(from, to, null, null, false, null, null, null);
         }
 
-        if (archiveAvailable)
+        if (!archiveAvailable)
         {
-            // 阶段⑥接入归档数据源后：覆盖完整、Notice=null（本期无 Archive 数据源，不会走到这里）
+            // 归档段无可用数据源（未启用 / 无实现）→ 夹取主库段 + Partial=true / Notice=ArchiveUnavailable（仍 200，§7.6 / B41·B42）。
+            return new ReportCoverageDto(
+                mainSegment?.From,
+                mainSegment?.To,
+                null,
+                null,
+                true,
+                archiveSegments[0].From,
+                archiveSegments[^1].To,
+                NoticeArchiveUnavailable);
+        }
+
+        // §7.1 ④ 覆盖与 Notice 表：全 Ok → 完整覆盖；Missing / Corrupted → 可查段起止 + 未覆盖段 min..max，
+        // Notice 优先级 ArchiveVolumeCorrupted > ArchiveVolumeMissing > ArchiveUnavailable。
+        var okSegments = new List<ReportDetailSegment>();
+        var badSegments = new List<ReportDetailSegment>();
+        var hasCorrupted = false;
+        foreach (var segment in archiveSegments)
+        {
+            var state = segment.VolumeMonth is { } month && stateByMonth.TryGetValue(month, out var value)
+                ? value
+                : ReportArchiveSegmentState.Missing;
+            if (state == ReportArchiveSegmentState.Ok)
+            {
+                okSegments.Add(segment);
+            }
+            else
+            {
+                badSegments.Add(segment);
+                if (state == ReportArchiveSegmentState.Corrupted)
+                {
+                    hasCorrupted = true;
+                }
+            }
+        }
+
+        if (badSegments.Count == 0)
+        {
             return new ReportCoverageDto(
                 mainSegment?.From,
                 mainSegment?.To,
@@ -962,17 +1138,39 @@ public sealed class AdminReportService(
                 null);
         }
 
-        // 归档段无实现 → 夹取主库段 + Partial=true / Notice=ArchiveUnavailable（仍 200，§7.6）
+        var uncoveredFrom = badSegments[0].From;
+        var uncoveredTo = badSegments[0].To;
+        foreach (var segment in badSegments)
+        {
+            if (segment.From < uncoveredFrom)
+            {
+                uncoveredFrom = segment.From;
+            }
+
+            if (segment.To > uncoveredTo)
+            {
+                uncoveredTo = segment.To;
+            }
+        }
+
         return new ReportCoverageDto(
             mainSegment?.From,
             mainSegment?.To,
-            null,
-            null,
+            okSegments.Count > 0 ? okSegments[0].From : null,
+            okSegments.Count > 0 ? okSegments[^1].To : null,
             true,
-            archiveSegments[0].From,
-            archiveSegments[^1].To,
-            NoticeArchiveUnavailable);
+            uncoveredFrom,
+            uncoveredTo,
+            hasCorrupted ? NoticeArchiveVolumeCorrupted : NoticeArchiveVolumeMissing);
     }
+
+    private IArchiveReportDetailSource? ResolveArchiveSource()
+        => detailDataSources
+            .Where(source => string.Equals(source.Kind, ReportDetailPlanner.KindArchive, StringComparison.Ordinal))
+            .OfType<IArchiveReportDetailSource>()
+            .FirstOrDefault(source => source.IsAvailable);
+
+    private static string MonthOf(DateOnly date) => date.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private IReportDetailDataSource ResolveMainSource()
         => detailDataSources.FirstOrDefault(source => source.IsAvailable
@@ -1922,6 +2120,8 @@ public sealed class AdminReportService(
 
     private static decimal Round4(decimal value) => Math.Round(value, 4, MidpointRounding.AwayFromZero);
 
+    private static decimal Round6(decimal value) => Math.Round(value, 6, MidpointRounding.AwayFromZero);
+
     private static int RoundSeconds(long sumSeconds, int count)
         => (int)Math.Round((decimal)sumSeconds / count, 0, MidpointRounding.AwayFromZero);
 
@@ -2427,7 +2627,7 @@ public sealed class AdminReportService(
     /// <summary>明细窗口解析结果（<c>FromDate</c>..<c>ToDate</c>，含首尾）。</summary>
     private sealed record DetailsWindow(DateOnly FromDate, DateOnly ToDate);
 
-    /// <summary>明细请求规划结果（校验通过后的归一化入参 + 分段 + 覆盖）。</summary>
+    /// <summary>明细请求规划结果（校验通过后的归一化入参 + 实查段路由 + 覆盖）。</summary>
     private sealed record DetailsPlan(
         string Type,
         string StoreId,
@@ -2438,8 +2638,14 @@ public sealed class AdminReportService(
         int Page,
         int PageSize,
         string? Lang,
-        ReportDetailSegment? MainSegment,
-        ReportCoverageDto Coverage);
+        IReadOnlyList<DetailsPlan.DetailSegmentRoute> Routes,
+        ReportCoverageDto Coverage)
+    {
+        /// <summary>单个实查段 + 其数据源（主库段 / 状态 Ok 的归档段；按 Plan 升序）。</summary>
+        /// <param name="Segment">查询段（起止日期 + 卷月）。</param>
+        /// <param name="Source">段数据源。</param>
+        public sealed record DetailSegmentRoute(ReportDetailSegment Segment, IReportDetailDataSource Source);
+    }
 
     /// <summary>
     /// CSV 列头 / 报损原因文案（语言包 SSOT：优先输出目录 <c>lang/</c>，开发期向上探 <c>docs/Design/lang</c>）。

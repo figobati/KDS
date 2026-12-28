@@ -144,15 +144,16 @@ public sealed record ReportDetailRow(
     string? VoidRemark,
     DateTimeOffset? VoidAt,
     string? VoidBy,
-    int? ElapsedSeconds);
+    int? ElapsedSeconds,
+    string? Source = null);
 
-/// <summary>明细数据源抽象：本期只实现主库（Main）；归档卷实现留阶段⑥（§9）。</summary>
+/// <summary>明细数据源抽象：主库（Main）+ 归档卷（Archive，见 <see cref="IArchiveReportDetailSource"/>）。</summary>
 public interface IReportDetailDataSource
 {
     /// <summary>数据源种类：<c>Main</c> | <c>Archive</c>。</summary>
     string Kind { get; }
 
-    /// <summary>是否可用（本期 Main = <see langword="true"/>；归档实现未注册 → 容器里无该实例）。</summary>
+    /// <summary>是否可用（Main = <see langword="true"/>；Archive = StoreConfig.ArchiveEnabled，每次调用读、不缓存）。</summary>
     bool IsAvailable { get; }
 
     /// <summary>全量筛选行数（<c>COUNT(*)</c>）。</summary>
@@ -166,6 +167,39 @@ public interface IReportDetailDataSource
 
     /// <summary>CSV 全量（排序与过滤与 JSON 一致，不分页）。</summary>
     IAsyncEnumerable<ReportDetailRow> StreamAsync(ReportDetailQuery q, CancellationToken ct);
+}
+
+/// <summary>归档段卷状态（设计 <c>docs/Design/archive-businessday-logs.md</c> §7.1 步骤③）。</summary>
+public enum ReportArchiveSegmentState
+{
+    /// <summary>卷可读（<c>Writing|Sealed|Uploaded</c>，文件存在且能打开、<c>SchemaVersion</c> 兼容）。</summary>
+    Ok,
+
+    /// <summary>卷缺失（卷行不存在 / <c>Deleted</c> / 文件丢失）。</summary>
+    Missing,
+
+    /// <summary>卷损坏（<c>Corrupted</c> / 文件打不开 / <c>SchemaTooNew</c> / <c>ArchiveMeta</c> 缺失）。</summary>
+    Corrupted,
+}
+
+/// <summary>单个归档段的卷状态判定结果（月份 → 状态）。</summary>
+/// <param name="VolumeMonth">卷月份 <c>yyyy-MM</c>。</param>
+/// <param name="State">段状态。</param>
+public sealed record ReportArchiveSegmentInspection(string VolumeMonth, ReportArchiveSegmentState State);
+
+/// <summary>
+/// 归档明细数据源扩展（设计 §7.1）：在 <see cref="IReportDetailDataSource"/> 之上提供归档段卷状态判定
+/// （一次查询取全请求涉及月份的 <c>ArchiveVolume</c> 行，禁 N+1）。
+/// </summary>
+public interface IArchiveReportDetailSource : IReportDetailDataSource
+{
+    /// <summary>判定各归档段（卷月）的可查状态（<c>Ok</c> / <c>Missing</c> / <c>Corrupted</c>）。</summary>
+    /// <param name="volumeMonths">请求涉及的卷月份（<c>yyyy-MM</c>；去重后逐个判定）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>与输入月份对应的状态列表（输入顺序）。</returns>
+    Task<IReadOnlyList<ReportArchiveSegmentInspection>> InspectSegmentsAsync(
+        IReadOnlyList<string> volumeMonths,
+        CancellationToken ct);
 }
 
 /// <summary>
