@@ -133,7 +133,7 @@ public sealed class StoreIdentityReconciler
                 foreach (var table in Tables)
                 {
                     var notTarget = await CountAsync(
-                        $"SELECT COUNT(*) AS \"Value\" FROM \"{table}\" WHERE \"StoreId\" IS NULL OR \"StoreId\" <> {{0}}",
+                        $"SELECT CAST(COUNT(*) AS bigint) AS \"Value\" FROM \"{table}\" WHERE \"StoreId\" IS NULL OR \"StoreId\" <> {{0}}",
                         [configuredStoreId],
                         cancellationToken).ConfigureAwait(false);
                     if (notTarget != 0)
@@ -143,7 +143,7 @@ public sealed class StoreIdentityReconciler
                     }
 
                     var legacyLeft = await CountAsync(
-                        $"SELECT COUNT(*) AS \"Value\" FROM \"{table}\" WHERE \"StoreId\" = {{0}}",
+                        $"SELECT CAST(COUNT(*) AS bigint) AS \"Value\" FROM \"{table}\" WHERE \"StoreId\" = {{0}}",
                         [current],
                         cancellationToken).ConfigureAwait(false);
                     if (legacyLeft != 0)
@@ -180,7 +180,7 @@ public sealed class StoreIdentityReconciler
                 ? "\"StoreId\" = {0}"
                 : "\"StoreId\" IS NULL OR \"StoreId\" <> {0}";
             var count = await CountAsync(
-                $"SELECT COUNT(*) AS \"Value\" FROM \"{table}\" WHERE {predicate}",
+                $"SELECT CAST(COUNT(*) AS bigint) AS \"Value\" FROM \"{table}\" WHERE {predicate}",
                 [storeId],
                 cancellationToken).ConfigureAwait(false);
             if (count > 0)
