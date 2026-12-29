@@ -303,7 +303,7 @@ test.describe('路由自检-卡13：健康 8 类 / 路由矩阵追溯 / 打印�
     expect(moved || toastVisible, `去修复无效果（onNav=${onNav}）`).toBeTruthy();
   });
 
-  test('T3 打印自检 Tab（B-12）：13 项（7+扩展）展示，无打纸按钮', async ({ page }) => {
+  test('T3 打印自检 Tab（B-12）：14 项（本地打印新增 EXECUTOR_WITHOUT_PRINTER）展示，无打纸按钮', async ({ page }) => {
     const probes: string[] = [];
     page.on('request', (req) => {
       if (req.method() === 'POST' && /\/api\/Admin\/Print\/Printers\/.+\/Test/i.test(req.url())) {
@@ -317,13 +317,16 @@ test.describe('路由自检-卡13：健康 8 类 / 路由矩阵追溯 / 打印�
 
     await expect(page.locator('#prView')).toBeVisible();
     await expect(page.locator('#prView [data-tab="selfcheck"]')).toBeVisible();
+    // 卡4：B-12 打印配置页先落打印机 Tab，自检 Tab 需点击切换
+    await page.locator('#prView [data-tab="selfcheck"]').click();
+    await expect(page.locator('#prSelfCheck')).toBeVisible();
     const rows = page.locator('#prTable tbody tr[data-print-code]');
-    await expect(rows).toHaveCount(13);
+    await expect(rows).toHaveCount(14);
     for (const code of [
       'PRINTER_UNREACHABLE', 'PRINTER_NO_EXECUTOR', 'RULE_WITHOUT_PRINTER', 'TEMPLATE_RENDER_FAIL',
       'ENCODING_MISMATCH', 'QUEUE_BACKLOG', 'DEAD_LETTER', 'RULE_WITHOUT_TEMPLATE',
       'TEMPLATE_NODE_UNSUPPORTED', 'FONT_MISSING', 'FONT_LANG_UNSUPPORTED',
-      'RENDER_MODE_DOWNGRADED', 'SECONDARY_LANG_MISSING',
+      'RENDER_MODE_DOWNGRADED', 'SECONDARY_LANG_MISSING', 'EXECUTOR_WITHOUT_PRINTER',
     ]) {
       await expect(page.locator(`#prTable tr[data-print-code="${code}"]`)).toBeVisible();
     }

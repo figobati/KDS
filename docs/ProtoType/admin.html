@@ -836,7 +836,7 @@ function gotoView(v){
   if(v==='logs'){if(admHasPerm(PERM_DIAG))admLoadLogs();else render();}
   if(v==='diag'){if(admHasPerm(PERM_DIAG)){admLoadHealth();admLoadDbStatus();}else render();}
   if(v==='routing')admLoadMatrix();
-  if(v==='print')admLoadPrintSelfCheck();
+  if(v==='print')admLoadPrint();
   /* 门店设置 · 播报落点：进页拉当前值回显（GET /api/Admin/Voice/SelfCheck 的 VoiceOutput/VoiceTerminalId） */
   if(v==='store')admLoadVoiceSettings();
   /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
@@ -873,6 +873,7 @@ function drawerTerm(){
           style="width:60px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termVoiceSaving[t.id]||!admHasPerm('CONFIG_EDIT')?' disabled':''}>
           ${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(t.callRepeat||1)===n?'selected':''}>${n}</option>`).join('')}
         </select></div></div>
+    ${termPrintSecHTML(t)}
     ${roleGrid(t,t.stages||[])}
     <div class="drawer-sec"><span class="sec-lbl">绑定档口</span><div class="adm-chips">
       ${DATA.stations.filter(s=>s.enabled).map(s=>`<button class="chip ${(t.stations||[]).includes(s.id)?'on':''}" data-act="term:station" data-id="${t.id}" data-v="${s.id}">${esc(s.name)}</button>`).join('')}</div></div>
@@ -3775,6 +3776,12 @@ function handleField(f,v){
   else if(f==='lg:eventType')S.lg.eventType=v;
   else if(f==='lg:keyword')S.lg.keyword=v;
   else if(f==='lg:traceId')S.lg.traceId=v;
+  /* 本地打印-卡4：打印机表单字段 + 终端打印优先级（字符串暂存，保存时校验 0..100） */
+  else if(f==='pr:name'&&S.pr.form)S.pr.form.name=v;
+  else if(f==='pr:model'&&S.pr.form)S.pr.form.model=v;
+  else if(f==='pr:host'&&S.pr.form)S.pr.form.host=v;
+  else if(f==='pr:port'&&S.pr.form)S.pr.form.port=v;
+  else if(f==='tp:priority')S.tp.priority=v;
 }
 function rerenderKeepFocus(a,el){
   const pos=el.selectionStart,val=el.value;
@@ -3942,7 +3949,15 @@ function act(a,ds,el){
     /* ---- 终端管理 ---- */
     case 'term:detail':
       if(id){S.termOpen[id]=!S.termOpen[id];render()}return;
-    case 'term:edit': S.termEdit=id;S.stEdit=null;S.tbl.drawer=null;render();return;
+    case 'term:edit':{
+      S.termEdit=id;S.stEdit=null;S.tbl.drawer=null;
+      const te=termById(id);
+      S.tp={id:id||'',enablePrint:!!(te&&te.enablePrint),enableReprint:!!(te&&te.enableReprint),
+        priority:String(te?Number(te.printPriority||0):0),busy:false,msg:'',msgKind:''};
+      /* 打印分区「已绑本地打印机」/ 未绑告警需要打印机列表（GET /api/Admin/Print/Printers） */
+      if(S.pr.printers.state!=='ok'&&S.pr.printers.state!=='loading')admLoadPrinters();
+      render();return;
+    }
     case 'term:new':
       S.modal={kind:'term',code:'TERM-010',name:'',deviceKey:'',type:'Station',role:'Prep',stations:[],stages:['Prep']};render();return;
     case 'term:gen':
@@ -4454,7 +4469,58 @@ function act(a,ds,el){
     case 'rt:page': S.rt.page=Math.max(1,Number(v)||1);admLoadMatrix(true);return;
     case 'rt:trace': admLoadTrace(ds.code);return;
     case 'rt:traceClose': S.rt.trace.open=false;render();return;
-    case 'pr:reload': admLoadPrintSelfCheck();return;
+    /* ---- 本地打印-卡4：打印机 Tab（A1–A4）+ 自检 Tab（A12）+ 终端打印分区 ---- */
+    case 'pr:reload': admLoadPrintSelfCheck();admLoadPrinters();return;
+    case 'pr:tab':{
+      S.pr.tab=(v==='selfcheck')?'selfcheck':'printers';
+      if(S.pr.tab==='selfcheck'&&S.pr.state!=='ok'&&S.pr.state!=='loading')admLoadPrintSelfCheck();
+      render();return;
+    }
+    case 'pr:add':{
+      if(!admHasPerm('CONFIG_EDIT'))return;
+      S.pr.formErr='';S.pr.form=prNewForm();render();return;
+    }
+    case 'pr:edit':{
+      if(!admHasPerm('CONFIG_EDIT'))return;
+      const p=prPrinterById(id);if(!p)return;
+      S.pr.formErr='';S.pr.form=prFormFromPrinter(p);render();return;
+    }
+    case 'pr:cancel': S.pr.form=null;S.pr.formErr='';render();return;
+    case 'pr:ctype':{
+      const f=S.pr.form;if(!f)return;
+      f.conn=ADM_PRINT_CONN.indexOf(v)>=0?v:'Network';
+      if(f.conn==='Network'){f.executor='';if(!f.port)f.port='9100';}
+      else{f.host='';}
+      if(f.fallback){const fb=prPrinterById(f.fallback);if(fb&&fb.ConnectionType!==f.conn)f.fallback='';}
+      S.pr.formErr='';render();return;
+    }
+    case 'pr:save': prSave();return;
+    case 'pr:del':{
+      if(!admHasPerm('CONFIG_EDIT'))return;
+      const p=prPrinterById(id);if(!p)return;
+      confirmBox(admK('adm.print.printer.delConfirm'),()=>prDelete(id));return;
+    }
+    case 'pr:clear':{
+      if(!admHasPerm('CONFIG_EDIT'))return;
+      const p=prPrinterById(id);if(!p)return;
+      confirmBox(admK('adm.print.printer.clearConfirm'),()=>prClearQueue(id));return;
+    }
+    case 'pr:test': prTest(id);return;
+    case 'pr:gotoSelfCheck':{
+      S.pr.tab='selfcheck';
+      if(S.pr.state!=='ok'&&S.pr.state!=='loading')admLoadPrintSelfCheck();
+      render();return;
+    }
+    case 'pr:gotoTerminal': gotoView('terminals');return;
+    case 'term:printEnable':{
+      if(!admHasPerm('CONFIG_EDIT'))return;
+      const d=S.tp;d.enablePrint=!d.enablePrint;d.msg='';d.msgKind='';render();return;
+    }
+    case 'term:printReprint':{
+      if(!admHasPerm('CONFIG_EDIT'))return;
+      const d=S.tp;d.enableReprint=!d.enableReprint;d.msg='';d.msgKind='';render();return;
+    }
+    case 'term:printSave': tpSave();return;
     case 'dbc:test': admRunDbProbe();return;
     case 'noop': return;
   }
@@ -4490,6 +4556,15 @@ document.addEventListener('change',e=>{
   const el=e.target,a=el.dataset.act,sel=el.dataset.sel,pick=el.dataset.pick,num=el.dataset.num,f=el.dataset.f,
     scope=el.dataset.scope,pickArea=el.dataset.pickarea;
   if(a==='tts:scene'||a==='tts:lang'){act(a,{v:el.value},el);return}
+  /* 本地打印-卡4：打印机表单（连接方式单选 / 启用复选 / 执行终端与备打下拉） + 终端打印优先级（文本输入，由 input 事件同步） */
+  if(a==='pr:ctype'||el.name==='prConn'){act('pr:ctype',{v:el.value},el);return}
+  if(a==='pr:enabled'){if(S.pr.form)S.pr.form.enabled=!!el.checked;return}
+  if(sel==='pr:executor'){if(S.pr.form)S.pr.form.executor=el.value||'';return}
+  if(sel==='pr:station'){if(S.pr.form)S.pr.form.station=el.value||'';return}
+  if(sel==='pr:paper'){if(S.pr.form)S.pr.form.paper=el.value||'Mm58';return}
+  if(sel==='pr:render'){if(S.pr.form)S.pr.form.render=el.value||'Image';return}
+  if(sel==='pr:fallback'){if(S.pr.form)S.pr.form.fallback=el.value||'';return}
+  if(sel==='tp:priority'){if(S.tp)S.tp.priority=el.value||'0';return}
   if(sel==='so:date'){S.so.date=el.value;S.so.all=false;S.so.page=1;admLoadSoldOuts();return}
   if(sel==='so:status'){S.so.status=el.value;S.so.page=1;admLoadSoldOuts();return}
   if(sel==='so:type'){S.so.type=el.value;S.so.page=1;admLoadSoldOuts();return}
@@ -4806,6 +4881,9 @@ function admMapTerminals(res){
     /* 本屏语音（voice-screen-playback §4.11）：EnableVoice / EnableCall 缺省 true，CallRepeatCount 1~5 缺省 1 */
     enableVoice:t.EnableVoice!==false,enableCall:t.EnableCall!==false,
     callRepeat:(Number(t.CallRepeatCount)>=1&&Number(t.CallRepeatCount)<=5)?Number(t.CallRepeatCount):1,
+    /* 本地打印三列（terminal-direct-printing §5.3）：AdminTerminalDto 尾 +3（默认 false/false/0） */
+    enablePrint:t.EnablePrint===true,enableReprint:t.EnableReprint===true,
+    printPriority:(Number(t.PrintPriority)>=0&&Number(t.PrintPriority)<=100)?Number(t.PrintPriority):0,
     /* 接口未下发：DeviceKey / 屏账号 / PIN */
     deviceKey:'',account:'',pin:'',
     /* 在线状态：只来自服务端 IsOnline（SignalR 连接存在即在线），渲染层照旧吃 t.online === true */
@@ -4972,7 +5050,12 @@ S.hp={open:{}};
 S.rt={state:'idle',error:'',data:null,types:null,stations:null,
   kw:'',typeId:'',stationId:'',role:'',onlyAbnormal:false,sort:'default',page:1,pageSize:50,
   trace:{open:false,code:'',state:'idle',error:'',data:null},busy:false,msg:'',msgKind:''};
-S.pr={state:'idle',error:'',data:null};
+/* 打印配置（B-12）状态：selfcheck（卡13）+ 打印机 Tab / 终端打印分区（本地打印卡4） */
+S.pr={tab:'printers',state:'idle',error:'',data:null,
+  printers:{state:'idle',error:'',items:[]},
+  form:null,formErr:'',saving:false,busy:'',test:{}};
+/* 终端打印分区草稿（S.tp）：打开终端编辑抽屉时按该终端三列初始化，保存才 PUT terminals/{uid}/Print */
+S.tp={id:'',enablePrint:false,enableReprint:false,priority:'0',busy:false,msg:'',msgKind:''};
 S.dbc={state:'idle',error:'',data:null,busy:false,provider:'SqlServer',server:'127.0.0.1,59999',database:'Kds_Probe',
   authMode:'Windows',user:'',password:'',encrypt:true,trust:false,sqlitePath:''};
 
@@ -5062,9 +5145,43 @@ async function admExportMatrix(){
   st.busy=false;if(S.view==='routing')render();
 }
 
-/* ---------- 打印自检 Tab（B-12）：只读；绝不提供打纸按钮（§6.4） ---------- */
+/* ---------- 打印配置 B-12（terminal-direct-printing §6.1–§6.4）：
+   · 打印机 Tab：A1 列表 / A2 新增·编辑·删除 / A3 测试页（本地机轮询 A10 ≤15s）/ A4 清空队列；
+   · 自检 Tab：A12 14 项（含 EXECUTOR_WITHOUT_PRINTER 低 / PRINTER_NO_EXECUTOR 高）；自检页绝不打纸；
+   · 终端配置页「打印」分区：PUT /api/Admin/terminals/{uid}/Print（整块 3 字段）。
+   文案全部走三语语言包 adm.print.* / adm.terminal.*（不硬编码中文），错误 Reason → 业务文案（不露 ErrorCode / Reason 原文）。 ---------- */
 const ADM_PRINT_CODES=['PRINTER_UNREACHABLE','PRINTER_NO_EXECUTOR','RULE_WITHOUT_PRINTER','TEMPLATE_RENDER_FAIL','ENCODING_MISMATCH','QUEUE_BACKLOG','DEAD_LETTER',
-  'RULE_WITHOUT_TEMPLATE','TEMPLATE_NODE_UNSUPPORTED','FONT_MISSING','FONT_LANG_UNSUPPORTED','RENDER_MODE_DOWNGRADED','SECONDARY_LANG_MISSING'];
+  'RULE_WITHOUT_TEMPLATE','TEMPLATE_NODE_UNSUPPORTED','FONT_MISSING','FONT_LANG_UNSUPPORTED','RENDER_MODE_DOWNGRADED','SECONDARY_LANG_MISSING','EXECUTOR_WITHOUT_PRINTER'];
+const ADM_PRINT_LEVEL={PRINTER_UNREACHABLE:'high',PRINTER_NO_EXECUTOR:'high',RULE_WITHOUT_PRINTER:'high',TEMPLATE_RENDER_FAIL:'high',RULE_WITHOUT_TEMPLATE:'high',
+  TEMPLATE_NODE_UNSUPPORTED:'high',FONT_MISSING:'high',ENCODING_MISMATCH:'mid',QUEUE_BACKLOG:'mid',DEAD_LETTER:'mid',FONT_LANG_UNSUPPORTED:'mid',
+  RENDER_MODE_DOWNGRADED:'mid',SECONDARY_LANG_MISSING:'low',EXECUTOR_WITHOUT_PRINTER:'low'};
+const ADM_PRINT_CONN=['Network','Usb','Bluetooth'];
+const ADM_PRINT_CONN_KEY={Network:'adm.print.printer.connectionType.network',Usb:'adm.print.printer.connectionType.usb',Bluetooth:'adm.print.printer.connectionType.bluetooth'};
+const ADM_PRINT_PAPER=[['Mm58','58 mm'],['Mm76','76 mm'],['Mm80','80 mm']];
+/* 错误 Reason → 业务文案 key（不把 Reason / ErrorCode 原文给客户看） */
+const ADM_PRINT_ERR_KEY={PrinterNameRequired:'adm.print.err.printerNameRequired',PrinterHostRequired:'adm.print.err.printerHostRequired',
+  PrinterHostInvalid:'adm.print.err.printerHostInvalid',PrinterPortInvalid:'adm.print.err.printerPortInvalid',
+  ExecutorTerminalRequired:'adm.print.err.executorTerminalRequired',ExecutorTerminalMustBeNull:'adm.print.err.executorTerminalMustBeNull',
+  TerminalNotFound:'adm.print.err.terminalNotFound',PaperWidthInvalid:'adm.print.err.paperWidthInvalid',RenderModeInvalid:'adm.print.err.renderModeInvalid',
+  EncodingNotSupported:'adm.print.err.encodingNotSupported',FallbackPrinterInvalid:'adm.print.err.fallbackInvalid',FallbackCycle:'adm.print.err.fallbackCycle',
+  FallbackConnectionTypeMismatch:'adm.print.err.fallbackConnectionTypeMismatch',StationNotFound:'adm.print.err.stationNotFound',
+  PrinterNotFound:'adm.print.err.printerNotFound',PrinterDisabled:'adm.print.err.printerDisabled',PrinterInUse:'adm.print.err.printerInUse',
+  PrinterIsFallbackOf:'adm.print.err.printerInUse',PrinterHasActiveJobs:'adm.print.err.printerInUse',ModelTooLong:'adm.print.err.modelTooLong',
+  ConnectionTypeInvalid:'adm.print.err.connectionTypeInvalid',EnablePrintRequired:'adm.print.err.enablePrintRequired',
+  PrintPriorityOutOfRange:'adm.print.err.printPriorityOutOfRange',TcpConnectFailed:'adm.print.err.printerUnreachable'};
+function admPrintErrText(err,isTerminalPrint){
+  const base=String((err&&err.Reason)||'').split(':')[0];
+  if(isTerminalPrint&&base==='TerminalNotFound')return admK('adm.print.err.terminalNotFoundForPrint');
+  const key=ADM_PRINT_ERR_KEY[base];
+  if(key)return admK(key);
+  if(String((err&&err.ErrorCode)||'')==='PRINTER_UNREACHABLE')return admK('adm.print.err.printerUnreachable');
+  return admK('adm.print.err.generic');
+}
+function prPrinterById(uid){
+  if(!uid)return null;
+  const low=String(uid).toLowerCase();
+  return (S.pr.printers.items||[]).find(p=>String(p.Uid).toLowerCase()===low)||null;
+}
 async function admLoadPrintSelfCheck(){
   const st=S.pr;st.state='loading';st.error='';
   if(S.view==='print')render();
@@ -5072,7 +5189,187 @@ async function admLoadPrintSelfCheck(){
   catch(err){if(err&&err.SessionLost)return;st.state='error';st.error=(err&&(err.ErrorMessage||err.Reason||err.message))||'HTTP';}
   if(S.view==='print')render();
 }
-function viewPrint(){
+async function admLoadPrinters(){
+  const ps=S.pr.printers;
+  if(ps.state==='loading')return;
+  ps.state='loading';ps.error='';
+  if(S.view==='print')render();
+  try{
+    const res=await admFetchJson('/api/Admin/Print/Printers');
+    ps.items=(res&&res.Items)||[];ps.state='ok';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    ps.state='error';ps.error=admK('adm.print.err.generic');
+  }
+  if(S.view==='print'||S.termEdit)render();
+}
+/* 进打印页：自检（现有）+ 打印机列表（按需；已 ok 不重复拉） */
+function admLoadPrint(){
+  admLoadPrintSelfCheck();
+  const ps=S.pr.printers;
+  if(ps.state!=='ok'&&ps.state!=='loading')admLoadPrinters();
+}
+
+/* ---------- 打印机表单（§6.1 / §5.5） ---------- */
+function prNewForm(){
+  return {uid:null,name:'',model:'',conn:'Network',host:'',port:'9100',executor:'',station:'',paper:'Mm58',render:'Image',fallback:'',enabled:true};
+}
+function prFormFromPrinter(p){
+  return {uid:p.Uid,name:p.PrinterName||'',model:p.Model||'',conn:ADM_PRINT_CONN.indexOf(p.ConnectionType)>=0?p.ConnectionType:'Network',
+    host:p.PrinterHost||'',port:p.PrinterPort==null?'9100':String(p.PrinterPort),
+    executor:p.ExecutorTerminalId?String(p.ExecutorTerminalId):'',station:p.OwnerStationId?String(p.OwnerStationId):'',
+    paper:p.PaperWidth||'Mm58',render:p.RenderMode||'Image',fallback:p.FallbackPrinterId?String(p.FallbackPrinterId):'',
+    enabled:p.IsEnabled!==false};
+}
+function prFormHTML(){
+  const f=S.pr.form;if(!f)return '';
+  const can=admHasPerm('CONFIG_EDIT'),dis=can?'':' disabled';
+  const isNet=f.conn==='Network';
+  const title=f.uid?admK('adm.print.printer.editTitle'):admK('adm.print.printer.add');
+  const nameLabel=isNet?admK('adm.print.printer.name'):admK('adm.print.printer.queueName');
+  const cur=String(f.executor||'').toLowerCase();
+  let execOpts=`<option value="" ${cur?'':'selected'}>— ${esc(admK('adm.print.printer.executorTerminal.required'))} —</option>`;
+  let found=false;
+  if(!isNet){
+    const terms=(DATA.terminals||[]).filter(t=>t.enabled).slice().sort((a,b)=>
+      ((Number(b.printPriority)||0)-(Number(a.printPriority)||0))||String(a.code||'').localeCompare(String(b.code||'')));
+    terms.forEach(t=>{
+      const v=String(t.id);
+      if(v.toLowerCase()===cur)found=true;
+      execOpts+=`<option value="${esc(v)}" ${v.toLowerCase()===cur?'selected':''}>${esc(t.name)}（${esc(t.code)}）· ${esc(t.online?admK('adm.print.printer.online'):admK('adm.print.printer.offline'))}${t.enablePrint?'':' · ⚠ '+esc(admK('adm.print.printer.executorTerminal.printDisabled'))}</option>`;
+    });
+    if(f.executor&&!found)execOpts+=`<option value="${esc(f.executor)}" selected>${esc(admK('adm.print.printer.executorTerminal.disabled'))}</option>`;
+  }
+  const stationOpts=`<option value="" ${f.station?'':'selected'}>${esc(admK('adm.print.printer.station.none'))}</option>`+
+    (DATA.stations||[]).map(s=>`<option value="${esc(s.id)}" ${String(f.station).toLowerCase()===String(s.id).toLowerCase()?'selected':''}>${esc(s.name)}</option>`).join('');
+  const paperOpts=ADM_PRINT_PAPER.map(([v,l])=>`<option value="${v}" ${f.paper===v?'selected':''}>${l}</option>`).join('');
+  const renderOpts=[['Image','adm.print.mode.image'],['EscPos','adm.print.mode.escpos']]
+    .map(([v,k])=>`<option value="${v}" ${f.render===v?'selected':''}>${esc(admK(k))}</option>`).join('');
+  const own=String(f.uid||'').toLowerCase();
+  const fbs=(S.pr.printers.items||[]).filter(p=>p.ConnectionType===f.conn&&String(p.Uid).toLowerCase()!==own);
+  const fbOpts=[`<option value="" ${f.fallback?'':'selected'}>${esc(admK('adm.print.printer.fallback.none'))}</option>`]
+    .concat(fbs.map(p=>`<option value="${esc(p.Uid)}" ${String(f.fallback).toLowerCase()===String(p.Uid).toLowerCase()?'selected':''}>${esc(p.PrinterName)}</option>`));
+  if(f.fallback&&!fbs.some(p=>String(p.Uid).toLowerCase()===String(f.fallback).toLowerCase())){
+    const old=prPrinterById(f.fallback);
+    fbOpts.push(`<option value="${esc(f.fallback)}" selected>${esc(old?old.PrinterName:admK('adm.print.err.fallbackConnectionTypeMismatch'))}</option>`);
+  }
+  /* 单选不带 data-act：点击由 document click 处理器先命中会把 dataset.v 当值传进 act()（undefined → 回落 Network）并重渲染掉 change 事件，这里只走 change */
+  const radios=ADM_PRINT_CONN.map(c=>`<label class="chk"><input type="radio" name="prConn"${c==='Network'?' id="prConn"':''} value="${c}" data-conn="1" ${f.conn===c?'checked':''}${dis}> ${esc(admK(ADM_PRINT_CONN_KEY[c]))}</label>`).join(' ');
+  const netFields=isNet?`<div id="prNetFields" class="grid2">
+      <div class="adm-field"><label for="prHost">${esc(admK('adm.print.printer.host'))}</label>
+        <input class="adm-inp" id="prHost" data-f="pr:host" value="${esc(f.host)}" maxlength="64"${dis}></div>
+      <div class="adm-field"><label for="prPort">${esc(admK('adm.print.printer.port'))}</label>
+        <input class="adm-inp" id="prPort" data-f="pr:port" value="${esc(f.port)}" inputmode="numeric"${dis}></div>
+    </div>`:'';
+  const execDis=(isNet||!can)?' disabled':'';
+  const execField=`<div class="adm-field"><label for="prExecutor">${esc(admK('adm.print.printer.executorTerminal'))}</label>
+      <select class="adm-inp" id="prExecutor" data-sel="pr:executor"${execDis}>${execOpts}</select>
+      <div class="note" id="prExecutorHint">${esc(isNet?admK('adm.print.printer.executorTerminal.networkHint'):admK('adm.print.printer.executorTerminal.hint'))}</div></div>`;
+  return `<div class="adm-panel" id="prForm" data-mode="${f.uid?'edit':'new'}">
+    <div class="adm-panel-hd"><b>${esc(title)}</b><span class="sp"></span></div>
+    <div class="adm-panel-bd">
+      <div class="grid2">
+        <div class="adm-field"><label for="prName">${esc(nameLabel)}</label>
+          <input class="adm-inp" id="prName" data-f="pr:name" value="${esc(f.name)}" maxlength="200"${dis}>
+          ${isNet?'':`<div class="note" id="prNameHint">${esc(admK('adm.print.printer.queueNameHint'))}</div>`}</div>
+        <div class="adm-field"><label for="prModel">${esc(admK('adm.print.printer.model'))}</label>
+          <input class="adm-inp" id="prModel" data-f="pr:model" value="${esc(f.model)}" maxlength="100"${dis}></div>
+      </div>
+      <div class="adm-field"><label for="prConn">${esc(admK('adm.print.printer.connectionType'))}</label><div class="adm-chips">${radios}</div></div>
+      ${netFields}
+      <div class="grid2">
+        ${execField}
+        <div class="adm-field"><label for="prStation">${esc(admK('adm.print.printer.station'))}</label>
+          <select class="adm-inp" id="prStation" data-sel="pr:station"${dis}>${stationOpts}</select></div>
+      </div>
+      <div class="grid2">
+        <div class="adm-field"><label for="prPaper">${esc(admK('adm.print.printer.paperWidth'))}</label>
+          <select class="adm-inp" id="prPaper" data-sel="pr:paper"${dis}>${paperOpts}</select></div>
+        <div class="adm-field"><label for="prEncoding">${esc(admK('adm.print.printer.encoding'))}</label>
+          <input class="adm-inp" id="prEncoding" value="GB18030" readonly${dis}></div>
+      </div>
+      <div class="grid2">
+        <div class="adm-field"><label for="prRenderMode">${esc(admK('adm.print.printer.renderMode'))}</label>
+          <select class="adm-inp" id="prRenderMode" data-sel="pr:render"${dis}>${renderOpts}</select></div>
+        <div class="adm-field"><label for="prFallback">${esc(admK('adm.print.printer.fallback'))}</label>
+          <select class="adm-inp" id="prFallback" data-sel="pr:fallback"${dis}>${fbOpts.join('')}</select>
+          <div class="note" id="prFallbackHint">${esc(admK('adm.print.printer.fallbackHint'))}</div></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="prEnabled" data-act="pr:enabled" ${f.enabled?'checked':''}${dis}> ${esc(admK('adm.print.printer.enabled'))}</label>
+      ${S.pr.formErr?`<div class="adm-bar bad" id="prFormErr"><span>${esc(S.pr.formErr)}</span></div>`:''}
+      <div class="scope-row"><span class="sp"></span>
+        <button class="btn ghost" id="prCancelBtn" data-act="pr:cancel">${esc(admK('common.action.cancel'))}</button>
+        <button class="btn primary" id="prSaveBtn" data-act="pr:save"${(can&&!S.pr.saving)?'':' disabled'}>${esc(admK('common.action.save'))}</button></div>
+    </div></div>`;
+}
+function prRowHTML(p,can){
+  const uid=p.Uid,dis=can?'':' disabled';
+  const term=(DATA.terminals||[]).find(t=>String(t.id).toLowerCase()===String(p.ExecutorTerminalId||'').toLowerCase());
+  const execTxt=p.ConnectionType==='Network'?'Master':(term?`${term.name} · ${term.code}`:'—');
+  const fb=prPrinterById(p.FallbackPrinterId);
+  const conn=p.ConnectionType==='Network'
+    ? `${admK('adm.print.printer.connectionType.network')} · ${p.PrinterHost||''}:${p.PrinterPort||9100}`
+    : admK(ADM_PRINT_CONN_KEY[p.ConnectionType]||'adm.print.printer.connectionType.usb');
+  const online=p.IsOnline?admK('adm.print.printer.online'):admK('adm.print.printer.offline');
+  return `<tr data-printer-uid="${esc(uid)}">
+    <td data-col="name"><b>${esc(p.PrinterName||'')}</b></td>
+    <td data-col="model">${esc(p.Model||'—')}</td>
+    <td data-col="conn">${esc(conn)}</td>
+    <td data-col="executor">${esc(execTxt)}</td>
+    <td data-col="paper">${esc(p.PaperWidth||'—')}</td>
+    <td data-col="render">${esc(p.RenderMode||'—')}</td>
+    <td data-col="encoding">${esc(p.Encoding||'GB18030')}</td>
+    <td data-col="fallback">${esc(fb?fb.PrinterName:'—')}</td>
+    <td data-col="online"><span class="tag ${p.IsOnline?'done':''}">${esc(online)}</span></td>
+    <td data-col="pending" class="num">${esc(String(p.PendingCount||0))}</td>
+    <td data-col="actions">
+      <button class="btn sm" data-act="pr:edit" data-id="${esc(uid)}"${dis}>${esc(admK('adm.print.printer.action.edit'))}</button>
+      <button class="btn sm ghost" data-act="pr:test" data-id="${esc(uid)}"${dis}>${esc(admK('adm.print.printer.action.test'))}</button>
+      <button class="btn sm ghost" data-act="pr:clear" data-id="${esc(uid)}"${dis}>${esc(admK('adm.print.printer.action.clearQueue'))}</button>
+      <button class="btn sm danger" data-act="pr:del" data-id="${esc(uid)}"${dis}>${esc(admK('adm.print.printer.action.delete'))}</button>
+    </td></tr>${prTestRowHTML(p)}`;
+}
+function prTestRowHTML(p){
+  const uid=p.Uid,st=S.pr.test[uid];if(!st)return '';
+  const cls=st.state==='ok'?'ok':(st.state==='fail'||st.state==='timeout'||st.state==='pending'?'warn':'');
+  const links=(st.state==='fail'||st.state==='timeout')
+    ?`<button class="btn sm ghost" data-act="pr:gotoSelfCheck">${esc(admK('adm.print.printer.test.goSelfCheck'))}</button>`
+    :(st.state==='pending'
+      ?`<button class="btn sm ghost" data-act="pr:gotoTerminal">${esc(admK('adm.print.printer.test.goTerminal'))}</button>
+        <button class="btn sm ghost" data-act="pr:gotoSelfCheck">${esc(admK('adm.print.printer.test.goSelfCheck'))}</button>`:'');
+  return `<tr class="pr-test-row" data-test-for="${esc(uid)}" data-state="${esc(st.state)}"><td colspan="11">
+    <div class="adm-bar ${cls}">
+      <span>${esc(st.msg||'')}</span>
+      ${st.renderMode?`<span class="muted">${esc(admK('adm.print.printer.renderMode'))}: ${esc(st.renderMode)}${st.source?' · '+esc(st.source):''}</span>`:''}
+      ${(st.warnings&&st.warnings.length)?`<span class="muted">${esc(admK('adm.print.printer.test.warnings'))}: ${esc(st.warnings.join(', '))}</span>`:''}
+      <span class="sp"></span>${links}
+    </div></td></tr>`;
+}
+function viewPrintPrinters(){
+  const st=S.pr,ps=st.printers,can=admHasPerm('CONFIG_EDIT');
+  const ro=can?'':`<div class="adm-bar warn" id="prReadOnly"><span>${esc(admK('adm.settings.readonly'))}</span></div>`;
+  let body='';
+  if(ps.state==='error')body=`<div class="adm-bar bad"><span>${esc(ps.error||admK('adm.print.err.generic'))}</span><span class="sp"></span><button class="btn sm" data-act="pr:reload">${esc(admK('adm.report.retry'))}</button></div>`;
+  else if(ps.state!=='ok')body=`<div class="empty">${esc(admK('adm.report.loading'))}</div>`;
+  else{
+    const items=ps.items||[];
+    body=items.length?`<table class="adm-table" id="prListTable"><thead><tr>
+        <th>${esc(admK('adm.print.printer.name'))}</th><th>${esc(admK('adm.print.printer.model'))}</th><th>${esc(admK('adm.print.printer.connectionType'))}</th>
+        <th>${esc(admK('adm.print.printer.executorTerminal'))}</th><th>${esc(admK('adm.print.printer.paperWidth'))}</th><th>${esc(admK('adm.print.printer.renderMode'))}</th>
+        <th>${esc(admK('adm.print.printer.encoding'))}</th><th>${esc(admK('adm.print.printer.fallback'))}</th>
+        <th title="${esc(admK('adm.print.printer.onlineHint'))}">${esc(admK('adm.print.printer.col.online'))}</th>
+        <th>${esc(admK('adm.print.printer.col.pending'))}</th><th></th></tr></thead>
+        <tbody>${items.map(p=>prRowHTML(p,can)).join('')}</tbody></table>
+      <div class="note" id="prOnlineHint">${esc(admK('adm.print.printer.onlineHint'))}</div>`
+      :`<div class="empty" id="prListEmpty">${esc(admK('adm.print.printer.empty'))}</div>`;
+  }
+  return `<div class="adm-panel" id="prPrinters">${ro}
+    <div class="adm-panel-hd"><b>${esc(admK('adm.print.printer'))}</b><span class="sp"></span>
+      <button class="btn primary" id="prAddBtn" data-act="pr:add"${can?'':' disabled'}>+ ${esc(admK('adm.print.printer.add'))}</button></div>
+    <div class="adm-panel-bd">${prFormHTML()}${body}</div></div>`;
+}
+/* 自检 Tab（A12）：只读；绝不提供打纸按钮（§6.4）。14 项 = 7 核心 + 6 扩展 + EXECUTOR_WITHOUT_PRINTER（低） */
+function prSelfCheckHTML(){
   const st=S.pr,d=st.data;
   const byCode={};((d&&d.Summary&&d.Summary.ByCode)||[]).forEach(x=>byCode[x.Code]=x);
   const items=(d&&d.Items)||[];
@@ -5088,18 +5385,217 @@ function viewPrint(){
     const rows=ADM_PRINT_CODES.map(code=>{
       const hit=byCode[code],lv=hit?(hit.Level==='Error'?'late':'warn'):'';
       const title=admKOrNull('adm.health.print.'+code)||code;
+      const lvl=ADM_PRINT_LEVEL[code]||'high';
+      const lvlTag=lvl==='high'?'late':(lvl==='mid'?'warn':'blue');
       const fails=items.filter(it=>it.Code===code);
       const detail=fails.map(it=>`<div class="sub" data-code="${esc(code)}">${esc(it.Message||'')}${(it.Refs||[]).length?' · '+esc((it.Refs||[]).map(r=>r.Name||r.Kind).join(', ')):''}</div>`).join('');
-      return `<tr data-print-code="${esc(code)}"><td class="mono">${esc(code)}</td><td>${esc(title)}</td>
+      return `<tr data-print-code="${esc(code)}" data-level="${lvl}"><td class="mono">${esc(code)}</td><td>${esc(title)}</td>
+        <td data-col="level"><span class="tag ${lvlTag}">${esc(admK('adm.print.selfcheck.level.'+(lvl==='high'?'high':(lvl==='mid'?'mid':'low'))))}</span></td>
         <td>${hit?`<span class="tag ${lv}">${esc(String(hit.Count))}</span>`:`<span class="tag done">${esc(admK('adm.health.pass'))}</span>`}</td>
         <td>${detail||'—'}</td></tr>`;
     }).join('');
-    body=sum+`<table class="adm-table" id="prTable"><thead><tr><th>Code</th><th>${esc(admK('adm.print.selfCheck'))}</th><th>#</th><th>Message</th></tr></thead><tbody>${rows}</tbody></table>`;
+    body=sum+`<table class="adm-table" id="prTable"><thead><tr><th>Code</th><th>${esc(admK('adm.print.selfCheck'))}</th><th>${esc(admK('adm.print.selfcheck.level.high'))}/${esc(admK('adm.print.selfcheck.level.mid'))}/${esc(admK('adm.print.selfcheck.level.low'))}</th><th>#</th><th>Message</th></tr></thead><tbody>${rows}</tbody></table>`;
   }
-  return hd(esc(admK('adm.print.title')),esc(admK('adm.print.selfCheck')),
-    `<button class="btn sm ghost" data-act="pr:reload">${esc(admK('adm.report.refresh'))}</button>`)+
-    `<div data-i18n-skip id="prView"><div class="adm-chips" data-i18n-skip><span class="chip on" data-tab="selfcheck" aria-selected="true">${esc(admK('adm.print.selfCheck'))}</span></div>
-     <div class="adm-panel">${body}</div></div>`;
+  return `<div class="adm-panel" id="prSelfCheck">${body}</div>`;
+}
+function viewPrint(){
+  const st=S.pr,tab=st.tab==='selfcheck'?'selfcheck':'printers';
+  const tabs=`<div class="adm-chips" data-i18n-skip>
+    <button class="chip ${tab==='printers'?'on':''}" data-tab="printers" data-act="pr:tab" data-v="printers" aria-selected="${tab==='printers'}">${esc(admK('adm.print.printer'))}</button>
+    <button class="chip ${tab==='selfcheck'?'on':''}" data-tab="selfcheck" data-act="pr:tab" data-v="selfcheck" aria-selected="${tab==='selfcheck'}">${esc(admK('adm.print.selfCheck'))}</button>
+  </div>`;
+  return hd(esc(admK('adm.print.title')),'',`<button class="btn sm ghost" data-act="pr:reload">${esc(admK('adm.report.refresh'))}</button>`)+
+    `<div data-i18n-skip id="prView">${tabs}${tab==='selfcheck'?prSelfCheckHTML():viewPrintPrinters()}</div>`;
+}
+
+/* ---------- 打印机保存 / 删除 / 清空队列 / 测试页（§6.1–§6.3） ---------- */
+async function prSave(){
+  if(!admHasPerm('CONFIG_EDIT')||S.pr.saving)return;
+  const f=S.pr.form;if(!f)return;
+  const failMsg=k=>{S.pr.formErr=admK(k);render();};
+  const name=(f.name||'').trim();
+  if(!name)return failMsg('adm.print.err.printerNameRequired');
+  if(ADM_PRINT_CONN.indexOf(f.conn)<0)return failMsg('adm.print.err.connectionTypeInvalid');
+  const isNet=f.conn==='Network';
+  let host=null,port=null,execUid=null;
+  if(isNet){
+    host=(f.host||'').trim();
+    if(!host)return failMsg('adm.print.err.printerHostRequired');
+    if(host.length>64||!/^[A-Za-z0-9._:-]+$/.test(host))return failMsg('adm.print.err.printerHostInvalid');
+    const raw=String(f.port==null?'':f.port).trim();
+    if(raw!==''){
+      const pn=Number(raw);
+      if(!Number.isInteger(pn)||pn<1||pn>65535)return failMsg('adm.print.err.printerPortInvalid');
+      port=pn;
+    }else port=9100;
+  }else{
+    if(!f.executor)return failMsg('adm.print.err.executorTerminalRequired');
+    execUid=f.executor;
+  }
+  let fallback=null;
+  if(f.fallback){
+    if(f.uid&&String(f.fallback).toLowerCase()===String(f.uid).toLowerCase())return failMsg('adm.print.err.fallbackInvalid');
+    const fb=prPrinterById(f.fallback);
+    if(fb&&fb.ConnectionType!==f.conn)return failMsg('adm.print.err.fallbackConnectionTypeMismatch');
+    fallback=f.fallback;
+  }
+  const payload={PrinterName:name,Model:(f.model||'').trim()||null,ConnectionType:f.conn,PrinterHost:host,PrinterPort:port,
+    ExecutorTerminalId:execUid,OwnerStationId:f.station||null,PaperWidth:f.paper||'Mm58',Encoding:'GB18030',
+    RenderMode:f.render||'Image',FallbackPrinterId:fallback,IsEnabled:!!f.enabled};
+  S.pr.saving=true;S.pr.formErr='';render();
+  try{
+    const path=f.uid?('/api/Admin/Print/Printers/'+encodeURIComponent(f.uid)):'/api/Admin/Print/Printers';
+    await admSendJson(f.uid?'PUT':'POST',path,payload);
+    S.pr.form=null;S.pr.formErr='';
+    toast(admK('adm.print.printer.saveOk'),'ok');
+    S.pr.saving=false;
+    await admLoadPrinters();
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    S.pr.formErr=admPrintErrText(e);
+  }finally{
+    S.pr.saving=false;S.pr.tab='printers';if(S.view==='print')render();
+  }
+}
+async function prDelete(uid){
+  if(!admHasPerm('CONFIG_EDIT'))return;
+  try{
+    await admSendJson('DELETE','/api/Admin/Print/Printers/'+encodeURIComponent(uid));
+    toast(admK('adm.print.printer.delOk'),'ok');
+    if(S.pr.form&&String(S.pr.form.uid).toLowerCase()===String(uid).toLowerCase())S.pr.form=null;
+    await admLoadPrinters();
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    toast(admPrintErrText(e),'bad');
+  }
+}
+async function prClearQueue(uid){
+  if(!admHasPerm('CONFIG_EDIT')||S.pr.busy)return;
+  S.pr.busy='clear:'+uid;if(S.view==='print')render();
+  try{
+    const res=await admSendJson('POST','/api/Admin/Print/Printers/'+encodeURIComponent(uid)+'/ClearQueue',{});
+    const it=(res&&res.Item)||{};
+    toast(admK('adm.print.printer.clearOk',{n:Number(it.AffectedPendingCount)||0}),'ok');
+    await admLoadPrinters();
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    toast(admPrintErrText(e),'bad');
+  }finally{
+    S.pr.busy='';if(S.view==='print')render();
+  }
+}
+/* A3 测试页：网络机 TCP 探测直接给结论；本地机 Reachable=true 只表示「已入队」→ 用 PrintJobId 轮询 A10（500ms · ≤15s，§6.3） */
+async function prTest(uid){
+  if(!admHasPerm('CONFIG_EDIT'))return;
+  const p=prPrinterById(uid);if(!p)return;
+  const st={state:'running',msg:admK('adm.print.printer.test.running'),renderMode:'',source:'',warnings:[],jobId:''};
+  S.pr.test[uid]=st;if(S.view==='print')render();
+  const isNet=p.ConnectionType==='Network';
+  try{
+    const res=await admSendJson('POST','/api/Admin/Print/Printers/'+encodeURIComponent(uid)+'/Test',{});
+    const it=(res&&res.Item)||res||{};
+    st.jobId=it.PrintJobId||'';st.renderMode=it.RenderMode||'';st.source=it.RenderModeSource||'';st.warnings=it.Warnings||[];
+    if(isNet){
+      st.state='ok';st.msg=admK('adm.print.testOk');
+      toast(st.msg,'ok');if(S.view==='print')render();return;
+    }
+    st.state='waiting';st.msg=admK('adm.print.printer.test.localEnqueued');
+    if(S.view==='print')render();
+    if(!st.jobId){st.state='fail';st.msg=admK('adm.print.err.generic');if(S.view==='print')render();return;}
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      await new Promise(r=>setTimeout(r,500));
+      if(S.pr.test[uid]!==st)return;
+      let job=null;
+      try{job=await admFetchJson('/api/Admin/Print/Jobs/'+encodeURIComponent(st.jobId));}
+      catch(e){if(e&&e.SessionLost)return;continue;}
+      const status=(job&&job.Status)||'';
+      if(job&&job.RenderMode)st.renderMode=job.RenderMode;
+      if(job&&job.RenderModeSource)st.source=job.RenderModeSource;
+      if(status==='Success'){
+        st.state='ok';st.msg=admK('adm.print.printer.test.localSuccess');
+        if(job.Warnings&&job.Warnings.length)st.warnings=job.Warnings;
+        if(S.view==='print')render();return;
+      }
+      if(status==='Failed'||status==='DeadLetter'||status==='Cancelled'){
+        st.state='fail';
+        st.msg=admK('adm.print.printer.test.localFailed',{code:job.ErrorCode||status,message:job.ErrorMessage||''});
+        if(S.view==='print')render();return;
+      }
+      if(status==='Printing'&&st.state!=='printing'){
+        st.state='printing';st.msg=admK('adm.print.printer.test.localPrinting');if(S.view==='print')render();
+      }
+    }
+    if(S.pr.test[uid]!==st)return;
+    if(st.state==='printing'){st.state='timeout';st.msg=admK('adm.print.printer.test.localTimeout');}
+    else{st.state='pending';st.msg=admK('adm.print.printer.test.localPending');}
+    if(S.view==='print')render();
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    st.state='fail';st.msg=admPrintErrText(e);
+    if(S.view==='print')render();
+  }
+}
+
+/* ---------- 终端配置页「打印」分区（§6.2）：三列整块 PUT /api/Admin/terminals/{uid}/Print ---------- */
+function termPrintSecHTML(t){
+  const d=(S.tp&&S.tp.id===t.id)?S.tp:null;
+  if(!d)return '';
+  const can=admHasPerm('CONFIG_EDIT'),dis=can?'':' disabled';
+  const printers=(S.pr.printers.items||[]).filter(p=>p.ConnectionType!=='Network'
+    &&String(p.ExecutorTerminalId||'').toLowerCase()===String(t.id).toLowerCase());
+  const bound=printers.map(p=>p.PrinterName).join('、');
+  const onlineTxt=t.online?admK('adm.terminal.status.online'):admK('adm.terminal.status.offline');
+  return `<section class="drawer-sec" id="termPrintSec" data-term-print="${esc(t.id)}">
+    <span class="sec-lbl">${esc(admK('adm.terminal.print.section'))}</span>
+    <div class="scope-row"><span>${esc(admK('adm.terminal.enablePrint'))}</span>
+      ${sw(!!d.enablePrint,'term:printEnable',`data-id="${esc(t.id)}"`+dis)}</div>
+    <div class="note">${esc(admK('adm.terminal.enablePrintHint'))}</div>
+    <div class="scope-row"><span>${esc(admK('adm.terminal.enableReprint'))}</span>
+      ${sw(!!d.enableReprint,'term:printReprint',`data-id="${esc(t.id)}"`+dis)}</div>
+    <div class="scope-row"><span class="lbl">${esc(admK('adm.terminal.printPriority'))}</span>
+      <input class="adm-inp" id="termPrintPriority" type="number" min="0" max="100" step="1" data-f="tp:priority" data-id="${esc(t.id)}" value="${esc(d.priority)}" style="width:88px"${dis}></div>
+    <div class="note">${esc(admK('adm.terminal.printPriorityHint'))}</div>
+    <div class="scope-row"><span class="lbl">${esc(admK('adm.print.terminal.online'))}</span>
+      <span class="tag ${t.online?'done':''}">${esc(onlineTxt)}</span>
+      ${can?'':`<span class="tag">${esc(admK('adm.settings.readonly'))}</span>`}</div>
+    ${t.online?'':`<div class="note">${esc(admK('adm.print.terminal.offlineHint'))}</div>`}
+    <div class="scope-row"><span class="lbl">${esc(admK('adm.print.terminal.boundPrinters'))}</span>
+      <span id="termPrintBound">${esc(bound||'—')}</span></div>
+    ${(d.enablePrint&&!printers.length)?`<div class="adm-bar warn" id="termPrintNoPrinter"><span>${esc(admK('adm.print.terminal.noPrinterWarn'))}</span></div>`:''}
+    <div class="scope-row"><span class="sp"></span>
+      <button class="btn primary sm" id="termPrintSave" data-act="term:printSave" data-id="${esc(t.id)}"${(can&&!d.busy)?'':' disabled'}>${esc(admK('adm.print.terminal.save'))}</button></div>
+    ${d.msg?`<div id="termPrintMsg" class="adm-bar ${d.msgKind==='bad'?'bad':'ok'}"><span>${esc(d.msg)}</span></div>`:`<div id="termPrintMsg" class="adm-bar" hidden><span></span></div>`}
+  </section>`;
+}
+async function tpSave(){
+  if(!admHasPerm('CONFIG_EDIT'))return;
+  const d=S.tp,t=d?termById(d.id):null;
+  if(!d||!t||d.busy)return;
+  const raw=String(d.priority==null?'':d.priority).trim();
+  const prio=raw===''?0:Number(raw);
+  if(!Number.isInteger(prio)||prio<0||prio>100){
+    d.msg=admK('adm.print.err.printPriorityOutOfRange');d.msgKind='bad';render();return;
+  }
+  d.busy=true;d.msg='';d.msgKind='';if(S.termEdit)render();
+  try{
+    const res=await admSendJson('PUT','/api/Admin/terminals/'+encodeURIComponent(t.id)+'/Print',
+      {EnablePrint:!!d.enablePrint,EnableReprint:!!d.enableReprint,PrintPriority:prio});
+    const it=(res&&res.Item)||{};
+    if(typeof it.EnablePrint==='boolean')t.enablePrint=it.EnablePrint;
+    if(typeof it.EnableReprint==='boolean')t.enableReprint=it.EnableReprint;
+    if(Number.isFinite(Number(it.PrintPriority)))t.printPriority=Number(it.PrintPriority);
+    if(it.ConfigVersion!=null)t.cfgVer=it.ConfigVersion;
+    d.enablePrint=!!t.enablePrint;d.enableReprint=!!t.enableReprint;d.priority=String(Number(t.printPriority)||0);
+    d.msg=admK('adm.print.terminal.saved');d.msgKind='ok';
+    toast(d.msg,'ok');
+  }catch(e){
+    if(e&&e.SessionLost)return;
+    d.msg=admPrintErrText(e,true);d.msgKind='bad';
+    toast(d.msg,'bad');
+  }finally{
+    d.busy=false;if(S.termEdit)render();
+  }
 }
 
 /* ---------- 连接只读检测页（§11.6/§11.7）：只调 POST Setup/TestDb；不提供改配置入口 ---------- */
