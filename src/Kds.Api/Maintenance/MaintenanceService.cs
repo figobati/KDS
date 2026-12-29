@@ -11,6 +11,7 @@ using Kds.Core;
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
+using Kds.Infrastructure.Setup;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -779,13 +780,29 @@ public sealed class MaintenanceSelfCheckService(
     public async Task<IReadOnlyList<HealthSelfCheckItemDto>> CheckDatabaseAsync(CancellationToken cancellationToken = default)
     {
         var items = new List<HealthSelfCheckItemDto>();
+        const string category = "Database";
+
+        // 设计 §8.1 / 附录 C / Q12：connection.json 坏 / 解密失败 / 不可读（仅 Console 降级时能跑到这里；
+        // Service profile 已拒绝启动）→ Database 类追加 1 条 DbConnectionFileInvalid（Error，Action=Setup.DbSetup）。
+        if (!string.Equals(apiOptions.ConnectionSource, ConnectionSources.Environment, StringComparison.Ordinal)
+            && apiOptions.ConnectionFileStatus is ConnectionFileStatuses.Invalid
+                or ConnectionFileStatuses.DecryptFailed
+                or ConnectionFileStatuses.Unreadable)
+        {
+            items.Add(new HealthSelfCheckItemDto(
+                "DbConnectionFileInvalid",
+                MaintenanceSelfCheckLevels.Error,
+                category,
+                "数据库连接配置已损坏，当前使用的是临时本地数据库，请联系实施人员重新配置。",
+                "Setup.DbSetup"));
+        }
+
         var storeConfig = await LoadStoreConfigAsync(cancellationToken).ConfigureAwait(false);
         if (storeConfig is null)
         {
             return items;
         }
 
-        const string category = "Database";
         var isSqlServer = string.Equals(apiOptions.DatabaseProvider, KdsApiOptions.ProviderSqlServer, StringComparison.OrdinalIgnoreCase);
         if (isSqlServer)
         {

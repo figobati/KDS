@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
+using Kds.Api.Health;
 using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence.Entities;
 using Kds.Infrastructure.Voice;
@@ -1144,7 +1145,9 @@ public sealed class VoiceTemplateAdminTests
         Assert.DoesNotContain(voice.Items, item => item.Severity == "Error");
 
         var unified = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
-        Assert.Equal(new[] { "Voice", "Archive", "Logs", "Database", "CrossDay" }, unified.Categories.Select(item => item.Category).ToArray());
+
+        // 路由自检-卡4+卡7（设计 §8.3 / §8.1）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等（固定 8 类顺序）
+        Assert.Equal(HealthSelfCheckAggregator.CategoryOrder, unified.Categories.Select(item => item.Category).ToArray());
         Assert.Contains(unified.Categories, item => item.Category == "Archive");
         Assert.Contains(unified.Categories, item => item.Category == "Logs");
         Assert.Contains(unified.Categories, item => item.Category == "Database");

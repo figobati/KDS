@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.CrossDay;
+using Kds.Api.Health;
 using Kds.Api.Maintenance;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
@@ -944,8 +945,11 @@ public sealed class CrossDayTests
         Assert.Equal(1, scan.MarkedCount);
 
         var health = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
+
+        // 路由自检-卡4+卡7（设计 §8.3 / §8.1）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等
+        // （固定 8 类：Voice/Archive/Logs/Database/CrossDay/Routing/Printing/I18n）
         Assert.Equal(
-            new[] { "Voice", "Archive", "Logs", "Database", "CrossDay" },
+            HealthSelfCheckAggregator.CategoryOrder,
             health.Categories.Select(category => category.Category).ToArray());
         var crossDay = health.Categories.Single(category => category.Category == "CrossDay");
         Assert.Contains(crossDay.Items, item => item.Code == "CrossDayModeInvalid" && item.Level == "Warn");
