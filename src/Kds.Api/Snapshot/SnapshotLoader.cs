@@ -129,7 +129,8 @@ public static class SnapshotLoader
                 ResolveName(table.TableName ?? table.TableCode, store.MainLang),
                 table.AreaName,
                 table.SortOrder,
-                table.IsEnabled);
+                table.IsEnabled,
+                table.IsAutoCreated);
         }
 
         var terminalById = new Dictionary<Guid, TerminalState>(terminals.Count);
@@ -391,7 +392,8 @@ public static class SnapshotLoader
             string.IsNullOrWhiteSpace(terminal.CurrentLang) ? "zh-CN" : terminal.CurrentLang,
             terminal.EnableCall,
             terminal.EnableVoice,
-            terminal.CallRepeatCount);
+            terminal.CallRepeatCount,
+            string.IsNullOrWhiteSpace(terminal.PaneLayout) ? "Single" : terminal.PaneLayout);
     }
 
     /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>
