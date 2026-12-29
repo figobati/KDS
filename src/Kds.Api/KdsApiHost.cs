@@ -267,6 +267,8 @@ public static class KdsApiHost
         // 统一健康检查聚合器（设计 docs/Design/routing-selfcheck-and-dbsetup.md §8.2）：端点 Health/SelfCheck 与
         // 诊断包 health.json 的唯一实现（scoped，与请求同 KdsDbContext）
         builder.Services.AddScoped<HealthSelfCheckAggregator>();
+        // 健康自检 CSV 报告（设计 §8.4 / 卡7）：同源聚合器 + 留痕 OperationLog(Action="SelfCheckReport")
+        builder.Services.AddScoped<HealthReportService>();
         // 管理端日志 / 诊断包 / 数据库状态（设计 archive-businessday-logs §10.1 / §10.3 / §10.5）
         builder.Services.AddScoped<AdminLogsService>();
         builder.Services.AddScoped<DbStatusService>();
@@ -326,6 +328,7 @@ public static class KdsApiHost
         app.MapAdminDiagnosticsEndpoints();
         app.MapI18nEndpoints();
         app.MapRoutingEndpoints();
+        app.MapHealthEndpoints();
         app.MapAuthEndpoints();
 
         // 打印自检（设计 routing-selfcheck-and-dbsetup.md §6.5）：Success(Item) 信封；只读、RequireAdminSession

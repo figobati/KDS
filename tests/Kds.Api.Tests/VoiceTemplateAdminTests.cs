@@ -1146,8 +1146,7 @@ public sealed class VoiceTemplateAdminTests
 
         var unified = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
 
-        // 路由自检-卡4（设计 §8.3）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等（固定顺序，
-        // 本卡仍 5 类；卡7 接入 Routing/Printing/I18n 后常量只增、本断言自动跟随）
+        // 路由自检-卡4+卡7（设计 §8.3 / §8.1）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等（固定 8 类顺序）
         Assert.Equal(HealthSelfCheckAggregator.CategoryOrder, unified.Categories.Select(item => item.Category).ToArray());
         Assert.Contains(unified.Categories, item => item.Category == "Archive");
         Assert.Contains(unified.Categories, item => item.Category == "Logs");
