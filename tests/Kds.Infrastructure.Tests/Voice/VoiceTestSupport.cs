@@ -237,6 +237,120 @@ internal static class VoiceTestData
         int rate = 0,
         string? outputDevice = null)
         => new(callLogUid, text, lang, volume, rate, outputDevice, repeatCount, providerName);
+
+    public static VoiceJob ScreenJob(
+        Guid callLogUid,
+        Guid targetTerminalId,
+        string providerName = "LocalSapi",
+        int repeatCount = 1,
+        string text = "A05桌，菜品已好",
+        string lang = "zh-CN",
+        int volume = 100,
+        int rate = 0)
+        => new(callLogUid, text, lang, volume, rate, null, repeatCount, providerName, "Screen", targetTerminalId);
+}
+
+/// <summary>可控时钟（只覆 <see cref="GetUtcNow"/>；<c>TimeProvider.CreateTimer</c> 默认走系统定时器，1 s 扫描循环照常滴答）。</summary>
+internal sealed class MutableClock : TimeProvider
+{
+    private DateTimeOffset _now;
+
+    public MutableClock(DateTimeOffset now) => _now = now;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public void Advance(TimeSpan delta) => _now += delta;
+
+    public void SetUtcNow(DateTimeOffset now) => _now = now;
+}
+
+/// <summary>同时实现 <see cref="ITtsProvider"/> + <see cref="ITtsSynthesizer"/> 的假提供者（Screen 分支测试用）。</summary>
+internal sealed class RecordingTtsSynthesizer : ITtsProvider, ITtsSynthesizer
+{
+    private readonly Func<TtsRequest, CancellationToken, Task<TtsAudio>> _handler;
+    private readonly List<TtsRequest> _requests = [];
+    private readonly object _gate = new();
+    private int _speakCount;
+    private int _synthCount;
+
+    public RecordingTtsSynthesizer(string name = "LocalSapi", Func<TtsRequest, CancellationToken, Task<TtsAudio>>? handler = null)
+    {
+        Name = name;
+        _handler = handler ?? ((_, _) => Task.FromResult(DefaultAudio()));
+    }
+
+    public string Name { get; }
+
+    public int SpeakCount => Volatile.Read(ref _speakCount);
+
+    public int SynthCount => Volatile.Read(ref _synthCount);
+
+    public IReadOnlyList<TtsRequest> Requests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _requests.ToArray();
+            }
+        }
+    }
+
+    public static TtsAudio DefaultAudio(byte[]? bytes = null, int durationMs = 3183, string contentType = "audio/wav")
+        => new(contentType, bytes ?? [0x52, 0x49, 0x46, 0x46, 0x01, 0x02], durationMs, "LocalSapi");
+
+    public Task<bool> SpeakAsync(TtsRequest req, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _speakCount);
+        lock (_gate)
+        {
+            _requests.Add(req);
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public Task<TtsAudio> SynthesizeAsync(TtsRequest req, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _synthCount);
+        lock (_gate)
+        {
+            _requests.Add(req);
+        }
+
+        return _handler(req, ct);
+    }
+}
+
+/// <summary>假屏在线查询（按终端 Uid 显式登记在线）。</summary>
+internal sealed class FakeVoiceScreenPresence : IVoiceScreenPresence
+{
+    private readonly ConcurrentDictionary<Guid, bool> _online = new();
+
+    public void SetOnline(Guid terminalId, bool online = true) => _online[terminalId] = online;
+
+    public bool IsOnline(Guid terminalId) => _online.TryGetValue(terminalId, out var online) && online;
+}
+
+/// <summary>假 VoicePlay 推送端口（记录每次推送的终端与载荷；可注入异常模拟 Hub 失败）。</summary>
+internal sealed class RecordingVoicePlayPublisher : IVoicePlayPublisher
+{
+    private readonly ConcurrentQueue<(Guid TerminalId, VoicePlayDto Dto)> _published = new();
+
+    public Func<Guid, VoicePlayDto, Exception?>? OnPublish { get; set; }
+
+    public IReadOnlyList<(Guid TerminalId, VoicePlayDto Dto)> Published => _published.ToArray();
+
+    public Task PublishAsync(Guid terminalId, VoicePlayDto dto, CancellationToken cancellationToken = default)
+    {
+        if (OnPublish?.Invoke(terminalId, dto) is { } error)
+        {
+            throw error;
+        }
+
+        _published.Enqueue((terminalId, dto));
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>把 <see cref="VoiceDispatchService"/> 的依赖（DbContext / 单例 / 日志）装进一个独立 <see cref="ServiceProvider"/>，测试直接起停。</summary>
@@ -249,19 +363,34 @@ internal sealed class VoiceDispatcherHost : IAsyncDisposable
         TtsProviderRegistry registry,
         VoiceCallQueue queue,
         VoiceOptions options,
-        ListLogger<VoiceDispatchService> log)
+        ListLogger<VoiceDispatchService> log,
+        TimeProvider clock,
+        VoiceAudioCache audioCache,
+        VoiceAckTracker ackTracker,
+        IVoiceScreenPresence presence,
+        IVoicePlayPublisher publisher)
     {
         _provider = provider;
         Registry = registry;
         Queue = queue;
         Options = options;
         Log = log;
+        Clock = clock;
+        AudioCache = audioCache;
+        AckTracker = ackTracker;
+        Presence = presence;
+        Publisher = publisher;
         Service = new VoiceDispatchService(
             provider.GetRequiredService<IServiceScopeFactory>(),
             registry,
             queue,
             options,
-            log);
+            log,
+            audioCache,
+            ackTracker,
+            presence,
+            publisher,
+            clock);
     }
 
     public VoiceDispatchService Service { get; }
@@ -274,9 +403,26 @@ internal sealed class VoiceDispatcherHost : IAsyncDisposable
 
     public ListLogger<VoiceDispatchService> Log { get; }
 
-    public static VoiceDispatcherHost Create(VoiceTestDb db, VoiceOptions? options = null, IEnumerable<ITtsProvider>? providers = null)
+    public TimeProvider Clock { get; }
+
+    public VoiceAudioCache AudioCache { get; }
+
+    public VoiceAckTracker AckTracker { get; }
+
+    public IVoiceScreenPresence Presence { get; }
+
+    public IVoicePlayPublisher Publisher { get; }
+
+    public static VoiceDispatcherHost Create(
+        VoiceTestDb db,
+        VoiceOptions? options = null,
+        IEnumerable<ITtsProvider>? providers = null,
+        TimeProvider? clock = null,
+        IVoiceScreenPresence? presence = null,
+        IVoicePlayPublisher? publisher = null)
     {
         options ??= new VoiceOptions();
+        var resolvedClock = clock ?? TimeProvider.System;
         var log = new ListLogger<VoiceDispatchService>();
         var services = new ServiceCollection();
         services.AddLogging();
@@ -295,7 +441,12 @@ internal sealed class VoiceDispatcherHost : IAsyncDisposable
             serviceProvider.GetRequiredService<TtsProviderRegistry>(),
             serviceProvider.GetRequiredService<VoiceCallQueue>(),
             options,
-            log);
+            log,
+            resolvedClock,
+            new VoiceAudioCache(options, resolvedClock),
+            new VoiceAckTracker(resolvedClock),
+            presence ?? new FakeVoiceScreenPresence(),
+            publisher ?? new RecordingVoicePlayPublisher());
     }
 
     public async ValueTask DisposeAsync()
