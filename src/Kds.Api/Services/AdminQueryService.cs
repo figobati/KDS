@@ -31,7 +31,10 @@ public sealed class AdminQueryService(MasterSnapshot snapshot, TerminalPresenceS
                 terminal.EnableScreenWindowControls,
                 terminal.CardRows,
                 terminal.ConfigVersion,
-                presence.IsOnline(terminal.Uid)));
+                presence.IsOnline(terminal.Uid),
+                terminal.EnableVoice,
+                terminal.EnableCall,
+                terminal.CallRepeatCount));
         }
 
         return new AdminListResponse<AdminTerminalDto>(ErrorCode.Ok.ToWireName(), items.Count, items);

@@ -1,5 +1,6 @@
 namespace Kds.Infrastructure.Voice;
 
+using Kds.Core.Ports.Voice;
 using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -76,6 +77,7 @@ public sealed class VoiceSelfCheckService
     private readonly KdsDbContext _db;
     private readonly TtsProviderRegistry _registry;
     private readonly Func<IReadOnlyList<VoiceInstalledVoice>> _installedVoices;
+    private readonly IVoiceScreenPresence? _presence;
     private readonly ILogger<VoiceSelfCheckService> _logger;
 
     /// <summary>构造自检服务（DI 用；scoped，依赖 scoped 的 <see cref="KdsDbContext"/>）。</summary>
@@ -83,16 +85,19 @@ public sealed class VoiceSelfCheckService
     /// <param name="registry">TTS 提供者注册表。</param>
     /// <param name="sapi"><c>LocalSapi</c> 提供者（读已装语音清单）。</param>
     /// <param name="logger">日志。</param>
+    /// <param name="presence">屏在线查询端口（<see langword="null"/> = 不发离线运行态提示；生产 DI 注入 <c>TerminalPresenceService</c> 适配器）。</param>
     public VoiceSelfCheckService(
         KdsDbContext db,
         TtsProviderRegistry registry,
         LocalSapiTtsProvider sapi,
-        ILogger<VoiceSelfCheckService> logger)
+        ILogger<VoiceSelfCheckService> logger,
+        IVoiceScreenPresence? presence = null)
         : this(
             db,
             registry,
             (sapi ?? throw new ArgumentNullException(nameof(sapi))).GetInstalledVoices,
-            logger)
+            logger,
+            presence)
     {
     }
 
@@ -101,16 +106,19 @@ public sealed class VoiceSelfCheckService
     /// <param name="registry">TTS 提供者注册表。</param>
     /// <param name="installedVoices">已装语音来源。</param>
     /// <param name="logger">日志。</param>
+    /// <param name="presence">屏在线查询端口（可空）。</param>
     internal VoiceSelfCheckService(
         KdsDbContext db,
         TtsProviderRegistry registry,
         Func<IReadOnlyList<VoiceInstalledVoice>> installedVoices,
-        ILogger<VoiceSelfCheckService> logger)
+        ILogger<VoiceSelfCheckService> logger,
+        IVoiceScreenPresence? presence = null)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _installedVoices = installedVoices ?? throw new ArgumentNullException(nameof(installedVoices));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _presence = presence;
     }
 
     /// <summary>执行自检。</summary>
@@ -201,6 +209,70 @@ public sealed class VoiceSelfCheckService
         var voiceOutput = VoiceOutputModes.Normalize(store?.VoiceOutput);
         var voiceTerminalId = store?.VoiceTerminalId;
         var effectiveTargetTerminalId = voiceOutput == VoiceOutputModes.Master ? null : voiceTerminalId;
+
+        // ① VoiceOutput 脏值 → Error VOICE_OUTPUT_INVALID（原值保留在库，运行时已按 Screen 归一化）
+        if (store is not null && !VoiceOutputModes.IsValid(store.VoiceOutput))
+        {
+            items.Add(new VoiceSelfCheckItem(
+                VoiceSelfCheckSeverities.Error,
+                "VOICE_OUTPUT_INVALID",
+                $"StoreConfig.VoiceOutput 取值非法（已按 Screen 运行）：{store.VoiceOutput}"));
+        }
+
+        // ②–⑤ 指定播报屏体检（VoiceTerminalId 非空时）：不存在/软删 → NOT_FOUND；停用 → DISABLED；
+        // 静音 → MUTED；离线 → Info（在线唯一口径 = presence.IsOnline）
+        if (voiceTerminalId is { } targetTerminalId)
+        {
+            var targetTerminal = await _db.TerminalConfigs
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.Uid == targetTerminalId && !x.IsDeleted, cancellationToken)
+                .ConfigureAwait(false);
+            if (targetTerminal is null)
+            {
+                items.Add(new VoiceSelfCheckItem(
+                    VoiceSelfCheckSeverities.Warn,
+                    "VOICE_TERMINAL_NOT_FOUND",
+                    $"VoiceTerminalId 指向的屏不存在或已软删：{targetTerminalId:D}（Screen 模式叫号将 Skipped/VoiceTargetInvalid）"));
+            }
+            else
+            {
+                if (!targetTerminal.IsEnabled)
+                {
+                    items.Add(new VoiceSelfCheckItem(
+                        VoiceSelfCheckSeverities.Warn,
+                        "VOICE_TERMINAL_DISABLED",
+                        $"指定播报屏已停用：{targetTerminal.TerminalCode}（{targetTerminalId:D}）"));
+                }
+
+                if (!targetTerminal.EnableVoice)
+                {
+                    items.Add(new VoiceSelfCheckItem(
+                        VoiceSelfCheckSeverities.Warn,
+                        "VOICE_TERMINAL_MUTED",
+                        $"指定播报屏已静音（EnableVoice=false）：{targetTerminal.TerminalCode}（{targetTerminalId:D}）；Screen 模式叫号将 Skipped/VoiceDisabled"));
+                }
+
+                if (_presence is not null && !_presence.IsOnline(targetTerminalId))
+                {
+                    items.Add(new VoiceSelfCheckItem(
+                        VoiceSelfCheckSeverities.Info,
+                        "VOICE_TERMINAL_OFFLINE",
+                        $"指定播报屏当前离线：{targetTerminal.TerminalCode}（{targetTerminalId:D}）"));
+                }
+            }
+        }
+
+        // ⑥ Screen 模式要求已注册实现 ITtsSynthesizer（Console 已在既有规则里 EffectiveProvider=None，不重复告警）
+        if (voiceOutput == VoiceOutputModes.Screen
+            && found is not null
+            && !string.Equals(found.Name, ConsoleTtsProvider.ProviderName, StringComparison.OrdinalIgnoreCase)
+            && found is not ITtsSynthesizer)
+        {
+            items.Add(new VoiceSelfCheckItem(
+                VoiceSelfCheckSeverities.Warn,
+                "VOICE_SYNTH_NOT_SUPPORTED:" + activeProvider,
+                $"TtsProvider={activeProvider} 已注册但未实现 ITtsSynthesizer：Screen 模式叫号将 Skipped/NoTts"));
+        }
 
         return new VoiceSelfCheckResult(
             activeProvider,

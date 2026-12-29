@@ -29,7 +29,10 @@ public sealed record AdminTerminalDto(
     bool EnableScreenWindowControls,
     int CardRows,
     int ConfigVersion,
-    bool IsOnline);
+    bool IsOnline,
+    bool EnableVoice = true,
+    bool EnableCall = true,
+    int CallRepeatCount = 1);
 
 /// <summary>档口条目（含反选规则三列，D1 口径）。</summary>
 public sealed record AdminStationDto(
@@ -124,6 +127,45 @@ public sealed class AdminTerminalCardRowsRequest
     /// <summary>每卡行数（必填，int：<c>0</c> = 自动按卡片高度算，<c>1~4</c> = 固定行数）。</summary>
     public int? CardRows { get; init; }
 }
+
+/// <summary>
+/// <c>PUT /api/Admin/terminals/{uid}/Voice</c> 请求（设计 <c>docs/Design/voice-screen-playback.md</c> §4.11）：
+/// 只改该屏的 <c>EnableVoice</c> / <c>CallRepeatCount</c>，不触碰终端其它字段。
+/// </summary>
+/// <remarks>
+/// <c>EnableVoice</c> 缺失 / <see langword="null"/> → <c>VALIDATION_FAILED</c>（<c>EnableVoiceRequired</c>）；
+/// <c>CallRepeatCount</c> 缺省 / <see langword="null"/> = 不改；给值必须 1..5，否则 <c>CallRepeatCountOutOfRange</c>。
+/// </remarks>
+public sealed class AdminTerminalVoiceRequest
+{
+    /// <summary>本屏作为播报落点是否出声（必填）。</summary>
+    public bool? EnableVoice { get; init; }
+
+    /// <summary>本屏作为播报落点的重复次数（可选，1..5；缺省 = 保持原值）。</summary>
+    public int? CallRepeatCount { get; init; }
+}
+
+/// <summary>
+/// <c>PUT /api/Admin/StoreConfig/Voice</c> 请求（设计 <c>docs/Design/voice-screen-playback.md</c> §4.11）：
+/// 只改门店级 <c>VoiceOutput</c> / <c>VoiceTerminalId</c> 两列。
+/// </summary>
+/// <remarks>
+/// <c>VoiceOutput</c> 必填（<c>Screen</c> | <c>Master</c>，大小写不敏感；否则 <c>InvalidVoiceOutput</c>）；
+/// <c>VoiceTerminalId</c> 可空（非空必须是存在且未软删的终端，否则 <c>VoiceTerminalNotFound</c>；允许指向停用/静音屏）。
+/// </remarks>
+public sealed class AdminStoreVoiceRequest
+{
+    /// <summary>播报落点模式（<c>Screen</c> | <c>Master</c>，大小写不敏感，必填）。</summary>
+    public string? VoiceOutput { get; init; }
+
+    /// <summary>指定播报屏 <c>TerminalConfig.Uid</c>（<see langword="null"/> = 跟随发起屏）。</summary>
+    public Guid? VoiceTerminalId { get; init; }
+}
+
+/// <summary><c>PUT /api/Admin/StoreConfig/Voice</c> 成功响应条目（<c>AdminWriteResponse&lt;AdminStoreVoiceDto&gt;.Item</c>）。</summary>
+/// <param name="VoiceOutput">归一化后的播报落点模式（<c>Screen</c> / <c>Master</c>）。</param>
+/// <param name="VoiceTerminalId">指定播报屏 <c>Uid</c>；<see langword="null"/> = 跟随发起屏。</param>
+public sealed record AdminStoreVoiceDto(string VoiceOutput, Guid? VoiceTerminalId);
 
 /// <summary><c>POST/PUT /api/Admin/stations</c> 请求：整块档口配置（D1 反选规则三列）。</summary>
 public sealed class AdminStationRequest

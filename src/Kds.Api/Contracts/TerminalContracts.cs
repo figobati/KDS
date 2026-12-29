@@ -15,6 +15,12 @@ using System.Text.Json.Serialization;
 /// <param name="SoldOutMode">门店沽清分流模式（<c>StoreState.SoldOutMode</c>：<c>PosConfirm</c>/<c>KdsDirect</c>/<c>PosOnly</c>；默认 <c>PosConfirm</c>）。</param>
 /// <param name="SupportsUnableToCook">POS 是否支持「做不了」回执（<c>PosCapabilities</c> options，默认 <see langword="true"/>；扩展字段，默认值向后兼容既有构造）。</param>
 /// <param name="SupportsSoldOut">POS 是否支持沽清回执（<c>PosCapabilities</c> options，默认 <see langword="true"/>；扩展字段，默认值向后兼容既有构造）。</param>
+/// <param name="EnableCall">本屏【叫号】按钮与 <c>/Call</c> 端点开关（<c>TerminalState.EnableCall</c>）。</param>
+/// <param name="EnableVoice">本屏作为播报落点是否出声（<c>TerminalState.EnableVoice</c>；<c>Screen</c> 模式 = 本屏静音开关）。</param>
+/// <param name="CurrentLang">本屏当前语言（<c>TerminalState.CurrentLang</c>）。</param>
+/// <param name="CallRepeatCount">本屏作为播报落点的重复次数（<c>TerminalState.CallRepeatCount</c>，1~5）。</param>
+/// <param name="VoiceOutput">门店播报落点模式（<c>StoreState.VoiceOutput</c>，已归一化 <c>Screen</c>/<c>Master</c>）。</param>
+/// <param name="VoiceTerminalId">指定播报屏 <c>TerminalConfig.Uid</c>（<c>StoreState.VoiceTerminalId</c>；<see langword="null"/> = 跟随发起屏）。</param>
 public sealed record TerminalConfigResponse(
     string ErrorCode,
     Guid TerminalId,
@@ -25,7 +31,13 @@ public sealed record TerminalConfigResponse(
     bool EnableOperate = false,
     string SoldOutMode = "PosConfirm",
     bool SupportsUnableToCook = true,
-    bool SupportsSoldOut = true);
+    bool SupportsSoldOut = true,
+    bool EnableCall = true,
+    bool EnableVoice = true,
+    string CurrentLang = "zh-CN",
+    int CallRepeatCount = 1,
+    string VoiceOutput = "Screen",
+    Guid? VoiceTerminalId = null);
 
 /// <summary><c>PUT /api/Terminal/{terminalId}/CardRows</c> 请求：作业屏写本屏「每卡行数」，只改这一列。</summary>
 /// <remarks>

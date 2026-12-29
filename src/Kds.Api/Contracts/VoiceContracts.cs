@@ -27,6 +27,8 @@ public sealed record CallRequest(
 /// <param name="CooldownSeconds">生效的同桌冷却秒数（<c>max(0, CallCooldownSeconds)</c>）。</param>
 /// <param name="CooldownRemainingSeconds">冷却剩余秒数（<c>OK</c> 为 0；冷却命中为 <c>ceil(命中行.CreatedAt + cooldown - now)</c>）。</param>
 /// <param name="Ignored">本次是否被忽略（冷却命中 = <see langword="true"/>）。</param>
+/// <param name="VoiceOutput">播报落点模式（<c>Screen</c> / <c>Master</c>；缺省 <c>Master</c> = 旧行为兼容；设计 voice-screen-playback §4.3）。</param>
+/// <param name="PlayTerminalId">播报落点屏 <c>Uid</c>（<c>Screen</c> 模式 = 目标屏，即便被 Skipped/VoiceDisabled 也填；<c>Master</c> / 无效目标 / 冷却命中 = <see langword="null"/>）。</param>
 public sealed record CallResponse(
     string ErrorCode,
     Guid? Uid,
@@ -37,7 +39,9 @@ public sealed record CallResponse(
     string SpeakResult,
     int CooldownSeconds,
     int CooldownRemainingSeconds,
-    bool Ignored);
+    bool Ignored,
+    string VoiceOutput = "Master",
+    Guid? PlayTerminalId = null);
 
 /// <summary>
 /// 离线补发 / 操作提交请求（<c>POST /api/Terminal/{terminalId}/Action</c> 与 <c>/ReportAction</c>，PRD 08 §10.5.3）：
