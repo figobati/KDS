@@ -1311,9 +1311,13 @@ CREATE TABLE IF NOT EXISTS OperationLog (
 
         if (type == typeof(DateOnly))
         {
-            return dbValue is DateOnly date
-                ? date
-                : DateOnly.Parse(Convert.ToString(dbValue, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture);
+            // SQLite 卷按文本存日期；SQL Server 卷的 date 列由 SqlDataReader 读成 DateTime（卡 11 共用投影，不改 SQLite 行为）。
+            return dbValue switch
+            {
+                DateOnly date => date,
+                DateTime dateTime => DateOnly.FromDateTime(dateTime),
+                _ => DateOnly.Parse(Convert.ToString(dbValue, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture),
+            };
         }
 
         if (type.IsEnum)
