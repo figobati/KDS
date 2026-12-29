@@ -1127,6 +1127,7 @@ html[data-contrast="hi"] .wk-card.v2card .wk-row.done{opacity:.62}
 .mrd-stg.s-prep{background:color-mix(in srgb,var(--st-done) 14%,transparent);color:var(--st-done)}
 .mrd-stg.s-cook{background:color-mix(in srgb,var(--st-warn) 16%,transparent);color:var(--st-warn)}
 .mrd-stg.s-expo{background:var(--brand-tint);color:var(--brand-ink)}
+.mrd-stg.s-done{background:var(--ctl-bg);color:var(--text-2)}
 .mrd-q{margin-inline-start:auto;flex:none;display:inline-flex;align-items:baseline;gap:1px;
   height:19px;padding:0 6px;border-radius:var(--r);background:var(--ctl-bg);
   font-size:var(--fs-xs);font-weight:700;color:var(--text-2);line-height:19px}
