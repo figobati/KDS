@@ -984,10 +984,18 @@ function tableCard(t){
       /* 两个视角都是「点一下就变状态」：待处理＝划单（行随即消失），
          已切配＝撤销（行随即退回待处理列表），与 v2 的行点击一一对应 */
       const act=`data-act="${completedView()?'unmark':'mark'}" data-v="${esc(t.no)}" data-i="${idx}" role="button" tabindex="0" aria-pressed="${done}" title="${completedView()?'撤销划菜':'划单'}：${name}"`;
+      /* 份数区独立入口（A1）：多份且可分份的行才带 data-act="tqty"（点它弹数字键盘）；
+         单份行 / 剩余=1 / 称重行 / 完成子视图没有这个入口 —— 点份数区等同点行。 */
+      const canPart=!completedView()&&!d.weighed&&Number(d.q)>1;
+      const qtyAct=canPart?` data-act="tqty" data-v="${esc(t.no)}" data-i="${idx}" title="${esc(appTr('部分划'))}"`:'';
+      /* 多份行进度徽标：部分完成后 CompletedQty/Qty（如 1/2），未开始 ×N（剩余）；称重行不适用 */
+      const prog=(!completedView()&&!d.weighed&&d.total>1)
+        ?(d.completed>0?`${partNumText(d.completed)}/${partNumText(d.total)}`:`×${partNumText(d.q)}`):'';
+      const partial=!completedView()&&!d.weighed&&d.total>1&&d.completed>0&&d.remaining>0;
       /* 对齐 v2 .drow：数量 + 单位（.rqty::after 的内容）+ 菜名与角标 + 做法第二行 + 时长 */
-      return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}${fixedRowStyle}>
-        <span class="wk-qty">${d.q}<i class="wk-unit">${esc(d.u||'份')}</i>${d.q>1?'<span class="wk-qchev">'+kdsIcon('chevronDown')+'</span>':''}</span>
-        <span class="wk-nm"><span class="ln"><b>${name}</b>${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${soldOutBadgesHTML(d.__kds)}</span>
+      return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${partial?'partial':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}${fixedRowStyle}>
+        <span class="wk-qty"${qtyAct}>${d.q}<i class="wk-unit">${esc(d.u||'份')}</i>${canPart?'<span class="wk-qchev">'+kdsIcon('chevronDown')+'</span>':''}</span>
+        <span class="wk-nm"><span class="ln"><b>${name}</b>${prog?`<i class="wk-qprog${d.completed>0?' part':''}">${prog}</i>`:''}${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${soldOutBadgesHTML(d.__kds)}</span>
           ${sub?`<small>${esc(sub)}</small>`:''}
           ${d.notice?`<small class="wk-row-notice" title="${esc(d.notice)}">${esc(d.notice)}</small>`:''}</span>
         <span class="wk-tm">${mins(d.w)}</span></div>`;
@@ -1308,13 +1316,25 @@ function partPickedRow(){
   if(c&&typeof c.isPending==='function'&&!c.isPending(row))return null;
   return Number(row.RemainingQty)>0?row:null;
 }
+/* 按行打开「部分划」弹窗（卡片份数区 / 右栏「部分划」共用同一个弹窗）：
+   默认预填该行 RemainingQty —— 点「确定」= 一次划完剩余全部；要划 1 份直接点行。
+   称重菜（SaleMode=ByWeight）不可分份：不弹键盘（点行 = 整行划完）。 */
+function openPartModalFor(row){
+  if(S.view!=='table'||completedView())return;
+  if(!row||kdsClientBusy())return;
+  if(String(row.SaleMode||'')==='ByWeight')return;
+  if(!(Number(row.RemainingQty)>0))return;
+  const c=window.KDS_CLIENT;
+  if(c&&typeof c.isPending==='function'&&!c.isPending(row))return;
+  KDS_PART.open=true;KDS_PART.row=row;KDS_PART.input=partNumText(Number(row.RemainingQty));KDS_PART.busy=false;
+  renderPartModal();
+}
 function openPartModal(){
   if(S.view!=='table'||completedView())return;
   if((S.tpick||[]).length!==1||kdsClientBusy())return;
   const row=partPickedRow();
   if(!row||!(Number(row.RemainingQty)>0))return;
-  KDS_PART.open=true;KDS_PART.row=row;KDS_PART.input='1';KDS_PART.busy=false;
-  renderPartModal();
+  openPartModalFor(row);
 }
 function closePartModal(){
   if(KDS_PART.busy)return;
@@ -3430,6 +3450,11 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
       st: view.st,
       isCrossDay: !!row.IsCrossDay,
       crossDayDays: Number(row.CrossDayDays) || 0,
+      /* 称重菜（SaleMode=ByWeight）：卡片点行 = 整行划完，份数区不弹数字键盘 */
+      weighed: String(row.SaleMode || '') === 'ByWeight',
+      completed: Number(row.CompletedQty) || 0,
+      total: Number(row.Qty) || 0,
+      remaining: Number(row.RemainingQty) || 0,
       __kds: row
     };
   }
@@ -3911,7 +3936,12 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
 
     if (act === 'mark') {
       var row = rowOfTable(el.dataset.v, Number(el.dataset.i));
-      if (row) { S.sel = el.dataset.v; S.dpg = 1; bumpRows([row], 'one'); }
+      if (row) {
+        S.sel = el.dataset.v; S.dpg = 1;
+        /* 称重菜不可分份（BumpPolicy 第 ⑨ 步）：点行 = 整行划完（发 RemainingQty，如 1.332）；
+           其余行点行 = 划 1 份（部分划走份数区数字键盘 / 右栏「部分划」）。 */
+        bumpRows([row], String(row.SaleMode || '') === 'ByWeight' ? 'all' : 'one');
+      }
     } else if (act === 'unmark') {
       undoLatest(rowOfTable(el.dataset.v, Number(el.dataset.i)));
     } else if (act === 'whole') {
@@ -3935,6 +3965,11 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     } else if (act === 'tpart') {
       /* 桌台模式右栏「部分划」：打开 body 级数量弹窗 */
       if (typeof openPartModal === 'function') { openPartModal(); }
+    } else if (act === 'tqty') {
+      /* 桌台卡片份数区（含下拉箭头）：打开同一数量弹窗，按该行剩余份数预填；
+         捕获层已 stopImmediatePropagation，不会冒泡触发行身的 mark（划 1 份） */
+      var tqtyRow = rowOfTable(el.dataset.v, Number(el.dataset.i));
+      if (tqtyRow && typeof openPartModalFor === 'function') { openPartModalFor(tqtyRow); }
     } else if (act === 'tbumpMenu') {
       /* 桌台右栏分裂按钮的下拉箭头：开 / 关快捷菜单（原型层 toggleBumpMenu，只切动作不执行划单） */
       if (typeof toggleBumpMenu === 'function') { toggleBumpMenu(el); }

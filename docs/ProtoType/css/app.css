@@ -788,6 +788,18 @@ html[dir="rtl"] .setpg-range::-webkit-slider-runnable-track{background:linear-gr
   margin-inline-start:2px;letter-spacing:0}
 .wk-card.v2card .wk-qchev{display:inline-flex;align-items:center;align-self:center;margin-inline-start:2px}
 .wk-card.v2card .wk-qchev svg{width:12px;height:12px;color:var(--text-2)}
+/* 份数区可点（多份行弹「部分划」数字键盘） */
+.wk-card.v2card .wk-qty[data-act="tqty"]{cursor:pointer}
+/* 多份行进度徽标（部分完成 = 已完成/总份数 如 1/2；未开始 = ×N 剩余） */
+.wk-card.v2card .wk-qprog{display:inline-flex;align-items:center;flex:none;
+  height:clamp(16px,1.7vh,20px);padding:0 clamp(5px,.45vw,9px);border-radius:999px;
+  font-style:normal;font-size:clamp(10.5px,.78vw,12px);font-weight:800;letter-spacing:.01em;
+  white-space:nowrap;line-height:1;font-variant-numeric:tabular-nums;
+  background:var(--bg-surface-2);color:var(--text-2);border:1px solid var(--row-line)}
+.wk-card.v2card .wk-qprog.part{background:var(--tint-warn);color:var(--st-warn);
+  border-color:color-mix(in srgb,var(--st-warn) 26%,transparent)}
+/* 部分完成的剩余份数高亮（PRD §4.6.2） */
+.wk-card.v2card .wk-row.partial .wk-qty{color:var(--st-warn)}
 .wk-card.v2card .wk-nm{gap:1px}
 .wk-card.v2card .wk-nm .ln{gap:6px;align-items:center}
 .wk-card.v2card .wk-nm .ln b{font-size:clamp(16px,1.22vw,20px);font-weight:600;line-height:1.15}

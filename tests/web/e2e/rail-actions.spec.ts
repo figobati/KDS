@@ -114,8 +114,8 @@ test.describe('B 桌台右栏操作 / 部分划（t_46fd4433）', () => {
     const ok = modal.locator('#kdsPartOk');
     const key = (v: string) => modal.locator(`[data-part="key"][data-v="${v}"]`);
 
-    // 打开时默认输入 1，合法 → 确定可点
-    await expect(disp).toHaveText('1');
+    // 打开时默认预填该行剩余全部（3）→ 确定可点
+    await expect(disp).toHaveText('3');
     await expect(ok).toBeEnabled();
 
     // ① 清空 → 提示「请输入数量」，确定禁用
