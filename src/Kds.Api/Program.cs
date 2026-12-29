@@ -91,5 +91,39 @@ try
 catch (Exception exception)
 {
     CrashLogger.Write(phase, exception);
+
+    // 拒绝启动的中文提示（设计 §10.6：connection.json 损坏/解密失败/不可读、Provider=SqlServer 无串）：
+    // ① 控制台（非服务）打 stderr，让开发者/实施当场看到人话；② 写 Windows 事件日志（服务场景主要看这里）；
+    // ③ crash 日志已由 CrashLogger 写；退出码 1（不吞异常）。
+    if (exception is InvalidOperationException)
+    {
+        try
+        {
+            if (!isWindowsService)
+            {
+                Console.Error.WriteLine($"KdsMaster 启动失败：{exception.Message}");
+                Console.Error.WriteLine($"详情见崩溃日志：{CrashLogger.CrashDirectory ?? CrashLogger.ResolveCrashDirectory()}");
+            }
+        }
+        catch (IOException)
+        {
+        }
+
+        try
+        {
+            if (OperatingSystem.IsWindows() && phase == "Startup")
+            {
+                System.Diagnostics.EventLog.WriteEntry(
+                    KdsApiHost.ServiceName,
+                    $"KdsMaster 启动失败：{exception.Message}",
+                    System.Diagnostics.EventLogEntryType.Error);
+            }
+        }
+        catch (Exception)
+        {
+            // 事件日志源未注册 / 无权限：忽略（crash 日志已落盘）
+        }
+    }
+
     return 1;
 }

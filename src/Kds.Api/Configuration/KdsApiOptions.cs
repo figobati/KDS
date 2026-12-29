@@ -2,6 +2,7 @@ namespace Kds.Api.Configuration;
 
 using Kds.Api.Hosting;
 using Kds.Infrastructure.Seed;
+using Kds.Infrastructure.Setup;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -178,15 +179,61 @@ public sealed class KdsApiOptions
     /// <summary>Outbox 每批投递条数（小批避免长事务占住 SQLite 写锁）。</summary>
     public int OutboxBatchSize { get; init; } = 50;
 
-    /// <summary>按配置装配参数（<c>Kds:*</c> + <c>ConnectionStrings:Kds</c>）。</summary>
+    // ── connection.json 连接解析状态（设计 routing-selfcheck-and-dbsetup.md §10.6 / §10.10，additive 带默认值）──
+
+    /// <summary>连接来源（<c>Environment</c> / <c>ConnectionFile</c> / <c>Config</c> / <c>Default</c>；缺省 <c>Default</c>）。</summary>
+    public string ConnectionSource { get; init; } = ConnectionSources.Default;
+
+    /// <summary><c>connection.json</c> 读取状态（<c>None</c> / <c>Ok</c> / <c>Invalid</c> / <c>DecryptFailed</c> / <c>Unreadable</c>；缺省 <c>None</c>）。</summary>
+    public string ConnectionFileStatus { get; init; } = ConnectionFileStatuses.None;
+
+    /// <summary>解析后的 <c>connection.json</c> 绝对路径（日志/状态用；直接 <c>new KdsApiOptions</c> 时为 <see langword="null"/>）。</summary>
+    public string? ConnectionFilePath { get; init; }
+
+    /// <summary>脱敏后的文件错误原因（仅 <see cref="ConnectionFileStatus"/> ≠ Ok/None 时有值）。</summary>
+    public string? ConnectionFileError { get; init; }
+
+    /// <summary>启动日志 Warn 行（环境变量覆盖配置文件时的冲突提示；不含密码/用户名）。</summary>
+    public string? ConnectionWarning { get; init; }
+
+    /// <summary>配置键 <c>Kds:ConnectionFile</c> 原值（覆盖 <c>connection.json</c> 位置；<see langword="null"/> = 缺省 <c>&lt;DataRoot&gt;\connection.json</c>）。</summary>
+    public string? ConnectionFile { get; init; }
+
+    // ── Setup / 自检相关配置键（§10.10 增补，additive 带默认值；由各自实现卡消费）──
+
+    /// <summary>语言包目录覆盖（<c>Kds:I18n:PackDir</c>；<see langword="null"/> = 自动探测）。</summary>
+    public string? I18nPackDir { get; init; }
+
+    /// <summary>12 项数据库检测单次超时（毫秒，<c>Kds:Setup:ProbeTimeoutMs</c>，缺省 3000）。</summary>
+    public int ProbeTimeoutMs { get; init; } = 3000;
+
+    /// <summary>打印自检 TCP 连通性单次超时（毫秒，<c>Kds:Printing:ProbeTimeoutMs</c>，缺省 1500）。</summary>
+    public int PrintProbeTimeoutMs { get; init; } = 1500;
+
+    /// <summary>打印自检连通性结果缓存（秒，<c>Kds:Printing:ProbeCacheSeconds</c>，缺省 30）。</summary>
+    public int PrintProbeCacheSeconds { get; init; } = 30;
+
+    /// <summary>打印队列积压阈值（<c>Kds:Printing:QueueBacklogThreshold</c>，缺省 50）。</summary>
+    public int PrintQueueBacklogThreshold { get; init; } = 50;
+
+    /// <summary>路由自检逐 Code 截断条数（<c>Kds:Routing:SelfCheckMaxItemsPerCode</c>，缺省 50）。</summary>
+    public int RoutingSelfCheckMaxItemsPerCode { get; init; } = 50;
+
+    /// <summary>按配置装配参数（<c>Kds:*</c> + <c>ConnectionStrings:Kds</c> + <c>connection.json</c> / <c>KDS_DB_CONNECTION</c>）。</summary>
     /// <param name="configuration">宿主配置。</param>
     /// <param name="baseDirectory">exe 目录（默认库文件 / 相对路径的锚）。</param>
     /// <param name="isWindowsService">是否由 SCM 拉起；<see langword="null"/> = 用 <see cref="WindowsServiceHelpers.IsWindowsService()"/>。</param>
+    /// <param name="environment">环境变量读取器（缺省 <see cref="Environment.GetEnvironmentVariable(string)"/>；测试注入 <c>KDS_DB_CONNECTION</c> 用）。</param>
     /// <returns>宿主参数。</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Service profile 下 <c>connection.json</c> 损坏/解密失败/不可读（§10.6 严格矩阵），
+    /// 或 <c>Provider=SqlServer</c> 却无连接串（中文提示）。
+    /// </exception>
     public static KdsApiOptions FromConfiguration(
         IConfiguration configuration,
         string baseDirectory,
-        bool? isWindowsService = null)
+        bool? isWindowsService = null,
+        Func<string, string?>? environment = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
@@ -204,11 +251,15 @@ public sealed class KdsApiOptions
 
         var isServiceProfile = profile == KdsRuntimeProfileKind.Service;
 
-        var provider = configuration["Kds:Provider"] ?? ProviderSqlite;
-        var configured = configuration.GetConnectionString("Kds") ?? configuration["Kds:ConnectionString"];
-        var connectionString = string.IsNullOrWhiteSpace(configured)
-            ? BuildDefaultConnectionString(provider, paths.DatabasePath)
-            : configured;
+        // 连接解析优先级链（设计 routing-selfcheck-and-dbsetup.md §10.5）：env > connection.json > 配置 > 默认 SQLite；
+        // Service profile 对坏/不可读/解密失败文件拒绝启动（§10.6），Console profile 降级走 3/4。
+        var resolution = ConnectionResolver.Resolve(
+            configuration,
+            baseDirectory,
+            paths.DataRoot,
+            paths.DatabasePath,
+            strict: isServiceProfile,
+            environment: environment);
 
         var configuredStoreId = configuration["Kds:StoreId"];
         var storeId = string.IsNullOrWhiteSpace(configuredStoreId) ? DefaultStoreId : configuredStoreId.Trim();
@@ -224,8 +275,22 @@ public sealed class KdsApiOptions
 
         return new KdsApiOptions
         {
-            ConnectionString = connectionString,
-            DatabaseProvider = provider,
+            ConnectionString = resolution.ConnectionString,
+            DatabaseProvider = resolution.Provider,
+            ConnectionSource = resolution.Source,
+            ConnectionFileStatus = resolution.FileStatus,
+            ConnectionFilePath = resolution.FilePath,
+            ConnectionFileError = resolution.FileError,
+            ConnectionWarning = resolution.Warning,
+            ConnectionFile = string.IsNullOrWhiteSpace(configuration[ConnectionResolver.ConnectionFileConfigurationKey])
+                ? null
+                : configuration[ConnectionResolver.ConnectionFileConfigurationKey],
+            I18nPackDir = string.IsNullOrWhiteSpace(configuration["Kds:I18n:PackDir"]) ? null : configuration["Kds:I18n:PackDir"],
+            ProbeTimeoutMs = ReadInt(configuration, "Kds:Setup:ProbeTimeoutMs", defaultValue: 3000),
+            PrintProbeTimeoutMs = ReadInt(configuration, "Kds:Printing:ProbeTimeoutMs", defaultValue: 1500),
+            PrintProbeCacheSeconds = ReadInt(configuration, "Kds:Printing:ProbeCacheSeconds", defaultValue: 30),
+            PrintQueueBacklogThreshold = ReadInt(configuration, "Kds:Printing:QueueBacklogThreshold", defaultValue: 50),
+            RoutingSelfCheckMaxItemsPerCode = ReadInt(configuration, "Kds:Routing:SelfCheckMaxItemsPerCode", defaultValue: 50),
             StoreId = storeId,
             Port = int.TryParse(configuration["Kds:Port"], out var port) ? port : DefaultPort,
             ListenLoopbackOnly = ReadBool(configuration, "Kds:ListenLoopbackOnly", defaultValue: false),
@@ -292,24 +357,6 @@ public sealed class KdsApiOptions
         {
             return null;
         }
-    }
-
-    private static string BuildDefaultConnectionString(string provider, string databaseFullPath)
-    {
-        if (string.Equals(provider, ProviderSqlServer, StringComparison.OrdinalIgnoreCase))
-        {
-            // SQL Server 不自动建库（PRD §13.10.2 图形化向导）；连接串必须由管理端配置提供
-            throw new InvalidOperationException(
-                "Kds:Provider=SqlServer 时必须提供 ConnectionStrings:Kds（SQL Server 建库走管理端向导，PRD §13.10.2）。");
-        }
-
-        var directory = Path.GetDirectoryName(databaseFullPath);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        return $"Data Source={databaseFullPath}";
     }
 
     private static bool ReadBool(IConfiguration configuration, string key, bool defaultValue)
