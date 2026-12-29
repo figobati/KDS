@@ -1,0 +1,37 @@
+<UserControl x:Class="Kds.DbSetup.Steps.InitModeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="选择初始化方式" FontSize="16" FontWeight="SemiBold" Foreground="#FF1F242B" />
+            <RadioButton x:Name="AutoCreateRadio" GroupName="InitMode" Margin="0,12,0,0" Click="OnAutoCreateClick"
+                         Content="自动建库（需建库权限）" />
+            <RadioButton x:Name="UseExistingRadio" GroupName="InitMode" Margin="0,10,0,0" Click="OnUseExistingClick"
+                         Content="使用已有库（仅检测 + 迁移 + 种子数据；不改数据库设置，不会创建或删除数据库）" />
+
+            <TextBlock Text="执行计划" FontSize="14" FontWeight="SemiBold" Foreground="#FF1F242B" Margin="0,18,0,6" />
+            <ItemsControl ItemsSource="{Binding PlanItems}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <CheckBox Content="{Binding Text}" IsChecked="{Binding Included, Mode=OneWay}" IsEnabled="False" Margin="0,3,0,3" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock FontSize="12" Foreground="#FF7A8290" Margin="0,12,0,0" TextWrapping="Wrap"
+                       Text="「使用已有库」只升级表结构，不改恢复模式 / RCSI / 日志上限。点击「执行」会先确认是否停止 KdsMaster 服务（屏幕会短暂断开）。" />
+            <TextBlock Text="{Binding ValidationError}" Foreground="#FFB3261E" Margin="0,10,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="上一步" Width="96" Height="34" Click="OnBackClick" />
+            <Button Content="执行" Width="96" Height="34" Margin="10,0,0,0" IsEnabled="{Binding CanGoNext}" Click="OnExecuteClick" />
+        </StackPanel>
+    </Grid>
+</UserControl>
