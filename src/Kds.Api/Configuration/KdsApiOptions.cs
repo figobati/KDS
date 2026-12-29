@@ -42,6 +42,9 @@ public sealed class KdsApiOptions
     /// <summary>Kestrel 监听端口，绑定 <c>0.0.0.0</c>；<c>0</c> = 由内核分配（测试用）。</summary>
     public int Port { get; init; } = DefaultPort;
 
+    /// <summary>只绑 IPv4 回环（127.0.0.1）——测试/本机调试用；缺省 false = ListenAnyIP（生产 LAN 需要）。</summary>
+    public bool ListenLoopbackOnly { get; init; }
+
     /// <summary>是否挂 Windows 服务宿主（<c>UseWindowsService</c>）；非 Windows / 测试可关。</summary>
     public bool UseWindowsService { get; init; } = true;
 
@@ -218,6 +221,7 @@ public sealed class KdsApiOptions
             DatabaseProvider = provider,
             StoreId = storeId,
             Port = int.TryParse(configuration["Kds:Port"], out var port) ? port : DefaultPort,
+            ListenLoopbackOnly = ReadBool(configuration, "Kds:ListenLoopbackOnly", defaultValue: false),
             UseWindowsService = ReadBool(configuration, "Kds:UseWindowsService", defaultValue: true),
             RuntimeProfile = profile,
             DataRoot = paths.DataRoot,
