@@ -31,6 +31,13 @@ Object.assign(KDS_I18N,{
  "这里只管这块屏响不响、响几次；播报话术在管理端「语音播报模板」里设。":{"yue":"呢度只管呢塊屏響唔響、響幾次；播報話術喺管理端「語音播報模板」設定。","en":"Only controls whether this screen rings and how many times. Voice templates are set in Admin › Voice templates.","de":"Steuert nur, ob dieser Bildschirm klingelt und wie oft. Sprechvorlagen: Verwaltung › Sprachvorlagen.","ru":"Определяет только, звонит ли этот экран и сколько раз. Шаблоны озвучки — в админке «Голосовые шаблоны».","ar":"يتحكم فقط في رنين هذه الشاشة وعدد المرات. قوالب الصوت في الإدارة › قوالب الصوت."},
 });
 </script>
+<script>
+Object.assign(KDS_I18N,{
+ "跨日未完成":{"yue":"跨日未完成","en":"Cross-day unfinished","de":"Offen über Tageswechsel","ru":"Не завершено с прошлого дня","ar":"غير مكتمل من يوم سابق"},
+ "跨日 {n} 道":{"yue":"跨日 {n} 道","en":"{n} cross-day items","de":"{n} über Tageswechsel","ru":"{n} с прошлого дня","ar":"{n} من يوم سابق"},
+ "跨日 {n} 天":{"yue":"跨日 {n} 天","en":"{n}d cross-day","de":"{n} T. über Tageswechsel","ru":"{n} дн.","ru2":"","ar":"{n} يوم"}
+});
+</script>
 <script>(function(){
   /* 主题首帧：?theme=a|b 深链优先，其次本机设置里的 theme。
      必须留在 CSS 之前，否则设置页切到夜航后刷新会先闪一帧晨光。 */
@@ -523,7 +530,8 @@ function dishCards(){
     let g=map.get(key);
     if(!g){g={key,d:l.d,spec:l.spec||'',st:l.st,qty:0,w:'00:00',tone:'',tags:new Map(),
       tables:new Set(),take:0,rush:0,urgent:0,gift:0,fresh:0,
-      timeout:false,warn:false,hold:false,minSort:l.sort,lines:[]};map.set(key,g)}
+      timeout:false,warn:false,hold:false,crossDay:false,minSort:l.sort,lines:[]};map.set(key,g)}
+    if(l.isCrossDay)g.crossDay=true;
     g.lines.push(l);g.qty+=l.q;g.tables.add(l.tb);
     if(l.type==='take')g.take+=l.q;      /* 聚合标签按**份数**算，师傅关心的是还差几份 */
     (l.tags||[]).forEach(t=>g.tags.set(t,(g.tags.get(t)||0)+l.q));
@@ -541,7 +549,7 @@ function dishCards(){
     g.minSort=Math.min(g.minSort,l.sort);
   });
   /* 一级排序＝桌台排序号（§3.2.3），同桌台再按最长等待兜底 */
-  return [...map.values()].sort((a,b)=>(a.minSort-b.minSort)||(secOf(b.w)-secOf(a.w)));
+  return [...map.values()].sort((a,b)=>(Number(!!b.crossDay)-Number(!!a.crossDay))||(a.minSort-b.minSort)||(secOf(b.w)-secOf(a.w)));
 }
 
 /* 合菜卡原本没有等待时长（它是聚合视图，只给份数与桌数）。
@@ -620,7 +628,7 @@ function source(){
   if(S.view==='combo')return COMBOS;
   /* 桌台模式按业务键 (OrderId, TableId) 分组：外卖单（TableId=Guid.Empty）也是一条关联，
      跟堂食桌台卡同池，由 S.dtype「订单类型」区分 */
-  return TABLES.concat(TAKEOUT);
+  return TABLES.concat(TAKEOUT).sort(function (a, b) { return (b.crossDay ? 1 : 0) - (a.crossDay ? 1 : 0); });
 }
 function filtered(){
   /* 菜品模式的筛选是**行级**的（状态 / 搜索先在行上筛，再归集；不按订单类型拆） */
@@ -771,7 +779,12 @@ function stageHasDone(s){return tablePool().some(t=>tableMarked(t,s)>0)}
 function cardRowsOf(t){
   const wantDone=completedView(),out=[];
   t.dishes.forEach((d,i)=>{if(!!S.marks[markKey(t.no,i)]===wantDone)out.push({d,idx:i})});
-  return out;
+  return out.sort((a,b)=>(Number(!!b.d.isCrossDay)-Number(!!a.d.isCrossDay))||(a.idx-b.idx));
+}
+function crossDayTotal(){
+  var n=0;
+  TABLES.concat(TAKEOUT).forEach(function(t){ (t.dishes||[]).forEach(function(d){ if(d.isCrossDay) n++; }); });
+  return n;
 }
 const completedView=()=>!!S.completed&&S.completed===S.stage;
 const rowIsDone=(no,i)=>!!S.marks[markKey(no,i)];
@@ -974,7 +987,7 @@ function tableCard(t){
       /* 对齐 v2 .drow：数量 + 单位（.rqty::after 的内容）+ 菜名与角标 + 做法第二行 + 时长 */
       return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}${fixedRowStyle}>
         <span class="wk-qty">${d.q}<i class="wk-unit">${esc(d.u||'份')}</i>${d.q>1?'<span class="wk-qchev">'+kdsIcon('chevronDown')+'</span>':''}</span>
-        <span class="wk-nm"><span class="ln"><b>${name}</b>${dishTags(d,tableUrge)}${soldOutBadgesHTML(d.__kds)}</span>
+        <span class="wk-nm"><span class="ln"><b>${name}</b>${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${soldOutBadgesHTML(d.__kds)}</span>
           ${sub?`<small>${esc(sub)}</small>`:''}
           ${d.notice?`<small class="wk-row-notice" title="${esc(d.notice)}">${esc(d.notice)}</small>`:''}</span>
         <span class="wk-tm">${mins(d.w)}</span></div>`;
@@ -1446,7 +1459,7 @@ function mergeRowHTML(l){
       <span class="mrd-l1"><b class="mrd-tb${l.type==='take'?' take':''}">${esc(l.tb)}</b>
         <i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>
         <span class="mrd-q">×<b>${l.q}</b><i>份</i></span></span>
-      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
+      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${l.isCrossDay&&l.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:l.crossDayDays}))}</i>`:''}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
         <span class="mrd-w${l.tone==='timeout'?' late':''}">${esc(l.w)}</span></span>
     </span>
     <span class="mrd-acts">${utcBtnHTML(l.__kds)}<button type="button" class="mrd-kick" data-act="mkick" data-v="${esc(id)}"
@@ -2317,6 +2330,7 @@ function renderBoardContent(shown,paged,pages){
   $('#root').innerHTML=`<div class="wk ${S.railCollapsed?'rail-collapsed':''} ${S.detailCollapsed?'no-detail':''} ${S.kbCollapsed?'no-kb':''} ${S.cardNarrow?'card-narrow':''} ${S.view==='merge'?'merge':''}" style="--cols:${S.cols};--rows:${S.rows}">${topbar(tools)}
     <nav class="wk-rail">${railHTML()}</nav>
     <main class="wk-flow">${S.kbCollapsed?'':kbdockHTML()}
+      ${crossDayTotal()>0?`<div class="wk-crossbar" id="wkCrossBar"><b>${esc(appTr('跨日未完成'))}</b><span>${esc(appTr('跨日 {n} 道',{n:crossDayTotal()}))}</span></div>`:''}
       <div class="wk-flow-main">
         <div class="wk-cards" id="cards">${paged.rows.map(cardFor).join('')||emptyHTML()}</div>
         ${pagerHTML(pages,shown.length)}
@@ -3110,6 +3124,9 @@ function watchFlow(){
 .wk-refresh-btn.busy svg{animation:kds-refspin .8s linear infinite}
 @keyframes kds-refspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.wk-refresh-btn.busy svg{animation:none}}
+/* 跨日未完成（设计 §9.7）：红标 + 置顶 + 顶部提示条 */
+i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transparent;font-style:normal;border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px;line-height:18px;white-space:nowrap}
+.wk-crossbar{display:flex;align-items:center;gap:8px;padding:6px 12px;margin:0 0 6px;border:1px solid var(--st-timeout,#d33);border-radius:8px;background:rgba(221,51,51,.08);color:var(--st-timeout,#d33);font-weight:700;font-size:13px}
 </style>
 <script>
 /* ============================================================================
@@ -3411,6 +3428,8 @@ function watchFlow(){
       flag: flagOf(row),
       notice: rowNoticeOf(row),
       st: view.st,
+      isCrossDay: !!row.IsCrossDay,
+      crossDayDays: Number(row.CrossDayDays) || 0,
       __kds: row
     };
   }
@@ -3440,7 +3459,7 @@ function watchFlow(){
     var usedNo = {};
     groups.forEach(function (group, tableIndex) {
       var list = group.list.slice().sort(function (a, b) {
-        return (a.LineNo - b.LineNo) || String(a.DishName).localeCompare(String(b.DishName));
+        return ((b.IsCrossDay ? 1 : 0) - (a.IsCrossDay ? 1 : 0)) || (a.LineNo - b.LineNo) || String(a.DishName).localeCompare(String(b.DishName));
       });
       var first = list[0];
       var take = !first.TableNo;                                 /* TableId=Guid.Empty / 无桌号 = 外卖 */
@@ -3459,6 +3478,8 @@ function watchFlow(){
         ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
         wait: mmss(waitMax),
         tone: hasTimeout ? 'timeout' : (hasWarn ? 'warn' : ''),
+        crossDay: list.some(function (r) { return !!r.IsCrossDay; }),
+        crossDayDays: list.reduce(function (m, r) { return Math.max(m, Number(r.CrossDayDays) || 0); }, 0),
         flags: [], note: '', notice: tableNoticeOf(list), dishes: dishes
       });
 
@@ -3470,6 +3491,7 @@ function watchFlow(){
           tb: no, idx: index, type: take ? 'take' : 'dine', sort: tableIndex + 1,
           d: dish.d, q: dish.q, w: dish.w, tone: dish.tone, tags: dish.tags, flag: dish.flag,
           spec: row.Spec || '', st: dish.st, flags: row.IsRush ? ['b_rush'] : [],
+          isCrossDay: !!row.IsCrossDay, crossDayDays: Number(row.CrossDayDays) || 0,
           notice: dish.notice, __kds: row
         });
 

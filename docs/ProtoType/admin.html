@@ -642,7 +642,14 @@ const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',
     drawer:null,busy:''},
   /* 报表 B-04/B-05 + B-06（设计 reporting.md §11.2 / §11.3）：data 一次装下整页（同一快照响应） */
   rp:{range:'today',date:'',from:'',to:'',meal:'',data:null,state:'idle',error:''},
-  rd:{type:'Cancel',range:'7d',date:'',from:'',to:'',meal:'',keyword:'',page:1,pageSize:50,data:null,state:'idle',error:''}};
+  rd:{type:'Cancel',range:'7d',date:'',from:'',to:'',meal:'',keyword:'',page:1,pageSize:50,data:null,state:'idle',error:''},
+  /* 归档 / 跨日未完成 / 日志 / 诊断（承接卡 4 / 7 / 10 的端点） */
+  ar:{list:{state:'idle',error:'',items:[],total:0,page:1,pageSize:50,year:'',status:'',enabled:true,loaded:false},
+    q:{posOrderNo:'',month:'',from:'',to:'',state:'idle',error:'',data:null},
+    ex:{from:'',to:'',format:'csv',type:'Details',busy:false,msg:'',msgKind:''}},
+  cd:{mode:'Open',state:'idle',error:'',items:[],total:0,page:1,pageSize:50,openCount:0,closedCount:0,businessDate:'',prompt:null,promptSeen:'',busy:''},
+  lg:{kind:'Operation',from:'',to:'',action:'',result:'',eventType:'',processStatus:'',keyword:'',traceId:'',includePayload:false,page:1,pageSize:50,state:'idle',error:'',items:[],total:0},
+  dg:{health:{state:'idle',error:'',data:null},db:{state:'idle',error:'',data:null},pkg:{busy:false,msg:'',msgKind:''}}};
 const $=s=>document.querySelector(s);
 function applyLang(){
   /* <html lang/dir/data-lang> 与正文翻译统一由 KDSApplyLang() 在 render 末尾完成，
@@ -681,17 +688,18 @@ const NAV=[
     {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'},
     {id:'voice',label:'语音播报模板'}]},
   {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'},
-    {id:'soldout',label:'沽清管理'},{id:'voids',label:'报损'}]},
+    {id:'soldout',label:'沽清管理'},{id:'voids',label:'报损'},{id:'crossday',label:'跨日未完成'}]},
   {grp:'报表',items:[{id:'reports',label:'报表',i18n:'adm.report.daily'},{id:'reportDetail',label:'明细',i18n:'adm.report.detail'}]},
-  {grp:'运维',items:[{id:'routing',label:'路由自检',shortcut:true}]}
+  {grp:'运维',items:[{id:'routing',label:'路由自检',shortcut:true},{id:'archive',label:'归档'},{id:'logs',label:'日志'},{id:'diag',label:'诊断'}]}
 ];
 const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
   dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted,voice:viewVoice,
-  soldout:viewSoldOut,voids:viewVoids,reports:viewReports,reportDetail:viewReportDetail};
+  soldout:viewSoldOut,voids:viewVoids,reports:viewReports,reportDetail:viewReportDetail,
+  archive:viewArchive,crossday:viewCrossDay,logs:viewLogs,diag:viewDiag};
 /* 管理端页面 → 权限点（权限门禁方案 §3.10 / §3.12）：过闸后按 S.perms 过滤导航与视图 */
 const NAV_PERM={overview:'VIEW_REPORTS',completed:'VIEW_REPORTS',terminals:'CONFIG_EDIT',stations:'CONFIG_EDIT',
   tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE',
-  reports:'VIEW_REPORTS',reportDetail:'VIEW_REPORTS'};
+  reports:'VIEW_REPORTS',reportDetail:'VIEW_REPORTS',archive:'VIEW_REPORTS',logs:'DIAGNOSTICS_EXPORT',diag:'DIAGNOSTICS_EXPORT'};
 function navAllowed(id){const p=NAV_PERM[id];return !p||(S.perms||[]).includes(p)}
 function viewAllowed(v){return !!VIEWS[v]&&navAllowed(v)}
 function navGroups(){return NAV.map(g=>({grp:g.grp,items:g.items.filter(n=>navAllowed(n.id))})).filter(g=>g.items.length)}
@@ -817,6 +825,10 @@ function gotoView(v){
   /* 报表 B-04/B-05 + B-06：进页按需拉整页快照（同 B-03 概览） */
   if(v==='reports')admLoadReport();
   if(v==='reportDetail')admLoadReportDetail();
+  if(v==='archive'){S.ar.list.loaded=false;admLoadArchiveList();}
+  if(v==='crossday')admLoadCrossDay();
+  if(v==='logs'){if(admHasPerm(PERM_DIAG))admLoadLogs();else render();}
+  if(v==='diag'){if(admHasPerm(PERM_DIAG)){admLoadHealth();admLoadDbStatus();}else render();}
   /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
   admFetchJson('/api/Auth/Me').catch(()=>{});
 }
@@ -3011,6 +3023,484 @@ function loginKbPress(v){
   if(el.id==='lgPass')S.login.pass=el.value;else S.login.user=el.value;
 }
 
+/* ============================================================================
+   7.7 归档 / 跨日未完成 / 日志 / 诊断（设计 archive-businessday-logs.md
+       §7.2–§7.4 / §9.4–§9.6 / §10.1–§10.5；承接卡 4 / 7 / 10 的端点）
+   ============================================================================ */
+const PERM_DIAG='DIAGNOSTICS_EXPORT';
+const ADM_ARCHIVE_STATUS=[['','全部'],['Writing','写入中'],['Sealed','已封卷'],['Uploaded','已上传'],['Corrupted','已损坏'],['Deleted','已删除']];
+const ADM_ACTIONS=[['','全部'],['OrderCreate','下单'],['StageComplete','划单'],['StageUndo','撤销'],['ItemVoid','报损'],
+  ['OrderCancel','退菜 / 取消'],['CrossDayClose','跨日关闭'],['CrossDayResume','跨日恢复'],['DiagnosticsExport','诊断导出'],['BusinessDaySwitch','营业日切换']];
+const ADM_EVENT_STATUS=[['','全部'],['Processed','已处理'],['Failed','失败'],['Ignored','已忽略'],['Pending','待处理']];
+const ADM_STAGE_ZH={Pending:'待处理',Prep:'待切配',Cook:'待制作',Expo:'待传菜',Done:'已完成',Cancelled:'已退菜',Void:'已报损',Closed:'已关闭'};
+const ADM_CD_REASON={CrossDayManual:'手工关闭',CrossDayAutoClose:'跨日自动清理'};
+const ADM_HEALTH_CAT={Voice:'语音播报',Archive:'归档卷',CrossDay:'跨日未完成',Logs:'日志文件',Database:'数据库'};
+const admHasPerm=p=>!p||(S.perms||[]).includes(p);
+function admFmtBytes(n){
+  const v=Number(n);if(!isFinite(v)||v<0)return '—';
+  if(v>=1073741824)return (v/1073741824).toFixed(2)+' GB';
+  if(v>=1048576)return (v/1048576).toFixed(1)+' MB';
+  if(v>=1024)return (v/1024).toFixed(1)+' KB';
+  return Math.round(v)+' B';
+}
+function admBizErr(err,kind){
+  const r=String((err&&err.Reason)||''),code=String((err&&err.ErrorCode)||''),base=r.split(':')[0];
+  const map={ArchiveDisabled:'归档功能未启用，无法执行该操作',ArchiveVolumesExceeded:'查询区间超过 3 个自然月，请缩短区间',
+    PosOrderNoRequired:'请输入单号',PosOrderNoTooLong:'单号过长，请检查后重试',InvalidMonth:'营业月格式不正确',
+    InvalidFrom:'开始日期不正确',InvalidTo:'结束日期不正确',InvalidDateRange:'结束日期不能早于开始日期',
+    RangeNotArchived:'所选区间仍保留在当前库，如需核对请到报表页导出',InvalidFormat:'文件格式不支持',InvalidType:'导出内容不支持',
+    DateRangeTooLarge:'查询区间不能超过 31 天，请缩短后再查',InvalidKeyword:'关键字过长，请缩短后重试',
+    InvalidTraceId:'链路号过长，请缩短后重试',InvalidPage:'页码不正确',InvalidPageSize:'每页条数不正确',
+    InvalidKind:'查询类型不正确',InvalidAction:'操作类型不正确',InvalidResult:'处理结果不正确',InvalidProcessStatus:'处理状态不正确'};
+  if(code==='ORDER_NOT_FOUND')return admTx('没有找到该单号的历史数据');
+  if(r.startsWith('Volume:'))return admTrFmt('归档卷不可用（{m}），请检查归档文件',{m:r.slice(7)});
+  if(code.indexOf('ARCHIVE_')===0)return admTx('归档卷不可用，请检查归档文件');
+  if(r.startsWith('DetailNotClosed'))return admTx('该菜品当前不处于已关闭状态，无法恢复');
+  if(r.indexOf('DetailIdsRequired')===0)return admTx('请选择要操作的菜品');
+  if(map[base])return admTx(map[base]);
+  return kind==='logs'?admTx('查询日志失败，请稍后重试'):kind==='pkg'?admTx('生成诊断包失败，请稍后重试')
+    :kind==='query'?admTx('查询失败，请稍后重试'):admTx('操作未完成，请稍后重试');
+}
+async function admApiJson(path,timeoutMs){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),timeoutMs||15000);
+  try{
+    const r=await fetch(ADM_API+path,{signal:ctl.signal,cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'}});
+    let body=null;try{body=await r.json()}catch(e){}
+    if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){
+      admOnSessionLost();const e=new Error('expired');e.SessionLost=true;throw e;
+    }
+    if(!r.ok||!body||body.ErrorCode!=='OK'){
+      const err=new Error((body&&(body.ErrorMessage||body.Reason))||('HTTP '+r.status));
+      err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);err.Reason=(body&&body.Reason)||'';throw err;
+    }
+    return body;
+  } finally { clearTimeout(timer); }
+}
+
+/* ---------- 归档页 ---------- */
+function admArchiveListQuery(){
+  const ls=S.ar.list,q=new URLSearchParams();
+  if((ls.year||'').trim())q.set('year',ls.year.trim());
+  if(ls.status)q.set('status',ls.status);
+  q.set('page',String(ls.page||1));q.set('pageSize',String(ls.pageSize||50));
+  return '/api/Admin/Archive/List?'+q.toString();
+}
+async function admLoadArchiveList(){
+  const ls=S.ar.list;ls.state='loading';ls.error='';
+  if(S.view==='archive')render();
+  try{
+    const res=await admApiJson(admArchiveListQuery());
+    ls.items=res.Items||[];ls.total=Number(res.Total)||0;ls.enabled=res.ArchiveEnabled!==false;
+    ls.page=Number(res.Page)||ls.page;ls.pageSize=Number(res.PageSize)||ls.pageSize;ls.state='ok';ls.loaded=true;
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    ls.state='error';ls.error=admBizErr(err,'list');ls.loaded=true;
+  }
+  if(S.view==='archive')render();
+}
+async function admArchiveQuery(){
+  const qs=S.ar.q,no=(qs.posOrderNo||'').trim();
+  if(!no){qs.state='error';qs.error=admTx('请输入单号');qs.data=null;render();return;}
+  qs.state='loading';qs.error='';qs.data=null;render();
+  const q=new URLSearchParams();q.set('posOrderNo',no);
+  if((qs.month||'').trim())q.set('month',qs.month.trim());
+  if(qs.from)q.set('from',qs.from);
+  if(qs.to)q.set('to',qs.to);
+  try{
+    qs.data=await admApiJson('/api/Admin/Archive/Query?'+q.toString());qs.state='ok';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    qs.state='error';qs.error=admBizErr(err,'query');
+  }
+  if(S.view==='archive')render();
+}
+async function admArchiveExport(){
+  const ex=S.ar.ex;if(ex.busy)return;
+  if(!ex.from||!ex.to){ex.msg=admTx('请选择导出区间');ex.msgKind='bad';render();return;}
+  if(ex.to<ex.from){ex.msg=admTx('结束日期不能早于开始日期');ex.msgKind='bad';render();return;}
+  ex.busy=true;ex.msg='';ex.msgKind='';render();
+  try{
+    const r=await fetch(ADM_API+'/api/Admin/Archive/Export',{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{Accept:'application/json','Content-Type':'application/json','X-Kds-Request':'1'},
+      body:JSON.stringify({From:ex.from,To:ex.to,Format:ex.format||'csv',Type:ex.type||'Details'})});
+    const ct=r.headers.get('Content-Type')||'';
+    if(!r.ok||ct.indexOf('application/json')===0){
+      let body=null;try{body=await r.json()}catch(e){}
+      if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){admOnSessionLost();return;}
+      const err=new Error((body&&(body.ErrorMessage||body.Reason))||('HTTP '+r.status));
+      err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);err.Reason=(body&&body.Reason)||'';
+      throw err;
+    }
+    const blob=await r.blob();
+    const cd=r.headers.get('Content-Disposition')||'';
+    const m=/filename="?([^";]+)"?/i.exec(cd);
+    const name=m?m[1]:('archive-'+ex.from+'_'+ex.to+'.'+(ex.format||'csv'));
+    const rows=r.headers.get('X-Kds-RowCount');
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(url);a.remove()},0);
+    ex.msg=admTrFmt('已导出 {n} 行',{n:rows==null?'—':rows});ex.msgKind='ok';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    ex.msg=admBizErr(err,'export');ex.msgKind='bad';
+  }
+  ex.busy=false;
+  if(S.view==='archive')render();
+}
+function viewArchive(){
+  const st=S.ar,ls=st.list,qs=st.q,ex=st.ex;
+  if(!admHasPerm('VIEW_REPORTS'))
+    return hd(admTx('归档'),'')+`<div class="adm-bar warn" id="arForbidden"><span>${esc(admTx('当前账号无权查看归档数据'))}</span></div>`;
+  const statusOpts=ADM_ARCHIVE_STATUS.map(([v,l])=>`<option value="${v}" ${ls.status===v?'selected':''}>${esc(admTx(l))}</option>`).join('');
+  const size=ls.pageSize,pages=Math.max(1,Math.ceil(ls.total/size)),pg=Math.min(Math.max(1,ls.page),pages);
+  let body='';
+  if(ls.state==='error')body=`<div class="adm-bar bad"><span>${esc(admTrFmt('加载失败：{reason}',{reason:ls.error||'HTTP'}))}</span><span class="sp"></span><button class="btn sm" data-act="ar:reload">${esc(admTx('重试'))}</button></div>`;
+  else if(ls.state==='loading'&&!ls.items.length)body='<div class="empty">…</div>';
+  else{
+    const rows=(ls.items||[]).map(v=>{
+      const statusTag=v.Status==='Sealed'||v.Status==='Uploaded'?'done':v.Status==='Corrupted'?'bad':v.Status==='Writing'?'warn':'';
+      return `<tr data-month="${esc(v.VolumeMonth||'')}">
+        <td class="mono"><b>${esc(v.VolumeMonth||'—')}</b></td>
+        <td><span class="tag ${statusTag}">${esc(admTx(((ADM_ARCHIVE_STATUS.find(x=>x[0]===v.Status)||[])[1])||v.Status||'—'))}</span></td>
+        <td class="mono">${esc(v.BusinessDateFrom||'—')} ~ ${esc(v.BusinessDateTo||'—')}</td>
+        <td class="num">${esc(v.RowCount==null?'—':String(v.RowCount))}</td>
+        <td class="num">${esc(admFmtBytes(v.SizeBytes))}</td>
+        <td class="mono">${esc(v.SealedAt?soAt(v.SealedAt):'—')}</td>
+        <td>${v.Queryable?`<span class="tag done">${esc(admTx('可查询'))}</span>`:`<span class="tag">${esc(admTx('不可查'))}</span>`}</td>
+        <td class="sub mono">${esc(v.FilePath||v.FileName||'—')}</td></tr>`;
+    }).join('');
+    body=`<table class="adm-table" id="arVolTable"><thead><tr><th>${esc(admTx('营业月'))}</th><th>${esc(admTx('状态'))}</th>
+      <th>${esc(admTx('营业日范围'))}</th><th class="num">${esc(admTx('明细行数'))}</th><th class="num">${esc(admTx('文件大小'))}</th>
+      <th>${esc(admTx('封卷时间'))}</th><th>${esc(admTx('可查询'))}</th><th>${esc(admTx('文件'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="8"><div class="empty">${esc(admTx('暂无归档卷'))}</div></td></tr>`}</tbody></table>
+      <div class="adm-pager"><span>${esc(admTrFmt('共 {n} 条',{n:ls.total}))}</span><span class="sp"></span>
+        <button class="btn sm" data-act="ar:page" data-v="${pg-1}" ${pg<=1?'disabled':''}>‹</button><span>${pg} / ${pages}</span>
+        <button class="btn sm" data-act="ar:page" data-v="${pg+1}" ${pg>=pages?'disabled':''}>›</button></div>`;
+  }
+  const disabledBar=(ls.loaded&&ls.enabled===false)
+    ?`<div class="adm-bar warn" id="arDisabledBar"><span>${esc(admTx('归档功能未启用，历史数据保留在当前库中'))}</span></div>`:'';
+  let qr='';
+  if(qs.state==='loading')qr='<div class="empty">…</div>';
+  else if(qs.state==='error')qr=`<div class="adm-bar bad" id="arQueryMsg"><span>${esc(qs.error||admTx('查询失败，请稍后重试'))}</span></div>`;
+  else if(qs.state==='ok'&&qs.data){
+    const d=qs.data;
+    const src=d.Source==='Archive'?admTrFmt('归档卷 {m}',{m:d.VolumeMonth||''}):admTx('当前库');
+    const orders=(d.Orders||[]).map(o=>`<div class="adm-bar ok" style="margin:8px 0">
+        <span><b>${esc(o.PosOrderNo||'')}</b> · ${esc(o.OrderStatus||'—')} · ${esc(o.BusinessDate||'')} · ${esc(o.MealPeriod||'')}</span>
+        <span class="sp"></span><span class="muted">${esc(o.TotalLines==null?'':admTrFmt('共 {n} 道',{n:o.TotalLines}))}</span></div>
+      <table class="adm-table"><thead><tr><th class="num">${esc(admTx('行号'))}</th><th>${esc(admTx('菜品'))}</th>
+        <th class="num">${esc(admTx('份数'))}</th><th>${esc(admTx('阶段'))}</th><th>${esc(admTx('状态'))}</th></tr></thead><tbody>
+      ${(o.Lines||[]).map(l=>`<tr><td class="num">${esc(l.LineNo)}</td><td><b>${esc(l.DishName||'')}</b></td>
+        <td class="num">${esc(soQty(l.Qty))}</td><td>${esc(admTx(ADM_STAGE_ZH[l.WorkflowStage]||l.WorkflowStage||'—'))}</td>
+        <td>${esc(l.StageStatus||'—')}</td></tr>`).join('')}</tbody></table>`).join('');
+    qr=`<div><div class="adm-bar ok"><span>${esc(admTrFmt('查询来源：{src}',{src:src}))}${
+      d.SearchedVolumes&&d.SearchedVolumes.length?' · '+esc(admTx('已查卷'))+': '+esc(d.SearchedVolumes.join(', ')):''}</span></div>
+      ${orders||`<div class="empty">${esc(admTx('没有找到该单号的历史数据'))}</div>`}</div>`;
+  }
+  return hd(admTx('归档'),admTx('按营业月查看归档卷；可查历史单号并按营业日区间导出。'),
+    `<button class="btn sm ghost" data-act="ar:reload">${esc(admTx('刷新'))}</button>`)+
+    disabledBar+
+    `<div class="adm-panel" id="arListPanel"><div class="adm-panel-hd"><b>${esc(admTx('归档卷列表'))}</b></div>
+      <div class="adm-filters">
+        <div class="adm-field"><label>${esc(admTx('年份'))}</label><input class="adm-inp" maxlength="4" data-sel="ar:year" value="${esc(ls.year)}" placeholder="2026"></div>
+        <div class="adm-field"><label>${esc(admTx('状态'))}</label><select class="adm-inp" data-sel="ar:status">${statusOpts}</select></div>
+        <span class="sp"></span><button class="btn sm" data-act="ar:search">${esc(admTx('查询'))}</button></div>${body}</div>
+    <div class="adm-panel" id="arQueryPanel"><div class="adm-panel-hd"><b>${esc(admTx('历史查询'))}</b></div>
+      <div class="adm-filters">
+        <div class="adm-field"><label>${esc(admTx('单号'))}</label><input class="adm-inp" maxlength="64" data-f="ar:posOrderNo" value="${esc(qs.posOrderNo)}" placeholder="P20260718-0031"></div>
+        <div class="adm-field"><label>${esc(admTx('营业月'))}</label><input class="adm-inp" maxlength="7" data-f="ar:qMonth" value="${esc(qs.month)}" placeholder="2026-07"></div>
+        <div class="adm-field"><label>${esc(admTx('开始日期'))}</label><input class="adm-inp" type="date" data-sel="ar:qFrom" value="${esc(qs.from)}"></div>
+        <div class="adm-field"><label>${esc(admTx('结束日期'))}</label><input class="adm-inp" type="date" data-sel="ar:qTo" value="${esc(qs.to)}"></div>
+        <span class="sp"></span><button class="btn primary" data-act="ar:query">${esc(admTx('查询'))}</button></div>
+      <div id="arQueryResult">${qr}</div></div>
+    <div class="adm-panel" id="arExportPanel"><div class="adm-panel-hd"><b>${esc(admTx('导出归档数据'))}</b></div>
+      <div class="adm-filters">
+        <div class="adm-field"><label>${esc(admTx('开始日期'))}</label><input class="adm-inp" type="date" data-sel="ar:exFrom" value="${esc(ex.from)}"></div>
+        <div class="adm-field"><label>${esc(admTx('结束日期'))}</label><input class="adm-inp" type="date" data-sel="ar:exTo" value="${esc(ex.to)}"></div>
+        <div class="adm-field"><label>${esc(admTx('文件格式'))}</label><select class="adm-inp" data-sel="ar:exFormat">
+          <option value="csv" ${ex.format==='csv'?'selected':''}>CSV</option><option value="ndjson" ${ex.format==='ndjson'?'selected':''}>NDJSON</option></select></div>
+        <div class="adm-field"><label>${esc(admTx('导出内容'))}</label><select class="adm-inp" data-sel="ar:exType">
+          <option value="Details" ${ex.type==='Details'?'selected':''}>${esc(admTx('明细'))}</option>
+          <option value="Orders" ${ex.type==='Orders'?'selected':''}>${esc(admTx('订单'))}</option></select></div>
+        <span class="sp"></span><button class="btn primary" id="arExportBtn" data-act="ar:export" ${ex.busy?'disabled':''}>${esc(ex.busy?admTx('导出中…'):admTx('导出'))}</button></div>
+      <div class="note">${esc(admTx('仅支持已归档的营业日区间（最多 3 个自然月）'))}</div>
+      ${ex.msg?`<div id="arExportMsg" class="adm-bar ${ex.msgKind==='bad'?'bad':'ok'}"><span>${esc(ex.msg)}</span></div>`:''}</div>`;
+}
+
+/* ---------- 跨日未完成页 ---------- */
+function cdSeenKey(){try{return localStorage.getItem('kds.v3.admin.cdPromptSeen')||''}catch(e){return S.cd.promptSeen||''}}
+function cdSeenSet(d){S.cd.promptSeen=d;try{localStorage.setItem('kds.v3.admin.cdPromptSeen',d)}catch(e){}}
+async function admLoadCrossDay(){
+  const st=S.cd;st.state='loading';st.error='';
+  if(S.view==='crossday')render();
+  try{
+    const res=await admApiJson('/api/Admin/CrossDay/List?mode='+encodeURIComponent(st.mode||'Open')+'&page='+(st.page||1)+'&pageSize='+(st.pageSize||50));
+    st.items=res.Items||[];st.total=Number(res.Total)||0;st.openCount=Number(res.OpenCount)||0;st.closedCount=Number(res.ClosedCount)||0;
+    st.businessDate=res.BusinessDate||'';st.prompt=res.SwitchPrompt||null;st.mode=res.Mode||st.mode;st.state='ok';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    st.state='error';st.error=admBizErr(err,'action');
+  }
+  if(S.view==='crossday')render();
+}
+async function cdDoClose(id){
+  if(!soCanWrite()||!id||S.cd.busy)return;
+  S.cd.busy=id;render();
+  try{
+    await admSendJson('POST','/api/Admin/CrossDay/Close',{DetailIds:[id],ClosedBy:S.disp||S.me||'Admin'});
+    toast(admTx('已关闭该跨日菜品'),'ok');
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    toast(admBizErr(err,'action'),'bad');
+  }
+  S.cd.busy='';admLoadCrossDay();
+}
+async function cdDoResume(id){
+  if(!soCanWrite()||!id||S.cd.busy)return;
+  S.cd.busy=id;render();
+  try{
+    await admSendJson('POST','/api/Admin/CrossDay/Resume',{DetailIds:[id],ResumedBy:S.disp||S.me||'Admin'});
+    toast(admTx('已恢复该跨日菜品'),'ok');
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    toast(admBizErr(err,'action'),'bad');
+  }
+  S.cd.busy='';admLoadCrossDay();
+}
+function cdPagerHTML(st,pg,pages){
+  return `<div class="adm-pager"><span>${esc(admTrFmt('共 {n} 条',{n:st.total}))}</span><span class="sp"></span>
+    <button class="btn sm" data-act="cd:page" data-v="${pg-1}" ${pg<=1?'disabled':''}>‹</button><span id="cdPageInfo">${pg} / ${pages}</span>
+    <button class="btn sm" data-act="cd:page" data-v="${pg+1}" ${pg>=pages?'disabled':''}>›</button></div>`;
+}
+function viewCrossDay(){
+  const st=S.cd,can=soCanWrite();
+  const prompt=(st.prompt&&st.prompt.Show&&cdSeenKey()!==st.prompt.BusinessDate)
+    ?`<div class="adm-bar warn" id="cdPrompt"><span>${esc(admTrFmt('营业日已切换至 {d}，仍有 {n} 道跨日未完成菜品',{d:st.prompt.BusinessDate,n:st.prompt.OpenCount}))}</span>
+      <span class="sp"></span><button class="btn sm" data-act="cd:dismissPrompt">${esc(admTx('知道了'))}</button></div>`:'';
+  const ro=can?'':`<div class="adm-bar warn" id="cdReadOnly"><span>${esc(admTx('当前账号只有查看权限，无法关闭或恢复跨日菜品'))}</span></div>`;
+  const tabs=`<span class="seg" role="group">
+    <button class="${st.mode==='Open'?'on':''}" data-act="cd:tab" data-v="Open">${esc(admTx('未关闭'))} (${st.openCount})</button>
+    <button class="${st.mode==='Closed'?'on':''}" data-act="cd:tab" data-v="Closed">${esc(admTx('已关闭'))} (${st.closedCount})</button></span>`;
+  const size=st.pageSize,pages=Math.max(1,Math.ceil(st.total/size)),pg=Math.min(Math.max(1,st.page),pages);
+  let body='';
+  if(st.state==='error')body=`<div class="adm-bar bad"><span>${esc(admTrFmt('加载失败：{reason}',{reason:st.error||'HTTP'}))}</span><span class="sp"></span><button class="btn sm" data-act="cd:reload">${esc(admTx('重试'))}</button></div>`;
+  else if(st.state==='loading'&&!st.items.length)body='<div class="empty">…</div>';
+  else if(st.mode==='Open'){
+    const rows=(st.items||[]).map(r=>`<tr data-detail="${esc(r.DetailId)}">
+      <td class="mono">${esc(r.PosOrderNo||'—')}</td><td>${esc(r.TableNo||'—')}</td><td class="num">${esc(r.LineNo)}</td>
+      <td><b>${esc(r.DishName||'—')}</b></td><td class="num">${esc(soQty(r.Qty))}</td><td class="num"><b>${esc(soQty(r.RemainingQty))}</b></td>
+      <td>${esc(admTx(ADM_STAGE_ZH[r.WorkflowStage]||r.WorkflowStage||'—'))}</td><td class="mono">${esc(r.BusinessDate||'—')}</td>
+      <td><span class="tag late">${esc(admTrFmt('跨日 {n} 天',{n:r.CrossDayDays}))}</span></td>
+      <td><button class="btn sm" data-act="cd:close" data-id="${esc(r.DetailId)}" ${can&&!st.busy?'':'disabled'}>${esc(admTx('关闭'))}</button></td></tr>`).join('');
+    body=`<table class="adm-table" id="cdTable"><thead><tr><th>${esc(admTx('单号'))}</th><th>${esc(admTx('桌号'))}</th>
+      <th class="num">${esc(admTx('行号'))}</th><th>${esc(admTx('菜品'))}</th><th class="num">${esc(admTx('份数'))}</th>
+      <th class="num">${esc(admTx('剩余'))}</th><th>${esc(admTx('阶段'))}</th><th>${esc(admTx('营业日'))}</th>
+      <th>${esc(admTx('跨日'))}</th><th>${esc(admTx('操作'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="10"><div class="empty">${esc(admTx('暂无跨日未完成菜品'))}</div></td></tr>`}</tbody></table>`+cdPagerHTML(st,pg,pages);
+  }else{
+    const rows=(st.items||[]).map(r=>`<tr data-detail="${esc(r.DetailId)}">
+      <td class="mono">${esc(r.PosOrderNo||'—')}</td><td>${esc(r.TableNo||'—')}</td><td><b>${esc(r.DishName||'—')}</b></td>
+      <td class="num">${esc(soQty(r.Qty))}</td><td>${esc(admTx(ADM_CD_REASON[r.ClosedReason]||r.ClosedReason||'—'))}</td>
+      <td class="mono">${esc(r.ClosedAt?soAt(r.ClosedAt):'—')}</td><td>${esc(r.ClosedBy||'—')}</td>
+      <td><button class="btn sm primary" data-act="cd:resume" data-id="${esc(r.DetailId)}" ${can&&!st.busy?'':'disabled'}>${esc(admTx('恢复'))}</button></td></tr>`).join('');
+    body=`<table class="adm-table" id="cdTable"><thead><tr><th>${esc(admTx('单号'))}</th><th>${esc(admTx('桌号'))}</th>
+      <th>${esc(admTx('菜品'))}</th><th class="num">${esc(admTx('份数'))}</th><th>${esc(admTx('关闭原因'))}</th>
+      <th>${esc(admTx('关闭时间'))}</th><th>${esc(admTx('关闭人'))}</th><th>${esc(admTx('操作'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="8"><div class="empty">${esc(admTx('暂无已关闭的跨日菜品'))}</div></td></tr>`}</tbody></table>`+cdPagerHTML(st,pg,pages);
+  }
+  return hd(admTx('跨日未完成'),admTx('营业日切换后仍未完成的菜品；可手工关闭，也可将已关闭的菜品恢复到原阶段。'),
+    `${tabs}<button class="btn sm ghost" data-act="cd:reload">${esc(admTx('刷新'))}</button>`)+
+    prompt+ro+`<div class="adm-panel" id="cdPanel">${body}</div>`;
+}
+
+/* ---------- 日志页 ---------- */
+function lgQuery(){
+  const st=S.lg,q=new URLSearchParams();
+  q.set('kind',st.kind||'Operation');
+  if((st.from||'').trim())q.set('from',st.from.trim());
+  if((st.to||'').trim())q.set('to',st.to.trim());
+  if(st.kind==='Operation'){
+    if(st.action)q.set('action',st.action);
+    if(st.result)q.set('result',st.result);
+  }else{
+    if((st.eventType||'').trim())q.set('eventType',st.eventType.trim().slice(0,64));
+    if(st.processStatus)q.set('processStatus',st.processStatus);
+    if(st.includePayload)q.set('includePayload','true');
+  }
+  if((st.keyword||'').trim())q.set('keyword',st.keyword.trim().slice(0,64));
+  if((st.traceId||'').trim())q.set('traceId',st.traceId.trim().slice(0,64));
+  q.set('page',String(st.page||1));q.set('pageSize',String(st.pageSize||50));
+  return '/api/Admin/Logs?'+q.toString();
+}
+async function admLoadLogs(){
+  const st=S.lg;st.state='loading';st.error='';
+  if(S.view==='logs')render();
+  try{
+    const res=await admApiJson(lgQuery());
+    st.items=res.Items||[];st.total=Number(res.Total)||0;st.page=Number(res.Page)||st.page;
+    st.pageSize=Number(res.PageSize)||st.pageSize;st.state='ok';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    st.state='error';st.error=admBizErr(err,'logs');
+  }
+  if(S.view==='logs')render();
+}
+function viewLogs(){
+  const st=S.lg;
+  if(!admHasPerm(PERM_DIAG))
+    return hd(admTx('日志'),'')+`<div class="adm-bar warn" id="logsForbidden"><span>${esc(admTx('当前账号无权查看日志，请联系店长或值班经理'))}</span></div>`;
+  const kind=st.kind||'Operation';
+  const opts=(list,cur)=>list.map(([v,l])=>`<option value="${v}" ${cur===v?'selected':''}>${esc(admTx(l))}</option>`).join('');
+  const kindOpts=`<option value="Operation" ${kind==='Operation'?'selected':''}>${esc(admTx('操作日志'))}</option>
+    <option value="Event" ${kind==='Event'?'selected':''}>${esc(admTx('事件日志'))}</option>`;
+  const sizeOpts=[10,20,50,100,200].map(n=>`<option value="${n}" ${st.pageSize===n?'selected':''}>${n}</option>`).join('');
+  const filters=kind==='Operation'
+    ?`<div class="adm-field"><label>${esc(admTx('动作'))}</label><select class="adm-inp" data-sel="lg:action">${opts(ADM_ACTIONS,st.action)}</select></div>
+      <div class="adm-field"><label>${esc(admTx('结果'))}</label><select class="adm-inp" data-sel="lg:result">
+        <option value="" ${st.result===''?'selected':''}>${esc(admTx('全部'))}</option>
+        <option value="Success" ${st.result==='Success'?'selected':''}>${esc(admTx('成功'))}</option>
+        <option value="Rejected" ${st.result==='Rejected'?'selected':''}>${esc(admTx('拒绝'))}</option></select></div>`
+    :`<div class="adm-field"><label>${esc(admTx('事件类型'))}</label><input class="adm-inp" maxlength="64" data-f="lg:eventType" value="${esc(st.eventType)}" placeholder="Order.Create"></div>
+      <div class="adm-field"><label>${esc(admTx('处理状态'))}</label><select class="adm-inp" data-sel="lg:processStatus">${opts(ADM_EVENT_STATUS,st.processStatus)}</select></div>
+      <label class="chk"><input type="checkbox" data-act="lg:includePayload" ${st.includePayload?'checked':''}> ${esc(admTx('含载荷'))}</label>`;
+  const size=st.pageSize||50,pages=Math.max(1,Math.ceil((st.total||0)/size)),pg=Math.min(Math.max(1,st.page||1),pages);
+  let body='';
+  if(st.state==='error')body=`<div class="adm-bar bad"><span>${esc(admTrFmt('加载失败：{reason}',{reason:st.error||'HTTP'}))}</span><span class="sp"></span><button class="btn sm" data-act="lg:reload">${esc(admTx('重试'))}</button></div>`;
+  else if(st.state!=='ok'&&!(st.items||[]).length)body='<div class="empty">…</div>';
+  else if(kind==='Operation'){
+    const rows=(st.items||[]).map(r=>{
+      const act=(ADM_ACTIONS.find(x=>x[0]===r.Action)||[])[1]||r.Action||'—';
+      return `<tr><td class="mono">${esc(r.BusinessDate||'—')}</td><td class="mono">${esc(r.CreatedAt?soAt(r.CreatedAt):'—')}</td>
+        <td>${esc(r.OperatorName||'—')}</td><td>${esc(admTx(act))}</td>
+        <td><span class="tag ${r.Result==='Rejected'?'late':'done'}">${esc(admTx(r.Result==='Rejected'?'拒绝':'成功'))}</span></td>
+        <td>${esc(admTx(ADM_CD_REASON[r.Remark]||r.Remark||'—'))}</td><td>${esc(admTx(ADM_STAGE_ZH[r.Stage]||r.Stage||'—'))}</td></tr>`;
+    }).join('');
+    body=`<table class="adm-table" id="lgTable"><thead><tr><th>${esc(admTx('营业日'))}</th><th>${esc(admTx('时间'))}</th>
+      <th>${esc(admTx('操作人'))}</th><th>${esc(admTx('动作'))}</th><th>${esc(admTx('结果'))}</th>
+      <th>${esc(admTx('备注'))}</th><th>${esc(admTx('阶段'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="7"><div class="empty">${esc(admTx('没有匹配的日志'))}</div></td></tr>`}</tbody></table>`;
+  }else{
+    const rows=(st.items||[]).map(r=>`<tr><td class="mono">${esc(r.ReceivedAt?soAt(r.ReceivedAt):'—')}</td>
+      <td>${esc(r.EventType||'—')}</td><td class="mono sub">${esc(String(r.EventId||'').slice(0,8))}</td>
+      <td><span class="tag ${r.ProcessStatus==='Failed'?'late':r.ProcessStatus==='Processed'?'done':'warn'}">${esc(admTx(r.ProcessStatus||'—'))}</span></td>
+      <td>${esc(r.ErrorCode||'—')}</td><td class="mono sub">${esc(r.TraceId||'—')}</td>
+      <td class="sub mono" style="max-width:360px;white-space:pre-wrap;word-break:break-all">${esc(r.Payload?String(r.Payload).slice(0,400):'—')}</td></tr>`).join('');
+    body=`<table class="adm-table" id="lgTable"><thead><tr><th>${esc(admTx('接收时间'))}</th><th>${esc(admTx('事件类型'))}</th>
+      <th>${esc(admTx('事件编号'))}</th><th>${esc(admTx('处理状态'))}</th><th>${esc(admTx('错误'))}</th>
+      <th>${esc(admTx('链路号'))}</th><th>${esc(admTx('载荷'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="7"><div class="empty">${esc(admTx('没有匹配的日志'))}</div></td></tr>`}</tbody></table>`;
+  }
+  body+=`<div class="adm-pager"><span id="lgTotal">${esc(admTrFmt('共 {n} 条',{n:st.total||0}))}</span><span class="sp"></span>
+    <button class="btn sm" data-act="lg:page" data-v="${pg-1}" ${pg<=1?'disabled':''}>‹</button>
+    <span id="lgPageInfo">${pg} / ${pages}</span>
+    <button class="btn sm" data-act="lg:page" data-v="${pg+1}" ${pg>=pages?'disabled':''}>›</button></div>`;
+  return hd(admTx('日志'),admTx('操作日志与事件日志查询；默认查当前营业日，单次最多查 31 天。'),
+    `<button class="btn sm ghost" data-act="lg:reload">${esc(admTx('刷新'))}</button>`)+
+    `<div class="adm-panel" id="logsView"><div class="adm-filters">
+      <div class="adm-field"><label>${esc(admTx('类型'))}</label><select class="adm-inp" data-sel="lg:kind">${kindOpts}</select></div>
+      <div class="adm-field"><label>${esc(admTx('开始日期'))}</label><input class="adm-inp" type="date" data-sel="lg:from" value="${esc(st.from)}"></div>
+      <div class="adm-field"><label>${esc(admTx('结束日期'))}</label><input class="adm-inp" type="date" data-sel="lg:to" value="${esc(st.to)}"></div>
+      ${filters}
+      <div class="adm-field"><label>${esc(admTx('关键字'))}</label><input class="adm-inp" maxlength="64" data-f="lg:keyword" value="${esc(st.keyword)}" placeholder="${esc(admTx('操作人 / 备注 / 编号'))}"></div>
+      <div class="adm-field"><label>${esc(admTx('链路号'))}</label><input class="adm-inp" maxlength="64" data-f="lg:traceId" value="${esc(st.traceId)}"></div>
+      <div class="adm-field"><label>${esc(admTx('每页'))}</label><select class="adm-inp" data-sel="lg:pageSize">${sizeOpts}</select></div>
+      <span class="sp"></span><button class="btn primary" data-act="lg:query">${esc(admTx('查询'))}</button></div>${body}</div>`;
+}
+
+/* ---------- 诊断页（健康检查 + 诊断包 + 数据库状态） ---------- */
+async function admLoadHealth(){
+  const st=S.dg.health;st.state='loading';st.error='';
+  if(S.view==='diag')render();
+  try{
+    const r=await fetch(ADM_API+'/api/Admin/Health/SelfCheck',{cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'}});
+    let body=null;try{body=await r.json()}catch(e){}
+    if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){admOnSessionLost();return;}
+    if(!r.ok||!body){const err=new Error('health');err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);err.Reason=(body&&body.Reason)||'';throw err;}
+    st.data=body;st.state='ok';
+  }
+  catch(err){if(err&&err.SessionLost)return;st.state='error';st.error=admBizErr(err,'action');}
+  if(S.view==='diag')render();
+}
+async function admLoadDbStatus(){
+  const st=S.dg.db;st.state='loading';st.error='';
+  if(S.view==='diag')render();
+  try{st.data=await admApiJson('/api/Admin/Db/Status');st.state='ok';}
+  catch(err){if(err&&err.SessionLost)return;st.state='error';st.error=admBizErr(err,'action');}
+  if(S.view==='diag')render();
+}
+async function admDiagDownload(){
+  const st=S.dg.pkg;if(st.busy)return;
+  st.busy=true;st.msg='';st.msgKind='';render();
+  try{
+    const r=await fetch(ADM_API+'/api/Admin/Diagnostics/Package',{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/zip'}});
+    const ct=r.headers.get('Content-Type')||'';
+    if(!r.ok||ct.indexOf('application/json')===0){
+      let body=null;try{body=await r.json()}catch(e){}
+      if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){admOnSessionLost();return;}
+      const err=new Error('pkg');err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);err.Reason=(body&&body.Reason)||'';
+      throw err;
+    }
+    const blob=await r.blob();
+    const cd=r.headers.get('Content-Disposition')||'';
+    const m=/filename="?([^";]+)"?/i.exec(cd);
+    const name=m?m[1]:'kds-diag.zip';
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(url);a.remove()},0);
+    st.msg=admTrFmt('诊断包已下载（{s}）',{s:admFmtBytes(blob.size)});st.msgKind='ok';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    st.msg=admBizErr(err,'pkg');st.msgKind='bad';
+  }
+  st.busy=false;
+  if(S.view==='diag')render();
+}
+function diagHealthHTML(){
+  const st=S.dg.health;
+  if(st.state==='error')return `<div class="adm-bar bad"><span>${esc(admTrFmt('健康检查失败：{reason}',{reason:st.error||''}))}</span><span class="sp"></span><button class="btn sm" data-act="diag:reload">${esc(admTx('重试'))}</button></div>`;
+  if(st.state!=='ok'||!st.data)return '<div class="empty">…</div>';
+  const cats=st.data.Categories||[];
+  const cards=cats.map(c=>{
+    const name=admTx(ADM_HEALTH_CAT[c.Category]||c.Category||'—');
+    const tag=(Number(c.Errors)||0)>0?'late':(Number(c.Warnings)||0)>0?'warn':'done';
+    const items=(c.Items||[]).map(it=>`<li><span class="tag ${it.Level==='Error'?'late':it.Level==='Warn'?'warn':''}">${esc(admTx(it.Level==='Error'?'错误':it.Level==='Warn'?'警告':'正常'))}</span>
+      <span>${esc(it.Detail||it.Code||'')}</span></li>`).join('');
+    return `<div class="adm-panel" data-cat="${esc(c.Category||'')}" style="margin-bottom:8px">
+      <div class="adm-panel-hd"><b>${esc(name)}</b><span class="sp"></span>
+        <span class="tag ${Number(c.Errors)>0?'late':''}">${esc(admTrFmt('错误 {n}',{n:c.Errors||0}))}</span>
+        <span class="tag ${Number(c.Warnings)>0?'warn':''}">${esc(admTrFmt('警告 {n}',{n:c.Warnings||0}))}</span></div>
+      <ul class="adm-health-list" style="list-style:none;margin:0;padding:6px 12px">${items||`<li class="muted">${esc(admTx('通过'))}</li>`}</ul></div>`;
+  }).join('');
+  return `<div id="diagHealth">${cards||`<div class="empty">${esc(admTx('暂无检查项'))}</div>`}</div>`;
+}
+function diagDbHTML(){
+  const st=S.dg.db;
+  if(st.state==='error')return `<div class="adm-bar bad"><span>${esc(admTrFmt('数据库状态读取失败：{reason}',{reason:st.error||''}))}</span></div>`;
+  if(st.state!=='ok'||!st.data)return `<div class="empty">…</div>`;
+  const d=st.data,row=(k,v)=>`<div class="adm-field"><label>${esc(admTx(k))}</label><div class="mono">${esc(v==null||v===''?'—':String(v))}</div></div>`;
+  return `<div id="diagDbCard" class="grid2">
+    ${row('数据库类型',d.Engine||'—')}${row('版本',d.ProviderVersion)}
+    ${row('数据库名',d.DatabaseName)}${row('数据库大小',admFmtBytes(d.FileSizeBytes))}
+    ${row('页大小',admFmtBytes(d.PageSizeBytes))}${row('页数',d.PageCount)}
+    ${row('空闲页',d.FreePageCount)}${row('碎片率',d.FragmentationPercent==null?'—':(Number(d.FragmentationPercent).toFixed(1)+'%'))}
+    ${row('日志模式',d.JournalMode)}${row('日志文件大小',d.WalSizeBytes==null?'—':admFmtBytes(d.WalSizeBytes))}
+    ${row('最后备份时间',d.LastBackupAt?soAt(d.LastBackupAt):'暂无备份')}${row('备份文件数',d.BackupFileCount)}
+  </div>`;
+}
+function viewDiag(){
+  const pkg=S.dg.pkg;
+  if(!admHasPerm(PERM_DIAG))
+    return hd(admTx('诊断'),'')+`<div class="adm-bar warn" id="diagForbidden"><span>${esc(admTx('当前账号无权查看诊断信息，请联系店长或值班经理'))}</span></div>`;
+  return hd(admTx('诊断'),admTx('健康检查、诊断包与数据库状态；诊断包用于把现场问题提供给技术支持。'),
+    `<button class="btn sm ghost" data-act="diag:reload">${esc(admTx('刷新'))}</button>`)+
+    `<div class="adm-panel" id="diagView"><div class="adm-panel-hd"><b>${esc(admTx('健康检查'))}</b></div>${diagHealthHTML()}</div>
+    <div class="adm-panel" id="diagPkgPanel"><div class="adm-panel-hd"><b>${esc(admTx('诊断包'))}</b><span class="sp"></span>
+      <button class="btn primary" id="diagPkgBtn" data-act="diag:pkg" ${pkg.busy?'disabled':''}>${esc(pkg.busy?admTx('生成中…'):admTx('下载诊断包'))}</button></div>
+      <div class="note">${esc(admTx('包含最近 3 天日志、健康检查、脱敏配置与数据库基本信息，不含口令等敏感内容'))}</div>
+      ${pkg.msg?`<div id="diagPkgMsg" class="adm-bar ${pkg.msgKind==='bad'?'bad':'ok'}"><span>${esc(pkg.msg)}</span></div>`:''}</div>
+    <div class="adm-panel" id="diagDbPanel"><div class="adm-panel-hd"><b>${esc(admTx('数据库状态'))}</b></div>${diagDbHTML()}</div>`;
+}
+
 /* ---------- 登录页 B-01（v2：账号 / 密码 / 记住 / 初始化入口；真登录 POST /api/Auth/Login） ---------- */
 function viewLogin(){
   const locked=S.login.lockUntil>Date.now();
@@ -3132,6 +3622,11 @@ function handleField(f,v){
   else if(f==='vd:voidQty'&&S.vd.drawer)S.vd.drawer.voidQty=v;
   else if(f==='vd:remark'&&S.vd.drawer)S.vd.drawer.remark=v;
   else if(f==='vd:voidedBy'&&S.vd.drawer)S.vd.drawer.voidedBy=v;
+  else if(f==='ar:posOrderNo')S.ar.q.posOrderNo=v;
+  else if(f==='ar:qMonth')S.ar.q.month=v;
+  else if(f==='lg:eventType')S.lg.eventType=v;
+  else if(f==='lg:keyword')S.lg.keyword=v;
+  else if(f==='lg:traceId')S.lg.traceId=v;
 }
 function rerenderKeepFocus(a,el){
   const pos=el.selectionStart,val=el.value;
@@ -3728,6 +4223,26 @@ function act(a,ds,el){
     }
     case 'vd:close': S.vd.drawer=null;render();return;
     case 'vd:submit': if(S.vd.drawer&&S.vd.drawer.kind==='apply')vdSubmitApply();else vdSubmitReason();return;
+    /* ---- 归档（卡 4 端点） ---- */
+    case 'ar:reload': admLoadArchiveList();return;
+    case 'ar:search': S.ar.list.page=1;admLoadArchiveList();return;
+    case 'ar:page': S.ar.list.page=Math.max(1,Number(v)||1);admLoadArchiveList();return;
+    case 'ar:query': admArchiveQuery();return;
+    case 'ar:export': admArchiveExport();return;
+    /* ---- 跨日未完成（卡 7 端点） ---- */
+    case 'cd:reload': admLoadCrossDay();return;
+    case 'cd:tab': if(S.cd.mode!==v){S.cd.mode=v;S.cd.page=1;admLoadCrossDay();}else render();return;
+    case 'cd:page': S.cd.page=Math.max(1,Number(v)||1);admLoadCrossDay();return;
+    case 'cd:close': cdDoClose(id);return;
+    case 'cd:resume': cdDoResume(id);return;
+    case 'cd:dismissPrompt': if(S.cd.prompt)cdSeenSet(S.cd.prompt.BusinessDate);render();return;
+    /* ---- 日志（卡 10 端点） ---- */
+    case 'lg:reload': if(admHasPerm(PERM_DIAG))admLoadLogs();return;
+    case 'lg:query': S.lg.page=1;admLoadLogs();return;
+    case 'lg:page': S.lg.page=Math.max(1,Number(v)||1);admLoadLogs();return;
+    /* ---- 诊断（卡 10 端点） ---- */
+    case 'diag:reload': admLoadHealth();admLoadDbStatus();return;
+    case 'diag:pkg': admDiagDownload();return;
     case 'noop': return;
   }
 }
@@ -3835,6 +4350,22 @@ document.addEventListener('change',e=>{
     else itemById(el.dataset.id).timeout=parsed.v;
     toast('超时已保存','ok');render();return;
   }
+  if(sel==='ar:year'){S.ar.list.year=el.value||'';S.ar.list.page=1;admLoadArchiveList();return}
+  if(sel==='ar:status'){S.ar.list.status=el.value||'';S.ar.list.page=1;admLoadArchiveList();return}
+  if(sel==='ar:qFrom'){S.ar.q.from=el.value||'';return}
+  if(sel==='ar:qTo'){S.ar.q.to=el.value||'';return}
+  if(sel==='ar:exFrom'){S.ar.ex.from=el.value||'';return}
+  if(sel==='ar:exTo'){S.ar.ex.to=el.value||'';return}
+  if(sel==='ar:exFormat'){S.ar.ex.format=el.value||'csv';return}
+  if(sel==='ar:exType'){S.ar.ex.type=el.value||'Details';return}
+  if(sel==='lg:kind'){S.lg.kind=el.value||'Operation';S.lg.page=1;admLoadLogs();return}
+  if(sel==='lg:from'){S.lg.from=el.value||'';return}
+  if(sel==='lg:to'){S.lg.to=el.value||'';return}
+  if(sel==='lg:action'){S.lg.action=el.value||'';return}
+  if(sel==='lg:result'){S.lg.result=el.value||'';return}
+  if(sel==='lg:processStatus'){S.lg.processStatus=el.value||'';return}
+  if(sel==='lg:pageSize'){S.lg.pageSize=Number(el.value)||50;S.lg.page=1;admLoadLogs();return}
+  if(a==='lg:includePayload'){S.lg.includePayload=el.checked;return}
   if(a==='lang'){S.lang=el.value;applyLang();setUrl({lang:S.lang});render();return}
   if(a==='ov:date'){S.ov.date=el.value||'';if(S.ov.date)S.ov.range='today';admLoadOverview();return}
   if(a==='rt:abnormal'){S.routing.abnormalOnly=el.checked;render();return}
@@ -3933,6 +4464,10 @@ function admOnAuthed(user,session){
   if(S.view==='voids')admLoadVoids();
   if(S.view==='reports')admLoadReport();
   if(S.view==='reportDetail')admLoadReportDetail();
+  if(S.view==='archive')admLoadArchiveList();
+  if(S.view==='crossday')admLoadCrossDay();
+  if(S.view==='logs'&&admHasPerm(PERM_DIAG))admLoadLogs();
+  if(S.view==='diag'&&admHasPerm(PERM_DIAG)){admLoadHealth();admLoadDbStatus();}
 }
 async function admGate(){
   S.authChecking=true;
