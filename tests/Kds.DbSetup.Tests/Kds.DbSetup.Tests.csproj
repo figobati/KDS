@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 路由自检-卡11（设计 §11.2 / §14 卡11）：Kds.DbSetup ViewModel 纯逻辑单测（不做真 UI 自动化） -->
+    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Kds.DbSetup.Tests</RootNamespace>
+    <!-- AGENTS.md 工程铁律：零警告；测试代码同样不放行警告 -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- 与被测 Kds.DbSetup 一致：win-x64（self-contained 工程被引用时需同 RID 口径） -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kds.DbSetup\Kds.DbSetup.csproj" />
+  </ItemGroup>
+
+</Project>

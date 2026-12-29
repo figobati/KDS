@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 路由自检-卡11 / 设计 §11.1：Kds.DbSetup.exe（WPF 五步向导，管理员权限，self-contained 单文件，只引 Kds.Infrastructure） -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- AGENTS.md 工程铁律：零警告（警告即错误） -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Kds.DbSetup</RootNamespace>
+    <AssemblyName>Kds.DbSetup</AssemblyName>
+    <!-- UAC 提权（停/启 KdsMaster 服务、写 %ProgramData%\Kds 的 ACL、LocalMachine DPAPI、建库） -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- 发布契约（设计 §11.8）：离线 self-contained win-x64 单文件（不依赖目标机装 .NET） -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 只引 Kds.Infrastructure（共享层：DbProbeService / DbBootstrapService / ConnectionFileStore）；不引 Kds.Api / Kds.App -->
+    <ProjectReference Include="..\Kds.Infrastructure\Kds.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

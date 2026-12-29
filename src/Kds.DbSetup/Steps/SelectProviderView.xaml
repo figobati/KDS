@@ -1,0 +1,16 @@
+<UserControl x:Class="Kds.DbSetup.Steps.SelectProviderView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="选择数据库类型" FontSize="16" FontWeight="SemiBold" Foreground="#FF1F242B" />
+        <TextBlock Margin="0,6,0,14" Foreground="#FF555C66" TextWrapping="Wrap"
+                   Text="SQLite 零配置、零运维（POS 挂了也能做菜）；SQL Server 使用客户已有实例或独立实例。" />
+
+        <Button Content="本地数据库（SQLite，推荐）" Height="52" FontSize="14" Click="OnSqliteClick" />
+        <Button Content="SQL Server 数据库" Height="52" FontSize="14" Margin="0,12,0,0" Click="OnSqlServerClick" />
+
+        <TextBlock Text="{Binding ValidationError}" Foreground="#FFB3261E" Margin="0,12,0,0" TextWrapping="Wrap" />
+        <TextBlock Margin="0,16,0,0" FontSize="12" Foreground="#FF7A8290" TextWrapping="Wrap"
+                   Text="切换数据库类型只改连接配置，不会搬运原有数据；如需保留数据，请先在原库备份/导出（设计 §11.9）。" />
+    </StackPanel>
+</UserControl>

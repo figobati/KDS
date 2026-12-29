@@ -1,0 +1,53 @@
+<UserControl x:Class="Kds.DbSetup.Steps.DetectView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="{Binding SelectionSummaryText}" FontSize="14" FontWeight="SemiBold" Foreground="#FF1F242B" Margin="0,0,0,8" />
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Checks}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border BorderBrush="#FFE1E4EA" BorderThickness="1" CornerRadius="4" Padding="8" Margin="0,0,6,6" Background="White">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="26" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding StatusText}" FontSize="16" FontWeight="Bold" VerticalAlignment="Top" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="#FF1F242B" />
+                                    <TextBlock Text="{Binding MeasuredText}" FontSize="12" Foreground="#FF555C66" />
+                                    <TextBlock Text="{Binding Message}" FontSize="12" Foreground="#FF33383F" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="#FF7A8290" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{Binding Code}" FontSize="11" Foreground="#FF9AA1AC" VerticalAlignment="Top" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Margin="0,8,0,0">
+            <CheckBox Content="我已知晓以上提示（将在实施单签收）" IsChecked="{Binding WarnAcknowledged, Mode=TwoWay}" />
+            <TextBlock Text="{Binding NextBlockedReason}" Foreground="#FFB3261E" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="一键开启 RCSI" Height="34" Padding="10,0" IsEnabled="{Binding CanEnableRcsiAction}" Click="OnEnableRcsiClick" />
+            <Button Content="改为简单模式" Height="34" Padding="10,0" Margin="10,0,0,0" IsEnabled="{Binding CanSetSimpleAction}" Click="OnSetSimpleClick" />
+            <Button Content="重试" Width="80" Height="34" Margin="18,0,0,0" Click="OnRetryClick" />
+            <Button Content="上一步" Width="90" Height="34" Margin="10,0,0,0" Click="OnBackClick" />
+            <Button Content="下一步" Width="90" Height="34" Margin="10,0,0,0" IsEnabled="{Binding CanGoNext}" Click="OnNextClick" />
+        </StackPanel>
+    </Grid>
+</UserControl>
