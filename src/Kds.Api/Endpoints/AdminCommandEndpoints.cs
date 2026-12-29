@@ -75,6 +75,30 @@ internal static class AdminCommandEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
+        // 本屏语音（窄写端点，设计 voice-screen-playback §4.11）：只改 EnableVoice / 可选 CallRepeatCount；幂等；
+        // 值变化才 ConfigVersion+1 → 重载投影 → 只推该屏 ConfigChanged；不写 OperationLog
+        app.MapPut(
+            "/api/Admin/terminals/{uid:guid}/Voice",
+            async (Guid uid, AdminTerminalVoiceRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .UpdateTerminalVoiceAsync(uid, request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
+        // 门店播报落点（窄写端点，设计 voice-screen-playback §4.11）：只改 VoiceOutput / VoiceTerminalId 两列；
+        // 幂等；值变化才写库 + 重载投影；不推 ConfigChanged、不递增终端 ConfigVersion；不写 OperationLog
+        app.MapPut(
+            "/api/Admin/StoreConfig/Voice",
+            async (AdminStoreVoiceRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .UpdateStoreVoiceAsync(request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
         app.MapPost(
             "/api/Admin/stations",
             async (AdminStationRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>

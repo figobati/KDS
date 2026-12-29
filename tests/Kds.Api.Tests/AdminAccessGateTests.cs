@@ -55,7 +55,10 @@ public sealed class AdminAccessGateTests
         // + 归档导出 1 个写端点（POST /api/Admin/Archive/Export，卡 4）= 29
         // + 跨日恢复 1 个写端点（POST /api/Admin/CrossDay/Resume，卡 7）= 30
         // + 数据库只读检测 1 个写端点（POST /api/Admin/Setup/TestDb，卡 9：未初始化可匿名，已初始化 DB_ADMIN）= 31
-        Assert.Equal(31, guarded.Count);
+        // + 语音播报 2 个窄写端点（PUT /api/Admin/terminals/{uid}/Voice + PUT /api/Admin/StoreConfig/Voice，语音卡 5）= 33
+        Assert.Equal(33, guarded.Count);
+        Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/Voice", guarded);
+        Assert.Contains("PUT /api/Admin/StoreConfig/Voice", guarded);
         Assert.Contains("POST /api/Admin/Setup/TestDb", guarded);
         Assert.Contains("POST /api/Admin/Archive/Export", guarded);
         Assert.Contains("POST /api/Admin/CrossDay/Resume", guarded);
@@ -130,6 +133,17 @@ public sealed class AdminAccessGateTests
         var cardRowsPolicy = FindPolicy(endpoints, "/api/Admin/terminals/{uid:guid}/CardRows", "PUT");
         Assert.NotNull(cardRowsPolicy);
         Assert.Equal(AdminPermission.ConfigEdit, cardRowsPolicy!.Permission);
+
+        // 语音播报卡5 两个窄写端点（设计 voice-screen-playback §4.11）：写端点 ConfigEdit + 会话
+        var terminalVoicePolicy = FindPolicy(endpoints, "/api/Admin/terminals/{uid:guid}/Voice", "PUT");
+        Assert.NotNull(terminalVoicePolicy);
+        Assert.True(terminalVoicePolicy!.SessionRequired);
+        Assert.Equal(AdminPermission.ConfigEdit, terminalVoicePolicy.Permission);
+
+        var storeVoicePolicy = FindPolicy(endpoints, "/api/Admin/StoreConfig/Voice", "PUT");
+        Assert.NotNull(storeVoicePolicy);
+        Assert.True(storeVoicePolicy!.SessionRequired);
+        Assert.Equal(AdminPermission.ConfigEdit, storeVoicePolicy.Permission);
 
         // 语音模板管理端点（设计 voice-call.md §6.1）：写端点 ConfigEdit + 会话；新 GET 端点 RequireAdminSession
         var voiceSavePolicy = FindPolicy(endpoints, "/api/Admin/VoiceTemplates/{kind}/{lang}", "PUT");

@@ -317,10 +317,10 @@ public sealed class AutoAllExpoHookTests
         Assert.Empty(await CallLogsAsync(host));
     }
 
-    // ── B32 本屏 EnableVoice=false 照常播（自动叫号不看单屏开关，Q3）──────────────────────────────────
+    // ── B32 Screen 模式：自动叫号看目标屏 EnableVoice；Master 模式不看任何屏（旧 Q3）─────────────────
 
     [Fact]
-    public async Task B32_screen_with_EnableVoice_false_still_enqueues_auto_call()
+    public async Task B32_screen_mode_auto_call_checks_target_screen_EnableVoice()
     {
         await using var host = await KdsApiTestHost.StartAsync();
         var card = await ResolveCardAsync(host);
@@ -330,6 +330,7 @@ public sealed class AutoAllExpoHookTests
         {
             store.CallAutoOnAllExpo = true;
             store.TtsProvider = "LocalSapi";
+            store.VoiceOutput = "Screen";
         });
         await UpdateTerminalAsync(host, cookId, terminal => terminal.EnableVoice = false);
 
@@ -340,15 +341,13 @@ public sealed class AutoAllExpoHookTests
         var autoRows = await CallLogsAsync(host);
         var autoRow = Assert.Single(autoRows);
         Assert.Equal("AutoAllExpo", autoRow.TriggerSource);
-        Assert.Equal("LocalSapi", autoRow.TtsProvider);
-        // 照常播 = 待播（SkipReason=NULL）；不因本屏 EnableVoice=false 记 VoiceDisabled
-        Assert.Null(autoRow.SkipReason);
-        Assert.NotEqual("VoiceDisabled", autoRow.SkipReason);
+        Assert.Equal("VoiceDisabled", autoRow.SkipReason); // Screen 模式看目标屏（= 最后推进屏）EnableVoice
+        Assert.Equal((Guid?)cookId, autoRow.PlayTerminalId);
+        Assert.Null(autoRow.TtsProvider);
         Assert.NotNull(autoRow.RenderedText);
         Assert.EndsWith("桌，菜品已全部上齐", autoRow.RenderedText);
-        Assert.Contains(autoRow.SpeakResult, new[] { "Skipped", "Success", "Failed" });
 
-        // 回归：同一个 EnableVoice=false 的屏，**手动**叫号仍走 §5.3 优先级 3 → VoiceDisabled（ResolveSkipReason 重构未破坏）
+        // 回归：同一个 EnableVoice=false 的屏，**手动**叫号也走 VoiceDisabled（Screen 模式目标屏 = 发起屏）
         var manual = await CallServiceAsync(
             host,
             cookId,
@@ -361,6 +360,35 @@ public sealed class AutoAllExpoHookTests
         Assert.Equal(2, rows.Count);
         Assert.Equal("Manual", rows[1].TriggerSource);
         Assert.Equal("VoiceDisabled", rows[1].SkipReason);
+        Assert.Equal((Guid?)cookId, rows[1].PlayTerminalId);
+    }
+
+    [Fact]
+    public async Task B32b_master_mode_auto_call_ignores_any_screen_EnableVoice()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var card = await ResolveCardAsync(host);
+        var cookId = SeedIdentifiers.TerminalConfig(CookScreenCode);
+
+        await UpdateStoreAsync(host, store =>
+        {
+            store.CallAutoOnAllExpo = true;
+            store.TtsProvider = "LocalSapi";
+            store.VoiceOutput = "Master";
+        });
+        await UpdateTerminalAsync(host, cookId, terminal => terminal.EnableVoice = false);
+
+        var t0 = TruncateToSeconds(DateTimeOffset.Now);
+        await BumpToExpoAsync(host, CookScreenCode, card.Line1Id, t0);
+        await BumpToExpoAsync(host, CookScreenCode, card.Line2Id, t0);
+
+        var autoRow = Assert.Single(await CallLogsAsync(host));
+        Assert.Equal("AutoAllExpo", autoRow.TriggerSource);
+        Assert.Equal("LocalSapi", autoRow.TtsProvider);
+        Assert.Null(autoRow.SkipReason); // Master 模式自动叫号不看任何屏 EnableVoice（旧 Q3 保留）
+        Assert.Null(autoRow.PlayTerminalId);
+        Assert.NotNull(autoRow.RenderedText);
+        Assert.Contains(autoRow.SpeakResult, new[] { "Skipped", "Success", "Failed" });
     }
 
     // ── 钩子异常隔离：绝不影响划单返回 ───────────────────────────────────────────────────────────────
