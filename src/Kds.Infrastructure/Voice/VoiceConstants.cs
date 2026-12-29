@@ -63,6 +63,24 @@ public static class VoiceErrorMessages
     /// <summary>自检条目码「提供者未实现」前缀：<c>TTS_PROVIDER_NOT_IMPLEMENTED:{name}</c>（设计 §3.2/§3.3/D15，自检码用全大写）。</summary>
     public const string SelfCheckProviderNotImplementedPrefix = "TTS_PROVIDER_NOT_IMPLEMENTED:";
 
+    /// <summary>屏端不在线（推送前 <c>presence.IsOnline==false</c>；设计 §4.6 S5 / B10）。</summary>
+    public const string ScreenOffline = "ScreenOffline";
+
+    /// <summary><c>VoicePlay</c> 推送失败（Hub 异常；设计 §4.6 S6）。</summary>
+    public const string ScreenPushFailed = "ScreenPushFailed";
+
+    /// <summary>到 <c>AckTimeout</c> 仍未收到屏端回执（设计 §4.6 / B11）。</summary>
+    public const string ScreenAckTimeout = "ScreenAckTimeout";
+
+    /// <summary>合成出的音频单条超 <c>AudioCacheMaxBytes</c>（设计 §4.6 S3 / B33）。</summary>
+    public const string AudioTooLarge = "AudioTooLarge";
+
+    /// <summary>无可用合成实现（Screen 模式防御分支；正常被 §4.5 第 5 档挡住；同值于 <c>SkipReason=NoTts</c>）。</summary>
+    public const string NoTts = "NoTts";
+
+    /// <summary>Screen 任务缺 <c>TargetTerminalId</c>（防御分支；正常被 §4.5 第 3 档 <c>Skipped/VoiceTargetInvalid</c> 挡住）。</summary>
+    public const string ScreenTargetMissing = "ScreenTargetMissing";
+
     /// <summary><c>CallLog.ErrorMessage</c> 列宽上限（字符）。</summary>
     public const int MaxLength = 200;
 }

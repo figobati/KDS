@@ -220,6 +220,9 @@ public static class KdsApiHost
         builder.Services.AddSingleton<PrinterProbeCache>();
         builder.Services.AddScoped<PrintSelfCheckService>();
 
+        // 屏端播放通道适配器（设计 voice-screen-playback §4.6 S5/S6）：在线口径 = TerminalPresenceService；VoicePlay 只推目标屏组
+        builder.Services.AddSingleton<IVoiceScreenPresence, HubVoiceScreenPresence>();
+        builder.Services.AddSingleton<IVoicePlayPublisher, HubVoicePlayPublisher>();
         // 语音叫号（设计 voice-call.md §3.2）：Console/LocalSapi 提供者 + Registry + 有界队列 + 单消费者派发 + 自检
         builder.Services.AddKdsVoice(builder.Configuration);
         // 语音叫号手动叫号服务（设计 voice-call.md §5.1）：冷却带锁 + 两阶段写 CallLog（scoped，与请求同 DbContext）
