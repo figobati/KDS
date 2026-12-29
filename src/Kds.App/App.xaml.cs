@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using Kds.App.Core;
+using Kds.App.Printing;
 using Kds.App.Views;
 
 namespace Kds.App;
@@ -11,6 +12,8 @@ public partial class App : Application
     private ScreenWindow? _screenWindow;
     private SingleInstanceGuard? _screenGuard;
     private SingleInstanceGuard? _adminGuard;
+    private CancellationTokenSource? _printExecCts;
+    private Task? _printExecTask;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -55,6 +58,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        StopPrintExecutor();
         DisposeGuards();
         base.OnExit(e);
     }
@@ -193,6 +197,63 @@ public partial class App : Application
         single.ListenForActivation(() => window.Dispatcher.BeginInvoke(new Action(window.BringToFront)));
         MainWindow = window;
         window.Show();
+
+        // 本地打印执行器：terminalId 非空才启动（设计 §4.2 / §4.9）
+        StartPrintExecutor(profile, options, window);
+    }
+
+    /// <summary>启动本地打印执行器（后台长任务，不碰 Dispatcher / UI 线程）；未绑定终端则不启动。</summary>
+    private void StartPrintExecutor(ScreenProfile profile, CliOptions cli, Window window)
+    {
+        var printOptions = PrintExecutorOptions.FromProfile(profile, cli.Server, cli.Terminal);
+        if (printOptions is null)
+        {
+            ShellLog.Info("未绑定终端（profile.TerminalId 为空），打印执行器不启动");
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _printExecCts = cts;
+        var api = PrintApiClient.CreateDefault(printOptions);
+        var loop = new PrintExecutorLoop(printOptions, api, new WinSpoolPrinterQueue());
+        _printExecTask = Task.Factory.StartNew(
+            () => loop.RunAsync(cts.Token),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default).Unwrap();
+        window.Closed += (_, _) => StopPrintExecutor();
+    }
+
+    /// <summary>停止打印执行器：取消 CTS，不等待在途单，最多等循环退出 2s（设计 §4.2）。</summary>
+    private void StopPrintExecutor()
+    {
+        var cts = Interlocked.Exchange(ref _printExecCts, null);
+        if (cts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            cts.Cancel();
+            var task = _printExecTask;
+            _printExecTask = null;
+            if (task is not null)
+            {
+                try
+                {
+                    task.Wait(TimeSpan.FromSeconds(2));
+                }
+                catch
+                {
+                    // 退出路径不抛异常（循环体内异常已自行捕获）
+                }
+            }
+        }
+        finally
+        {
+            cts.Dispose();
+        }
     }
 
     private void ShowSetup(string? profilePrefill, string? serverPrefill)
