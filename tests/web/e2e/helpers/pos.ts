@@ -122,8 +122,8 @@ export async function findDetailId(
 }
 
 /** 打开作业屏并等首批数据落地（`.kds-boot` 占位消失 = 首次 /ActiveItems 已应用）。 */
-export async function openBoard(page: Page): Promise<void> {
-  await page.goto('/app.html');
+export async function openBoard(page: Page, url = '/app.html'): Promise<void> {
+  await page.goto(url);
   await expect(page.locator('.wk-top')).toBeVisible();
   await expect(page.locator('.kds-boot')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator('.wk-kbdock .wk-q')).toBeVisible();

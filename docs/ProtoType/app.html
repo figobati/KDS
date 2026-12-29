@@ -4228,8 +4228,8 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
       .configureLogging(lib.LogLevel.Warning)
       .build();
 
-    conn.on('LineCompleted', applyIncrement);      /* 划单 */
-    conn.on('LineReverted', applyIncrement);       /* 撤销 */
+    conn.on('LineCompleted', function (inc) { applyIncrement(inc); });      /* 划单 */
+    conn.on('LineReverted', function (inc) { applyIncrement(inc); });       /* 撤销 */
     conn.on('ConfigChanged', onConfigChanged);     /* 终端配置变更（窗口按钮开关） */
 
     conn.onreconnecting(function () { setHubState('wait'); });
