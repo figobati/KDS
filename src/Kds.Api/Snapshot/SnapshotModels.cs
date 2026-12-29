@@ -111,6 +111,7 @@ public sealed record StoreState(
 /// <param name="EnableCall">本屏【叫号】按钮与 <c>/Call</c> 端点开关（默认 <see langword="true"/>）。</param>
 /// <param name="EnableVoice">本屏发起的叫号是否出声（默认 <see langword="true"/>；关 → <c>Skipped/VoiceDisabled</c> 仍写 CallLog）。</param>
 /// <param name="CallRepeatCount">本屏发起的叫号重复播报次数（1~5，夹紧在派发前；默认 1）。</param>
+/// <param name="PaneLayout">分区布局原文（<c>Single</c> / <c>Split2</c> / <c>Split3</c>；V1 恒 <c>Single</c>；路由自检 #9/#10 读它判定分屏，设计 §3.3）。</param>
 public sealed record TerminalState(
     Guid Uid,
     string TerminalCode,
@@ -133,7 +134,8 @@ public sealed record TerminalState(
     string CurrentLang = "zh-CN",
     bool EnableCall = true,
     bool EnableVoice = true,
-    int CallRepeatCount = 1)
+    int CallRepeatCount = 1,
+    string PaneLayout = "Single")
 {
     /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
     public ScreenScope Screen => new(Uid, Type, VisibleStages, StationIds, TableIds, TableAreaIds);
@@ -197,13 +199,15 @@ public sealed record StationState(StationRule Rule, string StationCode, string N
 /// <param name="AreaName">区域名（厅面）。</param>
 /// <param name="SortOrder">排序序号。</param>
 /// <param name="IsEnabled">是否启用。</param>
+/// <param name="IsAutoCreated">是否系统自动创建（路由自检 #7 <c>AUTO_CREATED_TABLE</c> 读它，设计 §3.3）。</param>
 public sealed record TableState(
     Guid Uid,
     string TableCode,
     string TableName,
     string? AreaName,
     int SortOrder,
-    bool IsEnabled);
+    bool IsEnabled,
+    bool IsAutoCreated = false);
 
 /// <summary>
 /// 行投影（内存快照的一行 = 一个 POS <c>LineNo</c>，D13）。
