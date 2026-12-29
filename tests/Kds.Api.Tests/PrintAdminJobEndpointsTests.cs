@@ -499,11 +499,13 @@ public sealed class PrintAdminJobEndpointsTests
 
         // ⑤ 模板含 V1 不支持节点 → TEMPLATE_NODE_UNSUPPORTED；字体语言不支持 → FONT_LANG_UNSUPPORTED
         var seedSlip = await PrintTestKit.DefaultTemplateAsync(host, "ItemSlip");
+        var barcodeTemplateUid = Guid.NewGuid();
+        var fontLangTemplateUid = Guid.NewGuid();
         await using (var db = host.CreateDbContext())
         {
             db.PrintTemplates.Add(new PrintTemplate
             {
-                Uid = Guid.NewGuid(),
+                Uid = barcodeTemplateUid,
                 StoreId = storeId,
                 TemplateName = "含条码节点模板",
                 TemplateKind = "ItemSlip",
@@ -520,7 +522,7 @@ public sealed class PrintAdminJobEndpointsTests
             });
             db.PrintTemplates.Add(new PrintTemplate
             {
-                Uid = Guid.NewGuid(),
+                Uid = fontLangTemplateUid,
                 StoreId = storeId,
                 TemplateName = "字体语言不支持模板",
                 TemplateKind = "ItemSlip",
@@ -531,6 +533,38 @@ public sealed class PrintAdminJobEndpointsTests
                 DualLayout = "SecondLine",
                 Version = 1,
                 IsDefault = false,
+                CreatedAt = now,
+                UpdatedAt = now,
+                IsDeleted = false,
+            });
+
+            // 自检只扫「被启用规则引用或默认」的模板 → 各挂一条启用规则让两份坏模板进入扫描面
+            db.PrintRules.Add(new PrintRule
+            {
+                Uid = Guid.NewGuid(),
+                StoreId = storeId,
+                StationId = station.Uid,
+                Stage = "Prep",
+                Trigger = "OnStageComplete",
+                TemplateId = barcodeTemplateUid,
+                PrinterId = mismatch.Uid,
+                Copies = 1,
+                IsEnabled = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+                IsDeleted = false,
+            });
+            db.PrintRules.Add(new PrintRule
+            {
+                Uid = Guid.NewGuid(),
+                StoreId = storeId,
+                StationId = station.Uid,
+                Stage = "Expo",
+                Trigger = "OnStageComplete",
+                TemplateId = fontLangTemplateUid,
+                PrinterId = mismatch.Uid,
+                Copies = 1,
+                IsEnabled = true,
                 CreatedAt = now,
                 UpdatedAt = now,
                 IsDeleted = false,
