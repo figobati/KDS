@@ -1,11 +1,14 @@
 import * as fs from 'node:fs';
 import { test, expect } from './helpers/fixtures';
 import {
+  activeOrderNoOnTable,
   adminLogin,
   businessToday,
+  cancelOrderOnPos,
   createArchiveVolumeWithOrder,
   createOrderOnTable,
   dbRun,
+  deleteOrderRows,
   ensureAdminAccount,
   insertBusinessDaySwitchLog,
   navTo,
@@ -52,6 +55,20 @@ test.describe('D 归档 / 跨日 / 日志 / 诊断（t_5cb1cbe3）', () => {
     const month = monthProbe.slice(0, 7);
     const businessDate = `${month}-15`;
 
+    // 归档功能开关（种子默认 ArchiveEnabled=false）→ 打开才能查卷/导出
+    dbRun('UPDATE StoreConfig SET ArchiveEnabled = 1');
+    // 切换提示条开关（种子默认 0）→ 打开才能验证 CrossDay/List 的 SwitchPrompt
+    dbRun('UPDATE StoreConfig SET CrossDayPromptOnSwitch = 1');
+    // 幂等清理上次失败残留（Playwright 失败后会重启 worker 重跑 beforeAll）：
+    // 桌台上仍 Active 的测试单走真接口取消；同月 ArchiveVolume 行先删（卷文件由 helper 覆盖）。
+    for (const tc of ['ka007', 'ka009', 'ka010']) {
+      const stale = activeOrderNoOnTable(tc);
+      if (stale) {
+        await cancelOrderOnPos(request, stale);
+      }
+    }
+    dbRun('DELETE FROM ArchiveVolume WHERE VolumeMonth = ?', [month]);
+
     // ① 归档卷订单（ka007）：造单 → 复制进卷 → 从主库删掉（模拟已 MOVE → 只能从卷查）。
     archiveDishName = '清蒸鲈鱼';
     const archOrder = await createOrderOnTable(request, 'ka007', tableUidOf('ka007'), [
@@ -75,10 +92,10 @@ test.describe('D 归档 / 跨日 / 日志 / 诊断（t_5cb1cbe3）', () => {
     crossDayOrderId = cdOrder.orderId;
     crossDayDetailId = cdOrder.detailIds[0];
     crossDayOrderNo = cdOrder.posOrderNo;
-    dbRun('UPDATE OrderHeader SET BusinessDate = ? WHERE OrderId = ?', [yesterday, crossDayOrderId]);
+    dbRun('UPDATE OrderHeader SET BusinessDate = ? WHERE OrderId = ?', [yesterday, crossDayOrderId.toUpperCase()]);
     dbRun(
       'UPDATE OrderDetail SET BusinessDate = ?, WorkflowStage = ?, StageStatus = ?, IsCrossDay = 0, CrossDayDays = 0 WHERE DetailId = ?',
-      [yesterday, 'Cook', 'Waiting', crossDayDetailId],
+      [yesterday, 'Cook', 'Waiting', crossDayDetailId.toUpperCase()],
     );
 
     // ④ 写「营业日已切换」标记（BusinessDate = 今日）→ CrossDay/List 的 SwitchPrompt.Show = true。
@@ -217,6 +234,15 @@ test.describe('D 归档 / 跨日 / 日志 / 诊断（t_5cb1cbe3）', () => {
     await expect(page.locator('#lgPageInfo')).toContainText('/');
     await expect(page.locator('#lgTable tbody tr').first()).toBeVisible();
 
+    // 跨日关闭日志的营业日 = 明细营业日（昨天）→ 区间取昨天~今天才能查到
+    const yesterday = shiftDate(today, -1);
+    const lgFrom = page.locator('#logsView input[data-sel="lg:from"]');
+    const lgTo = page.locator('#logsView input[data-sel="lg:to"]');
+    await lgFrom.fill(yesterday);
+    await lgFrom.dispatchEvent('change');
+    await lgTo.fill(today);
+    await lgTo.dispatchEvent('change');
+
     // 动作过滤 = 跨日关闭 → 点「查询」→ 只剩 D2 写的那条（操作人 = 店长E2E，备注 = 手工关闭）
     await page.locator('#logsView select[data-sel="lg:action"]').selectOption('CrossDayClose');
     const opResp = page.waitForResponse(
@@ -317,8 +343,7 @@ test.describe('D 归档 / 跨日 / 日志 / 诊断（t_5cb1cbe3）', () => {
   test.afterAll(() => {
     // 清掉跨日测试单（避免残留在库里）；主库历史查询单可留（不在大厅屏）。
     if (crossDayOrderId) {
-      dbRun('DELETE FROM OrderDetail WHERE OrderId = ?', [crossDayOrderId]);
-      dbRun('DELETE FROM OrderHeader WHERE OrderId = ?', [crossDayOrderId]);
+      deleteOrderRows(crossDayOrderId);
     }
   });
 });

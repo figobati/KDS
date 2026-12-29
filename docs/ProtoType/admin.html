@@ -3161,7 +3161,7 @@ function viewArchive(){
       const statusTag=v.Status==='Sealed'||v.Status==='Uploaded'?'done':v.Status==='Corrupted'?'bad':v.Status==='Writing'?'warn':'';
       return `<tr data-month="${esc(v.VolumeMonth||'')}">
         <td class="mono"><b>${esc(v.VolumeMonth||'—')}</b></td>
-        <td><span class="tag ${statusTag}">${esc(admTx(v.Status||'—'))}</span></td>
+        <td><span class="tag ${statusTag}">${esc(admTx(((ADM_ARCHIVE_STATUS.find(x=>x[0]===v.Status)||[])[1])||v.Status||'—'))}</span></td>
         <td class="mono">${esc(v.BusinessDateFrom||'—')} ~ ${esc(v.BusinessDateTo||'—')}</td>
         <td class="num">${esc(v.RowCount==null?'—':String(v.RowCount))}</td>
         <td class="num">${esc(admFmtBytes(v.SizeBytes))}</td>
@@ -3193,7 +3193,7 @@ function viewArchive(){
       ${(o.Lines||[]).map(l=>`<tr><td class="num">${esc(l.LineNo)}</td><td><b>${esc(l.DishName||'')}</b></td>
         <td class="num">${esc(soQty(l.Qty))}</td><td>${esc(admTx(ADM_STAGE_ZH[l.WorkflowStage]||l.WorkflowStage||'—'))}</td>
         <td>${esc(l.StageStatus||'—')}</td></tr>`).join('')}</tbody></table>`).join('');
-    qr=`<div id="arQueryResult"><div class="adm-bar ok"><span>${esc(admTrFmt('查询来源：{src}',{src:src}))}${
+    qr=`<div><div class="adm-bar ok"><span>${esc(admTrFmt('查询来源：{src}',{src:src}))}${
       d.SearchedVolumes&&d.SearchedVolumes.length?' · '+esc(admTx('已查卷'))+': '+esc(d.SearchedVolumes.join(', ')):''}</span></div>
       ${orders||`<div class="empty">${esc(admTx('没有找到该单号的历史数据'))}</div>`}</div>`;
   }
@@ -3373,7 +3373,7 @@ function viewLogs(){
       return `<tr><td class="mono">${esc(r.BusinessDate||'—')}</td><td class="mono">${esc(r.CreatedAt?soAt(r.CreatedAt):'—')}</td>
         <td>${esc(r.OperatorName||'—')}</td><td>${esc(admTx(act))}</td>
         <td><span class="tag ${r.Result==='Rejected'?'late':'done'}">${esc(admTx(r.Result==='Rejected'?'拒绝':'成功'))}</span></td>
-        <td>${esc(r.Remark||'—')}</td><td>${esc(admTx(ADM_STAGE_ZH[r.Stage]||r.Stage||'—'))}</td></tr>`;
+        <td>${esc(admTx(ADM_CD_REASON[r.Remark]||r.Remark||'—'))}</td><td>${esc(admTx(ADM_STAGE_ZH[r.Stage]||r.Stage||'—'))}</td></tr>`;
     }).join('');
     body=`<table class="adm-table" id="lgTable"><thead><tr><th>${esc(admTx('营业日'))}</th><th>${esc(admTx('时间'))}</th>
       <th>${esc(admTx('操作人'))}</th><th>${esc(admTx('动作'))}</th><th>${esc(admTx('结果'))}</th>
@@ -3411,7 +3411,13 @@ function viewLogs(){
 async function admLoadHealth(){
   const st=S.dg.health;st.state='loading';st.error='';
   if(S.view==='diag')render();
-  try{st.data=await admApiJson('/api/Admin/Health/SelfCheck');st.state='ok';}
+  try{
+    const r=await fetch(ADM_API+'/api/Admin/Health/SelfCheck',{cache:'no-store',credentials:'same-origin',headers:{Accept:'application/json'}});
+    let body=null;try{body=await r.json()}catch(e){}
+    if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){admOnSessionLost();return;}
+    if(!r.ok||!body){const err=new Error('health');err.ErrorCode=(body&&body.ErrorCode)||('HTTP_'+r.status);err.Reason=(body&&body.Reason)||'';throw err;}
+    st.data=body;st.state='ok';
+  }
   catch(err){if(err&&err.SessionLost)return;st.state='error';st.error=admBizErr(err,'action');}
   if(S.view==='diag')render();
 }

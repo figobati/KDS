@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { APIRequestContext, Page, expect } from '@playwright/test';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_ROOT } from '../../support/env';
+import { TERMINAL_ID } from './ids';
 
 /** 隔离宿主 SQLite（tests/web/.tmp/data/kds.db；由 global-setup 启动的 Kds.Api 使用）。 */
 export const DB_PATH = path.join(DATA_ROOT, 'kds.db');
@@ -202,10 +203,21 @@ export function tableUidOf(tableCode: string): string {
   return row.Uid;
 }
 
-/** 删掉一张测试订单的主库行（明细 + 头），避免影响后续用例。 */
+/**
+ * 删掉一张测试订单的主库行（明细 + 头），避免影响后续用例。
+ * 注意：EF/Microsoft.Data.Sqlite 把 Guid 存成**大写** TEXT，接口 JSON 返回小写 Guid；
+ * SQLite 文本比较区分大小写，这里统一转大写才命中。
+ */
 export function deleteOrderRows(orderId: string): void {
-  dbRun('DELETE FROM OrderDetail WHERE OrderId = ?', [orderId]);
-  dbRun('DELETE FROM OrderHeader WHERE OrderId = ?', [orderId]);
+  const id = orderId.toUpperCase();
+  // FK 约束（ON DELETE RESTRICT）：先删子表 OrderDetailStageLog → OrderDetail、OrderTableRel → OrderHeader
+  dbRun(
+    'DELETE FROM OrderDetailStageLog WHERE DetailId IN (SELECT DetailId FROM OrderDetail WHERE OrderId = ?)',
+    [id],
+  );
+  dbRun('DELETE FROM OrderDetail WHERE OrderId = ?', [id]);
+  dbRun('DELETE FROM OrderTableRel WHERE OrderId = ?', [id]);
+  dbRun('DELETE FROM OrderHeader WHERE OrderId = ?', [id]);
 }
 
 /** 卷月内最后一个营业日（yyyy-MM-dd）。 */
@@ -274,7 +286,9 @@ export function createArchiveVolumeWithOrder(
     const copyTable = (table: string, whereCol: string, key: string): number => {
       const colInfo = main.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>;
       const cols = colInfo.map((c) => c.name);
-      const rows = main.prepare(`SELECT * FROM "${table}" WHERE "${whereCol}" = ?`).all(key) as Array<
+      // Guid 主键在 SQLite 里是大写 TEXT，接口返回小写 → 查询参数统一大写
+      const keyParam = /^[0-9a-f-]{36}$/i.test(key) ? key.toUpperCase() : key;
+      const rows = main.prepare(`SELECT * FROM "${table}" WHERE "${whereCol}" = ?`).all(keyParam) as Array<
         Record<string, string | number | null>
       >;
       const insert = vol.prepare(
@@ -344,6 +358,61 @@ export function createArchiveVolumeWithOrder(
     deleteOrderRows(sourceOrderId);
   }
   return { month, from, to, volumePath };
+}
+
+/** 某桌台上仍处于 Active 关联的订单号（用于 beforeAll 清理上次失败残留，避免 TABLE_OCCUPIED）。 */
+export function activeOrderNoOnTable(tableCode: string): string | null {
+  const row = dbGet<{ PosOrderNo: string }>(
+    `SELECT h.PosOrderNo FROM OrderTableRel r
+       JOIN OrderHeader h ON h.OrderId = r.OrderId
+       JOIN DiningTable t ON t.Uid = r.TableId
+      WHERE t.TableCode = ? AND r.Status = 'Active' AND r.IsDeleted = 0 AND t.IsDeleted = 0
+      LIMIT 1`,
+    [tableCode],
+  );
+  return row?.PosOrderNo ?? null;
+}
+
+/**
+ * 通过 POS 事件 Order.Cancel 取消测试订单：走真接口，DB 与 Master 内存投影同步清零，
+ * 后续用例可重新占用该桌台（直接删 DB 行会留下投影里的「进行中订单」→ TABLE_OCCUPIED）。
+ */
+export async function cancelOrderOnPos(request: APIRequestContext, posOrderNo: string): Promise<void> {
+  const now = new Date();
+  const pad = (n: number): string => String(Math.abs(n)).padStart(2, '0');
+  const off = -now.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  const iso =
+    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` +
+    `T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}` +
+    `${sign}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
+  const res = await request.post('/api/Pos/Events', {
+    data: {
+      EventId: crypto.randomUUID(),
+      EventType: 'Order.Cancel',
+      PosSource: 'SelfPos01',
+      StoreId: STORE_ID,
+      Timestamp: iso,
+      ProtocolVersion: '1.0',
+      Payload: { PosOrderNo: posOrderNo },
+    },
+  });
+  const body = (await res.json()) as { ErrorCode?: string };
+  expect(res.status(), `Order.Cancel 失败：${JSON.stringify(body)}`).toBe(200);
+  expect(body.ErrorCode, `Order.Cancel 失败：${JSON.stringify(body)}`).toBe('OK');
+}
+
+/**
+ * 触发 Master 重载内存投影（把直接改 DB 的跨日标记刷进 ActiveItems）：
+ * 复用屏端窄写 PUT /api/Terminal/{id}/CardRows（CardRows 1 → 0，值变化才重载；结束后恢复默认 0）。
+ */
+export async function reloadBoardProjection(request: APIRequestContext): Promise<void> {
+  for (const cardRows of [1, 0]) {
+    const res = await request.put(`/api/Terminal/${TERMINAL_ID}/CardRows`, { data: { CardRows: cardRows } });
+    const body = (await res.json()) as { ErrorCode?: string; CardRows?: number };
+    expect(res.status(), `重载投影失败：${JSON.stringify(body)}`).toBe(200);
+    expect(body.ErrorCode).toBe('OK');
+  }
 }
 
 /** 写一条「营业日已切换」OperationLog（触发 CrossDay SwitchPrompt 的条件之一）。 */

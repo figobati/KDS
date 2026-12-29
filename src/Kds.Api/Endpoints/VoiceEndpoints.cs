@@ -196,8 +196,9 @@ public static class VoiceEndpoints
                 return Success(result);
             }).RequireAdminSession();
 
-        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类 + Archive / Logs / Database / CrossDay 4 类
-        // （设计 archive-businessday-logs §10.6）；任一服务异常 → 该类别 1 条 Error，不拖垮整响应
+        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类（Routing / Printing / I18n 自检尚未实现）+
+        // Archive 类（设计 archive-businessday-logs §10.6 / §4.6）+ Logs / Database / CrossDay 类（设计 §10.6）；
+        // 任一服务异常 → 该类别 1 条 Error，不拖垮整响应
         app.MapGet(
             "/api/Admin/Health/SelfCheck",
             async (

@@ -285,8 +285,8 @@ public static class KdsApiHost
 
         app.MapKdsApi();
         app.MapAdminOutboxEndpoints();
-        app.MapAdminDiagnosticsEndpoints();
         app.MapAdminArchiveEndpoints();
+        app.MapAdminDiagnosticsEndpoints();
         app.MapAuthEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
