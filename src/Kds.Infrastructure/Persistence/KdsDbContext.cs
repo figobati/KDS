@@ -8,11 +8,11 @@ using Microsoft.EntityFrameworkCore;
 /// <para>模型定义唯一真源：实体 + <c>Configurations/*.cs</c>（Fluent API，无数据注解）。</para>
 /// <para>双引擎：SQLite（默认）/ SQL Server，provider 由组合根注入，模型不感知引擎差异。</para>
 /// </summary>
-public sealed class KdsDbContext : DbContext
+public class KdsDbContext : DbContext
 {
     /// <summary>以外部注入的 provider 选项构造（组合根 / 设计时工厂）。</summary>
     /// <param name="options">上下文选项。</param>
-    public KdsDbContext(DbContextOptions<KdsDbContext> options)
+    public KdsDbContext(DbContextOptions options)
         : base(options)
     {
     }
