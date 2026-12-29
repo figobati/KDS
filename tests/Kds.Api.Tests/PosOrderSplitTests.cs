@@ -640,7 +640,7 @@ public sealed class PosOrderSplitTests
             Assert.Equal(0, await db.EventLogs.AsNoTracking().CountAsync(log => log.EventType == "Order.Split"));
             Assert.Equal(1, await db.EventLogs.AsNoTracking().CountAsync());
             Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(log => log.Action == "OrderSplit"));
-            Assert.Equal(1, await db.OperationLogs.AsNoTracking().CountAsync());
+            Assert.Equal(1, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck"));
         }
     }
 

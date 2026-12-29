@@ -8,6 +8,7 @@ using Kds.Api.Contracts;
 using Kds.Api.Reporting;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Infrastructure.I18n;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -37,12 +38,14 @@ using Microsoft.EntityFrameworkCore;
 /// <param name="detailDataSources">明细数据源（本期仅主库 <c>Main</c>；归档卷留阶段⑥）。</param>
 /// <param name="snapshotStore">报表快照存储（slot + 子键；TTL 5 分钟）。</param>
 /// <param name="snapshot">Master 内存投影（slot 键的 <c>storeId</c> 取 <c>Store.StoreId</c>，回退 <c>StoreConfig.StoreId</c>）。</param>
+/// <param name="languagePackCatalog">语言包共享单例（CSV 列头 / 报损原因文案；与语言包自检同源，设计 C12）。</param>
 public sealed class AdminReportService(
     KdsDbContext db,
     ReportAggregator aggregator,
     IEnumerable<IReportDetailDataSource> detailDataSources,
     ReportSnapshotStore snapshotStore,
-    MasterSnapshot snapshot)
+    MasterSnapshot snapshot,
+    LanguagePackCatalog languagePackCatalog)
 {
     /// <summary>失败原因：<c>from</c>/<c>to</c> 仅 <c>range=custom</c> 允许（§6.1）。</summary>
     public const string ReasonDateRangeNotAllowed = "DateRangeNotAllowed";
@@ -786,7 +789,7 @@ public sealed class AdminReportService(
         var columnKeys = DetailCsvColumnKeys(plan.Type);
         var header = string.Join(
             ",",
-            columnKeys.Select(key => CsvEscape(CsvLanguagePack.Get(csvLang, key))));
+            columnKeys.Select(key => CsvEscape(languagePackCatalog.GetString(csvLang, key))));
 
         using var buffer = new MemoryStream();
         using (var writer = new StreamWriter(
@@ -1337,7 +1340,7 @@ public sealed class AdminReportService(
 
     private static string CsvColumnSuffix(string key) => key[(key.LastIndexOf('.') + 1)..];
 
-    private static string DetailCsvValue(string suffix, string type, ReportDetailRow row, int seq, string lang)
+    private string DetailCsvValue(string suffix, string type, ReportDetailRow row, int seq, string lang)
         => suffix switch
         {
             "seq" => seq.ToString(CultureInfo.InvariantCulture),
@@ -1410,7 +1413,7 @@ public sealed class AdminReportService(
         => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <summary>CSV 报损原因列：按 <c>lang</c> 取 <c>void.reason.*</c> 文案；未知码回数字字符串；<see langword="null"/> → 空单元格（§7.5 / B52）。</summary>
-    private static string LocalizeVoidReason(int? reasonCode, string lang)
+    private string LocalizeVoidReason(int? reasonCode, string lang)
     {
         if (reasonCode is not { } code)
         {
@@ -1424,7 +1427,7 @@ public sealed class AdminReportService(
 
         var name = ((VoidReasonCode)code).ToString();
         var key = "void.reason." + char.ToLowerInvariant(name[0]) + name[1..];
-        return CsvLanguagePack.Get(lang, key, code.ToString(CultureInfo.InvariantCulture));
+        return languagePackCatalog.GetString(lang, key, code.ToString(CultureInfo.InvariantCulture));
     }
 
     private static ApiOutcome<T> FailDetails<T>(string reason)
@@ -2645,83 +2648,6 @@ public sealed class AdminReportService(
         /// <param name="Segment">查询段（起止日期 + 卷月）。</param>
         /// <param name="Source">段数据源。</param>
         public sealed record DetailSegmentRoute(ReportDetailSegment Segment, IReportDetailDataSource Source);
-    }
-
-    /// <summary>
-    /// CSV 列头 / 报损原因文案（语言包 SSOT：优先输出目录 <c>lang/</c>，开发期向上探 <c>docs/Design/lang</c>）。
-    /// </summary>
-    private static class CsvLanguagePack
-    {
-        private const string LanguageDirectoryName = "lang";
-
-        private static readonly Lazy<Dictionary<string, Dictionary<string, string>>> Packs =
-            new(Load, LazyThreadSafetyMode.ExecutionAndPublication);
-
-        /// <summary>按语言取 key 文案；找不到（文件缺失 / key 缺失）回 <paramref name="fallback"/> 或 key 本身。</summary>
-        public static string Get(string lang, string key, string? fallback = null)
-        {
-            if (Packs.Value.TryGetValue(lang, out var map) && map.TryGetValue(key, out var value))
-            {
-                return value;
-            }
-
-            return fallback ?? key;
-        }
-
-        private static Dictionary<string, Dictionary<string, string>> Load()
-        {
-            var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-            var directory = FindDirectory();
-            if (directory is null)
-            {
-                return result;
-            }
-
-            var options = new JsonSerializerOptions
-            {
-                AllowTrailingCommas = true,
-                ReadCommentHandling = JsonCommentHandling.Skip,
-            };
-            foreach (var lang in DetailCsvLangs)
-            {
-                var path = Path.Combine(directory, lang + ".json");
-                if (!File.Exists(path))
-                {
-                    continue;
-                }
-
-                var map = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), options);
-                if (map is not null)
-                {
-                    result[lang] = map;
-                }
-            }
-
-            return result;
-        }
-
-        private static string? FindDirectory()
-        {
-            var candidates = new List<string> { Path.Combine(AppContext.BaseDirectory, LanguageDirectoryName) };
-            foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
-            {
-                var directory = new DirectoryInfo(start);
-                for (var depth = 0; depth < 8 && directory is not null; depth++, directory = directory.Parent)
-                {
-                    candidates.Add(Path.Combine(directory.FullName, "docs", "Design", LanguageDirectoryName));
-                }
-            }
-
-            foreach (var candidate in candidates)
-            {
-                if (File.Exists(Path.Combine(candidate, "zh-CN.json")))
-                {
-                    return candidate;
-                }
-            }
-
-            return null;
-        }
     }
 }
 
