@@ -1140,6 +1140,10 @@ public sealed class VoiceTemplateAdminTests
 
         var unified = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
         Assert.Equal(new[] { "Voice", "Archive", "Logs", "Database", "CrossDay" }, unified.Categories.Select(item => item.Category).ToArray());
+        Assert.Contains(unified.Categories, item => item.Category == "Archive");
+        Assert.Contains(unified.Categories, item => item.Category == "Logs");
+        Assert.Contains(unified.Categories, item => item.Category == "Database");
+        Assert.Contains(unified.Categories, item => item.Category == "CrossDay");
         var category = unified.Categories.Single(item => item.Category == "Voice");
         Assert.Equal("Voice", category.Category);
         Assert.Equal(0, category.Errors);
