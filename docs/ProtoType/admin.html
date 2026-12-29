@@ -685,21 +685,21 @@ const dishMeta=it=>[it.unit?`单位 ${it.unit}`:null,
 const NAV=[
   {grp:'概览',items:[{id:'overview',label:'概览'}]},
   {grp:'配置',items:[{id:'terminals',label:'终端管理'},{id:'stations',label:'档口管理'},
-    {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵'},
-    {id:'voice',label:'语音播报模板'}]},
+    {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵',key:'adm.routing.matrix.title'},
+    {id:'print',key:'adm.print.title'},{id:'voice',label:'语音播报模板'}]},
   {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'},
     {id:'soldout',label:'沽清管理'},{id:'voids',label:'报损'},{id:'crossday',label:'跨日未完成'}]},
   {grp:'报表',items:[{id:'reports',label:'报表',i18n:'adm.report.daily'},{id:'reportDetail',label:'明细',i18n:'adm.report.detail'}]},
-  {grp:'运维',items:[{id:'routing',label:'路由自检',shortcut:true},{id:'archive',label:'归档'},{id:'logs',label:'日志'},{id:'diag',label:'诊断'}]}
+  {grp:'运维',items:[{id:'routing',label:'路由自检',key:'adm.routing.title',shortcut:true},{id:'archive',label:'归档'},{id:'logs',label:'日志'},{id:'diag',label:'诊断'},{id:'dbconn',key:'adm.db.title'}]}
 ];
 const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
   dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted,voice:viewVoice,
   soldout:viewSoldOut,voids:viewVoids,reports:viewReports,reportDetail:viewReportDetail,
-  archive:viewArchive,crossday:viewCrossDay,logs:viewLogs,diag:viewDiag};
+  archive:viewArchive,crossday:viewCrossDay,logs:viewLogs,diag:viewDiag,print:viewPrint,dbconn:viewDbConn};
 /* 管理端页面 → 权限点（权限门禁方案 §3.10 / §3.12）：过闸后按 S.perms 过滤导航与视图 */
 const NAV_PERM={overview:'VIEW_REPORTS',completed:'VIEW_REPORTS',terminals:'CONFIG_EDIT',stations:'CONFIG_EDIT',
   tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE',
-  reports:'VIEW_REPORTS',reportDetail:'VIEW_REPORTS',archive:'VIEW_REPORTS',logs:'DIAGNOSTICS_EXPORT',diag:'DIAGNOSTICS_EXPORT'};
+  reports:'VIEW_REPORTS',reportDetail:'VIEW_REPORTS',archive:'VIEW_REPORTS',logs:'DIAGNOSTICS_EXPORT',diag:'DIAGNOSTICS_EXPORT',dbconn:'DB_ADMIN'};
 function navAllowed(id){const p=NAV_PERM[id];return !p||(S.perms||[]).includes(p)}
 function viewAllowed(v){return !!VIEWS[v]&&navAllowed(v)}
 function navGroups(){return NAV.map(g=>({grp:g.grp,items:g.items.filter(n=>navAllowed(n.id))})).filter(g=>g.items.length)}
@@ -829,6 +829,8 @@ function gotoView(v){
   if(v==='crossday')admLoadCrossDay();
   if(v==='logs'){if(admHasPerm(PERM_DIAG))admLoadLogs();else render();}
   if(v==='diag'){if(admHasPerm(PERM_DIAG)){admLoadHealth();admLoadDbStatus();}else render();}
+  if(v==='routing')admLoadMatrix();
+  if(v==='print')admLoadPrintSelfCheck();
   /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
   admFetchJson('/api/Auth/Me').catch(()=>{});
 }
@@ -1441,46 +1443,83 @@ const FIX_PAGE={STATION_NO_SCREEN:'terminals',STAGE_NO_STATION:'stations',ROLE_N
   MULTI_STATION_SAME_STAGE:'stations',SCREEN_NO_STATION:'terminals',SCREEN_DISABLED_BUT_BOUND:'terminals',
   AUTO_CREATED_TABLE:'tables'};
 function viewRouting(){
-  const sts=DATA.stations.filter(s=>s.enabled);
-  const checks=selfCheck(),bad=badCount();
-  const kw=S.routing.kw.trim();
-  const items=S.dishEdit.filter(it=>!kw||it.name.includes(kw)||(typeById(it.type)||{}).name?.includes(kw));
-  const rows=items.map(it=>{
-    const cells=routeCells(it),by={};cells.forEach(c=>by[c.station.id]=c);
-    const abn=[];
-    ALL_STAGES.forEach(st=>{if(!it.stages.includes(st))return;
-      const n=sts.filter(s=>by[s.id]&&by[s.id].served.includes(st)).length;
-      if(n>1)abn.push(`${STAGE[st]} 命中 ${n} 个档口`)});
-    if(cells.some(c=>c.state==='noscreen'))abn.push('档口无屏承接');
-    if(S.routing.abnormalOnly&&!abn.length)return '';
-    const mark=c=>{const cls=c.state==='on'?'hit':c.state==='skip'?'skip':c.state==='noscreen'?'noscreen':'miss';
-      const txt=c.state==='on'?'●':c.state==='skip'?'◐':c.state==='noscreen'?'●!':'○';
-      return `<td class="num"><span class="dot ${cls}" title="${c.state}">${txt}</span></td>`};
-    return `<tr class="${abn.length?'warn-row':''}"><td><b>${esc(it.name)}</b><div class="sub">${esc((typeById(it.type)||{}).name||'')}</div></td>
-      <td class="muted">${stageText(it.stages)}</td>
-      ${sts.map(s=>mark(by[s.id])).join('')}
-      <td class="${abn.length?'abn':''}">${abn.join('、')||'—'}</td></tr>`;
-  }).join('');
-  return hd('路由矩阵 + 自检','菜品 × 档口一张表（菜单变动后要重查，漏单的第一诊断处）。四态与 7 项自检用同一套规则。',
-    `<button class="btn" data-act="matrix:export">导出 CSV</button><button class="btn primary" data-act="selfcheck">立即自检 <span class="tag late">${bad}</span></button>`)+
-  statBar()+
-  `<div class="adm-panel"><div class="adm-panel-hd"><h2>路由矩阵 · 菜品 × 启用档口</h2>
-    <span class="hint">● 全承接 · ◐ 部分工序跳过 · ○ 不命中 · ●! 无屏承接</span>
-    <span class="sp"></span><input class="adm-inp" value="${esc(S.routing.kw)}" placeholder="搜索品项/类别" data-act="rt:kw" style="width:150px">
-    <label class="chk"><input type="checkbox" data-act="rt:abnormal" ${S.routing.abnormalOnly?'checked':''}> 只看异常</label></div>
-    <div class="adm-panel-bd"><table class="adm-table matrix"><thead><tr><th>品项 / 类别</th><th>工序路径</th>
-      ${sts.map(s=>`<th class="num">${esc(s.name)}</th>`).join('')}<th>异常</th></tr></thead><tbody>
-      ${rows||`<tr><td colspan="${sts.length+3}"><div class="empty">没有匹配的品项</div></td></tr>`}
-    </tbody></table>
-    <div class="adm-legend"><span><i class="hit">●</i>全工序有屏承接</span><span><i class="skip">◐</i>部分工序静默跳过</span>
-      <span><i class="miss">○</i>未命中档口</span><span><i class="noscreen">●!</i>命中但无可用屏</span></div>
-    </div></div>
-  <div class="adm-panel"><div class="adm-panel-hd"><h2>路由自检 · ${checks.length} 项</h2>
-    <span class="hint">${bad?bad+' 项待处理 · 致命项阻止保存配置':'全部通过'}</span></div>
-    <div class="adm-checks">${checks.map(c=>`<div class="adm-check ${c.kind}">
-      <span class="code">${esc(c.code)}</span><span class="txt">${esc(c.txt)}</span>
-      <span class="lv">${esc(c.lv)}</span>
-      ${c.ok?'':`<button class="btn sm ghost" data-act="nav" data-v="${FIX_PAGE[c.code]||'stations'}">去修复</button>`}</div>`).join('')}</div></div>`;
+  const st=S.rt,d=st.data;
+  const stations=(d&&d.Stations)||st.stations||[];
+  const allLbl=admK('adm.report.meal.all');
+  const typeOpts=[`<option value="">${esc(allLbl)}</option>`].concat((st.types||[]).map(t=>`<option value="${esc(t.id)}" ${st.typeId===t.id?'selected':''}>${esc(t.name)}</option>`)).join('');
+  const stationOpts=[`<option value="">${esc(allLbl)}</option>`].concat((st.stations||stations).map(x=>`<option value="${esc(x.StationId)}" ${st.stationId===x.StationId?'selected':''}>${esc(x.StationName)}</option>`)).join('');
+  const roleOpts=[`<option value="">${esc(allLbl)}</option>`].concat(['Prep','Cook','Expo'].map(r=>`<option value="${r}" ${st.role===r?'selected':''}>${r}</option>`)).join('');
+  const sortOpts=`<option value="default" ${st.sort==='default'?'selected':''}>Default</option><option value="code" ${st.sort==='code'?'selected':''}>${esc(admK('adm.item.code'))}</option>`;
+  const sizeOpts=[20,50,100,200].map(n=>`<option value="${n}" ${Number(st.pageSize)===n?'selected':''}>${n}</option>`).join('');
+  const legend=`<div class="adm-legend">${['Active','Skipped','None','ActiveNoScreen'].map(x=>{
+    const sym=x==='Active'?'●':x==='Skipped'?'◐':x==='None'?'○':'●!';
+    return `<span data-state="${x}"><i>${sym}</i>${esc(admKOrNull('adm.routing.state.'+x)||x)}</span>`;}).join('')}</div>`;
+  let body='';
+  if(st.state==='error')body=`<div class="adm-bar bad"><span>${esc(st.error||'')}</span><span class="sp"></span><button class="btn sm" data-act="rt:reload">${esc(admK('adm.report.retry'))}</button></div>`;
+  else if(st.state==='loading'&&!d)body=`<div class="empty">${esc(admK('adm.report.loading'))}</div>`;
+  else if(d){
+    const rows=(d.Rows||[]).map(r=>{
+      const cells=(r.Cells||[]).map(c=>{
+        const sym=c.State==='Active'?'●':c.State==='Skipped'?'◐':c.State==='None'?'○':'●!';
+        const tt=(admKOrNull('adm.routing.state.'+c.State)||c.State)+(c.MatchedBy?' · '+c.MatchedBy:'');
+        return `<td class="num"><span class="rt-cell rt-${esc(c.State)}" data-state="${esc(c.State)}" title="${esc(tt)}">${sym}</span></td>`;
+      }).join('');
+      const abn=(r.Abnormal||[]).map(a=>`<span class="tag ${r.MaxSeverity==='Error'?'late':'warn'}" data-abn="${esc(a)}">${esc(admKOrNull('adm.routing.abnormal.'+a)||a)}</span>`).join(' ');
+      return `<tr data-code="${esc(r.ItemCode)}"><td><button class="btn sm ghost rt-item" data-act="rt:trace" data-code="${esc(r.ItemCode)}"><b>${esc(r.ItemName)}</b></button><div class="sub mono">${esc(r.ItemCode)}</div></td>
+        <td>${esc(r.DishTypeName||'')}</td><td class="muted">${esc((r.StagePath||[]).join('>'))}</td>
+        ${cells}<td>${abn||'—'}</td></tr>`;
+    }).join('');
+    const total=Number(d.Total)||0,ps=Number(d.PageSize)||st.pageSize,pg=Number(d.Page)||st.page,pages=Math.max(1,Math.ceil(total/ps));
+    body=`<table class="adm-table matrix" id="rtTable"><thead><tr><th>${esc(admK('adm.item.name'))}</th><th>${esc(admK('adm.item.category'))}</th><th>${esc(admK('adm.item.stagePath'))}</th>
+      ${stations.map(x=>`<th class="num">${esc(x.StationName)}</th>`).join('')}<th>${esc(admK('adm.routing.filter.onlyAbnormal'))}</th></tr></thead><tbody>
+      ${rows||`<tr><td colspan="${stations.length+4}"><div class="empty" id="rtEmpty">${esc(admK('adm.routing.empty'))}</div></td></tr>`}</tbody></table>
+      <div class="adm-pager"><span>${esc(String(total))} · ${ps} · ${pg} / ${pages}</span><span class="sp"></span>
+      <button class="btn sm" data-act="rt:page" data-v="${pg-1}" ${pg<=1?'disabled':''}>‹</button>
+      <span id="rtPageInfo">${pg} / ${pages}</span>
+      <button class="btn sm" data-act="rt:page" data-v="${pg+1}" ${pg>=pages?'disabled':''}>›</button></div>`;
+  } else body=`<div class="empty">${esc(admK('adm.report.loading'))}</div>`;
+  const tr=st.trace;let traceHtml='';
+  if(tr.open){
+    if(tr.state==='loading')traceHtml=`<div class="empty">${esc(admK('adm.report.loading'))}</div>`;
+    else if(tr.state==='error')traceHtml=`<div class="adm-bar bad" id="rtTraceErr"><span>${esc(tr.error||admK('adm.routing.empty'))}</span></div>`;
+    else if(tr.data){
+      const t=tr.data;
+      const stages=(t.Stages||[]).map(sg=>{
+        const ms=(sg.MatchedStations||[]).map(m=>`<div class="rt-ms" data-station="${esc(m.StationCode)}"><b>${esc(m.StationName)}</b> <span class="mono muted">${esc(m.StationCode)}</span> <span class="tag blue" data-matched-by="${esc(m.MatchedBy)}">${esc(m.MatchedBy)}</span></div>`).join('')||'<span class="muted">—</span>';
+        const screens=(sg.ReceivingScreens||[]).map(x=>{
+          const hasT=(x.TableScopeTables||[]).length>0,hasA=(x.TableScopeAreas||[]).length>0;
+          const scope=(!hasT&&!hasA)?admK('adm.routing.trace.tableScopeAll'):((x.TableScopeTables||[]).concat((x.TableScopeAreas||[]).map(a=>a)).join(','));
+          return `<div class="rt-scr" data-terminal="${esc(x.TerminalCode)}" data-scope="${esc(scope)}"><b>${esc(x.TerminalName)}</b> <span class="mono muted">${esc(x.TerminalCode)}</span>
+            <span class="tag ${x.Online?'done':''}">${esc(admK(x.Online?'adm.terminal.status.online':'adm.terminal.status.offline'))}</span>
+            <span class="muted">· ${esc(x.Role||x.Type||'')} · </span><span class="rt-scope">${esc(scope)}</span></div>`;
+        }).join('')||'<span class="muted">—</span>';
+        return `<div class="adm-panel rt-stage" data-stage="${esc(sg.Stage)}" style="margin:6px 0">
+          <div class="adm-panel-hd"><b>${esc(sg.Stage)}</b><span class="muted">${esc(admK('adm.routing.filter.station'))}</span></div>
+          <div class="adm-panel-bd"><div class="rt-ms-list">${ms}</div><div class="rt-scr-list">${screens}</div>
+          ${(sg.Warnings||[]).length?`<div class="rt-warn">${(sg.Warnings||[]).map(w=>`<span class="tag warn">${esc(w)}</span>`).join(' ')}</div>`:''}</div></div>`;
+      }).join('');
+      traceHtml=`<div class="adm-panel-hd"><b>${esc(admK('adm.routing.trace.title'))}</b> <span class="muted">${esc(t.DishName||'')} · ${esc(t.ItemCode||'')} · ${esc(t.DishTypeName||'')}</span><span class="sp"></span>
+        <button class="btn sm ghost" data-act="rt:traceClose" aria-label="${esc(admK('adm.crossDay.close'))}">×</button></div>
+        <div class="adm-panel-bd" id="rtTraceBody">
+          <div class="rt-meta">${esc((t.StagePath||[]).join(' > '))}${(t.Warnings||[]).length?' · '+esc((t.Warnings||[]).join(', ')):''}</div>
+          ${stages||`<div class="empty">${esc(admK('adm.routing.empty'))}</div>`}
+        </div>`;
+    }
+  }
+  return hd(esc(admK('adm.routing.title')),esc(admK('adm.routing.matrix.title')),
+    `<button class="btn sm ghost" data-act="rt:reload">${esc(admK('adm.report.refresh'))}</button><button class="btn" data-act="rt:export" ${st.busy?'disabled':''}>${esc(admK('adm.routing.export'))}</button>`)+
+    `<div data-i18n-skip><div class="adm-panel" id="rtPanel"><div class="adm-filters">
+      <div class="adm-field"><label>${esc(admK('adm.routing.filter.type'))}</label><select class="adm-inp" data-sel="rt:type">${typeOpts}</select></div>
+      <div class="adm-field"><label>${esc(admK('adm.routing.filter.station'))}</label><select class="adm-inp" data-sel="rt:station">${stationOpts}</select></div>
+      <div class="adm-field"><label>${esc(admK('adm.routing.filter.role'))}</label><select class="adm-inp" data-sel="rt:role">${roleOpts}</select></div>
+      <div class="adm-field"><label>${esc(admK('adm.table.sortOrder'))}</label><select class="adm-inp" data-sel="rt:sort">${sortOpts}</select></div>
+      <div class="adm-field"><label>${esc(admK('adm.logs.pageSize'))}</label><select class="adm-inp" data-sel="rt:pageSize">${sizeOpts}</select></div>
+      <div class="adm-field"><label>${esc(admK('adm.routing.search'))}</label><input class="adm-inp" id="rtKw" data-sel="rt:kw" value="${esc(st.kw)}" maxlength="64" placeholder="${esc(admK('adm.routing.search'))}"></div>
+      <label class="chk"><input type="checkbox" data-act="rt:onlyAbnormal" ${st.onlyAbnormal?'checked':''}> ${esc(admK('adm.routing.filter.onlyAbnormal'))}</label>
+      <span class="sp"></span><span class="tag blue">${esc(admK('adm.routing.matrix.title'))}</span></div>
+      ${body}${legend}${st.msg?`<div class="adm-bar ${st.msgKind==='bad'?'bad':'ok'}" id="rtMsg"><span>${esc(st.msg)}</span></div>`:''}
+    </div>
+    <div class="adm-panel" id="rtTracePanel" ${tr.open?'':'hidden'}>${traceHtml}</div></div>`;
 }
 
 /* ---------- 6. 账号管理（v2：6 账号 · 角色 / 来源 / 最后登录 / 覆盖） ---------- */
@@ -3460,18 +3499,48 @@ function diagHealthHTML(){
   if(st.state==='error')return `<div class="adm-bar bad"><span>${esc(admTrFmt('健康检查失败：{reason}',{reason:st.error||''}))}</span><span class="sp"></span><button class="btn sm" data-act="diag:reload">${esc(admTx('重试'))}</button></div>`;
   if(st.state!=='ok'||!st.data)return '<div class="empty">…</div>';
   const cats=st.data.Categories||[];
-  const cards=cats.map(c=>{
-    const name=admTx(ADM_HEALTH_CAT[c.Category]||c.Category||'—');
-    const tag=(Number(c.Errors)||0)>0?'late':(Number(c.Warnings)||0)>0?'warn':'done';
-    const items=(c.Items||[]).map(it=>`<li><span class="tag ${it.Level==='Error'?'late':it.Level==='Warn'?'warn':''}">${esc(admTx(it.Level==='Error'?'错误':it.Level==='Warn'?'警告':'正常'))}</span>
-      <span>${esc(it.Detail||it.Code||'')}</span></li>`).join('');
-    return `<div class="adm-panel" data-cat="${esc(c.Category||'')}" style="margin-bottom:8px">
-      <div class="adm-panel-hd"><b>${esc(name)}</b><span class="sp"></span>
-        <span class="tag ${Number(c.Errors)>0?'late':''}">${esc(admTrFmt('错误 {n}',{n:c.Errors||0}))}</span>
-        <span class="tag ${Number(c.Warnings)>0?'warn':''}">${esc(admTrFmt('警告 {n}',{n:c.Warnings||0}))}</span></div>
-      <ul class="adm-health-list" style="list-style:none;margin:0;padding:6px 12px">${items||`<li class="muted">${esc(admTx('通过'))}</li>`}</ul></div>`;
+  const byCat={};cats.forEach(c=>byCat[c.Category]=c);
+  const ordered=ADM_HEALTH_ORDER.filter(k=>byCat[k]);
+  cats.forEach(c=>{if(ordered.indexOf(c.Category)<0)ordered.push(c.Category)});
+  let totE=0,totW=0,totItems=0;
+  cats.forEach(c=>{totE+=Number(c.Errors)||0;totW+=Number(c.Warnings)||0;totItems+=(c.Items||[]).length});
+  const cards=ordered.map(cat=>{
+    const c=byCat[cat],items=c.Items||[],errs=Number(c.Errors)||0,warns=Number(c.Warnings)||0;
+    const bad=errs>0||warns>0||items.some(it=>it.Level==='Error'||it.Level==='Warn');
+    const open=hpIsOpen(cat,bad);
+    const name=admKOrNull('adm.health.cat.'+cat)||cat;
+    const badItems=items.filter(it=>it.Level==='Error'||it.Level==='Warn');
+    const passItems=items.filter(it=>it.Level!=='Error'&&it.Level!=='Warn');
+    const grp=({Routing:'route',Printing:'print',I18n:'i18n',Database:'db'})[cat]||'';
+    const itemHtml=it=>{
+      const t=grp?admKOrNull('adm.health.'+grp+'.'+(it.Code||'')):null;
+      const lv=it.Level==='Error'?'late':it.Level==='Warn'?'warn':'';
+      const act=it.Action?`<button class="btn sm ghost" data-act="hp:fix" data-action="${esc(it.Action)}">${esc(admK('adm.health.action.fix'))}</button>`:'';
+      return `<li data-code="${esc(it.Code||'')}" data-level="${esc(it.Level||'')}"${it.Action?` data-action="${esc(it.Action)}"`:''}><span class="tag ${lv}">${esc(it.Level||'')}</span>
+        <span class="hp-txt">${t?`<b>${esc(t)}</b> `:''}<span>${esc(it.Detail||'')}</span></span>${act}</li>`;
+    };
+    const bodyItems=badItems.map(itemHtml).join('')||`<li class="muted" data-pass="1">${esc(admK('adm.health.pass'))}</li>`;
+    const passLine=passItems.length?`<li class="muted">${esc(admK('adm.health.pass'))} · ${passItems.length}</li>`:'';
+    return `<div class="adm-panel hp-cat" data-cat="${esc(cat)}" data-open="${open?'1':'0'}" style="margin-bottom:8px">
+      <div class="adm-panel-hd hp-hd">
+        <button class="btn sm ghost hp-toggle" data-act="hp:toggle" data-v="${esc(cat)}" aria-expanded="${open?'true':'false'}">${open?'▾':'▸'} <b>${esc(name)}</b></button>
+        <span class="sp"></span>
+        ${errs>0?`<span class="tag late">${esc(admK('adm.health.errors',{n:errs}))}</span>`:''}
+        ${warns>0?`<span class="tag warn">${esc(admK('adm.health.warnings',{n:warns}))}</span>`:''}
+        ${bad?'':`<span class="tag done">${esc(admK('adm.health.pass'))}</span>`}
+      </div>
+      <ul class="adm-health-list hp-body" style="list-style:none;margin:0;padding:6px 12px" ${open?'':'hidden'}>${bodyItems}${open?passLine:''}</ul>
+    </div>`;
   }).join('');
-  return `<div id="diagHealth">${cards||`<div class="empty">${esc(admTx('暂无检查项'))}</div>`}</div>`;
+  const summary=`<div class="adm-bar" id="hpSummary"><span><b>${esc(admK('adm.health.title'))}</b></span>
+    <span class="tag late">${esc(admK('adm.health.errors',{n:totE}))}</span>
+    <span class="tag warn">${esc(admK('adm.health.warnings',{n:totW}))}</span>
+    <span class="muted">${esc(admK('adm.report.detail.total'))} ${totItems}</span>
+    <span class="sp"></span>
+    <span class="muted">${esc(st.data.CheckedAt?admK('adm.dashboard.refreshAt',{time:soAt(st.data.CheckedAt)}):'')}</span>
+    <button class="btn sm" data-act="diag:reload">${esc(admK('adm.health.action.recheck'))}</button>
+    <button class="btn sm primary" data-act="hp:export">${esc(admK('adm.health.action.exportCsv'))}</button></div>`;
+  return `<div id="diagHealth" data-i18n-skip>${summary}${cards||`<div class="empty">${esc(admK('adm.health.empty'))}</div>`}</div>`;
 }
 function diagDbHTML(){
   const st=S.dg.db;
@@ -3671,7 +3740,7 @@ function render(){
       <nav class="adm-side" aria-label="主导航">${navGroups().map(g=>`<div class="adm-grp">
         <div class="adm-grp-hd">${esc(g.grp)}</div>
         ${g.items.map(n=>`<button class="adm-nav-item ${!n.shortcut&&S.view===n.id?'on':''}${n.shortcut?' is-shortcut':''}"
-          data-act="nav" data-v="${n.id}"><span>${esc(n.label)}</span>${
+          data-act="nav" data-v="${n.id}"><span>${esc(navLabel(n))}</span>${
           n.id==='routing'&&!n.shortcut?`<span class="c bad">${bad}</span>`:(n.shortcut?'<span class="arrow">↗</span>':'')}</button>`).join('')}
       </div>`).join('')}</nav>
       <main class="adm-canvas"><div class="adm-wrap">${S.mustChange?`<div class="adm-bar warn"><span>首次登录请尽快修改密码</span></div>`:''}${ADM_BANNER()}${(VIEWS[S.view]||viewOverview)()}</div></main>
@@ -3741,7 +3810,7 @@ function act(a,ds,el){
               if(S.login.remember)localStorage.setItem('kds.v3.admin.rememberUser',u);
               else localStorage.removeItem('kds.v3.admin.rememberUser');
             }catch(e){}
-            admOnAuthed(res.User,res.Session);
+            admLoadLangPacks().then(()=>admOnAuthed(res.User,res.Session));
             return;
           }
           S.login.err='账号或密码错误';render();return;
@@ -4243,6 +4312,21 @@ function act(a,ds,el){
     /* ---- 诊断（卡 10 端点） ---- */
     case 'diag:reload': admLoadHealth();admLoadDbStatus();return;
     case 'diag:pkg': admDiagDownload();return;
+    /* ---- 卡13：健康页 / 路由矩阵 / 打印自检 / 连接只读检测 ---- */
+    case 'hp:toggle':{
+      const cat=v;const c=((S.dg.health.data||{}).Categories||[]).find(x=>x.Category===cat);
+      const bad=!!c&&((Number(c.Errors)||0)>0||(Number(c.Warnings)||0)>0||(c.Items||[]).some(it=>it.Level==='Error'||it.Level==='Warn'));
+      S.hp.open[cat]=!hpIsOpen(cat,bad);render();return;
+    }
+    case 'hp:fix': admDoHealthFix(ds.action);return;
+    case 'hp:export': admHealthExportCsv();return;
+    case 'rt:reload': admLoadMatrix();return;
+    case 'rt:export': admExportMatrix();return;
+    case 'rt:page': S.rt.page=Math.max(1,Number(v)||1);admLoadMatrix(true);return;
+    case 'rt:trace': admLoadTrace(ds.code);return;
+    case 'rt:traceClose': S.rt.trace.open=false;render();return;
+    case 'pr:reload': admLoadPrintSelfCheck();return;
+    case 'dbc:test': admRunDbProbe();return;
     case 'noop': return;
   }
 }
@@ -4366,6 +4450,22 @@ document.addEventListener('change',e=>{
   if(sel==='lg:processStatus'){S.lg.processStatus=el.value||'';return}
   if(sel==='lg:pageSize'){S.lg.pageSize=Number(el.value)||50;S.lg.page=1;admLoadLogs();return}
   if(a==='lg:includePayload'){S.lg.includePayload=el.checked;return}
+  if(sel==='rt:type'){S.rt.typeId=el.value||'';S.rt.page=1;admLoadMatrix(true);return}
+  if(sel==='rt:station'){S.rt.stationId=el.value||'';S.rt.page=1;admLoadMatrix(true);return}
+  if(sel==='rt:role'){S.rt.role=el.value||'';S.rt.page=1;admLoadMatrix(true);return}
+  if(sel==='rt:sort'){S.rt.sort=el.value||'default';S.rt.page=1;admLoadMatrix(true);return}
+  if(sel==='rt:pageSize'){S.rt.pageSize=Number(el.value)||50;S.rt.page=1;admLoadMatrix(true);return}
+  if(sel==='rt:kw'){S.rt.kw=el.value||'';S.rt.page=1;admLoadMatrix(true);return}
+  if(a==='rt:onlyAbnormal'){S.rt.onlyAbnormal=el.checked;S.rt.page=1;admLoadMatrix(true);return}
+  if(sel==='dbc:provider'){S.dbc.provider=el.value||'SqlServer';S.dbc.state='idle';S.dbc.data=null;render();return}
+  if(sel==='dbc:authMode'){S.dbc.authMode=el.value||'Windows';render();return}
+  if(sel==='dbc:server'){S.dbc.server=el.value||'';return}
+  if(sel==='dbc:database'){S.dbc.database=el.value||'';return}
+  if(sel==='dbc:user'){S.dbc.user=el.value||'';return}
+  if(sel==='dbc:password'){S.dbc.password=el.value||'';return}
+  if(sel==='dbc:sqlitePath'){S.dbc.sqlitePath=el.value||'';return}
+  if(a==='dbc:encrypt'){S.dbc.encrypt=el.checked;return}
+  if(a==='dbc:trust'){S.dbc.trust=el.checked;return}
   if(a==='lang'){S.lang=el.value;applyLang();setUrl({lang:S.lang});render();return}
   if(a==='ov:date'){S.ov.date=el.value||'';if(S.ov.date)S.ov.range='today';admLoadOverview();return}
   if(a==='rt:abnormal'){S.routing.abnormalOnly=el.checked;render();return}
@@ -4473,7 +4573,7 @@ async function admGate(){
   S.authChecking=true;
   let res=null,err=null;
   try{res=await admFetchJson('/api/Auth/Me',{gate:true})}catch(e){err=e}
-  if(res&&res.User&&res.User.CanAccessAdmin===true){admOnAuthed(res.User,res.Session);return}
+  if(res&&res.User&&res.User.CanAccessAdmin===true){await admLoadLangPacks();admOnAuthed(res.User,res.Session);return}
   S.authChecking=false;S.authed=false;
   if(S.view!=='wizard')S.view='login';
   S.login.busy=false;
@@ -4672,6 +4772,228 @@ setInterval(admAutoRefresh,5*60*1000);
 /* 页面可见性恢复时重拉（B-04/B-05/B-06 的数据更新时间口径同 B-03） */
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)admAutoRefresh()});
 
+/* ============================================================================
+   卡13：健康页 8 类 + 路由矩阵/追溯 + 打印自检 Tab + 连接只读检测
+   —— 文案全部走三语语言包（docs/Design/lang → /lang/*.json，adm.* key），不硬编码中文。
+   ============================================================================ */
+const ADM_PACK_LANG={zh:'zh-CN',yue:'zh-TW',en:'en-US'};
+const ADM_PACK={};
+const ADM_PACK_FALLBACK='zh-CN';
+window.ADM_USED_KEYS=[];window.ADM_MISSING_KEYS=[];
+let __admPackLoading=null;
+function admLoadLangPacks(){
+  if(__admPackLoading)return __admPackLoading;
+  __admPackLoading=Promise.all(['zh-CN','zh-TW','en-US'].map(async code=>{
+    try{const r=await fetch(ADM_API+'/lang/'+code+'.json',{cache:'no-store',credentials:'same-origin'});
+      if(r.ok)ADM_PACK[code]=await r.json();}catch(e){}
+  }));
+  return __admPackLoading;
+}
+function admPackCode(){return ADM_PACK_LANG[S.lang]||'en-US'}
+function admK(key,vars){
+  if(!key)return '';
+  if(window.ADM_USED_KEYS.indexOf(key)<0)window.ADM_USED_KEYS.push(key);
+  const code=admPackCode();
+  let t=(ADM_PACK[code]&&ADM_PACK[code][key]);
+  if(typeof t!=='string'){const fb=ADM_PACK[ADM_PACK_FALLBACK];t=fb&&fb[key];}
+  if(typeof t!=='string'){
+    if(window.ADM_MISSING_KEYS.indexOf(key)<0)window.ADM_MISSING_KEYS.push(key);
+    return key;
+  }
+  if(vars)t=t.replace(/\{(\w+)\}/g,(m,k)=>vars[k]==null?m:String(vars[k]));
+  return t;
+}
+function admKOrNull(key){
+  const code=admPackCode(),p=ADM_PACK[code]||{},fb=ADM_PACK[ADM_PACK_FALLBACK]||{};
+  return (typeof p[key]==='string'||typeof fb[key]==='string')?admK(key):null;
+}
+function navLabel(n){return n.key?admK(n.key):n.label}
+S.hp={open:{}};
+S.rt={state:'idle',error:'',data:null,types:null,stations:null,
+  kw:'',typeId:'',stationId:'',role:'',onlyAbnormal:false,sort:'default',page:1,pageSize:50,
+  trace:{open:false,code:'',state:'idle',error:'',data:null},busy:false,msg:'',msgKind:''};
+S.pr={state:'idle',error:'',data:null};
+S.dbc={state:'idle',error:'',data:null,busy:false,provider:'SqlServer',server:'127.0.0.1,59999',database:'Kds_Probe',
+  authMode:'Windows',user:'',password:'',encrypt:true,trust:false,sqlitePath:''};
+
+/* ---------- 健康页（B-18）：8 类固定顺序 / 异常展开 / Action【去修复】/ 导出 CSV ---------- */
+const ADM_HEALTH_ORDER=['Voice','Archive','Logs','Database','CrossDay','Routing','Printing','I18n'];
+const ADM_ACTION_VIEW={'Config.Station':'stations','Config.Terminal':'terminals','Config.Table':'tables','Config.Dish':'dishes'};
+function hpIsOpen(cat,abnormal){const v=S.hp.open[cat];return v===undefined?abnormal:!!v}
+function admDoHealthFix(action){
+  if(!action)return;
+  if(ADM_ACTION_VIEW[action]){gotoView(ADM_ACTION_VIEW[action]);return;}
+  if(action.indexOf('Print.')===0){gotoView('print');return;}
+  if(action==='Setup.DbSetup'){toast(admK('adm.setup.title')+' · Kds.DbSetup.exe','warn');return;}
+  toast(action);
+}
+async function admHealthExportCsv(){
+  try{
+    const r=await fetch(ADM_API+'/api/Admin/Health/SelfCheck/Report?format=csv',{cache:'no-store',credentials:'same-origin',headers:{Accept:'text/csv'}});
+    const ct=r.headers.get('Content-Type')||'';
+    if(!r.ok||ct.indexOf('application/json')===0){
+      let body=null;try{body=await r.json()}catch(e){}
+      if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){admOnSessionLost();return;}
+      throw new Error((body&&(body.ErrorMessage||body.Reason))||('HTTP '+r.status));
+    }
+    const blob=await r.blob(),cd=r.headers.get('Content-Disposition')||'';
+    const m=/filename="?([^";]+)"?/i.exec(cd),name=m?m[1]:'selfcheck-report.csv';
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(url);a.remove()},0);
+    toast(admK('adm.health.action.exportCsv')+' ✓','ok');
+  }catch(err){if(err&&err.SessionLost)return;toast(String((err&&err.message)||err),'bad');}
+}
+
+/* ---------- 路由矩阵 / 追溯（B-19） ---------- */
+function admRtQuery(withPaging){
+  const st=S.rt,q=new URLSearchParams();
+  if(st.kw&&st.kw.trim())q.set('keyword',st.kw.trim().slice(0,64));
+  if(st.typeId)q.set('typeIds',st.typeId);
+  if(st.stationId)q.set('stationIds',st.stationId);
+  if(st.role)q.set('role',st.role);
+  if(st.onlyAbnormal)q.set('onlyAbnormal','true');
+  if(withPaging){q.set('sort',st.sort||'default');q.set('page',String(st.page||1));q.set('pageSize',String(st.pageSize||50));}
+  else if(st.sort&&st.sort!=='default')q.set('sort',st.sort);
+  return q.toString();
+}
+async function admLoadMatrix(keepMeta){
+  const st=S.rt;st.state='loading';st.error='';
+  if(S.view==='routing')render();
+  try{
+    const res=await admApiJson('/api/Admin/Routing/Matrix?'+admRtQuery(true));
+    const item=res.Item||res;st.data=item;st.state='ok';
+    if(!keepMeta&&!st.stations)st.stations=(item.Stations||[]).slice();
+    if(!st.types){
+      try{
+        const r2=await admApiJson('/api/Admin/Routing/Matrix?pageSize=200'),it2=r2.Item||r2;
+        const tm={};(it2.Rows||[]).forEach(r=>{if(r.DishTypeId&&!tm[r.DishTypeId])tm[r.DishTypeId]=r.DishTypeName||r.DishTypeId});
+        st.types=Object.keys(tm).map(id=>({id:id,name:tm[id]}));
+        if(!st.stations)st.stations=(it2.Stations||[]).slice();
+      }catch(e){}
+    }
+  }catch(err){if(err&&err.SessionLost)return;st.state='error';st.error=(err&&(err.ErrorMessage||err.Reason||err.message))||'HTTP';}
+  if(S.view==='routing')render();
+}
+async function admLoadTrace(code){
+  const tr=S.rt.trace;tr.open=true;tr.code=code;tr.state='loading';tr.error='';tr.data=null;
+  if(S.view==='routing')render();
+  try{const res=await admApiJson('/api/Admin/Routing/Trace?itemCode='+encodeURIComponent(code));tr.data=res.Item||res;tr.state='ok';}
+  catch(err){if(err&&err.SessionLost)return;tr.state='error';tr.error=(err&&(err.ErrorMessage||err.Reason||err.message))||'HTTP';}
+  if(S.view==='routing')render();
+}
+async function admExportMatrix(){
+  const st=S.rt;if(st.busy)return;st.busy=true;st.msg='';st.msgKind='';
+  if(S.view==='routing')render();
+  try{
+    const qs=admRtQuery(false);
+    const r=await fetch(ADM_API+'/api/Admin/Routing/Matrix/Export'+(qs?'?'+qs:''),{cache:'no-store',credentials:'same-origin',headers:{Accept:'text/csv'}});
+    const ct=r.headers.get('Content-Type')||'';
+    if(!r.ok||ct.indexOf('application/json')===0){
+      let body=null;try{body=await r.json()}catch(e){}
+      if(r.status===401&&body&&body.ErrorCode==='AUTH_REQUIRED'){admOnSessionLost();return;}
+      throw new Error((body&&(body.ErrorMessage||body.Reason))||('HTTP '+r.status));
+    }
+    const blob=await r.blob(),cd=r.headers.get('Content-Disposition')||'';
+    const m=/filename="?([^";]+)"?/i.exec(cd),name=m?m[1]:'routing-matrix.csv';
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(url);a.remove()},0);
+    st.msg=admK('adm.archive.exportOk',{n:r.headers.get('X-Kds-RowCount')||'—'});st.msgKind='ok';
+  }catch(err){if(err&&err.SessionLost)return;st.msg=String((err&&err.message)||err);st.msgKind='bad';}
+  st.busy=false;if(S.view==='routing')render();
+}
+
+/* ---------- 打印自检 Tab（B-12）：只读；绝不提供打纸按钮（§6.4） ---------- */
+const ADM_PRINT_CODES=['PRINTER_UNREACHABLE','PRINTER_NO_EXECUTOR','RULE_WITHOUT_PRINTER','TEMPLATE_RENDER_FAIL','ENCODING_MISMATCH','QUEUE_BACKLOG','DEAD_LETTER',
+  'RULE_WITHOUT_TEMPLATE','TEMPLATE_NODE_UNSUPPORTED','FONT_MISSING','FONT_LANG_UNSUPPORTED','RENDER_MODE_DOWNGRADED','SECONDARY_LANG_MISSING'];
+async function admLoadPrintSelfCheck(){
+  const st=S.pr;st.state='loading';st.error='';
+  if(S.view==='print')render();
+  try{const res=await admApiJson('/api/Admin/Print/SelfCheck');st.data=res.Item||res;st.state='ok';}
+  catch(err){if(err&&err.SessionLost)return;st.state='error';st.error=(err&&(err.ErrorMessage||err.Reason||err.message))||'HTTP';}
+  if(S.view==='print')render();
+}
+function viewPrint(){
+  const st=S.pr,d=st.data;
+  const byCode={};((d&&d.Summary&&d.Summary.ByCode)||[]).forEach(x=>byCode[x.Code]=x);
+  const items=(d&&d.Items)||[];
+  let body='';
+  if(st.state==='error')body=`<div class="adm-bar bad"><span>${esc(st.error||'')}</span><span class="sp"></span><button class="btn sm" data-act="pr:reload">${esc(admK('adm.setup.retry'))}</button></div>`;
+  else if(st.state==='loading'&&!d)body=`<div class="empty">${esc(admK('adm.report.loading'))}</div>`;
+  else if(d){
+    const sum=`<div class="adm-bar" id="prSummary"><span><b>${esc(admK('adm.print.title'))}</b></span>
+      <span class="tag late">${esc(admK('adm.health.errors',{n:(d.Summary&&d.Summary.Errors)||0}))}</span>
+      <span class="tag warn">${esc(admK('adm.health.warnings',{n:(d.Summary&&d.Summary.Warnings)||0}))}</span>
+      <span class="sp"></span><span class="muted">${esc(d.CheckedAt?admK('adm.dashboard.refreshAt',{time:soAt(d.CheckedAt)}):'')}</span>
+      <button class="btn sm ghost" data-act="pr:reload">${esc(admK('adm.report.refresh'))}</button></div>`;
+    const rows=ADM_PRINT_CODES.map(code=>{
+      const hit=byCode[code],lv=hit?(hit.Level==='Error'?'late':'warn'):'';
+      const title=admKOrNull('adm.health.print.'+code)||code;
+      const fails=items.filter(it=>it.Code===code);
+      const detail=fails.map(it=>`<div class="sub" data-code="${esc(code)}">${esc(it.Message||'')}${(it.Refs||[]).length?' · '+esc((it.Refs||[]).map(r=>r.Name||r.Kind).join(', ')):''}</div>`).join('');
+      return `<tr data-print-code="${esc(code)}"><td class="mono">${esc(code)}</td><td>${esc(title)}</td>
+        <td>${hit?`<span class="tag ${lv}">${esc(String(hit.Count))}</span>`:`<span class="tag done">${esc(admK('adm.health.pass'))}</span>`}</td>
+        <td>${detail||'—'}</td></tr>`;
+    }).join('');
+    body=sum+`<table class="adm-table" id="prTable"><thead><tr><th>Code</th><th>${esc(admK('adm.print.selfCheck'))}</th><th>#</th><th>Message</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  return hd(esc(admK('adm.print.title')),esc(admK('adm.print.selfCheck')),
+    `<button class="btn sm ghost" data-act="pr:reload">${esc(admK('adm.report.refresh'))}</button>`)+
+    `<div data-i18n-skip id="prView"><div class="adm-chips" data-i18n-skip><span class="chip on" data-tab="selfcheck" aria-selected="true">${esc(admK('adm.print.selfCheck'))}</span></div>
+     <div class="adm-panel">${body}</div></div>`;
+}
+
+/* ---------- 连接只读检测页（§11.6/§11.7）：只调 POST Setup/TestDb；不提供改配置入口 ---------- */
+async function admRunDbProbe(){
+  const st=S.dbc;if(st.busy)return;st.busy=true;st.error='';st.state='loading';
+  if(S.view==='dbconn')render();
+  try{
+    let payload;
+    if(st.provider==='Sqlite')payload={Provider:'Sqlite',SqlitePath:st.sqlitePath?st.sqlitePath:null};
+    else{
+      payload={Provider:'SqlServer',Server:st.server||null,Database:st.database||null,AuthMode:st.authMode,
+        Encrypt:!!st.encrypt,TrustServerCertificate:!!st.trust,SqlitePath:null};
+      if(st.authMode==='SqlLogin'){payload.User=st.user||null;payload.Password=st.password==null?'':st.password;}
+    }
+    const res=await admSendJson('POST','/api/Admin/Setup/TestDb',payload);
+    st.data=res.Item||res;st.state='ok';
+  }catch(err){if(err&&err.SessionLost)return;st.state='error';st.error=(err&&(err.ErrorMessage||err.Reason||err.message))||'HTTP';}
+  st.busy=false;if(S.view==='dbconn')render();
+}
+function viewDbConn(){
+  const st=S.dbc,d=st.data,isSs=st.provider==='SqlServer';
+  const provOpts=[['Sqlite',admK('adm.setup.provider.sqlite')],['SqlServer',admK('adm.setup.provider.sqlserver')]].map(([v,l])=>`<option value="${v}" ${st.provider===v?'selected':''}>${esc(l)}</option>`).join('');
+  const authOpts=[['Windows',admK('adm.setup.auth.windows')],['SqlLogin',admK('adm.setup.auth.sql')]].map(([v,l])=>`<option value="${v}" ${st.authMode===v?'selected':''}>${esc(l)}</option>`).join('');
+  let result='';
+  if(st.state==='error')result=`<div class="adm-bar bad" id="dbcErr"><span>${esc(st.error||'')}</span></div>`;
+  else if(st.state==='loading'&&!d)result=`<div class="empty">${esc(admK('adm.report.loading'))}</div>`;
+  else if(d){
+    const sm=d.Summary||{};
+    result=`<div class="adm-bar" id="dbcSummary"><span><b>${esc(admK('adm.setup.step3'))}</b></span>
+      <span class="tag late">${esc(admK('adm.health.errors',{n:sm.ErrorCount||0}))}</span>
+      <span class="tag warn">${esc(admK('adm.health.warnings',{n:sm.WarnCount||0}))}</span>
+      <span class="tag done">${esc(admK('adm.health.pass'))} ${Number(sm.OkCount)||0}</span>
+      <span class="sp"></span><span class="muted">${esc(d.TestedAt?admK('adm.dashboard.refreshAt',{time:soAt(d.TestedAt)}):'')}</span></div>
+      <table class="adm-table" id="dbcTable"><thead><tr><th>#</th><th>Code</th><th>${esc(admK('adm.health.title'))}</th><th>Level</th><th>Measured</th><th>Message</th></tr></thead><tbody>
+      ${(d.Checks||[]).map(c=>`<tr data-no="${esc(String(c.No))}" data-level="${esc(c.Level)}"><td class="num">${esc(String(c.No))}</td><td class="mono">${esc(c.Code||'')}</td><td>${esc(c.Title||'')}</td>
+        <td><span class="tag ${c.Level==='Error'?'late':c.Level==='Warn'?'warn':c.Level==='Ok'?'done':''}">${esc(c.Level||'')}</span></td>
+        <td class="mono">${esc(c.Measured||'')}</td><td>${esc(c.Message||'')}</td></tr>`).join('')}
+      </tbody></table>`;
+  }
+  return `<div data-i18n-skip id="dbcView">`+hd(esc(admK('adm.db.title')),esc(admK('adm.db.readonlyHint')),
+    `<button class="btn primary" id="dbcRun" data-act="dbc:test" ${st.busy?'disabled':''}>${esc(admK('adm.setup.test'))}</button>`)+
+    `<div class="adm-panel"><div class="adm-filters">
+      <div class="adm-field"><label>${esc(admK('adm.setup.step1'))}</label><select class="adm-inp" data-sel="dbc:provider">${provOpts}</select></div>
+      ${isSs?`<div class="adm-field"><label>${esc(admK('adm.setup.field.server'))}</label><input class="adm-inp" data-sel="dbc:server" value="${esc(st.server)}"></div>
+      <div class="adm-field"><label>${esc(admK('adm.setup.field.database'))}</label><input class="adm-inp" data-sel="dbc:database" value="${esc(st.database)}"></div>
+      <div class="adm-field"><label>${esc(admK('adm.setup.field.auth'))}</label><select class="adm-inp" data-sel="dbc:authMode">${authOpts}</select></div>
+      ${st.authMode==='SqlLogin'?`<div class="adm-field"><label>${esc(admK('adm.setup.field.user'))}</label><input class="adm-inp" data-sel="dbc:user" value="${esc(st.user)}"></div>
+      <div class="adm-field"><label>${esc(admK('adm.setup.field.password'))}</label><input class="adm-inp" type="password" data-sel="dbc:password" value="${esc(st.password)}"></div>`:''}
+      <label class="chk"><input type="checkbox" data-act="dbc:encrypt" ${st.encrypt?'checked':''}> ${esc(admK('adm.setup.field.encrypt'))}</label>
+      <label class="chk"><input type="checkbox" data-act="dbc:trust" ${st.trust?'checked':''}> ${esc(admK('adm.setup.field.trustCert'))}</label>`
+      :`<div class="adm-field"><label>${esc(admK('adm.setup.field.sqlitePath'))}</label><input class="adm-inp" data-sel="dbc:sqlitePath" value="${esc(st.sqlitePath)}"></div>`}
+      <span class="sp"></span></div>${result}</div></div></div>`;
+}
+
 (function(){
   const q=new URLSearchParams(location.search);
   try{const saved=localStorage.getItem('kds.v3.admin.lang');if(saved&&LANG_TAG[saved])S.lang=saved}catch(e){}
@@ -4680,6 +5002,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)admAutoRef
   else if(ql&&ql==='yue-Hant-HK')S.lang='yue';
   try{const ru=localStorage.getItem('kds.v3.admin.rememberUser');if(ru){S.login.user=ru;S.login.remember=true}}catch(e){}
   applyLang();
+  admLoadLangPacks();
   if(q.get('init')==='done')S.wizard.done=true;
   const v=q.get('view'),init=q.get('init');
   /* 首屏门禁：URL 的 view 只存 pendingView（不过闸不置 authed）；未过闸不渲染导航/内容、不调 admLoad */

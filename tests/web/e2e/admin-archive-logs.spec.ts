@@ -288,9 +288,10 @@ test.describe('D 归档 / 跨日 / 日志 / 诊断（t_5cb1cbe3）', () => {
     for (const cat of ['Voice', 'Archive', 'CrossDay', 'Logs', 'Database']) {
       await expect(health.locator(`[data-cat="${cat}"]`)).toBeVisible();
     }
-    await expect(health.locator('[data-cat="Archive"]')).toContainText('归档卷');
+    // 卡13：健康页类别名改取语言包 adm.health.cat.*（Archive=归档、Logs=日志）
+    await expect(health.locator('[data-cat="Archive"]')).toContainText('归档');
     await expect(health.locator('[data-cat="CrossDay"]')).toContainText('跨日未完成');
-    await expect(health.locator('[data-cat="Logs"]')).toContainText('日志文件');
+    await expect(health.locator('[data-cat="Logs"]')).toContainText('日志');
     await expect(health.locator('[data-cat="Database"]')).toContainText('数据库');
 
     // Db 状态卡：引擎 / 日志模式 / 文件大小等只读指标
