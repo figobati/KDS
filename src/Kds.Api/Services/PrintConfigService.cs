@@ -758,7 +758,7 @@ public sealed class PrintConfigService(
             return (null, "EncodingNotSupported");
         }
 
-        // ⑦ FallbackPrinterId：自身 / 不存在 / 成环
+        // ⑦ FallbackPrinterId：自身 / 不存在 / 成环 / 目标 ConnectionType ≠ 本机（D15）
         Guid? fallbackPrinterId = null;
         if (request.FallbackPrinterId is { } fallbackUid && fallbackUid != Guid.Empty)
         {
@@ -767,15 +767,24 @@ public sealed class PrintConfigService(
 
             var allPrinters = await db.PrinterConfigs
                 .Where(p => p.StoreId == storeId && !p.IsDeleted)
-                .Select(p => new { p.Uid, p.FallbackPrinterId })
-                .ToDictionaryAsync(p => p.Uid, p => p.FallbackPrinterId, cancellationToken)
+                .Select(p => new { p.Uid, p.FallbackPrinterId, p.ConnectionType })
+                .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
-            if (!allPrinters.ContainsKey(fallbackUid))
+            var target = allPrinters.FirstOrDefault(p => p.Uid == fallbackUid);
+            if (target is null)
                 return (null, $"PrinterNotFound:{PrintWire.FormatGuid(fallbackUid)}");
 
-            var cycleError = DetectFallbackCycle(fallbackUid, excludeUid, allPrinters);
+            var cycleError = DetectFallbackCycle(
+                fallbackUid,
+                excludeUid,
+                allPrinters.ToDictionary(p => p.Uid, p => p.FallbackPrinterId));
             if (cycleError is not null)
                 return (null, cycleError);
+
+            // D15：V1 备打需与主打印机同连接类型（本地↔本地 / 网络↔网络）
+            if (!string.Equals(target.ConnectionType, connectionType, StringComparison.Ordinal))
+                return (null, "FallbackConnectionTypeMismatch");
+
             fallbackPrinterId = fallbackUid;
         }
 

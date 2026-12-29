@@ -120,6 +120,37 @@ public sealed class PrintAdminConfigEndpointsTests
             FallbackPrinterId = created.Uid,
         });
         PrintTestKit.AssertError(cycleStatus, cycleBody, HttpStatusCode.BadRequest, "VALIDATION_FAILED", "FallbackCycle");
+
+        // 备打跨连接类型（D15，本地打印卡1）：网络机挂 USB 机 / USB 机挂网络机 → FallbackConnectionTypeMismatch；同类型 OK
+        var usbPrinter = await PrintTestKit.CreateUsbPrinterAsync(host, "本地机", terminal.Uid);
+        var usbPrinter2 = await PrintTestKit.CreateUsbPrinterAsync(host, "本地机2", terminal.Uid);
+
+        var (netToUsbStatus, netToUsbBody) = await PrintTestKit.PutAsync(host, $"/api/Admin/Print/Printers/{created.Uid}", new PrintPrinterRequest
+        {
+            PrinterName = "热菜打印机",
+            ConnectionType = "Network",
+            PrinterHost = "192.168.1.50",
+            FallbackPrinterId = usbPrinter.Uid,
+        });
+        PrintTestKit.AssertError(netToUsbStatus, netToUsbBody, HttpStatusCode.BadRequest, "VALIDATION_FAILED", "FallbackConnectionTypeMismatch");
+
+        var (usbToNetStatus, usbToNetBody) = await PrintTestKit.PutAsync(host, $"/api/Admin/Print/Printers/{usbPrinter.Uid}", new PrintPrinterRequest
+        {
+            PrinterName = "本地机",
+            ConnectionType = "Usb",
+            ExecutorTerminalId = terminal.Uid,
+            FallbackPrinterId = created.Uid,
+        });
+        PrintTestKit.AssertError(usbToNetStatus, usbToNetBody, HttpStatusCode.BadRequest, "VALIDATION_FAILED", "FallbackConnectionTypeMismatch");
+
+        var (usbToUsbStatus, _) = await PrintTestKit.PutAsync(host, $"/api/Admin/Print/Printers/{usbPrinter.Uid}", new PrintPrinterRequest
+        {
+            PrinterName = "本地机",
+            ConnectionType = "Usb",
+            ExecutorTerminalId = terminal.Uid,
+            FallbackPrinterId = usbPrinter2.Uid,
+        });
+        Assert.Equal(HttpStatusCode.OK, usbToUsbStatus);
     }
 
     [Fact]

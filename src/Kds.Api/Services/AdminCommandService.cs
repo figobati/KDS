@@ -362,6 +362,71 @@ public sealed class AdminCommandService(
     }
 
     /// <summary>
+    /// 窄写本地打印三列（<c>PUT /api/Admin/terminals/{uid}/Print</c>，设计 <c>docs/Design/terminal-direct-printing.md</c> §5.2）：
+    /// 只碰 <c>EnablePrint</c> / <c>EnableReprint</c> / <c>PrintPriority</c>，三值有变化才写库 + <c>ConfigVersion + 1</c> →
+    /// 重载投影 → 只推本终端 <c>ConfigChanged</c>；同值幂等（不写库 / 不递增 / 不重载 / 不推送）。
+    /// </summary>
+    /// <remarks>
+    /// 校验顺序写死：① <c>EnablePrint</c> 为空 → <c>EnablePrintRequired</c>；② <c>PrintPriority</c> 越界（<c>0..100</c>）→
+    /// <c>PrintPriorityOutOfRange</c>；③ 终端不存在 / 软删 → <c>TerminalNotFound:{uid}</c>（400，不是 404）。
+    /// <c>EnableReprint</c> / <c>PrintPriority</c> 省略 = 保持原值；无交叉校验（<c>EnableReprint=true</c> 而 <c>EnablePrint=false</c> 合法）。
+    /// 不写 <c>OperationLog</c>（与 <c>WindowControls</c> / <c>CardRows</c> / <c>Voice</c> 一致，窄写不审计）。
+    /// </remarks>
+    /// <param name="uid">终端 <c>Uid</c>。</param>
+    /// <param name="request">允许本地打印（必填）+ 可选允许补打 / 打印优先级。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminTerminalDto>>> UpdateTerminalPrintAsync(
+        Guid uid,
+        AdminTerminalPrintRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.EnablePrint is not { } enablePrint)
+        {
+            return Fail(ErrorCode.ValidationFailed, "EnablePrintRequired");
+        }
+
+        if (request.PrintPriority is { } requestedPriority && !IsValidPrintPriority(requestedPriority))
+        {
+            return Fail(ErrorCode.ValidationFailed, "PrintPriorityOutOfRange");
+        }
+
+        var entity = await db.TerminalConfigs
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return Fail(ErrorCode.ValidationFailed, $"TerminalNotFound:{FormatGuid(uid)}");
+        }
+
+        var reprint = request.EnableReprint ?? entity.EnableReprint;
+        var priority = request.PrintPriority ?? entity.PrintPriority;
+        if (entity.EnablePrint == enablePrint && entity.EnableReprint == reprint && entity.PrintPriority == priority)
+        {
+            // 幂等：三值都未变化时不写库、不递增、不重载投影、不推送
+            return OkTerminal(uid);
+        }
+
+        entity.EnablePrint = enablePrint;
+        entity.EnableReprint = reprint;
+        entity.PrintPriority = priority;
+        entity.ConfigVersion += 1;
+        entity.UpdatedAt = TruncateToSeconds(now);
+        entity.UpdatedBy = OperatorName;
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Fail(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(uid)}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        await PushConfigChangedAsync(uid, cancellationToken).ConfigureAwait(false);
+        return OkTerminal(uid);
+    }
+
+    /// <summary>
     /// 窄写门店播报落点（<c>PUT /api/Admin/StoreConfig/Voice</c>，设计 voice-screen-playback §4.11）：
     /// 只改 <c>VoiceOutput</c> / <c>VoiceTerminalId</c> 两列 + <c>UpdatedAt/UpdatedBy</c>；值变化才写库 →
     /// <see cref="ReloadProjectionAsync"/>；<b>不推 <c>ConfigChanged</c>、不递增任何终端 <c>ConfigVersion</c></b>；
@@ -1682,6 +1747,9 @@ public sealed class AdminCommandService(
 
     /// <summary>本屏重复播报次数合法取值：<c>1~5</c>（设计 voice-screen-playback §4.11）。</summary>
     private static bool IsValidCallRepeatCount(int repeatCount) => repeatCount is >= 1 and <= 5;
+
+    /// <summary>本屏本地打印优先级合法取值：<c>0~100</c>（设计 terminal-direct-printing §5.2）。</summary>
+    private static bool IsValidPrintPriority(int printPriority) => printPriority is >= 0 and <= 100;
 
     /// <summary>写库时间统一秒级精度（双引擎约定）。</summary>
     private static DateTimeOffset TruncateToSeconds(DateTimeOffset value)
