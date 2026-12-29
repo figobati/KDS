@@ -30,6 +30,8 @@ using Kds.Workflow.Display;
 /// <param name="CallQuietHours">静音时段串（逗号分隔多段 <c>HH:mm-HH:mm</c>；<see langword="null"/> = 不静音）。</param>
 /// <param name="CallAutoOnAllExpo">自动叫号总开关（<c>AllDone</c>，默认 <see langword="false"/>）。</param>
 /// <param name="SoldOutMode">沽清分流模式（<c>PosConfirm</c>/<c>KdsDirect</c>/<c>PosOnly</c>；默认 <c>PosConfirm</c>；设计 sold-out-void §9.3）。</param>
+/// <param name="VoiceOutput">播报落点模式（已归一化：<c>Screen</c>（作业屏本地播放，默认）/ <c>Master</c>（Master 本机音箱）；非法脏值按 <c>Screen</c>；设计 voice-screen-playback §4.1）。</param>
+/// <param name="VoiceTerminalId">指定播报屏 <c>TerminalConfig.Uid</c>；<see langword="null"/> = 跟随发起屏；仅 <c>VoiceOutput=Screen</c> 生效。</param>
 public sealed record StoreState(
     string StoreId,
     string StoreName,
@@ -51,7 +53,9 @@ public sealed record StoreState(
     int CallCooldownSeconds = 30,
     string? CallQuietHours = null,
     bool CallAutoOnAllExpo = false,
-    string SoldOutMode = "PosConfirm")
+    string SoldOutMode = "PosConfirm",
+    string VoiceOutput = "Screen",
+    Guid? VoiceTerminalId = null)
 {
     /// <summary>空门店（库未初始化时的兜底；判定一律走保守默认）。</summary>
     public static StoreState Empty { get; } = new(
@@ -75,7 +79,9 @@ public sealed record StoreState(
         CallCooldownSeconds: 30,
         CallQuietHours: null,
         CallAutoOnAllExpo: false,
-        SoldOutMode: "PosConfirm");
+        SoldOutMode: "PosConfirm",
+        VoiceOutput: "Screen",
+        VoiceTerminalId: null);
 
     /// <summary>撤销配置（交给 <see cref="Kds.Core.UndoPolicy"/>）。</summary>
     public UndoOptions ToUndoOptions() => new(

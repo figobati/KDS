@@ -3,7 +3,7 @@ namespace Kds.Infrastructure.Voice;
 /// <summary><c>CallLog.SpeakResult</c> 枚举值（PRD 07 §9.15c；只增不改：<c>Skipped</c> / <c>Success</c> / <c>Failed</c>）。</summary>
 /// <remarks>
 /// 两阶段写口径（设计 <c>docs/Design/voice-call.md</c> §5.4）：<c>Skipped</c> + <c>SkipReason IS NULL</c> = 待播（等 TTS 回填）；
-/// 回填终值为 <c>Success</c> 或 <c>Failed</c>；<c>Skipped</c> + 非空 <c>SkipReason</c>（<c>QuietHours</c>/<c>VoiceDisabled</c>/<c>TemplateEmpty</c>/<c>NoTts</c>）永不被回填覆盖。
+/// 回填终值为 <c>Success</c> 或 <c>Failed</c>；<c>Skipped</c> + 非空 <c>SkipReason</c>（<see cref="VoiceSkipReasons"/>）永不被回填覆盖。
 /// </remarks>
 public static class VoiceSpeakResults
 {
@@ -17,7 +17,32 @@ public static class VoiceSpeakResults
     public const string Failed = "Failed";
 }
 
+/// <summary><c>CallLog.SkipReason</c> 值域（列级 <c>nvarchar(32)</c>；只增不改；设计 voice-screen-playback §4.15）。</summary>
+/// <remarks><c>NULL</c> 且 <c>Skipped</c> = 待播；非空值 = 不播报的固定原因。</remarks>
+public static class VoiceSkipReasons
+{
+    /// <summary>命中静音时段（<c>CallQuietHours</c>）。</summary>
+    public const string QuietHours = "QuietHours";
+
+    /// <summary>语音开关关闭（<c>Master</c> 模式看发起屏；<c>Screen</c> 模式看目标屏 <c>EnableVoice</c>）。</summary>
+    public const string VoiceDisabled = "VoiceDisabled";
+
+    /// <summary>播报模板正文为空。</summary>
+    public const string TemplateEmpty = "TemplateEmpty";
+
+    /// <summary>无可用 TTS 提供者（未注册 / 不实现 <c>ITtsSynthesizer</c> / <c>Console</c>）。</summary>
+    public const string NoTts = "NoTts";
+
+    /// <summary>播报目标屏无效（<c>Screen</c> 模式下 <c>VoiceTerminalId</c> / 发起屏为 null、不存在或已停用；设计 §4.5 第 3 档 / B4）。</summary>
+    public const string VoiceTargetInvalid = "VoiceTargetInvalid";
+}
+
 /// <summary><c>CallLog.ErrorMessage</c> 口径值（设计 §6.12；列级 <c>nvarchar(200)</c>，不是 HTTP 码）。</summary>
+/// <remarks>
+/// 屏侧新增失败码（设计 voice-screen-playback §4.15，列级值）：<c>ScreenOffline</c> / <c>ScreenPushFailed</c> /
+/// <c>ScreenAckTimeout</c> / <c>AudioTooLarge</c> / <c>AudioNotFound</c> / <c>AudioFetchFailed</c> /
+/// <c>AutoplayBlocked</c> / <c>PlayError</c> / <c>PlayQueueFull</c> / <c>PlayFailed</c>。
+/// </remarks>
 public static class VoiceErrorMessages
 {
     /// <summary>单次播报超过 <c>Kds:Voice:SpeakTimeoutSeconds</c>。</summary>

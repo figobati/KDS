@@ -5,6 +5,7 @@ using Kds.Core.Domain;
 using Kds.Core.Domain.Enums;
 using Kds.Core.Engine;
 using Kds.Core.Reference;
+using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Kds.Workflow.Display;
@@ -352,7 +353,11 @@ public static class SnapshotLoader
             config.CallQuietHours,
             config.CallAutoOnAllExpo,
             // 沽清分流模式（设计 sold-out-void §9.3）：从已读 StoreConfig 行直接填，0 额外查询
-            string.IsNullOrWhiteSpace(config.SoldOutMode) ? "PosConfirm" : config.SoldOutMode);
+            string.IsNullOrWhiteSpace(config.SoldOutMode) ? "PosConfirm" : config.SoldOutMode,
+            // 语音播报落点（设计 voice-screen-playback §4.1）：归一化只认 Screen/Master（大小写不敏感），脏值按 Screen；
+            // 原值保留在库内供自检（VOICE_OUTPUT_INVALID）判定，0 额外查询
+            VoiceOutputModes.Normalize(config.VoiceOutput),
+            config.VoiceTerminalId);
     }
 
     /// <summary>屏配置投影：字符串配置在此一次性解析完。</summary>

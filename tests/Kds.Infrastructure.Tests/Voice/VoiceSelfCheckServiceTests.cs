@@ -41,6 +41,91 @@ public sealed class VoiceSelfCheckServiceTests
     }
 
     [Fact]
+    public async Task VoicePlaybackFields_DefaultTo_Screen_null_null_WithoutBreakingExistingAssertions()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console");
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("Screen", result.VoiceOutput);
+        Assert.Null(result.VoiceTerminalId);
+        Assert.Null(result.EffectiveTargetTerminalId);
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public async Task VoicePlaybackFields_ScreenMode_EffectiveTargetIsConfiguredTerminal()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        var terminalId = Guid.NewGuid();
+        await using (var seed = db.CreateContext())
+        {
+            var store = seed.StoreConfigs.Single();
+            store.VoiceOutput = "screen"; // 小写原值：投影时归一化为 Screen
+            store.VoiceTerminalId = terminalId;
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("Screen", result.VoiceOutput);
+        Assert.Equal(terminalId, result.VoiceTerminalId);
+        Assert.Equal(terminalId, result.EffectiveTargetTerminalId);
+    }
+
+    [Fact]
+    public async Task VoicePlaybackFields_MasterMode_EffectiveTargetIsNull_ButVoiceTerminalIdPreserved()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        var terminalId = Guid.NewGuid();
+        await using (var seed = db.CreateContext())
+        {
+            var store = seed.StoreConfigs.Single();
+            store.VoiceOutput = "MASTER";
+            store.VoiceTerminalId = terminalId;
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("Master", result.VoiceOutput);
+        Assert.Equal(terminalId, result.VoiceTerminalId);
+        Assert.Null(result.EffectiveTargetTerminalId); // Master 模式下 VoiceTerminalId 被忽略
+    }
+
+    [Fact]
+    public async Task VoicePlaybackFields_InvalidValue_NormalizesToScreen()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("LocalSapi");
+        await using (var seed = db.CreateContext())
+        {
+            var store = seed.StoreConfigs.Single();
+            store.VoiceOutput = "both";
+            await seed.SaveChangesAsync();
+        }
+
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.Equal("Screen", result.VoiceOutput);
+        Assert.Null(result.EffectiveTargetTerminalId);
+    }
+
+    [Fact]
     public async Task LocalSapiActive_WithVoices_EffectiveIsLocalSapi_NoWarnings()
     {
         using var db = await CreateDbAsync();
