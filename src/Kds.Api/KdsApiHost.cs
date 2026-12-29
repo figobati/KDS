@@ -7,6 +7,7 @@ using Kds.Api.Configuration;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.CrossDay;
+using Kds.Api.Diagnostics;
 using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
 using Kds.Api.Maintenance;
@@ -233,6 +234,10 @@ public static class KdsApiHost
         builder.Services.AddSingleton<MaintenanceState>();
         builder.Services.AddScoped<MaintenanceService>();
         builder.Services.AddScoped<MaintenanceSelfCheckService>();
+        // 管理端日志 / 诊断包 / 数据库状态（设计 archive-businessday-logs §10.1 / §10.3 / §10.5）
+        builder.Services.AddScoped<AdminLogsService>();
+        builder.Services.AddScoped<DbStatusService>();
+        builder.Services.AddScoped<DiagnosticsPackageService>();
         builder.Services.AddSingleton<MaintenanceHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<MaintenanceHostedService>());
 
@@ -281,6 +286,7 @@ public static class KdsApiHost
         app.MapKdsApi();
         app.MapAdminOutboxEndpoints();
         app.MapAdminArchiveEndpoints();
+        app.MapAdminDiagnosticsEndpoints();
         app.MapAuthEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
