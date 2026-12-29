@@ -8,7 +8,15 @@ using Microsoft.AspNetCore.Builder;
 /// </summary>
 /// <param name="Permission">需要的权限点；<see langword="null"/> = 仅要求有效管理端会话（或仅 CSRF）。</param>
 /// <param name="SessionRequired">是否要求有效管理端会话。</param>
-public sealed record AdminEndpointPolicy(AdminPermission? Permission, bool SessionRequired);
+/// <param name="AllowUninitialized">
+/// 系统<b>未初始化</b>时（<c>UserAccount</c> 无 <c>Owner</c> 记录，或 <c>StoreConfig</c> 无行）是否允许匿名调用
+/// （设计 <c>routing-selfcheck-and-dbsetup.md</c> §11.6 D23：B-02 网页向导登录前唯一入口 <c>POST /api/Admin/Setup/TestDb</c>）。
+/// 已初始化时仍按 <see cref="SessionRequired"/> + <see cref="Permission"/> 校验；CSRF 头永不可省。
+/// </param>
+public sealed record AdminEndpointPolicy(
+    AdminPermission? Permission,
+    bool SessionRequired,
+    bool AllowUninitialized = false);
 
 /// <summary>端点策略标注扩展方法（只加元数据，不改 handler 体）。</summary>
 public static class AdminEndpointPolicyExtensions
@@ -37,4 +45,15 @@ public static class AdminEndpointPolicyExtensions
     public static TBuilder RequireAdminCsrfOnly<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder
         => builder.WithMetadata(new AdminEndpointPolicy(null, SessionRequired: false));
+
+    /// <summary>
+    /// 系统未初始化时允许匿名；已初始化时必须有效管理端会话 + 该权限（设计 §11.6 D23，<c>RequireAdminSessionOrUninitialized</c>）。
+    /// </summary>
+    /// <typeparam name="TBuilder">端点构建器。</typeparam>
+    /// <param name="builder">端点构建器。</param>
+    /// <param name="permission">已初始化时要求的权限点（如 <see cref="AdminPermission.DbAdmin"/>）。</param>
+    /// <returns>原构建器。</returns>
+    public static TBuilder RequireAdminSessionOrUninitialized<TBuilder>(this TBuilder builder, AdminPermission permission)
+        where TBuilder : IEndpointConventionBuilder
+        => builder.WithMetadata(new AdminEndpointPolicy(permission, SessionRequired: true, AllowUninitialized: true));
 }
