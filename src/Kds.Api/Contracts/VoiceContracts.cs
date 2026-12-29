@@ -378,3 +378,38 @@ public sealed record HealthSelfCheckCategoryDto(
 /// <param name="CheckedAt">检查时刻。</param>
 /// <param name="Categories">各类别自检结果（固定 8 类，顺序见 <c>HealthSelfCheckAggregator.CategoryOrder</c>）。</param>
 public sealed record HealthSelfCheckResponse(DateTimeOffset CheckedAt, IReadOnlyList<HealthSelfCheckCategoryDto> Categories);
+
+/// <summary>
+/// <c>POST /api/Terminal/{terminalId}/Voice/Ack</c> 请求（设计 <c>docs/Design/voice-screen-playback.md</c> §4.9）。
+/// </summary>
+/// <remarks>
+/// 字段缺省容忍（不抛 JSON 绑定异常）：<c>CallLogUid</c> 缺省/空 → 400 <c>MissingCallLogUid</c>；
+/// <c>Result</c> 非 <c>Played</c> / <c>Failed</c>（Ordinal）→ 400 <c>InvalidAckResult</c>；
+/// <c>Error</c> 长 &gt; 200 → 400 <c>AckErrorTooLong</c>。
+/// </remarks>
+public sealed class VoiceAckRequest
+{
+    /// <summary>对应的 <c>CallLog.Uid</c>（必填，非空 guid）。</summary>
+    public Guid? CallLogUid { get; init; }
+
+    /// <summary>播放结果：<c>"Played"</c> | <c>"Failed"</c>（必填，Ordinal 精确匹配）。</summary>
+    public string? Result { get; init; }
+
+    /// <summary>失败原因（可选；<c>Result=Failed</c> 且缺省/空白 → 落 <c>ErrorMessage="PlayFailed"</c>；长度 ≤200）。</summary>
+    public string? Error { get; init; }
+}
+
+/// <summary><c>POST …/Voice/Ack</c> 响应信封的 <c>Item</c>（设计 §4.9）。</summary>
+/// <param name="Accepted">
+/// <see langword="true"/> = pending 命中且条件 UPDATE 已落库（行回填 <c>Success</c>/<c>Failed</c>）；
+/// <see langword="false"/> = 未命中（已超时 / 已终值 / 别屏 / 未知 id，行未被改动；幂等）。
+/// </param>
+public sealed record VoiceAckItem(bool Accepted);
+
+/// <summary>
+/// <c>POST /api/Terminal/{terminalId}/Voice/Ack</c> 响应（设计 §4.9；重复/迟到/未知也 200，幂等）：
+/// <c>{ "ErrorCode": "OK", "Item": { "Accepted": true } }</c>。
+/// </summary>
+/// <param name="ErrorCode">线上错误码（恒 <c>OK</c>）。</param>
+/// <param name="Item">回执受理结果。</param>
+public sealed record VoiceAckResponse(string ErrorCode, VoiceAckItem Item);

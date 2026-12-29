@@ -161,6 +161,12 @@ public enum ErrorCode
 
     /// <summary>品项不存在（路由追溯未知品项；HTTP 404，<c>Reason=ItemNotFound:{code或uid}</c>；路由自检设计 §4.1 / 附录 B）。</summary>
     ItemNotFound,
+
+    /// <summary>
+    /// 屏端播报音频不存在 / 已过期（TTL 60 s）/ 被逐出 / 不属于本屏（HTTP 404；设计 voice-screen-playback §4.8 / §4.15）。
+    /// 别屏音频与不存在同样 404，不泄露。
+    /// </summary>
+    VoiceAudioNotFound,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>

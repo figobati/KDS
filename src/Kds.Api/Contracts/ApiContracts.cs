@@ -40,7 +40,8 @@ public static class ErrorCodeHttpStatus
         "UNAUTHORIZED" or "AUTH_REQUIRED" or "AUTH_FAILED" => 401,
         "TERMINAL_NOT_ALLOWED" or "TERMINAL_NOT_BOUND" or "TERMINAL_DISABLED"
             or "STAGE_NOT_VISIBLE" or "UNDO_DISABLED" or "UNDO_NOT_OWN_ACTION" or "FORBIDDEN" => 403,
-        "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" or "SOLD_OUT_NOT_FOUND" or "ITEM_NOT_FOUND" => 404,
+        "ORDER_NOT_FOUND" or "DETAIL_NOT_FOUND" or "SOLD_OUT_NOT_FOUND" or "ITEM_NOT_FOUND"
+            or "VOICE_AUDIO_NOT_FOUND" => 404,
         "VOICE_TEMPLATE_NO_PREVIOUS" or "SOLD_OUT_INVALID_TRANSITION" or "POS_CAPABILITY_UNSUPPORTED"
             or "DETAIL_VOIDED" or "VOID_NOT_FOUND" => 409,
         "ARCHIVE_VOLUME_MISSING" or "ARCHIVE_VOLUME_CORRUPTED" or "ARCHIVE_SCHEMA_UNSUPPORTED" => 409,
@@ -107,6 +108,7 @@ public static class ErrorCodeText
         ErrorCode.ArchiveVolumeCorrupted => "归档卷已损坏",
         ErrorCode.ArchiveSchemaUnsupported => "归档卷版本过高，当前程序不支持",
         ErrorCode.ItemNotFound => "品项不存在",
+        ErrorCode.VoiceAudioNotFound => "音频不存在或已过期",
         _ => code.ToString(),
     };
 }
