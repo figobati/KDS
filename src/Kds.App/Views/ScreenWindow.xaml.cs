@@ -28,6 +28,9 @@ public partial class ScreenWindow : Window
     private const uint DebugHotkeyModifiers =
         NativeMethods.ModControl | NativeMethods.ModAlt | NativeMethods.ModShift | NativeMethods.ModNoRepeat;
 
+    /// <summary>作业屏 WebView2 自动播放策略（设计 voice-screen-playback.md §4.13）：免用户手势播报。</summary>
+    private const string AutoplayBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+
     private readonly ScreenLaunchOptions _options;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
     private readonly ProcessFailureBackoff _backoff = new();
@@ -217,7 +220,8 @@ public partial class ScreenWindow : Window
     private async Task InitializeWebViewAsync()
     {
         Directory.CreateDirectory(_userDataFolder);
-        _environment = await CoreWebView2Environment.CreateAsync(null, _userDataFolder, new CoreWebView2EnvironmentOptions());
+        // 语音播报（设计 voice-screen-playback.md §4.13）：作业屏免用户手势自动播放；管理端 AdminWindow 不加该参数
+        _environment = await CoreWebView2Environment.CreateAsync(null, _userDataFolder, new CoreWebView2EnvironmentOptions(AutoplayBrowserArguments));
         var webView = new WebView2();
         _webView = webView;
         await WebViewBootstrap.AttachAsync(WebHost, webView, _environment);
@@ -688,7 +692,7 @@ public partial class ScreenWindow : Window
                 }
             }
 
-            _environment ??= await CoreWebView2Environment.CreateAsync(null, _userDataFolder, new CoreWebView2EnvironmentOptions());
+            _environment ??= await CoreWebView2Environment.CreateAsync(null, _userDataFolder, new CoreWebView2EnvironmentOptions(AutoplayBrowserArguments));
             var fresh = new WebView2();
             _webView = fresh;
             await WebViewBootstrap.AttachAsync(WebHost, fresh, _environment);
