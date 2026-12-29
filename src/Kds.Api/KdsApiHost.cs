@@ -12,6 +12,7 @@ using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
 using Kds.Api.Maintenance;
 using Kds.Api.Outbox;
+using Kds.Api.Printing;
 using Kds.Api.Realtime;
 using Kds.Api.Reporting;
 using Kds.Api.Seeding;
@@ -185,6 +186,9 @@ public static class KdsApiHost
 
         // 打印子系统入队侧（设计 §9.1 / §D10）：IPrintTaskSink（scoped，与划单写事务同一个 KdsDbContext）
         builder.Services.AddKdsPrinting();
+        // 打印自检（设计 routing-selfcheck-and-dbsetup.md §6.1–§6.5）：TCP 探测缓存单例（30s）+ 只读自检服务 scoped
+        builder.Services.AddSingleton<PrinterProbeCache>();
+        builder.Services.AddScoped<PrintSelfCheckService>();
 
         // 语音叫号（设计 voice-call.md §3.2）：Console/LocalSapi 提供者 + Registry + 有界队列 + 单消费者派发 + 自检
         builder.Services.AddKdsVoice(builder.Configuration);
@@ -288,6 +292,17 @@ public static class KdsApiHost
         app.MapAdminArchiveEndpoints();
         app.MapAdminDiagnosticsEndpoints();
         app.MapAuthEndpoints();
+
+        // 打印自检（设计 routing-selfcheck-and-dbsetup.md §6.5）：Success(Item) 信封；只读、RequireAdminSession
+        app.MapGet(
+            "/api/Admin/Print/SelfCheck",
+            async (bool? probe, PrintSelfCheckService service, CancellationToken cancellationToken) =>
+            {
+                var result = await service.CheckAsync(probe ?? true, cancellationToken).ConfigureAwait(false);
+                return TypedResults.Json(
+                    new AdminWriteResponse<PrintSelfCheckResponse>("OK", result),
+                    statusCode: StatusCodes.Status200OK);
+            }).RequireAdminSession();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
         app.MapHub<KdsHub>(KdsHub.Path);
