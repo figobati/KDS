@@ -188,6 +188,8 @@ public sealed class ReportAggregator(KdsDbContext db, TimeProvider clock)
                 detail.WorkflowStage,
                 detail.SkippedStages,
                 detail.MealPeriod,
+                detail.IsCrossDay,
+                detail.ClosedReason,
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -225,7 +227,9 @@ public sealed class ReportAggregator(KdsDbContext db, TimeProvider clock)
                 row.SkippedStages,
                 row.MealPeriod,
                 orderType,
-                localHour));
+                localHour,
+                row.IsCrossDay,
+                row.ClosedReason));
         }
 
         // ③ OrderDetailStageLog（走 IX_StageLog_Biz_Stage）：仅 StageComplete 且未回退（S）。

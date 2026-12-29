@@ -88,7 +88,7 @@ public sealed class ReportStatBuilderTests
         Assert.Equal(0m, s.VoidAmount);
         Assert.Equal(0, s.VoidAmountCount);
 
-        // C17：不产出
+        // C17：不产出（UndoCount/UndoRate 仍恒 0；跨日两计数卡9 起产出，空输入仍为 0）
         Assert.Equal(0, s.UndoCount);
         Assert.Equal(0m, s.UndoRate);
         Assert.Null(s.SumWaitBeforeBumpSeconds);
@@ -97,7 +97,7 @@ public sealed class ReportStatBuilderTests
 
         Assert.Null(s.HqUploadedAt);
         Assert.Equal(BuiltAt, s.CreatedAt);
-        Assert.Equal(1, s.CalcVersion);
+        Assert.Equal(2, s.CalcVersion);   // 卡9：CalcVersion 1 → 2（跨日计数产出）
         Assert.Equal(ReportStatBuilder.CalcVersion, s.CalcVersion);
         Assert.Equal(ReportCalcVersion.Current, s.CalcVersion);
     }
@@ -160,7 +160,7 @@ public sealed class ReportStatBuilderTests
         Assert.Equal(50m, s.VoidAmount);
         Assert.Equal(1, s.VoidAmountCount);
         Assert.Equal(BuiltAt, s.CreatedAt);
-        Assert.Equal(1, s.CalcVersion);
+        Assert.Equal(2, s.CalcVersion);   // 卡9：CalcVersion 1 → 2
     }
 
     [Fact]
@@ -641,7 +641,7 @@ public sealed class ReportStatBuilderTests
             Assert.Equal("S1", dim.StoreId);
             Assert.Equal(StatDate, dim.StatDate);
             Assert.Equal(BuiltAt, dim.CreatedAt);
-            Assert.Equal(1, dim.CalcVersion);
+            Assert.Equal(2, dim.CalcVersion);   // 卡9：CalcVersion 1 → 2
             Assert.Null(dim.HqUploadedAt);
             Assert.True(dim.DetailCount > 0);
             Assert.True(dim.DimKey.Length <= 120, "DimKey ≤ 120");
@@ -678,6 +678,68 @@ public sealed class ReportStatBuilderTests
         Assert.Null(dinner.AvgElapsedSeconds);
         Assert.Null(dinner.P50ElapsedSeconds);
         Assert.Null(dinner.P90ElapsedSeconds);
+    }
+
+    // ── 跨日计数（卡9 / 设计 archive-businessday-logs.md §9.8）─────────────────────
+
+    [Fact]
+    public void Cross_day_open_counts_only_unfinished_crossday_rows()
+    {
+        var details = new[]
+        {
+            Fact(detailId: R1, stage: WorkflowStage.Prep, isCrossDay: true),        // 仍挂着的跨日行 → Open
+            Fact(detailId: R2, stage: WorkflowStage.Cook, isCrossDay: true),        // 仍挂着的跨日行 → Open
+            Fact(detailId: R3, stage: WorkflowStage.Done, isCrossDay: true),        // 已完成（曾跨日）→ 不计
+            Fact(detailId: R4, stage: WorkflowStage.Prep, isCrossDay: false),       // 非跨日 → 不计
+            Fact(detailId: R5, stage: WorkflowStage.Cancelled, isCrossDay: true),   // 终态 → 不计 Open
+            Fact(detailId: DetailId(6), stage: WorkflowStage.Void, isCrossDay: true), // 终态 → 不计 Open
+        };
+
+        var s = ReportStatBuilder.Build(MakeInput(details: details)).StoreStat;
+
+        Assert.Equal(2, s.CrossDayOpenCount);
+        Assert.Equal(0, s.CrossDayClosedCount);
+    }
+
+    [Fact]
+    public void Cross_day_closed_counts_only_closed_rows_with_crossday_reason()
+    {
+        var details = new[]
+        {
+            Fact(detailId: R1, stage: WorkflowStage.Closed, closedReason: "CrossDayManual", isCrossDay: true),
+            Fact(detailId: R2, stage: WorkflowStage.Closed, closedReason: "CrossDayAutoClose", isCrossDay: true),
+            Fact(detailId: R3, stage: WorkflowStage.Closed, closedReason: "OtherReason", isCrossDay: true),   // 非跨日原因 → 不计
+            Fact(detailId: R4, stage: WorkflowStage.Closed, closedReason: null, isCrossDay: true),             // 缺原因 → 不计
+            Fact(detailId: R5, stage: WorkflowStage.Done, closedReason: "CrossDayManual", isCrossDay: true),   // 非 Closed → 不计
+        };
+
+        var s = ReportStatBuilder.Build(MakeInput(details: details)).StoreStat;
+
+        Assert.Equal(0, s.CrossDayOpenCount);
+        Assert.Equal(2, s.CrossDayClosedCount);
+    }
+
+    [Fact]
+    public void Cross_day_counts_are_store_level_only_and_daily_dim_stat_has_no_such_columns()
+    {
+        var details = new[]
+        {
+            Fact(detailId: R1, dishItemId: D1, stage: WorkflowStage.Prep, isCrossDay: true),
+            Fact(detailId: R2, dishItemId: D1, stage: WorkflowStage.Closed, closedReason: "CrossDayManual", isCrossDay: true),
+            Fact(detailId: R3, dishItemId: D1, stage: WorkflowStage.Done),
+        };
+
+        var stat = ReportStatBuilder.Build(MakeInput(
+            details: details,
+            dishNames: new Dictionary<Guid, string> { [D1] = "宫保鸡丁" }));
+
+        Assert.NotEmpty(stat.DimStats);
+        Assert.Equal(1, stat.StoreStat.CrossDayOpenCount);
+        Assert.Equal(1, stat.StoreStat.CrossDayClosedCount);
+
+        // Q9 / 设计 §9.8：DailyDimStat 只存维度指标，不加这两列
+        Assert.Null(typeof(DailyDimStat).GetProperty("CrossDayOpenCount"));
+        Assert.Null(typeof(DailyDimStat).GetProperty("CrossDayClosedCount"));
     }
 
     // ── §4.2 纯函数约定 ───────────────────────────────────────────────────────────
@@ -805,7 +867,9 @@ public sealed class ReportStatBuilderTests
         string? skippedStages = null,
         MealPeriod? mealPeriod = MealPeriod.Lunch,
         OrderType orderType = OrderType.DineIn,
-        int hour = 12) =>
+        int hour = 12,
+        bool isCrossDay = false,
+        string? closedReason = null) =>
         new(
             detailId ?? Guid.NewGuid(),
             orderId ?? O1,
@@ -828,7 +892,9 @@ public sealed class ReportStatBuilderTests
             skippedStages,
             mealPeriod,
             orderType,
-            hour);
+            hour,
+            isCrossDay,
+            closedReason);
 
     private static Guid DetailId(int index) =>
         Guid.Parse($"eeeeeeee-0000-0000-0000-{index:D12}");

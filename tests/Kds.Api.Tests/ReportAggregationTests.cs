@@ -601,6 +601,61 @@ public sealed class ReportAggregationTests
         Assert.False(third.TodayRolled);
     }
 
+    // ── B41 ★ 跨日计数（卡9 / 设计 archive-businessday-logs.md §9.8 / 附录 B）──────
+
+    [Fact]
+    public async Task B41_Cross_day_counts_are_aggregated_into_store_stat_only()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var dishId = await DishIdAsync(host, KungPao);
+        var tableId = Guid.NewGuid();
+        var day = Yesterday;
+        var created = At(day, 12, 0);
+        var orderId = await SeedOrderAsync(host, day, "R-B41-CROSS-001", created, tableId);
+
+        // D 日 3 行：① 挂到 D+1 仍 Prep（IsCrossDay=1，BusinessDate 仍属 D）；
+        //           ② D 日被手工关（Closed, CrossDayManual）；③ D 日 Done（IsCrossDay=0）
+        await SeedDetailAsync(
+            host, orderId, tableId, day, 1, dishId, "宫保鸡丁", 1m, created,
+            produced: false, workflowStage: WorkflowStage.Prep, isCrossDay: true);
+        await SeedDetailAsync(
+            host, orderId, tableId, day, 2, dishId, "宫保鸡丁", 1m, created,
+            produced: false, workflowStage: WorkflowStage.Closed,
+            isCrossDay: true, closedReason: "CrossDayManual");
+        await SeedDetailAsync(
+            host, orderId, tableId, day, 3, dishId, "宫保鸡丁", 1m, created,
+            amount: 38m, produced: true, producedSeconds: 300, workflowStage: WorkflowStage.Done);
+
+        var built = await AggregateAsync(host, day, At(Today, 6, 30));
+        Assert.Equal(1, built.StoreStat.CrossDayOpenCount);
+        Assert.Equal(1, built.StoreStat.CrossDayClosedCount);
+
+        await using (var db = host.CreateDbContext())
+        {
+            var store = await db.DailyStoreStats.AsNoTracking().SingleAsync(row => row.StatDate == day);
+            Assert.Equal(1, store.CrossDayOpenCount);
+            Assert.Equal(1, store.CrossDayClosedCount);
+
+            var dims = await db.DailyDimStats.AsNoTracking().Where(row => row.StatDate == day).ToListAsync();
+            Assert.NotEmpty(dims);
+
+            // Q9：DailyDimStat 不加这两列（只落 L3 门店级）
+            Assert.Null(typeof(DailyDimStat).GetProperty("CrossDayOpenCount"));
+            Assert.Null(typeof(DailyDimStat).GetProperty("CrossDayClosedCount"));
+
+            // 跨日行 BusinessDate 仍属 D → D+1 无明细行
+            Assert.False(await db.OrderDetails.AsNoTracking().AnyAsync(row => row.BusinessDate == Today));
+        }
+
+        // 聚合 D+1：取数无明细（跨日行的 BusinessDate 仍为 D）
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var aggregator = scope.ServiceProvider.GetRequiredService<ReportAggregator>();
+            var nextInput = await aggregator.LoadInputAsync(Today);
+            Assert.Empty(nextInput.Details);
+        }
+    }
+
     // ── DI 注册 + 配置缺省 ─────────────────────────────────────────────────────
 
     [Fact]
@@ -785,7 +840,9 @@ public sealed class ReportAggregationTests
         WorkflowStage workflowStage = WorkflowStage.Done,
         MealPeriod? mealPeriod = MealPeriod.Lunch,
         DateTimeOffset? updatedAt = null,
-        bool isDeleted = false)
+        bool isDeleted = false,
+        bool isCrossDay = false,
+        string? closedReason = null)
     {
         var detailId = Guid.NewGuid();
         await using var db = host.CreateDbContext();
@@ -824,6 +881,8 @@ public sealed class ReportAggregationTests
             ProducedSeconds = producedSeconds,
             BusinessDate = businessDate,
             MealPeriod = mealPeriod,
+            IsCrossDay = isCrossDay,
+            ClosedReason = closedReason,
             Version = 1,
             CreatedAt = createdAt,
             CreatedBy = "Tests",
