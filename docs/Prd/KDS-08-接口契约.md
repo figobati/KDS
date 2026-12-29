@@ -290,14 +290,24 @@
 | GET | `/api/Admin/Routing/SelfCheck` | **路由自检**（§2.11.2）：全量扫描，返回问题清单（含严重度、影响品项数） |
 | GET | `/api/Admin/Routing/Matrix?keyword=&typeIds=&stationIds=&role=&onlyAbnormal=&page=` | **全品项路由总表**（§2.11.4）：分页返回品项 × 档口三态（`Active` / `Skipped` / `None` / `ActiveNoScreen`） |
 | GET | `/api/Admin/Routing/Matrix/Export` | 导出 CSV（当前筛选条件下的全量结果） |
-| GET | `/api/Print/Jobs?terminalId=&max=` | **执行端领取打印任务**（原子 claim + 租约，§16.6） |
-| POST | `/api/Print/Jobs/{jobId}/Result` | 执行端回执：`Success` / `Failed` + 错误码 + 耗时 |
-| GET | `/api/Admin/Print/Printers` | 打印机列表与在线状态 |
-| POST | `/api/Admin/Print/Printers/{id}/Test` | **打印测试页 / 连通性自检**（§16.7） |
-| POST | `/api/Admin/Print/Preview` | **模板预览**（按模板 + 样例数据渲染成 PNG，所见即所打） |
-| GET | `/api/Admin/Print/Jobs` | 打印记录查询（时间 / 状态 / 打印机 / 终端 / 桌号） |
-| POST | `/api/Admin/Print/Jobs/{jobId}/Reprint` | **补打**（新建 `PrintIndex + 1` 任务，需 `EnableReprint` 权限） |
-| GET | `/api/Admin/Print/SelfCheck` | 打印自检（连通性 / 无执行端 / 规则缺打印机 / 编码 / 积压 / DeadLetter） |
+| GET | `/api/Print/Jobs?terminalId=&max=` | **执行端领取打印任务**（E1：原子 claim + 租约 120s，`max` 默认 10 / 1–20，§16.6） |
+| GET | `/api/Print/Jobs/{jobId}/Payload?terminalId=` | **【v7.16】执行端取已渲染字节流**（E2：按快照 + `RenderMode` 现场渲染，进程内 LRU 缓存；返回 `PayloadBase64` + `SuggestedChunkBytes` + `Warnings`） |
+| POST | `/api/Print/Jobs/{jobId}/Result` | 执行端回执（E3）：`Success` / `Failed` + 任务级 `ErrorCode` 白名单 + 耗时；对已 `Success` 幂等 |
+| POST | `/api/Terminal/{terminalId}/Print/Reprint` | **【v7.16】屏端补打**（E4：`deviceKey` 鉴权 + `EnableReprint=1`；`{ JobId, ReRender }`） |
+| GET | `/api/Admin/Print/Printers` | 打印机列表与在线状态（A1：`IsOnline` / `PendingCount` / `QueueClearedAt`） |
+| POST / PUT / DELETE | `/api/Admin/Print/Printers` ／ `/api/Admin/Print/Printers/{uid}` | **【v7.16】打印机 CRUD**（A2：`CONFIG_EDIT`；`PaperWidth` 58/76/80、备打 `FallbackPrinterId`；删除引用检查 `409 PRINT_CONFIG_IN_USE`） |
+| POST | `/api/Admin/Print/Printers/{id}/Test` | **打印测试页 / 连通性自检**（A3：3s TCP 探测 + 测试任务 `Trigger=Test`；`{ Reachable, PrintJobId, RenderMode, RenderModeSource, Warnings }`） |
+| POST | `/api/Admin/Print/Printers/{uid}/ClearQueue` | **【v7.16】清空队列**（A4：写 `PrinterConfig.QueueClearedAt`，不删任务；body `{ Before? }`） |
+| GET / POST | `/api/Admin/Print/Rules` | **【v7.16】打印规则列表 / 新建**（A5：`Stage` ∈ `Prep/Cook/Expo` 或二态门店 `*`） |
+| PUT / DELETE | `/api/Admin/Print/Rules/{uid}` | **【v7.16】打印规则改 / 删**（A5：`(StationId, Stage)` 唯一；撞软删行 `RuleAlreadyExistsSoftDeleted:{uid}`） |
+| GET / POST | `/api/Admin/Print/Templates` | **【v7.16】模板列表 / 新建**（A6：`BodyJson` 模板树 + 语言模式 / 字体绑定；保存同步校验并返回 `Warnings`） |
+| GET / PUT / DELETE | `/api/Admin/Print/Templates/{uid}` | **【v7.16】模板详情 / 改 / 删**（A6：`Version+1`、每类默认互斥、删除引用检查 `TemplateInUse:{ruleUid}`） |
+| GET | `/api/Admin/Print/Fonts` | **【v7.16】字体目录**（A7：`FontCatalog` 11 项 + 本机可用性，`Available=false` 也列出灰显） |
+| POST | `/api/Admin/Print/Preview` | **模板预览**（A8：按模板 + 样例数据渲染成 PNG，不写 `PrintJob`，所见即所打） |
+| GET | `/api/Admin/Print/Jobs` | 打印记录查询（A9：时间 / 状态 / 目标与执行打印机 / 终端 / 桌台 / 品项 / `PrintIndex` / 触发） |
+| GET | `/api/Admin/Print/Jobs/{jobId}` | **【v7.16】打印记录详情**（A10：含 `ContentSnapshot` 全文 + 补打链 `ReprintChain`） |
+| POST | `/api/Admin/Print/Jobs/{jobId}/Reprint` | **补打**（A11：新建 `PrintIndex + 1` 任务，权限 `REPRINT`；`{ ReRender }`） |
+| GET | `/api/Admin/Print/SelfCheck` | 打印自检（A12：**13 项**；统一 `{ Code, Level, Category:"Print", Message, RefUid? }`） |
 | GET | `/api/Admin/I18n/SelfCheck` | **语言包自检**（§11.7）：各语言 key 差集、占位符不匹配、空值、无效覆盖 |
 | GET | `/api/Admin/Health/SelfCheck` | **统一健康检查出口**：汇总路由 / 打印 / 语言包三类自检结果（统一 `Code` / `Level` / `Category` 模型） |
 | GET | `/api/Admin/Config/Snapshot/Export` | **导出配置快照**（`ConfigSnapshot.json`，剔除 `DeviceKey` 等敏感字段，§11.7.6） |
@@ -514,6 +524,61 @@
 | ❌ **明细弹窗不查接口** | 弹窗所需字段必须已在 `DetailRow` 里（02 §2.3.6 零请求）。做成接口 → 300 行 × 20 屏的点击变 QPS 尖峰，且离线态看不了 |
 | ❌ **搜索不做服务端接口** | 拼音索引会话级下发 + 客户端本地匹配：离线可用、零 QPS、算法单一来源（06 §5.2）。`GET /Search?q=` 每键一次 HTTP，20 屏 × 5 键/秒 = 100 QPS 打同一进程 |
 
+#### 10.5.7 打印子系统端点契约（v7.16，设计 `docs/Design/print-subsystem.md` §9.5–§9.7）
+
+> 执行端 E1–E4 鉴权 `X-Kds-DeviceKey`（或 query `deviceKey`）；管理端 A1–A12 写端点需会话 + `X-Kds-Request: 1`，权限点见各条（打印机 / 规则 / 模板 / 清空队列 / 测试页 = `CONFIG_EDIT`；补打 = `REPRINT`；查询 / 预览 / 自检 / 字体 = 有效管理端会话）。写成功统一 `AdminWriteResponse<T>` = `{ "ErrorCode": "OK", "Item": T }`。
+
+**E1 `GET /api/Print/Jobs?terminalId={guid}&max={n}`**：只领 `ExecutorTerminalId = terminalId` 的任务；过滤 `BusyKey` 已占用的打印机；`QueueClearedAt` 命中就地 `Cancelled`；`max` 默认 10 / 1–20；领到 → `Status=Printing, LeaseUntil=now+120s`。响应 `{ ErrorCode, ServerNow, Jobs: [ { JobId, PrinterId, PrinterName, PaperWidth, RenderMode, RenderModeSource, ContentType, TotalBytes, SuggestedChunkBytes, LeaseUntil, PrintIndex, PayloadPath } ] }`（空队列 200 + 空 `Jobs`）。
+
+**E2 `GET /api/Print/Jobs/{jobId}/Payload?terminalId={guid}`**
+- 校验 `job.ExecutorTerminalId == terminalId && job.Status == 'Printing'`，否则 `409 PRINT_JOB_STATE_INVALID`（`Reason=NotClaimedByTerminal`）/ `404 PRINT_JOB_NOT_FOUND`；`LeaseUntil < now` → `409` `Reason=LeaseExpired`。
+- 渲染：按快照 + `Job.RenderMode` 现场渲染（进程内 LRU 缓存，key = `JobUid:RetryCount:LastPrinterId`，重试不重渲）；页首备打提示行 `print.banner.fallback`；页脚 `PrintIndex>1` 补打标识行 `print.footer.reprint`（`Args={n}`；测试页 `PrintIndex=1` 不写补打标识）。
+- 响应：`{ ErrorCode, JobId, RenderMode, ContentType, WidthDots, TotalRows, TotalBytes, SuggestedChunkBytes, PayloadBase64, Warnings[] }`；`ContentType` = `RasterGsv0`（`GS v 0` 分带 + 末尾 `ESC d 4`）｜`EscPosStream`；终端按 `SuggestedChunkBytes` 分块写入端口（`Network→4096` / `Usb→1024` / `Bluetooth→512`）。
+
+**E3 `POST /api/Print/Jobs/{jobId}/Result`**
+- 请求 `{ TerminalId, Success, ErrorCode, ErrorMessage, ElapsedMs }`；`Success=false` 时 `ErrorCode` 必填且 ∈ 任务级白名单（见 §10.6 补注；白名单外归一 `UNKNOWN`），`ErrorMessage` ≤500 字符截断。
+- 响应：`{ ErrorCode:"OK", JobId, Status:"Success", FinishedAt }` 或 `{ ErrorCode:"OK", JobId, Status:"Failed", RetryCount, NextRetryAt }`（`NextRetryAt` = `UpdatedAt + Backoff`）。
+- 幂等：已 `Success` 重复回执 → `200 { ErrorCode:"OK", Status:"Success", Idempotent:true }` 不改库；已 `DeadLetter` / `Cancelled` → `409 PRINT_JOB_STATE_INVALID` `Reason=StatusNotPrintable`。
+
+**E4 `POST /api/Terminal/{terminalId}/Print/Reprint`**
+- 校验 `TerminalConfig.IsEnabled && EnableReprint == true`，否则 `403 TERMINAL_NOT_ALLOWED` `Reason=EnableReprintDisabled`（综合屏默认 0 → 不渲染补打入口）。
+- 请求 `{ JobId, ReRender }`（缺省 false）；语义同 A11（不经管理端会话、不要求 `REPRINT` 权限点；`OperatorName` 取 `TerminalConfig.StaffName`；仅允许补打 `Status ∈ {Success, Failed, DeadLetter, Cancelled}`）；返回 `{ ErrorCode:"OK", Item: PrintJobDto }`。
+- 错误：`404 PRINT_JOB_NOT_FOUND`；`409 PRINT_JOB_STATE_INVALID` `Reason=StatusNotPrintable`（仍在 `Pending`/`Printing`）；`400 VALIDATION_FAILED`。
+
+**A1 `GET /api/Admin/Print/Printers`**：`{ ErrorCode:"OK", Total, Items: [ { Uid, PrinterName, Model, ConnectionType, PrinterHost, PrinterPort, ExecutorTerminalId, OwnerStationId, PaperWidth, Encoding, RenderMode, FallbackPrinterId, IsEnabled, IsOnline, QueueClearedAt, LastSeenAt, PendingCount, CreatedAt, UpdatedAt } ] }`。`IsOnline`：`Network` = 最近 60s 内 TCP 探测成功（后台每 30s 探测，`LastSeenAt` 落库 ≤1 次/分钟）；`Usb`/`Bluetooth` = 执行终端在线（内存投影）。
+
+**A2 `POST /api/Admin/Print/Printers` / `PUT /api/Admin/Print/Printers/{uid}` / `DELETE /api/Admin/Print/Printers/{uid}`**
+- Body：`{ PrinterName, Model?, ConnectionType, PrinterHost?, PrinterPort?, ExecutorTerminalId?, OwnerStationId?, PaperWidth, Encoding?, RenderMode?, FallbackPrinterId?, IsEnabled }`。
+- 校验（`400 VALIDATION_FAILED` + `Reason`）：`PrinterNameRequired`（空/超 200）、`ConnectionTypeInvalid`、`PrinterHostRequired`/`PrinterHostInvalid`（`Network`）、`ExecutorTerminalMustBeNull`（`Network` 带执行终端）、`ExecutorTerminalRequired`/`TerminalNotFound:{uid}`（`Usb/Bluetooth`）、`PrinterPortInvalid`（1–65535，缺省 9100）、`PaperWidthInvalid`（`Mm58/Mm76/Mm80`）、`RenderModeInvalid`（`Image/EscPos`）、`EncodingNotSupported`（传且 ≠ GB18030；服务端恒写 GB18030）、`FallbackPrinterInvalid`/`PrinterNotFound:{uid}`/`FallbackCycle`（备打 = 自身 / 不存在 / 成环）、`StationNotFound:{uid}`。
+- `DELETE`（软删 `IsDeleted=1, IsEnabled=0`）：被启用 `PrintRule.PrinterId` 引用 → `409 PRINT_CONFIG_IN_USE` `Reason=PrinterInUse:{ruleUid}`；被他机 `FallbackPrinterId` 引用 → `409` `Reason=PrinterIsFallbackOf:{printerUid}`；存在 `Pending/Printing` 任务 → `409` `Reason=PrinterHasActiveJobs`。**不删 `PrintJob`**。返回 A1 单条结构。
+
+**A3 `POST /api/Admin/Print/Printers/{uid}/Test`**：`uid` 存在且启用；`Network` → 3s TCP 探测，不通 `409 PRINTER_UNREACHABLE`；通 → 生成测试任务（`Trigger=Test`，快照 = 内置测试数据 + `print.test.sample`，`PaperWidth` 取打印机，`RenderMode` 按 §16.5 裁决）并由 Master 直发；`Usb/Bluetooth` → 测试任务进该终端队列（`Pending`）。响应 `{ ErrorCode:"OK", Reachable, PrintJobId, RenderMode, RenderModeSource, Warnings[] }`；`PrintIndex=1` 不写补打标识。
+
+**A4 `POST /api/Admin/Print/Printers/{uid}/ClearQueue`**：body 可空 / `{}` / `{ Before }`（缺省 = 服务器 now 秒级；`Before > now` → `400 VALIDATION_FAILED` `Reason=BeforeInFuture`；同值幂等）；写 `PrinterConfig.QueueClearedAt`，**不删任务**，`Cancelled` 在下次 claim 时惰性生效（在途 `Printing` 不受影响）。响应 `{ PrinterUid, QueueClearedAt, AffectedPendingCount }`（此刻 `Pending && CreatedAt < QueueClearedAt` 的条数，仅展示）。
+
+**A5 `GET/POST /api/Admin/Print/Rules`、`PUT/DELETE /api/Admin/Print/Rules/{uid}`**：body `{ StationId, Stage, Trigger, TemplateId, PrinterId, Copies, IsEnabled }`；`Stage` ∈ `Prep/Cook/Expo`（`EnableWorkflowState=true`）或 `*`（`false` 二态门店；混用 → `400 VALIDATION_FAILED` `Reason=StageModeMismatch`）；`Trigger` ∈ 6 值，`Trigger=None` 时 `TemplateId/PrinterId` 必须为空（`TriggerNoneMustBeEmpty`）；`Trigger != None && IsEnabled` ⇒ `TemplateId` + `PrinterId` 必填且存在未删启用（`TemplateRequired`/`TemplateNotFound:{uid}`/`PrinterRequired`/`PrinterNotFound:{uid}`）；同 `(StationId, Stage)` 冲突 → `400` `Reason=RuleAlreadyExists`；撞软删行 → `Reason=RuleAlreadyExistsSoftDeleted:{uid}`（V1 不复活）；`Copies` 只接受 1（`CopiesNotSupported`）。返回 `{ ErrorCode, Item: RuleDto }`（含 `StationName`/`TemplateName`/`PrinterName`）。
+
+**A6 `GET /api/Admin/Print/Templates`、`GET /api/Admin/Print/Templates/{uid}`、`POST/PUT/DELETE`**
+- 列表项：`{ Uid, TemplateName, TemplateKind, TasteLayout, LangMode, PrimaryLang, SecondaryLang, DualLayout, FontBindingsJson, Version, IsDefault, UpdatedAt }`；详情多 `BodyJson` + `Variables[]` + `Warnings[]`（+ `CreatedAt`）。
+- 写 body：`{ TemplateName, TemplateKind, TasteLayout, LangMode?, PrimaryLang?, SecondaryLang?, DualLayout?, FontBindingsJson?, BodyJson, IsDefault }`；校验见 12 号 §16.5（保存期 9 条：`BodyJson` 结构/节点/Props、变量、`Text.Key`、列宽允许集、枚举、`Dual` 副语言必填且 ≠ 主语言、语言码白名单、`FontBindingsJson` 字族覆盖（`FontUnknown:{id}` / `FontLangUnsupported:{fontId}:{lang}`）、`Barcode`/`Qr` 拒绝 `TemplateNodeUnsupported:{node}`）；字体文件缺失不拒绝，返回顶层 `Warnings: ["FontUnavailable:{fontId}"]`。成功 `Version+1`（新建为 1）；`IsDefault=true` 同事务清同类其它默认位。响应 `{ ErrorCode:"OK", Item: TemplateDetailDto, Warnings[] }`。
+- `DELETE`：被启用 `PrintRule.TemplateId` 引用 → `409 PRINT_CONFIG_IN_USE` `Reason=TemplateInUse:{ruleUid}`。
+
+**A7 `GET /api/Admin/Print/Fonts`**：`{ ErrorCode:"OK", Total, Items: [ { FontId, DisplayName, Langs[], Source, Available, ResolvedPath, DefaultForLangs[], IsBundled, License } ] }`；`Source` ∈ `System` / `StoreFonts` / `Bundled` / `Device` / `Missing`；`Available=false` 也列出（管理端下拉灰显「未安装」）。
+
+**A8 `POST /api/Admin/Print/Preview`**：请求 `{ TemplateId?, TemplateKind?, PaperWidth?, LangMode?, PrimaryLang?, SecondaryLang?, DualLayout?, Sample?, PrinterId? }`；`TemplateId` 空 ⇒ 取该 `TemplateKind` 默认模板（无 → `400 VALIDATION_FAILED` `Reason=TemplateNotFoundForKind`）；`Sample` V1 只 `Default`；**不写 `PrintJob`、不改任何表**，请求覆盖只作用于本次预览。响应 `{ ErrorCode:"OK", PngBase64, RenderMode, RenderModeSource, WidthDots, HeightDots, Warnings[] }`（预览恒出位图 PNG）。
+
+**A9 `GET /api/Admin/Print/Jobs`**：参数 `from` / `to` / `tableNo`（模糊 `TableCodeSnapshot`）/ `dish`（模糊 `ItemNameSnapshot`）/ `printerId` / `lastPrinterId` / `terminalId` / `status`（6 值可多选逗号）/ `printIndex` / `trigger` / `page`（≥1 默认 1）/ `pageSize`（1–200 默认 50）；排序 `CreatedAt DESC, Uid`；响应 `{ ErrorCode, Total, Page, PageSize, Items: [ PrintJobListItemDto ] }`（含 `RenderModeSource`、`LastPrinterId`、`ElapsedMs`、`SourceJobId` 等 v7.16 新列）。
+
+**A10 `GET /api/Admin/Print/Jobs/{jobId}`**
+- 响应 `{ ErrorCode:"OK", Item: { Uid, Status, Trigger, PrintIndex, StationId, Stage, OrderId, DetailId, TableCodeSnapshot, ItemNameSnapshot, PrinterId, LastPrinterId, ExecutorTerminalId, TemplateId, TemplateVersion, RenderMode, RenderModeSource, RetryCount, ErrorCode, ErrorMessage, ElapsedMs, SourceJobId, CreatedAt, UpdatedAt, CompletedAt, ContentSnapshot, ReprintChain: { RootJobId, Jobs: [ { Uid, PrintIndex, Status, CreatedAt, ReRender } ] } } }`。
+- `ReprintChain`：`SourceJobId` 上溯到根 + 根全部后代（**一次查询** `WHERE SourceJobId = @root OR Uid = @root`，禁 N+1）；父任务过期被清时容错，`RootJobId` 取链上最早存在者。任务不存在 / 已过 60 天清理 → `404 PRINT_JOB_NOT_FOUND`。
+
+**A11 `POST /api/Admin/Print/Jobs/{jobId}/Reprint`**
+- 权限 `REPRINT`；请求 `{ ReRender }`（缺省 false，body 可空）；任务不存在 → `404 PRINT_JOB_NOT_FOUND`；`Status ∉ {Success, Failed, DeadLetter, Cancelled}` → `409 PRINT_JOB_STATE_INVALID` `Reason=StatusNotPrintable`；目标打印机（`LastPrinterId ?? PrinterId`）不存在/停用 → `400 VALIDATION_FAILED` `Reason=PrinterUnavailable`。
+- 生成：同事务 `PrintIndex = MAX(PrintIndex)+1`（按原 `IdempotencyKey`）、`SourceJobId = jobId`、`Priority = 90`、`Status = Pending`、`IdempotencyKey` 沿用原值、`ExecutorTerminalId` 随打印机通道；`RenderMode`/`RenderModeSource`：`ReRender=false` 沿用原值、`ReRender=true` 重裁；`ContentSnapshot`：`ReRender=false` **逐字复制原快照**（不读库不重解析）、`ReRender=true` 用当前订单/品项/模板 + 当前 `PrintIndex` 重建（`Meta.PrintIndex = 新值`、`Warnings` 重算）；`CreatedAt = now`。响应 `{ ErrorCode:"OK", Item: PrintJobDto }`。
+
+**A12 `GET /api/Admin/Print/SelfCheck`**：响应 `{ ErrorCode:"OK", Items: [ { Code, Level, Category:"Print", Message, RefUid? } ] }`，输出 12 号 §16.7 全部 **13 项**（`PRINTER_UNREACHABLE` / `PRINTER_NO_EXECUTOR` / `RULE_WITHOUT_PRINTER` / `RULE_WITHOUT_TEMPLATE` / `TEMPLATE_RENDER_FAIL` / `TEMPLATE_NODE_UNSUPPORTED` / `FONT_MISSING` / `FONT_LANG_UNSUPPORTED` / `RENDER_MODE_DOWNGRADED` / `ENCODING_MISMATCH` / `QUEUE_BACKLOG` / `DEAD_LETTER` / `SECONDARY_LANG_MISSING`）；`TEMPLATE_RENDER_FAIL` 用默认样例实跑渲染判定。
+
 ### 10.6 错误码表
 
 | 错误码 | HTTP | 含义 | 处理建议 |
@@ -557,8 +622,15 @@
 | **`ARCHIVE_VOLUME_MISSING`** | 409 | **归档卷不存在**（卷行缺失 / 卷文件丢失 / `Status=Deleted`；`Reason=Volume:{yyyy-MM}`；归档设计附录 B / Q1，只增不改） | 检查卷文件与 `ArchiveVolume` 登记；恢复备份或联系运维 |
 | **`ARCHIVE_VOLUME_CORRUPTED`** | 409 | **归档卷已损坏**（`Status=Corrupted` / 打不开 / integrity_check 或 Checksum 失败；`Reason=Volume:{yyyy-MM}`） | 从备份恢复并重校验；勿重试写 |
 | **`ARCHIVE_SCHEMA_UNSUPPORTED`** | 409 | **归档卷 `SchemaVersion` 高于当前程序支持**（`Reason=Volume:{yyyy-MM}`） | 升级到较新版本程序后再查历史单 |
+| **`PRINT_JOB_NOT_FOUND`** | 404 | **〔v7.16〕打印任务不存在**（或已过 60 天清理） | 刷新记录列表 |
+| **`PRINT_JOB_STATE_INVALID`** | 409 | **〔v7.16〕任务状态不允许该操作**（`Reason`：`NotClaimedByTerminal` / `LeaseExpired` / `StatusNotPrintable`） | 重新 claim 或刷新状态；补打仅限终态任务（`Success/Failed/DeadLetter/Cancelled`） |
+| **`PRINT_CONFIG_IN_USE`** | 409 | **〔v7.16〕配置删除被引用**（`Reason`：`PrinterInUse:{ruleUid}` / `TemplateInUse:{ruleUid}` / `PrinterIsFallbackOf:{printerUid}` / `PrinterHasActiveJobs`） | 先停用 / 改绑引用方 |
+| **`PRINTER_UNREACHABLE`** | 409 | **〔v7.16〕测试页 / 连通性检查失败**（TCP 连接超时 / 拒绝） | 检查 IP / 端口 / 电源 / 网线；自检页复查 |
 | `INTERNAL_ERROR` | 500 | 服务内部错误 | 可重试（幂等保证） |
 
+> **v7.16 补注（打印子系统，设计 `docs/Design/print-subsystem.md` §9.8）**：新增 4 个 HTTP 错误码（上表，只增不改）；`VALIDATION_FAILED`(400) 承载打印配置 / 模板全部保存期 `Reason`（打印机：`PrinterNameRequired` / `ConnectionTypeInvalid` / `PrinterHostRequired` / `PrinterHostInvalid` / `ExecutorTerminalMustBeNull` / `ExecutorTerminalRequired` / `TerminalNotFound:{uid}` / `PrinterPortInvalid` / `PaperWidthInvalid` / `RenderModeInvalid` / `EncodingNotSupported` / `FallbackPrinterInvalid` / `PrinterNotFound:{uid}` / `FallbackCycle` / `StationNotFound:{uid}` / `BeforeInFuture`；规则：`StageModeMismatch` / `TriggerNoneMustBeEmpty` / `TemplateRequired` / `TemplateNotFound:{uid}` / `PrinterRequired` / `PrinterNotFound:{uid}` / `RuleAlreadyExists` / `RuleAlreadyExistsSoftDeleted:{uid}` / `CopiesNotSupported`；模板：§16.5 校验 `Reason`；预览：`TemplateNotFoundForKind`）；`TERMINAL_NOT_ALLOWED`(403，`Reason=EnablePrintDisabled` / `EnableReprintDisabled`）；复用 `AUTH_REQUIRED` / `FORBIDDEN` / `PRINTER_UNREACHABLE`。
+> **任务级 `PrintJob.ErrorCode` 白名单（独立域，不是 HTTP 错误码）**：终端回执 `PRINTER_OFFLINE` / `PAPER_OUT` / `COVER_OPEN` / `BUSY` / `WRITE_TIMEOUT` / `IO_ERROR` / `UNKNOWN`（回执中白名单外的值**归一为 `UNKNOWN`**；`ErrorMessage` ≤500 字符截断）；系统内部 `LEASE_EXPIRED` / `QUEUE_CLEARED` / `SOURCE_REVOKED` / `PRINTER_UNAVAILABLE`。
+>
 > **v7.15 补注（补推甄别）**：不新增错误码——归档单号重放与超龄订单均复用 `ORDER_NOT_FOUND`，差异只在 `Reason`（`OrderArchived` / `OrderTooOld`）；POS 侧对它置 `KdsOutbox.Status=4`（无需推送）并终止重试（`docs/POS-补推甄别契约.md` §5.4）。
 
 ### 10.7 并发与一致性要求（V1 必须实现）
@@ -692,7 +764,7 @@
 | PUT | `/api/Terminal/{terminalId}/Config` | ⚠️ **v7.7 停用**：9 项显示偏好改为终端本地保存，白名单**清空**，任何字段提交一律 `FORBIDDEN_FIELD`（端点号段保留，V2 若重引入"屏上可写回字段"再启用）。以下为 v7.5 原文（历史）：**屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
 | GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声" |
 
-> **计数（权限门禁切片更新，以本表为准）**：§10.5 **53 行**（其中 3 行为 `GET / PUT` 合并 → **56 条方法**）+ §10.8 **43 行**（无合并 → 43 条方法；较 v7.14 的 42 行 +1 = 新增 `POST /api/Auth/AdminAccess`）= **REST 96 个端点 / 99 条方法**；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`；v7.14 的 `ConfigChanged` 载荷扩展不新增方法）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法" / v7.9 的 "94 端点 / 97 方法" / v7.14 的 "95 端点 / 98 方法"）。
+> **计数（v7.16 打印子系统切片更新，以本表为准）**：§10.5 **63 行**（其中 3 行为 `GET / PUT` 合并、v7.16 新增的 5 行为多方法合并行（`POST/PUT/DELETE Printers`、`GET/POST Rules`、`PUT/DELETE Rules/{uid}`、`GET/POST Templates`、`GET/PUT/DELETE Templates/{uid}`）→ **73 条方法**）+ §10.8 **43 行**（无合并 → 43 条方法；较 v7.14 的 42 行 +1 = 新增 `POST /api/Auth/AdminAccess`）= **REST 106 个端点 / 116 条方法**（v7.16 新增 10 行 / 17 条方法：E2 Payload、E4 屏端补打、A2 打印机 CRUD、A4 ClearQueue、A5 规则 CRUD、A6 模板 CRUD、A7 Fonts、A10 详情）；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`；v7.14 的 `ConfigChanged` 载荷扩展不新增方法）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法" / v7.9 的 "94 端点 / 97 方法" / v7.14 的 "95 端点 / 98 方法" / v7.16 前的 "96 端点 / 99 方法"）。
 
 ---
 

@@ -158,7 +158,7 @@ public async Task<T> WriteAsync<T>(Func<DbConnection, Task<T>> action, Cancellat
 | `OrderHeader` | ~4.5 万行 / ~30MB | |
 | `OperationLog` | ~45 万行 / ~120MB | 每次划单/撤销一条 |
 | `EventLog` | 30 天保留，~15 万行 / ~80MB | 入站全量 |
-| `PrintJob` | 7 天清理 | |
+| `PrintJob` | 60 天清理（`Success`/`Cancelled`；`Failed`/`DeadLetter` 不自动删） | |
 | `DailyStoreStat` / `DailyDimStat` | 永久但极小 | |
 | **合计（热库）** | **约 500MB ~ 1GB** | 归档卷另计 |
 
@@ -192,7 +192,7 @@ public async Task<T> WriteAsync<T>(Func<DbConnection, Task<T>> action, Cancellat
 
 ---
 
-## 6. 索引清单与用途（72 个索引的归类）
+## 6. 索引清单与用途（75 个索引的归类；v7.16 打印子系统 +3）
 
 > 完整定义见 DDL。下表按**用途**归类，便于审查"每个索引都有查询对应"。
 
@@ -208,7 +208,7 @@ public async Task<T> WriteAsync<T>(Func<DbConnection, Task<T>> action, Cancellat
 | `UX_Workflow_Scope` | 流程配置查找 |
 | `UX_VoiceTemplate` | 播报模板查找（缓存后低频） |
 | `IX_PrinterConfig_Station` / `IX_PrinterConfig_Executor` | 打印路由 / 本机队列 |
-| `IX_PrintTemplate_Kind` / `UX_PrintRule_Station_Stage` | 打印规则命中 |
+| `IX_PrintTemplate_Kind` / `UX_PrintTemplate_Default` / `UX_PrintRule_Station_Stage` | 打印规则命中 / 每类默认模板过滤唯一 |
 | `UX_TerminalPane_Index` | V1.1 |
 | `UX_ScreenLangPack` | 语言包覆盖 |
 
@@ -257,7 +257,7 @@ public async Task<T> WriteAsync<T>(Func<DbConnection, Task<T>> action, Cancellat
 | `IX_Outbox_Status` | 待发表扫描（🔥🔥） |
 | `IX_Outbox_DeadLetter` | 死信告警 |
 | `IX_PrintJob_Queue` | **打印队列拉取**（带 `Priority DESC` 排序，纯索引扫描） |
-| `UX_PrintJob_Idempotency` / `IX_PrintJob_Printer` / `IX_PrintJob_Created` | 补打 / 按机查询 / 清理 |
+| `UX_PrintJob_Idempotency` / `IX_PrintJob_Printer` / `IX_PrintJob_Created` / **`IX_PrintJob_Source`** / **`IX_PrintJob_Status`** | 补打 / 按机查询 / 清理 / 补打链溯源 / 租约回收与退避提升 |
 | `IX_SoldOutLog_Item_Active` | **每个新单校验沽清**（🔥🔥🔥） |
 | `IX_SoldOutLog_Status_End` | 定时恢复扫描 |
 | `IX_CallLog_Cooldown` | **叫号冷却判定**（🔥🔥） |

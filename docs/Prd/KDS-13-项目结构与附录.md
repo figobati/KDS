@@ -5,20 +5,33 @@
 ```
 Kds.sln
 ├── src/
-│   ├── Kds.Core/              // 领域模型、事件契约、状态机、档口匹配
+│   ├── Kds.Core/              // 领域模型、事件契约、状态机、档口匹配（含 IPrintTaskSink / PrintTaskHint 端口）
 │   ├── Kds.App/               // Windows 客户端壳（WPF + WebView2，不含服务端）
-│   ├── Kds.Api/               // Master 服务端（Windows 服务宿主 + Kestrel 固定端口，v7.12）
-│   ├── Kds.Infrastructure/    // EF Core、MQTT、SignalR
+│   ├── Kds.Api/               // Master 服务端（Windows 服务宿主 + Kestrel 固定端口，v7.12；引用 Kds.Printing）
+│   ├── Kds.Infrastructure/    // EF Core、MQTT、SignalR、PrintTaskSink（打印落库）
 │   ├── Kds.Workflow/          // 工作流引擎（StagePath、联动判定、档口筛选）
-│   ├── Kds.Printing/          // 打印子系统（模板渲染、ESC/POS 指令、任务队列、本地打印代理）
+│   ├── Kds.Printing/          // 打印子系统（v7.16 已建）：Fonts/ Templates/ Layout/ Rendering/ Snapshot/ Queue/ Delivery/ Rules/
 │   ├── Kds.Terminal.Maui/     // Android/iOS Worker（评估后启用）
 │   └── Kds.Web/               // Web 前端（BS 终端 + 管理端）
 └── tests/
     ├── Kds.Core.Tests/        // 档口匹配、StagePath、状态机单测
     ├── Kds.Workflow.Tests/    // 引擎规则与边界用例
-    ├── Kds.Api.Tests/         // 接口契约与幂等测试
+    ├── Kds.Infrastructure.Tests/ // 双引擎 DDL 契约（29 表 / 75 索引）+ 种子 + 迁移 + 数据层
+    ├── Kds.Printing.Tests/    // 打印子系统：Golden 1bpp 图、折行/对齐/字号/字体回退/双语/裁决/快照幂等/队列 + G1 渲染自检
+    ├── Kds.Api.Tests/         // 接口契约与幂等测试（含打印端点 E1–E4 / A1–A12）
     └── Kds.AcceptanceTests/   // 验收/契约测试（M1-M15 + schema 24 条），独立项目
 ```
+
+**打印子系统结构（v7.16，设计 `docs/Design/print-subsystem.md` §3.1）**：
+
+| 项 | 约定 |
+|---|---|
+| 项目与引用 | `src/Kds.Printing/`（新建，引用 `Kds.Core` + SkiaSharp）；`Kds.Api` 引用 `Kds.Printing`（端点 E1–E4 / A1–A12）；`Kds.Infrastructure` 的 `PrintTaskSink` 实现 `Kds.Core.Ports.IPrintTaskSink` |
+| 目录划分 | `Fonts/`（FontCatalog / FontResolver）、`Templates/`（PrintTemplateNode / TemplateParser / TemplateSaveValidator / TemplateVocabulary / TemplateLanguagePack）、`Layout/`（LayoutEngine / LineBreaker / PaperLayout / TextWidthMeasurer / BaselineLayout / DotMath / LayoutValueResolver / PrintLanguagePacks）、`Rendering/`（BitmapRenderer / GsV0Encoder / EscPosRenderer / RenderModeDecider / Gb18030Encoding）、`Snapshot/`（ContentSnapshot / PrintSnapshotBuilder / SnapshotReader）、`Queue/`（PrintJobFactory / PrintJobRenderer / PrintDispatcher / PrintQueueStore / PrintClaimSql / PrintRetentionService）、`Rules/`（PrintRuleStage / PrintPaperWidth）、`Delivery/`（Tcp9100Sender）、`Resources/Fonts/`（随包 Noto Sans SC/TC/Latin + SIL OFL LICENSE） |
+| NuGet（版本写死不浮动） | **`SkiaSharp` 3.119.1** + **`SkiaSharp.NativeAssets.Win32` 3.119.1（仅 x64，随 Master 分发）**；渲染只用 SkiaSharp（不用 System.Drawing.Common / ImageSharp / 无头浏览器 / FreeType P/Invoke） |
+| 字体来源 | **不随包分发 Windows 字体**：探测顺序 `%ProgramData%\Kds\fonts\` → `%WINDIR%\Fonts\` → `<AppDir>/Resources/Fonts/`（随包 Noto）；缺文件记 `FontUnavailable:{FontId}` 并按回退链逐字回退（永不出空白） |
+| 测试归属 | `tests/Kds.Printing.Tests`：Golden 1bpp（`Golden/*.1bpp` + `.sha256`，`KDS_UPDATE_GOLDEN=1` 重生成）+ 折行 / 对齐 / 字号 / 字体回退 / 双语 / 渲染模式裁决 / 快照幂等 / 队列重试备打清理；`tests/Kds.Api.Tests`：端点契约（claim 并发、回执、补打、清空队列、模板校验、字体语言校验）；`tests/Kds.Infrastructure.Tests`：迁移 + 种子 + 29 表 / 75 索引契约 |
+| **G1 门禁（打印模板渲染自检）** | 构建门禁跑 `tests/Kds.Printing.Tests` 的 `PrintSeedRenderGateTests`：**3 种子模板（`OrderSummary` / `ItemSummary` / `ItemSlip`）× 58/76/80mm × 单/双语（`SecondLine` / `Parenthesis`）× 随包默认字体**，实跑 `LayoutEngine` + `BitmapRenderer`，要求 0 异常 / 0 告警 / 非空白页 / `WidthDots` = 384/480/576；失败退出码非 0（对齐 09 §11.7.6 G1） |
 
 **测试框架（v6.95 定案）**：
 
@@ -29,7 +42,7 @@ Kds.sln
 | 覆盖率 | 新增/修改的业务逻辑必须有测试；核心模块（`Kds.Core` / `Kds.Workflow`）行覆盖率目标 **≥ 70%**（用 `coverlet` 收集） |
 | 命名 | 测试类 `{被测类}Tests`，方法 `{场景}_ {预期}`；一个测试只断言一个行为 |
 | 边界要求 | 状态机四条件撤销、部分划单份数、`MergeKey` 归集、档口反选、乐观锁冲突、幂等去重 —— **每类至少 1 个正向 + 1 个反向用例** |
-| CI 门禁 | `dotnet build` 零警告视为通过（`TreatWarningsAsErrors` 对 `Kds.Core` / `Kds.Workflow` 生效） |
+| CI 门禁 | `dotnet build` 零警告视为通过（`TreatWarningsAsErrors` 对 `Kds.Core` / `Kds.Workflow` 生效）；**G1 构建门禁** = 语言包自检（三语 key 一致）+ 打印模板渲染自检（`PrintSeedRenderGateTests`）+ 契约用例集（09 §11.7.6） |
 
 ---
 

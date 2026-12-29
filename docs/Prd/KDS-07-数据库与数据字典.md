@@ -489,7 +489,7 @@ Kds.Infrastructure/
 | 14a | `VoiceTemplate` | **语音播报模板（可编辑，场景 × 语言）** | §9.15a |
 | 15 | `PrinterConfig` | 打印机配置（网络 / USB / 蓝牙） | §9.17 |
 | 16 | `PrintRule` | 打印规则（阶段 × 档口 → 打印机 + 模板） | §9.18 |
-| 17 | `PrintTemplate` | 打印模板（单菜 / 多菜，按语言） | §9.19 |
+| 17 | `PrintTemplate` | 打印模板（模板树 JSON；语言无关，单/双语与字体绑定在行内） | §9.19 |
 | 18 | `PrintJob` | 打印任务（每执行终端独立队列） | §9.20 |
 | 19 | `TerminalPane` | **屏内分区（V1.1 功能预留；V1 建空表、不开配置入口）** | §9.21 |
 | 20 | `DailyStoreStat` | **门店日统计（L3 统计层，永久保留）** | §9.22 |
@@ -1472,15 +1472,19 @@ StationIndex（单例，配置变更时重建）：
 | `PrinterPort` | int | 是 | 9100 | 端口（`Network`） |
 | `ExecutorTerminalId` | Guid | 是 | — | **执行终端**（`Usb` / `Bluetooth` 必填；`Network` 为空表示由 Master 执行） |
 | `OwnerStationId` | Guid | 是 | — | 归属档口（路由用；见 §16.3） |
-| `PaperWidth` | Enum | 否 | `Mm58` | `Mm58` / `Mm80` |
+| **`FallbackPrinterId`** | Guid | 是 | — | **备打打印机**（§16.6 / 设计 C2）：主打印机失败超 60s 切备打；同表自引用，**不建外键**；禁自环 / 成环（保存校验 `FallbackCycle`） |
+| `PaperWidth` | Enum | 否 | `Mm58` | `Mm58` / **`Mm76`** / `Mm80`（`Mm76` 为打印子系统补入，**只增不改**） |
 | `Encoding` | nvarchar(32) | 否 | `GB18030` | 编码（ESC/POS 中文必须 GB18030） |
-| `RenderMode` | Enum | 否 | `Image` | `Image`（位图，兼容性最好）/ `EscPos`（原生指令，快） |
+| `RenderMode` | Enum | 否 | `Image` | `Image`（位图，兼容性最好）/ `EscPos`（原生指令，快）；生效值由任务生成时裁决写 `PrintJob.RenderMode`（§16.5） |
 | `IsEnabled` | bit | 否 | 1 | 是否启用 |
 | `LastSeenAt` | datetimeoffset | 是 | — | 最近一次连通性检测成功时间 |
+| **`QueueClearedAt`** | datetimeoffset | 是 | — | **清空队列时间点**（按打印机，§16.6 / 设计 C7）：`ClearPrintQueue` 写本列；claim 时 `CreatedAt < QueueClearedAt` 的 `Pending` 就地 `Cancelled` + `ErrorCode=QUEUE_CLEARED`，**不删行** |
 | `CreatedAt` / `UpdatedAt` | datetimeoffset | 否 | — | 审计字段 |
 | `IsDeleted` | bit | 否 | 0 | 软删除 |
 
-**索引**：`IX_PrinterConfig_Station (StoreId, OwnerStationId)`；`IX_PrinterConfig_Executor (ExecutorTerminalId)`。
+**索引**：`IX_PrinterConfig_Station (StoreId, OwnerStationId)`；`IX_PrinterConfig_Executor (ExecutorTerminalId)`（v7.16 无增删）。
+
+> **列数对账（v7.16）**：本表 18 行 = DDL **21 列**（17 单列行 + 审计合并 1 行覆盖 `CreatedAt`/`UpdatedAt` 2 列 + DDL 另含 `CreatedBy`/`UpdatedBy` 2 列）。`PaperWidth` 值域扩 `Mm76` **不改列定义**（校验在应用层 `Kds.Printing.Rules.PrintPaperWidth`）。
 
 ### 9.18 PrintRule 打印规则表（阶段 × 档口 → 打印机 + 模板）
 
@@ -1489,10 +1493,12 @@ StationIndex（单例，配置变更时重建）：
 | `Uid` | Guid | 否 | — | 主键 |
 | `StoreId` | string(32) | 否 | — | 门店 UID |
 | `StationId` | Guid | 否 | — | 目标档口 |
-| `Stage` | Enum | 否 | — | 目标阶段（`Prep` / `Cook` / `Expo`） |
+| `Stage` | Enum（列类型 TEXT / nvarchar(16)） | 否 | — | 目标阶段：`Prep` / `Cook` / `Expo`（`EnableWorkflowState=true`）或 **`*`**（`false` 二态门店：匹配 `Stage=NULL` 的划单，§16.6 / 设计 C6）；混用由保存校验拦截（`StageModeMismatch`） |
 | `Trigger` | Enum | 否 | `OnStageComplete` | `OnStageEnter` / `OnStageComplete` / `OnOrderDone` / `OnItemCancel` / `OnRemind` / `None` |
 | `TemplateId` | Guid | 是 | — | 使用模板（`Trigger = None` 时为空） |
 | `PrinterId` | Guid | 是 | — | 执行打印机（为空则按 §16.3 去重规则自动选） |
+| **`PrimaryLang`** | nvarchar(16) | 是 | — | 主语言（设计 D5：模板语言无关，**语言在绑定层选**）；**空 ⇒ 生效值 = `StoreConfig.MainLang`** |
+| **`SecondaryLang`** | nvarchar(16) | 是 | — | 副语言；引用模板 `LangMode=Dual` 时**显式必填**且 ≠ 生效主语言（不自动取 `DefaultLang`，Q7）；单语时忽略 |
 | `Copies` | int | 否 | 1 | 份数（V2） |
 | `IsEnabled` | bit | 否 | 1 | 是否启用 |
 | `CreatedAt` / `UpdatedAt` | datetimeoffset | 否 | — | 审计字段 |
@@ -1500,7 +1506,11 @@ StationIndex（单例，配置变更时重建）：
 
 **业务唯一键**：`UX_PrintRule_Station_Stage (StationId, Stage)`（一个档口一个阶段一条规则）。
 
+> **v7.16 口径**：`Stage` 值域由 `Prep/Cook/Expo` 扩为 `Prep/Cook/Expo/*`（`*` 仅二态门店 `EnableWorkflowState=false` 使用，校验在应用层 `Kds.Printing.Rules.PrintRuleStage`）。**加 2 列** `PrimaryLang` / `SecondaryLang`（设计 D5：模板语言无关，语言在绑定层选；校验 `Kds.Printing.Rules.PrintRuleSaveValidator`，`Reason=SecondaryLangRequired` / `SecondaryLangSameAsPrimary` / `LangNotSupported:{code}`）。软删行仍占唯一索引：撞软删行 → `400 VALIDATION_FAILED` `Reason=RuleAlreadyExistsSoftDeleted:{uid}`（提示先恢复；V1 不做复活，Q10）。本表 13 行 = DDL **16 列**。
+
 ### 9.19 PrintTemplate 打印模板表
+
+> **v7.16 变更（模板语言无关 + 字体按语言绑定 + 单/双语，设计 §4.1 / §16.5 方案 C / D5）**：**删 `Lang` 列**、`BodyHtml` **更名 `BodyJson`**（存模板树 JSON，SchemaVersion 1，11 种封闭节点）、**加 3 列** `FontBindingsJson` / `LangMode` / `DualLayout`（**模板不带 `PrimaryLang`/`SecondaryLang`**——语言在绑定层 `PrintRule` 选，§9.18）；索引 3 处（`IX_PrintTemplate_Kind` 去 `Lang` 重建 + 新增过滤唯一索引 `UX_PrintTemplate_Default`）。
 
 | 字段 | 类型 | 可空 | 默认 | 说明 |
 |------|------|:----:|------|------|
@@ -1509,13 +1519,21 @@ StationIndex（单例，配置变更时重建）：
 | `TemplateName` | nvarchar(200) | 否 | — | 模板名称 |
 | `TemplateKind` | Enum | 否 | `ItemSlip` | `OrderSummary`（整桌划菜汇总）/ `ItemSummary`（划菜汇总·按品项）/ `ItemSlip`（划菜单·跟盘单） |
 | `TasteLayout` | Enum | 否 | `OwnLine` | **做法排法**（§16.4.2）：`OwnLine`（独立成行，默认）/ `Column`（独立列）/ `Inline`（括号内联菜名） |
-| `Lang` | nvarchar(16) | 否 | `zh-CN` | 适用语言（多语言模板各自一份） |
-| `BodyHtml` | nvarchar(MAX) | 否 | — | 模板正文（受限 HTML/CSS 子集，§16.5） |
-| `Variables` | nvarchar(MAX) | 是 | — | 使用的变量清单（校验用） |
+| **`BodyJson`** | nvarchar(MAX) | 否 | — | **模板树 JSON**（SchemaVersion 1，封闭节点集 11 种，设计 §4.2）；原 `BodyHtml` 更名（模板不是 HTML）；每次保存 `Version + 1` |
+| **`FontBindingsJson`** | nvarchar(MAX) | 否 | `'{}'` | **字体按语言绑定**（设计 §5.2）：`{"zh-CN":"SimHei","zh-TW":"NotoSansTC","en-US":"Arial"}`，`"*"` 可作通配（显式语言键优先）；缺省 `{}` ⇒ 各语言取 `FontCatalog.DefaultForLang`（zh-CN→SimHei / en-US→Arial / zh-TW→NotoSansTC） |
+| **`LangMode`** | nvarchar(8) | 否 | `Single` | 单/双语开关：`Single`（默认，单语）/ `Dual`（双语） |
+| **`DualLayout`** | nvarchar(16) | 否 | `SecondLine` | 副语言排法：`SecondLine`（第二行，默认）/ `Parenthesis`（全角括号内联；表格节点自动降级 `SecondLine`） |
+| `Variables` | nvarchar(MAX) | 是 | — | 使用的变量清单（保存时静态扫描 `Var.Name` + `Text.Args`，JSON 数组，校验用） |
 | `Version` | int | 否 | 1 | 模板版本（打印任务快照引用） |
-| `IsDefault` | bit | 否 | 0 | 是否该类型默认模板 |
+| `IsDefault` | bit | 否 | 0 | 是否该类型默认模板（每类最多 1 个未删默认） |
 | `CreatedAt` / `UpdatedAt` | datetimeoffset | 否 | — | 审计字段 |
 | `IsDeleted` | bit | 否 | 0 | 软删除 |
+
+**索引（3 处）**：
+`IX_PrintTemplate_Kind (StoreId, TemplateKind)` —— 由原 `(StoreId, TemplateKind, Lang)` 去掉 `Lang` 后重建；
+`UX_PrintTemplate_Default (StoreId, TemplateKind) WHERE IsDefault = 1 AND IsDeleted = 0` —— **过滤唯一索引**，每类模板最多一个未删默认（两引擎均支持；保存默认模板时同事务清同类其它行）。
+
+> **列数对账（v7.16）**：本表 14 行 = DDL **17 列**（13 单列行 + 审计合并 1 行覆盖 `CreatedAt`/`UpdatedAt` 2 列 + DDL 另含 `CreatedBy`/`UpdatedBy` 2 列）；较 v7.15 净 +2（删 `Lang` −1、`BodyHtml` 更名 +0、+3：`FontBindingsJson`/`LangMode`/`DualLayout`；语言列落 `PrintRule`）。
 
 ### 9.20 PrintJob 打印任务表（每执行终端独立队列）
 
@@ -1532,25 +1550,37 @@ StationIndex（单例，配置变更时重建）：
 | `ExecutorTerminalId` | Guid | 是 | — | **执行终端**（网络机为空 = Master 执行）；**队列归属键** |
 | `TemplateId` | Guid | 是 | — | 使用的模板 |
 | `TemplateVersion` | int | 是 | — | 模板版本快照 |
-| `RenderMode` | Enum | 否 | `Image` | 渲染模式快照 |
-| `ContentSnapshot` | nvarchar(MAX) | 否 | — | **冻结的渲染内容**（补打用，避免改名后单据与盘不符） |
-| `PrintIndex` | int | 否 | 1 | **第 N 次打印**（≥2 为补打，单据上必须显示） |
-| `IdempotencyKey` | nvarchar(160) | 否 | — | 幂等键：`DetailId + Stage + Trigger`（同一键自动打印只允许一次） |
+| `RenderMode` | Enum | 否 | `Image` | 渲染模式**生效值**快照（任务生成时裁决，`Image` / `EscPos`，§16.5） |
+| **`RenderModeSource`** | nvarchar(24) | 否 | `Printer` | **裁决原因**：`Printer` / `ForcedByFont` / `ForcedByLang` / `ForcedByEncoding` / `ForcedByGraphics`（§16.5；补打 `ReRender=false` 沿用，`ReRender=true` 重裁） |
+| `ContentSnapshot` | nvarchar(MAX) | 否 | — | **冻结的渲染内容**（快照含模板副本 / 语言 / 字体绑定 / 全部已有语言键；补打用，避免改名后单据与盘不符） |
+| `PrintIndex` | int | 否 | 1 | **第 N 次打印**（≥2 为补打，单据上必须显示；补打 = 同 `IdempotencyKey` 下 `MAX(PrintIndex)+1`） |
+| `IdempotencyKey` | nvarchar(160) | 否 | — | 幂等键（§16.6）：`IS:{DetailId:N}:{Stage}:{Trigger}` / `IM:{sha1hex16(MergeKey)}:{Stage}:{Trigger}` / `OS:{OrderId:N}:{Stage}:{Trigger}` / 测试页 `TEST:{PrinterUid:N}:{yyyyMMddHHmmss}`；同一 `(IdempotencyKey, PrintIndex)` 自动打印只允许一次 |
 | `Status` | Enum | 否 | `Pending` | `Pending` / `Printing` / `Success` / `Failed` / `DeadLetter` / `Cancelled` |
 | `Priority` | int | 否 | 0 | 越大越先（退菜单最高） |
 | `RetryCount` | int | 否 | 0 | 重试次数（上限默认 5） |
-| `LeaseUntil` | datetimeoffset | 是 | — | 执行端领取租约（超时自动回收为 `Pending`） |
-| `ErrorMessage` | nvarchar(MAX) | 是 | — | 失败原因 |
-| `CompletedAt` | datetimeoffset | 是 | — | 打印成功时间 |
-| `CreatedAt` / `UpdatedAt` | datetimeoffset | 否 | — | 审计字段 |
+| `LeaseUntil` | datetimeoffset | 是 | — | 执行端领取租约（`now + 120s`；过期由后台 sweep 15s 内回收为 `Failed` / 达上限 `DeadLetter`，`ErrorCode=LEASE_EXPIRED`） |
+| **`ErrorCode`** | nvarchar(32) | 是 | — | **任务级错误码**（独立域，**不是** HTTP 错误码；白名单见 §9.8 / 08 §10.6）：`PRINTER_OFFLINE` / `PAPER_OUT` / `COVER_OPEN` / `BUSY` / `WRITE_TIMEOUT` / `IO_ERROR` / `UNKNOWN`（终端回执）；`LEASE_EXPIRED` / `QUEUE_CLEARED` / `SOURCE_REVOKED` / `PRINTER_UNAVAILABLE`（系统内部） |
+| `ErrorMessage` | nvarchar(MAX) | 是 | — | 失败原因（执行端回执 ≤500 字符截断） |
+| **`LastPrinterId`** | Guid | 是 | — | **实际执行打印机**（备打切换后 ≠ `PrinterId`；`PrinterId` 恒为路由目标，`Success` 时写实际执行者） |
+| **`ElapsedMs`** | int | 是 | — | 单次执行耗时（毫秒，执行端回执） |
+| **`SourceJobId`** | Guid | 是 | — | **补打溯源**：被补打任务 `Uid`（原自动任务为空；补打链 `RootJobId` 由它上溯，§16.7） |
+| **`TableId`** | Guid | 是 | — | 桌台 Uid |
+| **`TableCodeSnapshot`** | nvarchar(64) | 是 | — | 桌台号快照（打印记录按桌台模糊查） |
+| **`ItemNameSnapshot`** | nvarchar(200) | 是 | — | 品项名快照（打印记录按品项模糊查） |
+| `CompletedAt` | datetimeoffset | 是 | — | 打印成功时间（原 `FinishedAt` 并入本列，不另造列） |
+| `CreatedAt` / `UpdatedAt` | datetimeoffset | 否 | — | 审计字段（`RetryCount` 即原 `PrintCount`，不重复造列） |
 
-**索引**：
+**索引（6 个 = 原 4 + v7.16 新增 2）**：
 `IX_PrintJob_Queue (ExecutorTerminalId, Status, Priority DESC, CreatedAt)` —— 执行端拉取自己的队列；
 `UX_PrintJob_Idempotency (IdempotencyKey, PrintIndex)` —— 防重复自动打印；
 `IX_PrintJob_Printer (PrinterId, Status)` —— 同打印机串行化与状态监控；
-`IX_PrintJob_Created (CreatedAt)` —— 记录查询与清理。
+`IX_PrintJob_Created (CreatedAt)` —— 记录查询与清理；
+**`IX_PrintJob_Source (SourceJobId)`** —— 补打链溯源（`WHERE SourceJobId = @root OR Uid = @root`，禁 N+1）；
+**`IX_PrintJob_Status (Status, CreatedAt)`** —— 后台 sweep（租约回收 / 退避提升 / 备打切换）与 60 天清理扫描。
 
-**清理策略**：`Success` 保留 30 天；`DeadLetter` 保留 90 天（与 §13.6 一致）。
+**清理策略（v7.16 按 Q3 / 设计 C4 改 60 天）**：`Success` / `Cancelled`：`CreatedAt` 满 **60 天**由后台清理任务（`PrintRetentionService`，每日 03:30 本地时间 + 启动补跑，分批 ≤500）删除；`Failed` / `DeadLetter` **不自动删**（人工补打或处置）。与 §13.6 保留期表（v7.16 已同步为 60 天）一致。
+
+> **列数对账（v7.16）**：本表 30 行 = DDL **31 列**（29 单列行 + 审计合并 1 行覆盖 `CreatedAt`/`UpdatedAt` 2 列；本表无 `CreatedBy`/`UpdatedBy`）；较 v7.15 +8 列（`SourceJobId` / `LastPrinterId` / `ErrorCode` / `ElapsedMs` / `RenderModeSource` / `TableId` / `TableCodeSnapshot` / `ItemNameSnapshot`）。
 
 ### 9.21 TerminalPane 屏内分区表（**V1.1 功能预留；V1 建表但不开入口**）
 
@@ -2023,8 +2053,14 @@ StationIndex（单例，配置变更时重建）：
 | `Station` | 15（07 口径 10 业务 + 5 审计；**v7.13 起 DDL 实测 15 列 = 目标 15 列**，`Role` 列与 `IX_Station_Role` 已删） | **11 + 1**（10 业务 + 审计 1 行 + 废弃字段 1 行） | 全覆盖，含 1 行"不进表"说明 |
 | 显示偏好 9 项 | —（**v7.7 起不在任何表**，终端本地 `localStorage`） | 9（9A.5 单列一遍） | 与 9A.3 移出的 9 项一致；**不入库，故不进 DDL 对账** |
 | 不入库运行时状态 | —（不在 DDL） | 6（9A.6） | 全部纯本地 |
+| `PrinterConfig` | **21 列** | **18**（17 单列行 + 审计合并 1 行） | 全覆盖；v7.16 加 `FallbackPrinterId` / `QueueClearedAt` 2 列（§9.17） |
+| `PrintRule` | **16 列** | **13**（12 单列行 + 审计合并 1 行） | 全覆盖；v7.16 加 `PrimaryLang`/`SecondaryLang` 2 列（设计 D5，§9.18）+ `Stage` 值域扩 `*` |
+| `PrintTemplate` | **17 列** | **14**（13 单列行 + 审计合并 1 行） | 全覆盖；v7.16 删 `Lang`、`BodyHtml`→`BodyJson`、加 `FontBindingsJson`/`LangMode`/`DualLayout` 3 列（§9.19）；模板语言无关 |
+| `PrintJob` | **31 列** | **30**（29 单列行 + 审计合并 1 行；本表无 `CreatedBy`/`UpdatedBy`） | 全覆盖；v7.16 加 8 列（§9.20） |
 
 > **对账方法**：`grep -c '^| `' 本附录` + 表头行数` 应等于上表"本附录行数"；任何新增配置字段（含 v7.x 后续卡）**必须同步本附录**，否则云端同步会出现"未分类字段"。这条约束写进 06 §5.3.5 方案 A 的单测（07 附录 ↔ `ConfigFieldScope` 常量表一一对应）。
+>
+> **v7.16 对账结论（打印子系统文档联动，设计 `docs/Design/print-subsystem.md` §12 + D5）**：`PrinterConfig` +2 列（`FallbackPrinterId` / `QueueClearedAt`，**21 列**）、`PrintRule` +2 列（`PrimaryLang` / `SecondaryLang`，**16 列**；设计 D5 模板语言无关，语言在绑定层选）、`PrintTemplate` 删 `Lang` / `BodyHtml` 更名 `BodyJson` / +3 列（`FontBindingsJson` / `LangMode` / `DualLayout`，**17 列**；不带语言列）、`PrintJob` +8 列（`SourceJobId` / `LastPrinterId` / `ErrorCode` / `ElapsedMs` / `RenderModeSource` / `TableId` / `TableCodeSnapshot` / `ItemNameSnapshot`，**31 列**）；`PrintRule.Stage` 值域扩 `*`；**表数 29 不变**（无新表）；**索引 72 → 75**（`IX_PrintTemplate_Kind` 去 `Lang` 重建净 0 + 新建 3：`UX_PrintTemplate_Default`（过滤唯一）/ `IX_PrintJob_Source` / `IX_PrintJob_Status`）；两份 DDL 新库段即终态、尾部附 `KDS-UPGRADE-SCRIPT-BEGIN/END` 存量库升级脚本（EF 迁移 `PrintSubsystemDataLayer`）；`PrintJob` 清理策略改 **60 天**（`Success`/`Cancelled`；`Failed`/`DeadLetter` 不自动删，Q3）；配置面计数不变（打印 4 表不在 `StoreConfig`/`TerminalConfig`/`Station` 配置面口径内）。
 >
 > **v7.15 对账结论（权限门禁 `LoginLog.EventType`）**：`LoginLog` 加 1 列 `EventType`（`nvarchar(16) NOT NULL DEFAULT 'Login'` / SQLite `TEXT NOT NULL DEFAULT 'Login'`；两份 DDL 已同步，EF 迁移 `AddLoginLogEventType` 仅 `AddColumn`），`LoginLog` 列数 10 → **11**（DDL 总列数 +1）；**表数 29 / 索引 72 不变**；配置面计数不变（**149 入库 + 9 本地 = 158 项**）；`FailReason` 闭集 +`NotAdmin`、`RevokedReason` 闭集 +`IdleTimeout`/`Expired`（均只增不改，不改表）。
 >

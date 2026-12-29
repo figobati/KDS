@@ -56,7 +56,9 @@ public sealed class AdminAccessGateTests
         // + 跨日恢复 1 个写端点（POST /api/Admin/CrossDay/Resume，卡 7）= 30
         // + 数据库只读检测 1 个写端点（POST /api/Admin/Setup/TestDb，卡 9：未初始化可匿名，已初始化 DB_ADMIN）= 31
         // + 语音播报 2 个窄写端点（PUT /api/Admin/terminals/{uid}/Voice + PUT /api/Admin/StoreConfig/Voice，语音卡 5）= 33
-        Assert.Equal(33, guarded.Count);
+        // + 打印子系统 13 个写端点（打印机 POST/PUT/DELETE + Test + ClearQueue、规则 POST/PUT/DELETE、
+        //   模板 POST/PUT/DELETE、Preview、Jobs/Reprint）= 46
+        Assert.Equal(46, guarded.Count);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/Voice", guarded);
         Assert.Contains("PUT /api/Admin/StoreConfig/Voice", guarded);
         Assert.Contains("POST /api/Admin/Setup/TestDb", guarded);
@@ -69,6 +71,10 @@ public sealed class AdminAccessGateTests
         Assert.Contains("DELETE /api/Admin/VoiceTemplates/{kind}/{lang}", guarded);
         Assert.Contains("POST /api/Admin/VoiceTemplates/Preview", guarded);
         Assert.Contains("POST /api/Admin/VoiceTemplates/{kind}/{lang}/Rollback", guarded);
+        Assert.Contains("POST /api/Admin/Print/Printers", guarded);
+        Assert.Contains("POST /api/Admin/Print/Printers/{uid:guid}/ClearQueue", guarded);
+        Assert.Contains("POST /api/Admin/Print/Jobs/{jobId:guid}/Reprint", guarded);
+        Assert.Contains("POST /api/Admin/Print/Preview", guarded);
         Assert.Contains("POST /api/Admin/terminals", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/WindowControls", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/CardRows", guarded);
@@ -211,6 +217,24 @@ public sealed class AdminAccessGateTests
         Assert.NotNull(voidsListPolicy);
         Assert.True(voidsListPolicy!.SessionRequired);
         Assert.Null(voidsListPolicy.Permission);
+
+        // 打印子系统权限点（设计 §9.6）：配置写 = CONFIG_EDIT；补打 = REPRINT；预览 = 仅会话（读）
+        var printPrinterPolicy = FindPolicy(endpoints, "/api/Admin/Print/Printers", "POST");
+        Assert.NotNull(printPrinterPolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, printPrinterPolicy!.Permission);
+
+        var printClearQueuePolicy = FindPolicy(endpoints, "/api/Admin/Print/Printers/{uid:guid}/ClearQueue", "POST");
+        Assert.NotNull(printClearQueuePolicy);
+        Assert.Equal(AdminPermission.ConfigEdit, printClearQueuePolicy!.Permission);
+
+        var printReprintPolicy = FindPolicy(endpoints, "/api/Admin/Print/Jobs/{jobId:guid}/Reprint", "POST");
+        Assert.NotNull(printReprintPolicy);
+        Assert.Equal(AdminPermission.Reprint, printReprintPolicy!.Permission);
+
+        var printPreviewPolicy = FindPolicy(endpoints, "/api/Admin/Print/Preview", "POST");
+        Assert.NotNull(printPreviewPolicy);
+        Assert.True(printPreviewPolicy!.SessionRequired);
+        Assert.Null(printPreviewPolicy.Permission);
 
         // 未知路由仍 404（中间件不对未知路由返 401）
         using var unknown = await host.Client.GetAsync("/api/Admin/does-not-exist");

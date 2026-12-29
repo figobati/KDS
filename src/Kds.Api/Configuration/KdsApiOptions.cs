@@ -217,6 +217,13 @@ public sealed class KdsApiOptions
     /// <summary>路由自检逐 Code 截断条数（<c>Kds:Routing:SelfCheckMaxItemsPerCode</c>，缺省 50）。</summary>
     public int RoutingSelfCheckMaxItemsPerCode { get; init; } = 50;
 
+    /// <summary>
+    /// 是否在宿主里跑打印队列后台执行器（<c>PrintDispatcher</c> + <c>PrintRetentionService</c>，设计 §8.1）：
+    /// <c>false</c> = 不启动后台 claim/发送/清理循环（测试宿主用这种模式保证确定性；用例直接调单步方法）。
+    /// 由配置 <c>Kds:RunPrintQueue</c> 控制（真实服务缺省开）。
+    /// </summary>
+    public bool RunPrintQueue { get; init; }
+
     /// <summary>按配置装配参数（<c>Kds:*</c> + <c>ConnectionStrings:Kds</c> + <c>connection.json</c> / <c>KDS_DB_CONNECTION</c>）。</summary>
     /// <param name="configuration">宿主配置。</param>
     /// <param name="baseDirectory">exe 目录（默认库文件 / 相对路径的锚）。</param>
@@ -327,6 +334,8 @@ public sealed class KdsApiOptions
             OutboxBatchSize = int.TryParse(configuration["Kds:OutboxBatchSize"], out var outboxBatch) && outboxBatch > 0
                 ? outboxBatch
                 : 50,
+            // 打印队列执行器：真实服务默认开（断外网照常出单）；测试宿主直接 new KdsApiOptions 时默认关（确定性）
+            RunPrintQueue = !bool.TryParse(configuration["Kds:RunPrintQueue"], out var printQueueEnabled) || printQueueEnabled,
         };
     }
 

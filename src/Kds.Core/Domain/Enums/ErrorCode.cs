@@ -167,6 +167,18 @@ public enum ErrorCode
     /// 别屏音频与不存在同样 404，不泄露。
     /// </summary>
     VoiceAudioNotFound,
+
+    /// <summary>打印任务不存在（或已过 60 天清理，打印子系统设计 §9.8）。</summary>
+    PrintJobNotFound,
+
+    /// <summary>打印任务状态不允许该操作（打印子系统设计 §9.8；<c>Reason</c>：<c>NotClaimedByTerminal</c> / <c>LeaseExpired</c> / <c>StatusNotPrintable</c>）。</summary>
+    PrintJobStateInvalid,
+
+    /// <summary>打印配置被引用 / 存在在途任务，不能删除（打印子系统设计 §9.8）。</summary>
+    PrintConfigInUse,
+
+    /// <summary>测试页 / 连通性检查失败（TCP 连接超时或拒绝，打印子系统设计 §9.8）。</summary>
+    PrinterUnreachable,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>
