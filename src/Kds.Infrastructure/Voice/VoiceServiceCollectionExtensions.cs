@@ -28,6 +28,8 @@ public static class VoiceServiceCollectionExtensions
         // LocalSapi 同时以具体类型注册（VoiceSelfCheckService 读已装语音清单用），ITtsProvider 枚举里仍是同一个单例
         services.AddSingleton<LocalSapiTtsProvider>();
         services.AddSingleton<ITtsProvider>(provider => provider.GetRequiredService<LocalSapiTtsProvider>());
+        // LocalSapi 同时实现 ITtsSynthesizer（设计 voice-screen-playback §4.2 S5）：合成端口与出声端口共用同一单例
+        services.AddSingleton<ITtsSynthesizer>(provider => provider.GetRequiredService<LocalSapiTtsProvider>());
         services.AddSingleton<TtsProviderRegistry>();
         services.AddSingleton<VoiceCallQueue>();
         services.AddSingleton<VoiceTemplateCache>();

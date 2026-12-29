@@ -1,5 +1,6 @@
 namespace Kds.Infrastructure.Voice;
 
+using System.Runtime.ExceptionServices;
 using System.Speech.Synthesis;
 using Kds.Core.Ports.Voice;
 using Microsoft.Extensions.Logging;
@@ -22,10 +23,13 @@ using Microsoft.Extensions.Logging;
 /// 非 Windows：<c>OperatingSystem.IsWindows() == false</c> → 抛 <see cref="PlatformNotSupportedException"/>（<c>ErrorMessage=PlatformNotSupported</c>）。
 /// 不自带超时（T4：超时由 <c>VoiceDispatchService</c> 的 <c>CancellationTokenSource</c> 控制）。
 /// </remarks>
-public sealed class LocalSapiTtsProvider : ITtsProvider
+public sealed class LocalSapiTtsProvider : ITtsProvider, ITtsSynthesizer
 {
     /// <summary>线上名（与 <c>StoreConfig.TtsProvider</c> 的值逐字相等）。</summary>
     public const string ProviderName = "LocalSapi";
+
+    /// <summary>合成音频 MIME（设计 voice-screen-playback §4.2 实现口径 4：LocalSapi 恒 <c>audio/wav</c>）。</summary>
+    public const string AudioContentType = "audio/wav";
 
     private readonly ILogger<LocalSapiTtsProvider> _logger;
     private readonly Func<ISapiSynthesizer> _createSynthesizer;
@@ -191,6 +195,143 @@ public sealed class LocalSapiTtsProvider : ITtsProvider
             CancellationToken.None).ConfigureAwait(false);
 
         return true;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// 设计 <c>docs/Design/voice-screen-playback.md</c> §4.2 实现口径 1–4 + S1–S4：
+    /// 选声沿用 <see cref="SelectVoice"/>（精确 → 前缀 → <c>TtsVoiceUnavailable:{lang}</c>）→ <c>Rate = ClampRate(req.Rate)</c> →
+    /// <b>不设 Volume</b>（S3：SAPI5 <c>Volume</c> 对 wave 流无效）→ <c>SetOutputToWaveStream</c> → <c>Speak</c> → <c>SetOutputToNull</c>；
+    /// 校验 RIFF/WAVE 头失败 → 退 <c>SetOutputToWaveFile(%TEMP%\kds-voice-{guid}.wav)</c> 读回并在 <c>finally</c> 删文件。
+    /// 异常原样抛出（S1：调用方记 <c>Failed</c>）；<paramref name="ct"/> 取消 → <see cref="OperationCanceledException"/>。
+    /// </remarks>
+    public async Task<TtsAudio> SynthesizeAsync(TtsRequest req, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(req);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException(VoiceErrorMessages.PlatformNotSupported);
+        }
+
+        ct.ThrowIfCancellationRequested();
+
+        // S4：选声规则与 SpeakAsync 完全一致（精确 → 前缀 → 抛 TtsVoiceUnavailable:{lang}）
+        var voice = SelectVoice(GetInstalledVoices(), req.Lang)
+            ?? throw new InvalidOperationException(VoiceErrorMessages.VoiceUnavailablePrefix + req.Lang);
+
+        // S4：每次调用新建并 Dispose 合成器
+        using var synthesizer = _createSynthesizer();
+        synthesizer.Rate = ClampRate(req.Rate); // S3：Rate 生效（夹紧 -10~10）
+        // S3：不设 Volume —— SAPI5 的 Volume 只作用输出设备，对 wave 流无效；音量由屏端播放器施加
+        synthesizer.SelectVoice(voice.Name);
+
+        // ct 注册 → SpeakAsyncCancelAll（回调内吞掉已释放/非法状态，绝不从 Cancel() 抛出）
+        using var registration = ct.Register(
+            static state =>
+            {
+                try
+                {
+                    ((ISapiSynthesizer)state!).SpeakAsyncCancelAll();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            },
+            synthesizer);
+
+        // S4：Speak 同步调用包在 Task.Run；内部 ct 检查 → OperationCanceledException
+        var bytes = await Task.Run(
+            () => SynthesizeWave(synthesizer, req.Text, ct),
+            CancellationToken.None).ConfigureAwait(false);
+
+        ct.ThrowIfCancellationRequested();
+
+        // 实现口径 3：按 chunk 遍历解析时长（fmt 18 字节），解析失败 → 0
+        var durationMs = WavDuration.ReadDurationMs(bytes);
+        return new TtsAudio(AudioContentType, bytes, durationMs, ProviderName);
+    }
+
+    private static byte[] SynthesizeWave(ISapiSynthesizer synthesizer, string text, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        using (var stream = new MemoryStream())
+        {
+            synthesizer.SetOutputToWaveStream(stream);
+            SpeakPlainText(synthesizer, text);
+            ct.ThrowIfCancellationRequested();
+
+            var streamBytes = stream.ToArray();
+            if (WavDuration.HasRiffWaveHeader(streamBytes))
+            {
+                return streamBytes;
+            }
+
+            // 校验失败 → 退文件输出（两者实测产出逐字节一致，此退路仅防未来 .NET/OS 行为变化）
+        }
+
+        ct.ThrowIfCancellationRequested();
+        return SynthesizeWaveViaTempFile(synthesizer, text, ct);
+    }
+
+    private static byte[] SynthesizeWaveViaTempFile(ISapiSynthesizer synthesizer, string text, CancellationToken ct)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"kds-voice-{Guid.NewGuid()}.wav");
+        try
+        {
+            synthesizer.SetOutputToWaveFile(path);
+            SpeakPlainText(synthesizer, text);
+            ct.ThrowIfCancellationRequested();
+            return File.ReadAllBytes(path);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (IOException)
+            {
+                // 临时文件清理失败不影响结果
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    private static void SpeakPlainText(ISapiSynthesizer synthesizer, string text)
+    {
+        Exception? speakError = null;
+        try
+        {
+            synthesizer.Speak(text);
+        }
+        catch (Exception ex)
+        {
+            speakError = ex;
+        }
+
+        try
+        {
+            synthesizer.SetOutputToNull();
+        }
+        catch (Exception) when (speakError is not null)
+        {
+            // Speak 已失败：保留原始异常，不被收尾失败掩盖
+        }
+
+        if (speakError is not null)
+        {
+            ExceptionDispatchInfo.Capture(speakError).Throw();
+        }
     }
 
     private static string PrimaryLanguage(string lang)

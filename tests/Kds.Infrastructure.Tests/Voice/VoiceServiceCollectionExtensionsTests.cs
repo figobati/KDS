@@ -29,6 +29,11 @@ public sealed class VoiceServiceCollectionExtensionsTests
         Assert.Contains(ttsProviders, item => item is ConsoleTtsProvider && item.Name == "Console");
         Assert.Contains(ttsProviders, item => item is LocalSapiTtsProvider && item.Name == "LocalSapi");
 
+        // 合成端口（voice-screen-playback §4.2 S5）：同一单例，Name 与 ITtsProvider.Name 逐字相等
+        var synthesizer = provider.GetRequiredService<ITtsSynthesizer>();
+        Assert.Same(provider.GetRequiredService<LocalSapiTtsProvider>(), synthesizer);
+        Assert.Equal("LocalSapi", synthesizer.Name);
+
         var registry = provider.GetRequiredService<TtsProviderRegistry>();
         Assert.IsType<ConsoleTtsProvider>(registry.Find("Console"));
         Assert.IsType<LocalSapiTtsProvider>(registry.Find("localsapi"));

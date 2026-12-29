@@ -351,6 +351,19 @@ public sealed class LocalSapiTtsProviderTests
             _cancelled.Set();
         }
 
+        // 本类只测 SpeakAsync；wave 输出方法为接口契约最小实现（SynthesizeAsync 用例见 LocalSapiSynthesizerTests）
+        public void SetOutputToWaveStream(Stream output)
+        {
+        }
+
+        public void SetOutputToWaveFile(string path)
+        {
+        }
+
+        public void SetOutputToNull()
+        {
+        }
+
         public void Dispose() => Disposed = true;
     }
 
