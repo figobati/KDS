@@ -159,7 +159,8 @@ public sealed class DbStatusService
                 null,
                 null,
                 lastBackupAt,
-                backupCount);
+                backupCount,
+                CurrentConnectionSummary());
         }
         finally
         {
@@ -275,7 +276,8 @@ public sealed class DbStatusService
                 logUsedPercent,
                 logReuseWaitDesc,
                 lastBackupAt,
-                backupCount);
+                backupCount,
+                CurrentConnectionSummary());
         }
         finally
         {
@@ -285,6 +287,12 @@ public sealed class DbStatusService
             }
         }
     }
+
+    /// <summary>当前连接摘要（§10.8 / §10.9：只给 Provider + Source + FileStatus；不含 server/database/用户名/连接串）。</summary>
+    private DbConnectionSummary CurrentConnectionSummary() => new(
+        _apiOptions.DatabaseProvider,
+        _apiOptions.ConnectionSource,
+        _apiOptions.ConnectionFileStatus);
 
     private static async Task<object?> ScalarAsync(DbConnection connection, string sql, CancellationToken cancellationToken)
     {
