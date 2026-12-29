@@ -54,7 +54,9 @@ public sealed class AdminAccessGateTests
         // + 报损补归因 1 个写端点（POST /api/Admin/voids/{detailId:guid}/Reason）= 28
         // + 归档导出 1 个写端点（POST /api/Admin/Archive/Export，卡 4）= 29
         // + 跨日恢复 1 个写端点（POST /api/Admin/CrossDay/Resume，卡 7）= 30
-        Assert.Equal(30, guarded.Count);
+        // + 数据库只读检测 1 个写端点（POST /api/Admin/Setup/TestDb，卡 9：未初始化可匿名，已初始化 DB_ADMIN）= 31
+        Assert.Equal(31, guarded.Count);
+        Assert.Contains("POST /api/Admin/Setup/TestDb", guarded);
         Assert.Contains("POST /api/Admin/Archive/Export", guarded);
         Assert.Contains("POST /api/Admin/CrossDay/Resume", guarded);
         Assert.Contains("POST /api/Admin/SoldOuts/{uid:guid}/Approve", guarded);
@@ -97,6 +99,20 @@ public sealed class AdminAccessGateTests
         Assert.NotNull(logoutPolicy);
         Assert.False(logoutPolicy!.SessionRequired);
         Assert.Null(logoutPolicy.Permission);
+
+        // 数据库只读检测（设计 routing-selfcheck-and-dbsetup.md §11.6 D23）：已初始化需会话 + DB_ADMIN；未初始化允许匿名（仅此一个例外）
+        var setupTestDbPolicy = FindPolicy(endpoints, "/api/Admin/Setup/TestDb", "POST");
+        Assert.NotNull(setupTestDbPolicy);
+        Assert.True(setupTestDbPolicy!.SessionRequired);
+        Assert.Equal(AdminPermission.DbAdmin, setupTestDbPolicy.Permission);
+        Assert.True(setupTestDbPolicy.AllowUninitialized);
+
+        // 未初始化匿名的例外清单只允许这一个端点（防后加的端点随手放开匿名入口）
+        var uninitializedExceptions = endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<AdminEndpointPolicy>() is { AllowUninitialized: true })
+            .Select(e => $"{string.Join(',', e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? [])} {e.RoutePattern.RawText}")
+            .ToArray();
+        Assert.Equal(["POST /api/Admin/Setup/TestDb"], uninitializedExceptions);
 
         var loginLogsPolicy = FindPolicy(endpoints, "/api/Admin/LoginLogs", "GET");
         Assert.NotNull(loginLogsPolicy);

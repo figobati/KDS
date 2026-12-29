@@ -20,6 +20,7 @@ using Kds.Api.Reporting;
 using Kds.Api.Routing;
 using Kds.Api.Seeding;
 using Kds.Api.Services;
+using Kds.Api.Setup;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 using Kds.Core.Ports;
@@ -273,6 +274,8 @@ public static class KdsApiHost
         builder.Services.AddScoped<AdminLogsService>();
         builder.Services.AddScoped<DbStatusService>();
         builder.Services.AddScoped<DiagnosticsPackageService>();
+        // 数据库 12 项只读检测（设计 routing-selfcheck-and-dbsetup.md §11.3 / §11.6）：POST /api/Admin/Setup/TestDb 与 Kds.DbSetup 共用同一份检测代码
+        builder.Services.AddScoped<DbProbeService>();
         builder.Services.AddSingleton<MaintenanceHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<MaintenanceHostedService>());
 
@@ -329,6 +332,7 @@ public static class KdsApiHost
         app.MapI18nEndpoints();
         app.MapRoutingEndpoints();
         app.MapAuthEndpoints();
+        app.MapSetupEndpoints();
 
         // 打印自检（设计 routing-selfcheck-and-dbsetup.md §6.5）：Success(Item) 信封；只读、RequireAdminSession
         app.MapGet(
