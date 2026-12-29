@@ -27,6 +27,8 @@
   <ItemGroup>
     <!-- 语音叫号（docs/Design/voice-call.md §3.2）：VoiceDispatchService : BackgroundService + AddHostedService -->
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
+    <!-- 路由自检-卡10（设计 §11.8）：SetupServiceControl 查询/停/启 Windows 服务 KdsMaster -->
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
