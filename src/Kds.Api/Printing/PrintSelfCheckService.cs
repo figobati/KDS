@@ -601,6 +601,36 @@ public sealed class PrintSelfCheckService(
 
     // ── 模板样例渲染（纯内存、不写盘、不发送、不建 PrintJob）──────────────────
 
+    /// <summary>
+    /// G1 构建门禁（设计 §9.1 ②）：以「<c>Single</c> × 默认字体 × 指定纸宽」对单个模板做样例渲染（纯内存、无 DB / 无写副作用）。
+    /// 供 <c>SelfCheckGateTests</c> 对 3 个种子模板 × 58/76/80 做汇总断言（0 异常 0 溢出）。
+    /// </summary>
+    /// <param name="template">模板（<c>BodyJson</c> / <c>TemplateKind</c> / <c>TasteLayout</c> / <c>LangMode</c> / <c>DualLayout</c> / <c>FontBindingsJson</c>）。</param>
+    /// <param name="paperWidth">纸宽（<c>Mm58</c> / <c>Mm76</c> / <c>Mm80</c>）。</param>
+    /// <returns><see langword="null"/> = 渲染成功且无溢出；否则返回失败原因（<c>InvalidTemplate</c> / <c>Exception</c> / <c>Overflow</c> / <c>NoRows</c> / <c>EmptyBitmap</c>）。</returns>
+    public string? RenderTemplateSample(PrintTemplate template, string paperWidth)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentException.ThrowIfNullOrWhiteSpace(paperWidth);
+
+        var parse = TemplateParser.Parse(template.BodyJson, template.TemplateKind, zhCnLanguageKeys: null);
+        if (!parse.IsValid || parse.Tree is null)
+        {
+            return "InvalidTemplate";
+        }
+
+        var bindings = PrintSnapshotBuilder.ParseFontBindings(template.FontBindingsJson);
+        return TryRenderTemplate(
+            template,
+            parse.Tree,
+            bindings,
+            [],
+            new Dictionary<Guid, PrinterConfig>(),
+            FontCatalog.LangZhCn,
+            LanguagePacks.Value,
+            paperWidth);
+    }
+
     private string? TryRenderTemplate(
         PrintTemplate template,
         TemplateTree tree,
@@ -608,7 +638,8 @@ public sealed class PrintSelfCheckService(
         IReadOnlyList<PrintRule> rules,
         IReadOnlyDictionary<Guid, PrinterConfig> printersById,
         string mainLang,
-        LayoutLanguagePacks packs)
+        LayoutLanguagePacks packs,
+        string? paperWidthOverride = null)
     {
         try
         {
@@ -640,7 +671,7 @@ public sealed class PrintSelfCheckService(
                 }
             }
 
-            var paperWidth = ResolvePaperWidth(referencingRule, printersById);
+            var paperWidth = paperWidthOverride ?? ResolvePaperWidth(referencingRule, printersById);
             var document = BuildSampleDocument(
                 tree,
                 kind,

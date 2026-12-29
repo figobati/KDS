@@ -22,7 +22,7 @@ public sealed class LanguagePackCatalogTests
     // ── 真实语言包：三份共享单例加载 ────────────────────────────────────────────
 
     [Fact]
-    public void Real_packs_load_all_three_languages_with_1099_keys()
+    public void Real_packs_load_all_three_languages_with_1197_keys()
     {
         var catalog = new LanguagePackCatalog(RealLangDir());
 
@@ -35,8 +35,8 @@ public sealed class LanguagePackCatalogTests
             var state = catalog.Packs[lang];
             Assert.True(state.IsLoaded, $"{lang} 应加载成功：{state.FailureReason}");
             Assert.Null(state.FailureReason);
-            Assert.Equal(1099, state.KeyCount);
-            Assert.Equal(1099, catalog.GetPack(lang).Count);
+            Assert.Equal(1197, state.KeyCount);
+            Assert.Equal(1197, catalog.GetPack(lang).Count);
         }
 
         Assert.Equal("Add account", catalog.GetString("en-US", "adm.account.add"));
@@ -48,7 +48,7 @@ public sealed class LanguagePackCatalogTests
 
         var all = catalog.LoadAll();
         Assert.Equal(3, all.Count);
-        Assert.All(all.Values, pack => Assert.Equal(1099, pack.Count));
+        Assert.All(all.Values, pack => Assert.Equal(1197, pack.Count));
     }
 
     [Fact]
@@ -57,9 +57,9 @@ public sealed class LanguagePackCatalogTests
         var catalog = new LanguagePackCatalog();
 
         Assert.True(catalog.DirectoryFound);
-        Assert.Equal(1099, catalog.GetPack("zh-CN").Count);
-        Assert.Equal(1099, catalog.GetPack("zh-TW").Count);
-        Assert.Equal(1099, catalog.GetPack("en-US").Count);
+        Assert.Equal(1197, catalog.GetPack("zh-CN").Count);
+        Assert.Equal(1197, catalog.GetPack("zh-TW").Count);
+        Assert.Equal(1197, catalog.GetPack("en-US").Count);
     }
 
     // ── 目录不存在 / 文件缺失：不抛 ────────────────────────────────────────────
@@ -98,7 +98,7 @@ public sealed class LanguagePackCatalogTests
             Assert.True(catalog.Packs["zh-TW"].IsLoaded);
             Assert.False(catalog.Packs["en-US"].IsLoaded);
             Assert.Equal(LanguagePackCatalog.ReasonFileNotFound, catalog.Packs["en-US"].FailureReason);
-            Assert.Equal(1099, catalog.Packs["zh-CN"].KeyCount);
+            Assert.Equal(1197, catalog.Packs["zh-CN"].KeyCount);
         }
         finally
         {
