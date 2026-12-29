@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
+using Kds.Api.Health;
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence.Entities;
 using Kds.Infrastructure.Seed;
@@ -124,7 +125,7 @@ public sealed class DiagnosticsApiTests
             Assert.Contains("token=***", appLog, StringComparison.Ordinal);
             Assert.Contains("\"deviceKey\":\"***\"", appLog, StringComparison.Ordinal);
 
-            // health.json 与 Health/SelfCheck 同构
+            // health.json 与 Health/SelfCheck 同源（路由自检-卡4 §8.2：同一 HealthSelfCheckAggregator 产出）
             var healthFromPackage = JsonSerializer.Deserialize<HealthSelfCheckResponse>(
                 Encoding.UTF8.GetString(entries["health.json"]), ApiJson.Options);
             Assert.NotNull(healthFromPackage);
@@ -132,6 +133,10 @@ public sealed class DiagnosticsApiTests
             Assert.Equal(
                 liveHealth.Categories.Select(category => category.Category).ToArray(),
                 healthFromPackage!.Categories.Select(category => category.Category).ToArray());
+            // §8.3：只比类别名数组 + 每类 Errors/Warnings（两次调用间隔内若有探测抖动，不逐条比 Detail）
+            Assert.Equal(
+                liveHealth.Categories.Select(category => (category.Errors, category.Warnings)).ToArray(),
+                healthFromPackage.Categories.Select(category => (category.Errors, category.Warnings)).ToArray());
             Assert.All(healthFromPackage.Categories, category =>
             {
                 Assert.Equal(category.Errors, category.Items.Count(item => item.Level == "Error"));
@@ -604,6 +609,10 @@ public sealed class DiagnosticsApiTests
 
         Assert.NotEqual(default, health.CheckedAt);
         var names = health.Categories.Select(category => category.Category).ToArray();
+
+        // 路由自检-卡4（设计 §8.3）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等
+        // （替代原「逐项 Contains 4 类」：覆盖 Voice 在内 5 类固定顺序；卡7 加 3 类后常量只增、断言自动跟随）
+        Assert.Equal(HealthSelfCheckAggregator.CategoryOrder, names);
         foreach (var expected in new[] { "Archive", "CrossDay", "Logs", "Database" })
         {
             Assert.Contains(expected, names);

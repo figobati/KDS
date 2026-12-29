@@ -9,6 +9,7 @@ using Kds.Api.Contracts;
 using Kds.Api.CrossDay;
 using Kds.Api.Diagnostics;
 using Kds.Api.Endpoints;
+using Kds.Api.Health;
 using Kds.Api.Hosting;
 using Kds.Api.Maintenance;
 using Kds.Api.Outbox;
@@ -234,6 +235,9 @@ public static class KdsApiHost
         builder.Services.AddSingleton<MaintenanceState>();
         builder.Services.AddScoped<MaintenanceService>();
         builder.Services.AddScoped<MaintenanceSelfCheckService>();
+        // 统一健康检查聚合器（设计 docs/Design/routing-selfcheck-and-dbsetup.md §8.2）：端点 Health/SelfCheck 与
+        // 诊断包 health.json 的唯一实现（scoped，与请求同 KdsDbContext）
+        builder.Services.AddScoped<HealthSelfCheckAggregator>();
         // 管理端日志 / 诊断包 / 数据库状态（设计 archive-businessday-logs §10.1 / §10.3 / §10.5）
         builder.Services.AddScoped<AdminLogsService>();
         builder.Services.AddScoped<DbStatusService>();
