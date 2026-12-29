@@ -3,6 +3,7 @@ namespace Kds.Api.Printing;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Kds.Api.Contracts;
 using Kds.Api.Realtime;
 using Kds.Infrastructure.Persistence;
@@ -29,7 +30,11 @@ using Microsoft.Extensions.Logging;
 /// 6 个扩展项（print-subsystem.md §5.4 / §9.6 已设计，Q11 默认「进」）：<c>RULE_WITHOUT_TEMPLATE</c>(E) /
 /// <c>TEMPLATE_NODE_UNSUPPORTED</c>(E) / <c>FONT_MISSING</c>(E) / <c>FONT_LANG_UNSUPPORTED</c>(W) /
 /// <c>RENDER_MODE_DOWNGRADED</c>(W) / <c>SECONDARY_LANG_MISSING</c>(I)。
-/// 全部并入同一 <c>Printing</c> 类，不改 7 项计数。
+/// </para>
+/// <para>
+/// 本地打印新增（<c>docs/Design/terminal-direct-printing.md</c> §6.4）：<c>EXECUTOR_WITHOUT_PRINTER</c>(I)=低，
+/// 与 <c>PRINTER_NO_EXECUTOR</c> 判据补 <c>EnablePrint</c>；自检总项数 13 → 14（<see cref="CheckItemCount"/>）。
+/// 全部并入同一 <c>Printing</c> 类。
 /// </para>
 /// <para>
 /// <b>无写副作用 / 绝不打纸</b>：只读 <c>PrinterConfig / PrintRule / PrintTemplate / PrintJob / TerminalConfig / Station / StoreConfig</c>；
@@ -66,6 +71,9 @@ public sealed class PrintSelfCheckService(
 
     /// <summary>每个 Code 的逐实例条目上限（设计 §6.5：同 §3.7 截断规则）。</summary>
     public const int MaxItemsPerCode = 50;
+
+    /// <summary>自检总项数（设计 terminal-direct-printing.md §5.4 / §6.4：13 → 14，与 <see cref="CodeOrder"/> 条数一致）。</summary>
+    public const int CheckItemCount = 14;
 
     /// <summary>检查项 Code（7 项核心）。</summary>
     public const string CodePrinterUnreachable = "PRINTER_UNREACHABLE";
@@ -106,7 +114,11 @@ public sealed class PrintSelfCheckService(
     /// <summary>扩展项 Code：近 24h 有任务缺少第二语言译文。</summary>
     public const string CodeSecondaryLangMissing = "SECONDARY_LANG_MISSING";
 
+    /// <summary>扩展项 Code：启用且 <c>EnablePrint=true</c> 的终端未绑定任何启用的本地（Usb/Bluetooth）打印机（低）。</summary>
+    public const string CodeExecutorWithoutPrinter = "EXECUTOR_WITHOUT_PRINTER";
+
     private const string RefPrinter = "Printer";
+    private const string RefTerminal = "Terminal";
     private const string RefRule = "Rule";
     private const string RefTemplate = "Template";
     private const string RefJob = "Job";
@@ -132,6 +144,7 @@ public sealed class PrintSelfCheckService(
         [CodeFontLangUnsupported] = 10,
         [CodeRenderModeDowngraded] = 11,
         [CodeSecondaryLangMissing] = 12,
+        [CodeExecutorWithoutPrinter] = 13,
     };
 
     private static readonly Dictionary<string, string> CodeLevel = new(StringComparer.Ordinal)
@@ -149,6 +162,7 @@ public sealed class PrintSelfCheckService(
         [CodeFontLangUnsupported] = LevelWarn,
         [CodeRenderModeDowngraded] = LevelWarn,
         [CodeSecondaryLangMissing] = LevelInfo,
+        [CodeExecutorWithoutPrinter] = LevelInfo,
     };
 
     private static readonly Lazy<LayoutLanguagePacks> LanguagePacks = new(LoadLanguagePacks, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -247,7 +261,7 @@ public sealed class PrintSelfCheckService(
         var terminals = (await db.TerminalConfigs
             .AsNoTracking()
             .Where(terminal => !terminal.IsDeleted)
-            .Select(terminal => new { terminal.Uid, terminal.IsEnabled, terminal.EnablePrint })
+            .Select(terminal => new { terminal.Uid, terminal.TerminalName, terminal.IsEnabled, terminal.EnablePrint })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false))
             .ToDictionary(terminal => terminal.Uid);
@@ -310,22 +324,61 @@ public sealed class PrintSelfCheckService(
             }
         }
 
-        // ── #2 PRINTER_NO_EXECUTOR（Usb/Bluetooth 本地打印机执行屏幕判定）──────────
+        // ── #2 PRINTER_NO_EXECUTOR（Usb/Bluetooth 本地打印机执行屏幕判定；判据含 EnablePrint，§6.4）──
         foreach (var printer in printers.Where(printer => printer.IsEnabled && !IsNetwork(printer.ConnectionType)))
         {
-            var executable = printer.ExecutorTerminalId is { } terminalId
-                && terminals.TryGetValue(terminalId, out var terminal)
-                && terminal.IsEnabled
-                && terminal.EnablePrint
-                && presence.IsOnline(terminalId);
-            if (!executable)
+            string? reason;
+            if (printer.ExecutorTerminalId is not { } terminalId)
+            {
+                reason = "未指定执行屏幕，请给打印机指定一台开着且允许打印的屏幕。";
+            }
+            else if (!terminals.TryGetValue(terminalId, out var terminal) || !terminal.IsEnabled)
+            {
+                reason = "执行屏幕已停用，请重新指定一台开着且允许打印的屏幕。";
+            }
+            else if (!terminal.EnablePrint)
+            {
+                reason = $"执行屏幕 {ResolveTerminalName(terminal.TerminalName, mainLang)} 未开启本地打印，请在该屏幕的终端配置里允许本地打印。";
+            }
+            else if (!presence.IsOnline(terminalId))
+            {
+                reason = $"执行屏幕 {ResolveTerminalName(terminal.TerminalName, mainLang)} 离线，请检查该屏幕是否已开机并连接。";
+            }
+            else
+            {
+                reason = null;
+            }
+
+            if (reason is not null)
             {
                 Add(
                     findings,
                     CodePrinterNoExecutor,
-                    $"有 1 台本地打印机没有可用的执行屏幕：{printer.PrinterName}。请给打印机指定一台开着且允许打印的屏幕。",
+                    $"有 1 台本地打印机没有可用的执行屏幕：{printer.PrinterName}。{reason}",
                     [PrinterRef(printer)]);
             }
+        }
+
+        // ── #2b EXECUTOR_WITHOUT_PRINTER（启用且 EnablePrint 的终端未绑任何启用的本地机，低，§6.4）──
+        var boundTerminalIds = printers
+            .Where(printer => printer.IsEnabled && !IsNetwork(printer.ConnectionType) && printer.ExecutorTerminalId is not null)
+            .Select(printer => printer.ExecutorTerminalId!.Value)
+            .ToHashSet();
+        foreach (var terminal in terminals.Values
+                     .Where(terminal => terminal.IsEnabled && terminal.EnablePrint)
+                     .OrderBy(terminal => terminal.Uid))
+        {
+            if (boundTerminalIds.Contains(terminal.Uid))
+            {
+                continue;
+            }
+
+            var terminalName = ResolveTerminalName(terminal.TerminalName, mainLang);
+            Add(
+                findings,
+                CodeExecutorWithoutPrinter,
+                $"屏幕 {terminalName} 已开启本地打印，但没有绑定本地（USB/蓝牙）打印机。请在打印机设置里给该屏幕绑定一台本地打印机，或关闭该屏幕的本地打印。",
+                [new PrintSelfCheckRefDto(RefTerminal, terminal.Uid, terminalName)]);
         }
 
         // ── #3 RULE_WITHOUT_PRINTER（主打印机 + 其备打均不可用）──────────────────
@@ -592,7 +645,8 @@ public sealed class PrintSelfCheckService(
     /// <returns>Action 值；未知 Code 返回 <see langword="null"/>。</returns>
     public static string? ActionForCode(string code) => code switch
     {
-        CodePrinterUnreachable or CodePrinterNoExecutor or CodeEncodingMismatch or CodeRenderModeDowngraded => "Print.Printer",
+        CodePrinterUnreachable or CodePrinterNoExecutor or CodeExecutorWithoutPrinter
+            or CodeEncodingMismatch or CodeRenderModeDowngraded => "Print.Printer",
         CodeRuleWithoutPrinter or CodeRuleWithoutTemplate => "Print.Rule",
         CodeTemplateRenderFail or CodeTemplateNodeUnsupported or CodeFontMissing or CodeFontLangUnsupported => "Print.Template",
         CodeQueueBacklog or CodeDeadLetter or CodeSecondaryLangMissing => "Print.Jobs",
@@ -834,6 +888,52 @@ public sealed class PrintSelfCheckService(
 
     private static string? NormalizeLang(string? lang)
         => string.IsNullOrWhiteSpace(lang) ? null : lang.Trim();
+
+    /// <summary>终端显示名：<c>TerminalName</c> 为多语 JSON 时按门店主语言 → zh-CN → 任一语言取值；纯文本原样返回。</summary>
+    private static string ResolveTerminalName(string? raw, string mainLang)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = raw.Trim();
+        if (!trimmed.StartsWith('{'))
+        {
+            return trimmed;
+        }
+
+        try
+        {
+            var node = JsonNode.Parse(trimmed) as JsonObject;
+            if (node is null)
+            {
+                return trimmed;
+            }
+
+            foreach (var lang in new[] { mainLang, FontCatalog.LangZhCn })
+            {
+                if (node.TryGetPropertyValue(lang, out var value) && value is JsonValue plain && plain.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+                {
+                    return text;
+                }
+            }
+
+            foreach (var pair in node)
+            {
+                if (pair.Value is JsonValue plain && plain.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+                {
+                    return text;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // 非合法 JSON：按原始文本展示
+        }
+
+        return trimmed;
+    }
 
     private static string RuleDisplayName(PrintRule rule, IReadOnlyDictionary<Guid, string> stationNames)
     {

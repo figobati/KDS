@@ -19,7 +19,8 @@ using Xunit;
 /// <summary>
 /// 打印自检（设计 <c>docs/Design/routing-selfcheck-and-dbsetup.md</c> §6.1–§6.5 / §13 D 组 B47–B59）：
 /// <see cref="PrintSelfCheckService"/> + <see cref="PrinterProbeCache"/> + <c>GET /api/Admin/Print/SelfCheck</c>。
-/// 7 项核心 + 6 个扩展项（同一 <c>Printing</c> 类）；连通性只做 TCP connect+close（绝不发送任何字节）。
+/// 7 项核心 + 7 个扩展项（共 14 项，同一 <c>Printing</c> 类；见 <c>docs/Design/terminal-direct-printing.md</c> §6.4）；
+/// 连通性只做 TCP connect+close（绝不发送任何字节）。
 /// </summary>
 public sealed class PrintSelfCheckTests
 {
@@ -639,6 +640,91 @@ public sealed class PrintSelfCheckTests
         result = await GetSelfCheckAsync(host, ProbeFalsePath);
         Assert.DoesNotContain(result.Items, i => i.Code == "RENDER_MODE_DOWNGRADED");
         Assert.DoesNotContain(result.Items, i => i.Code == "SECONDARY_LANG_MISSING");
+    }
+
+    // ── 14 项：EXECUTOR_WITHOUT_PRINTER（低）+ PRINTER_NO_EXECUTOR 含 EnablePrint ──
+
+    [Fact]
+    public async Task Executor_without_printer_reports_info_for_enable_print_terminal_without_local_printer()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var terminalId = await GetSeedTerminalIdAsync(host, "SCR-COOK-01");
+        var presence = host.Services.GetRequiredService<TerminalPresenceService>();
+
+        Assert.Equal(14, PrintSelfCheckService.CheckItemCount);
+
+        // 1) 启用 + EnablePrint=true，但名下没有任何本地机 → 1 条 Info（低），RefUid = 该终端 Uid
+        await UpdateTerminalAsync(host, terminalId, isEnabled: true, enablePrint: true);
+        var result = await GetSelfCheckAsync(host, ProbeFalsePath);
+        var item = Assert.Single(result.Items, i => i.Code == "EXECUTOR_WITHOUT_PRINTER");
+        Assert.Equal("Info", item.Level);
+        Assert.Equal("Printing", item.Category);
+        var refDto = Assert.Single(item.Refs);
+        Assert.Equal(terminalId, refDto.Uid);
+        Assert.Contains("已开启本地打印，但没有绑定本地（USB/蓝牙）打印机", item.Message);
+        Assert.Equal(1, result.Summary.Infos);
+
+        // 2) 仅绑定一台「停用」的本地机 → 不算已绑定，仍报低
+        var printerId = await SeedPrinterAsync(host, printer =>
+        {
+            printer.ConnectionType = "Usb";
+            printer.PrinterHost = null;
+            printer.PrinterPort = null;
+            printer.ExecutorTerminalId = terminalId;
+            printer.IsEnabled = false;
+        });
+        result = await GetSelfCheckAsync(host, ProbeFalsePath);
+        Assert.Single(result.Items, i => i.Code == "EXECUTOR_WITHOUT_PRINTER");
+
+        // 3) 启用该本地机 + 执行终端在线 → 不报 EXECUTOR_WITHOUT_PRINTER，也不报 PRINTER_NO_EXECUTOR
+        presence.Register("conn-exec-1", terminalId);
+        await UpdatePrinterAsync(host, printerId, printer => printer.IsEnabled = true);
+        result = await GetSelfCheckAsync(host, ProbeFalsePath);
+        Assert.DoesNotContain(result.Items, i => i.Code == "EXECUTOR_WITHOUT_PRINTER");
+        Assert.DoesNotContain(result.Items, i => i.Code == "PRINTER_NO_EXECUTOR");
+
+        // 4) 关掉 EnablePrint → 不再报 EXECUTOR_WITHOUT_PRINTER，转为 PRINTER_NO_EXECUTOR 高
+        await UpdateTerminalAsync(host, terminalId, isEnabled: true, enablePrint: false);
+        result = await GetSelfCheckAsync(host, ProbeFalsePath);
+        Assert.DoesNotContain(result.Items, i => i.Code == "EXECUTOR_WITHOUT_PRINTER");
+        Assert.Contains(result.Items, i => i.Code == "PRINTER_NO_EXECUTOR");
+
+        // 5) EnablePrint=true 但终端停用 → 不报 EXECUTOR_WITHOUT_PRINTER
+        await UpdateTerminalAsync(host, terminalId, isEnabled: false, enablePrint: true);
+        result = await GetSelfCheckAsync(host, ProbeFalsePath);
+        Assert.DoesNotContain(result.Items, i => i.Code == "EXECUTOR_WITHOUT_PRINTER");
+    }
+
+    [Fact]
+    public async Task Printer_no_executor_reports_high_when_online_enabled_executor_has_enable_print_off()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var terminalId = await GetSeedTerminalIdAsync(host, "SCR-COOK-01");
+        var presence = host.Services.GetRequiredService<TerminalPresenceService>();
+        presence.Register("conn-enable-print-off", terminalId);
+
+        await UpdateTerminalAsync(host, terminalId, isEnabled: true, enablePrint: false);
+        var printerId = await SeedPrinterAsync(host, printer =>
+        {
+            printer.ConnectionType = "Usb";
+            printer.PrinterHost = null;
+            printer.PrinterPort = null;
+            printer.ExecutorTerminalId = terminalId;
+        });
+
+        // 终端在线且启用，但 EnablePrint=false → PRINTER_NO_EXECUTOR 高，文案「未开启本地打印」
+        var result = await GetSelfCheckAsync(host, ProbeFalsePath);
+        var item = Assert.Single(result.Items, i => i.Code == "PRINTER_NO_EXECUTOR");
+        Assert.Equal("Error", item.Level);
+        Assert.Equal("Printing", item.Category);
+        Assert.Contains(printerId, item.Refs.Select(r => r.Uid));
+        Assert.Contains("未开启本地打印", item.Message);
+        Assert.Equal(1, result.Summary.Errors);
+
+        // 开回 EnablePrint（终端仍在线）→ 不报
+        await UpdateTerminalAsync(host, terminalId, isEnabled: true, enablePrint: true);
+        result = await GetSelfCheckAsync(host, ProbeFalsePath);
+        Assert.DoesNotContain(result.Items, i => i.Code == "PRINTER_NO_EXECUTOR");
     }
 
     // ── Scale / ?probe=false / 权限 ───────────────────────────────────────────
