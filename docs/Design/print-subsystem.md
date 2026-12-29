@@ -5,6 +5,7 @@
 > **输入真值顺序**（冲突时按此裁决）：用户新增需求（卡面「背景」：① 模板选字体、按语言绑定；② 单语/双语可配、默认单语）→ 本方案 §2 决策 → PRD v7.15 §16（`KDS-12-打印子系统.md`）+ v7.0 定稿 → 现有 4 表 DDL / 实体 → 现有代码。
 > **代码现状**：`src/Kds.Printing/` 尚未建立；4 张表（`PrinterConfig` / `PrintRule` / `PrintTemplate` / `PrintJob`）的 DDL + EF 实体 + Configuration 已建，API 端点（`/api/Print/*`、`/api/Admin/Print/*`）未实现。`Kds.Core` 已有 `PrintTaskHint` 占位与端口 `IPrintTaskSink`（`core-engine-design.md` §2.6 / §6.3）。
 > **范围**：V1 = 网络打印机（TCP 9100，Master 直出）+ `Image` 软字体位图渲染 + 三类模板 + 单/双语 + 字体按语言绑定 + 队列/重试/备打/补打/自检 + 模板预览；`EscPos` 语义子集同时给出（仅单语 + 内置字库）。USB/蓝牙本地代理按 PRD §16.10 留 V1.1，但**端点与队列归属键 V1 一次做全**（`ExecutorTerminalId` 语义已进契约）。
+> **范围更新（2026-12-29 / t_4d2691e0）**：**USB / 蓝牙本地打印已提前进 V1**，由 `Kds.App` 作业屏壳（WPF+WebView2）内的**打印执行器**承担（TerminalDirect，本地送字节 = Windows 打印队列 RAW）；E1–E4 与队列语义零改动。设计、契约、UI 口径、文档清单与边界用例见 **`docs/Design/terminal-direct-printing.md`**；本文「留 V1.1」的表述与该文档冲突时以该文档为准。
 
 ---
 
