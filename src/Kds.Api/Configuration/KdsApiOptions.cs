@@ -201,8 +201,6 @@ public sealed class KdsApiOptions
 
     // ── Setup / 自检相关配置键（§10.10 增补，additive 带默认值；由各自实现卡消费）──
 
-    /// <summary>语言包目录覆盖（<c>Kds:I18n:PackDir</c>；<see langword="null"/> = 自动探测）。</summary>
-    public string? I18nPackDir { get; init; }
 
     /// <summary>12 项数据库检测单次超时（毫秒，<c>Kds:Setup:ProbeTimeoutMs</c>，缺省 3000）。</summary>
     public int ProbeTimeoutMs { get; init; } = 3000;
@@ -285,7 +283,6 @@ public sealed class KdsApiOptions
             ConnectionFile = string.IsNullOrWhiteSpace(configuration[ConnectionResolver.ConnectionFileConfigurationKey])
                 ? null
                 : configuration[ConnectionResolver.ConnectionFileConfigurationKey],
-            I18nPackDir = string.IsNullOrWhiteSpace(configuration["Kds:I18n:PackDir"]) ? null : configuration["Kds:I18n:PackDir"],
             ProbeTimeoutMs = ReadInt(configuration, "Kds:Setup:ProbeTimeoutMs", defaultValue: 3000),
             PrintProbeTimeoutMs = ReadInt(configuration, "Kds:Printing:ProbeTimeoutMs", defaultValue: 1500),
             PrintProbeCacheSeconds = ReadInt(configuration, "Kds:Printing:ProbeCacheSeconds", defaultValue: 30),
