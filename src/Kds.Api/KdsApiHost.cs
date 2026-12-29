@@ -229,6 +229,8 @@ public static class KdsApiHost
         builder.Services.AddScoped<CallService>();
         // 语音模板管理端服务（设计 voice-call.md §6）：矩阵 / 保存 / 恢复默认 / 试播 / 回滚 / 历史 / 叫号记录（scoped，与请求同 DbContext）
         builder.Services.AddScoped<VoiceTemplateAdminService>();
+        // 屏端播放端点服务（设计 voice-screen-playback §4.8 / §4.9）：拉音频 + 回执（scoped，与请求同 DbContext）
+        builder.Services.AddScoped<VoicePlaybackService>();
 
         // 出站心跳后台任务（OBS-2）：定时入队 Heartbeat，按 Kds:HeartbeatIntervalSeconds 周期（缺省 60s）
         builder.Services.AddSingleton<HeartbeatHostedService>();
@@ -334,6 +336,7 @@ public static class KdsApiHost
         app.MapPrototypeSite(options);
 
         app.MapKdsApi();
+        app.MapVoicePlaybackEndpoints();
         app.MapAdminOutboxEndpoints();
         app.MapAdminArchiveEndpoints();
         app.MapAdminDiagnosticsEndpoints();
