@@ -13,7 +13,12 @@ using Microsoft.EntityFrameworkCore;
 /// <param name="Model">路由解析输入（纯内存）。</param>
 /// <param name="PaneCount">屏内分区行数（<see cref="RouteModel.Panes"/> 计数；V1 恒 0）。</param>
 /// <param name="Truncated">是否有任一维度超过规模上限被截断（超限时由缓存追加 <c>ROUTING_SCALE_EXCEEDED</c>）。</param>
-public sealed record RoutingModelBuild(RouteModel Model, int PaneCount, bool Truncated);
+/// <param name="DishTypeSortOrder">品类 <c>DishType.Uid</c> → <c>DishType.SortOrder</c>（矩阵默认排序「品类」键用，§5.2）。</param>
+public sealed record RoutingModelBuild(
+    RouteModel Model,
+    int PaneCount,
+    bool Truncated,
+    IReadOnlyDictionary<Guid, int> DishTypeSortOrder);
 
 /// <summary>
 /// 把 <see cref="MasterSnapshot"/> + <c>DishType</c> + <c>TerminalPane</c> 装成 <see cref="RouteModel"/> 的**唯一**组装点
@@ -63,17 +68,19 @@ public sealed class RoutingSnapshotBuilder
         var store = _snapshot.Store;
         var mainLang = string.IsNullOrWhiteSpace(store.MainLang) ? "zh-CN" : store.MainLang;
 
-        // ① 批量读 1/2：DishType（!IsDeleted；Uid / TypeName / DefaultStagePath）
+        // ① 批量读 1/2：DishType（!IsDeleted；Uid / TypeName / DefaultStagePath / SortOrder）
         var dishTypes = await _db.DishTypes
             .AsNoTracking()
             .Where(x => !x.IsDeleted)
-            .Select(x => new { x.Uid, x.TypeName, x.DefaultStagePath })
+            .Select(x => new { x.Uid, x.TypeName, x.DefaultStagePath, x.SortOrder })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         var dishTypeById = new Dictionary<Guid, (string Name, string? StagePath)>(dishTypes.Count);
+        var dishTypeSortOrder = new Dictionary<Guid, int>(dishTypes.Count);
         foreach (var dishType in dishTypes)
         {
             dishTypeById[dishType.Uid] = (ResolveName(dishType.TypeName, mainLang), dishType.DefaultStagePath);
+            dishTypeSortOrder[dishType.Uid] = dishType.SortOrder;
         }
 
         // ② 批量读 2/2：TerminalPane（!IsDeleted；V1 业务行数恒 0）
@@ -205,7 +212,8 @@ public sealed class RoutingSnapshotBuilder
         return new RoutingModelBuild(
             new RouteModel(screens, stations, items, tables, routePanes),
             routePanes.Count,
-            truncated);
+            truncated,
+            dishTypeSortOrder);
     }
 
     private static string? JoinStages(Kds.Core.Reference.EffectiveStageSet stages)
