@@ -1,6 +1,7 @@
 namespace Kds.Api.Hosting;
 
 using Kds.Api.Configuration;
+using Kds.Infrastructure.I18n;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
@@ -123,6 +124,20 @@ public static class PrototypeStaticSite
             ServeUnknownFileTypes = false,
             OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
         });
+
+        // 三语语言包只读静态托管（前端卡 §8.5：管理端三语页面直接消费 docs/Design/lang → /lang/*.json，不另抄译文）。
+        // 仅只读静态文件，不新增 API、不触碰任何判定逻辑；找不到语言包目录时跳过（页面回退显示 key 并记入缺失表）。
+        var langRoot = new LanguagePackCatalog(options.I18nPackDir).PackDirectory;
+        if (langRoot is not null)
+        {
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = new PhysicalFileProvider(langRoot),
+                RequestPath = "/lang",
+                ServeUnknownFileTypes = false,
+                OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+            });
+        }
 
         app.Logger.LogInformation("原型静态托管：root={Root}（入口 /{Entry}，别名 /admin → /{Admin}）", root, EntryFile, AdminEntryFile);
         return root;

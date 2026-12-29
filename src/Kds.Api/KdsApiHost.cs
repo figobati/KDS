@@ -337,7 +337,6 @@ public static class KdsApiHost
         app.MapI18nEndpoints();
         app.MapRoutingEndpoints();
         app.MapHealthEndpoints();
-=======
         app.MapConfigEndpoints();
         app.MapAuthEndpoints();
         app.MapSetupEndpoints();
