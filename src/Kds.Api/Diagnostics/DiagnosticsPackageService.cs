@@ -11,17 +11,14 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Dapper;
-using Kds.Api.Archive;
 using Kds.Api.Configuration;
 using Kds.Api.Contracts;
-using Kds.Api.CrossDay;
+using Kds.Api.Health;
 using Kds.Api.Hosting;
-using Kds.Api.Maintenance;
 using Kds.Core;
 using Kds.Core.Domain.Enums;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
-using Kds.Infrastructure.Voice;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -69,50 +66,35 @@ public sealed class DiagnosticsPackageService
     private readonly KdsDbContext _db;
     private readonly KdsApiOptions _apiOptions;
     private readonly TimeProvider _clock;
-    private readonly VoiceSelfCheckService _voiceSelfCheck;
-    private readonly ArchiveSelfCheckService _archiveSelfCheck;
-    private readonly MaintenanceSelfCheckService _maintenanceSelfCheck;
-    private readonly CrossDayScanService _crossDayScan;
+    private readonly HealthSelfCheckAggregator _healthSelfCheck;
     private readonly DbStatusService _dbStatus;
     private readonly ILogger<DiagnosticsPackageService> _logger;
 
-    /// <summary>构造（scoped，与请求同 <see cref="KdsDbContext"/> 及 selfcheck 服务）。</summary>
+    /// <summary>构造（scoped，与请求同 <see cref="KdsDbContext"/> 及健康检查聚合器）。</summary>
     /// <param name="db">主库上下文。</param>
     /// <param name="apiOptions">宿主参数。</param>
     /// <param name="clock">Master 时钟。</param>
-    /// <param name="voiceSelfCheck">Voice 自检。</param>
-    /// <param name="archiveSelfCheck">Archive 自检。</param>
-    /// <param name="maintenanceSelfCheck">Logs / Database 自检。</param>
-    /// <param name="crossDayScan">CrossDay 自检。</param>
+    /// <param name="healthSelfCheck">统一健康检查聚合器（<c>health.json</c> 与 <c>GET /api/Admin/Health/SelfCheck</c> 同源，设计 §8.2）。</param>
     /// <param name="dbStatus">Db/Status 服务。</param>
     /// <param name="logger">日志。</param>
     public DiagnosticsPackageService(
         KdsDbContext db,
         KdsApiOptions apiOptions,
         TimeProvider clock,
-        VoiceSelfCheckService voiceSelfCheck,
-        ArchiveSelfCheckService archiveSelfCheck,
-        MaintenanceSelfCheckService maintenanceSelfCheck,
-        CrossDayScanService crossDayScan,
+        HealthSelfCheckAggregator healthSelfCheck,
         DbStatusService dbStatus,
         ILogger<DiagnosticsPackageService> logger)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(apiOptions);
         ArgumentNullException.ThrowIfNull(clock);
-        ArgumentNullException.ThrowIfNull(voiceSelfCheck);
-        ArgumentNullException.ThrowIfNull(archiveSelfCheck);
-        ArgumentNullException.ThrowIfNull(maintenanceSelfCheck);
-        ArgumentNullException.ThrowIfNull(crossDayScan);
+        ArgumentNullException.ThrowIfNull(healthSelfCheck);
         ArgumentNullException.ThrowIfNull(dbStatus);
         ArgumentNullException.ThrowIfNull(logger);
         _db = db;
         _apiOptions = apiOptions;
         _clock = clock;
-        _voiceSelfCheck = voiceSelfCheck;
-        _archiveSelfCheck = archiveSelfCheck;
-        _maintenanceSelfCheck = maintenanceSelfCheck;
-        _crossDayScan = crossDayScan;
+        _healthSelfCheck = healthSelfCheck;
         _dbStatus = dbStatus;
         _logger = logger;
     }
@@ -150,7 +132,8 @@ public sealed class DiagnosticsPackageService
 
             var secrets = DiagnosticsRedaction.CollectKnownSecrets(storeConfig, terminals, _apiOptions.ConnectionString);
 
-            var healthBytes = SerializeJson(await BuildHealthAsync(now, cancellationToken).ConfigureAwait(false));
+            // health.json 与 GET /api/Admin/Health/SelfCheck 同源：同一 HealthSelfCheckAggregator（设计 §8.2）
+            var healthBytes = SerializeJson(await _healthSelfCheck.BuildAsync(cancellationToken).ConfigureAwait(false));
             var configBytes = SerializeJson(BuildConfigSnapshot(storeConfig, terminals, stations, secrets));
 
             var statusOutcome = await _dbStatus.GetStatusAsync(now, cancellationToken).ConfigureAwait(false);
@@ -257,83 +240,6 @@ public sealed class DiagnosticsPackageService
             return ApiOutcome<DiagnosticsPackageResult>.Fail(ErrorCode.InternalError);
         }
     }
-
-    private async Task<HealthSelfCheckResponse> BuildHealthAsync(DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var categories = new List<HealthSelfCheckCategoryDto>();
-
-        try
-        {
-            var voice = await _voiceSelfCheck.CheckAsync(cancellationToken).ConfigureAwait(false);
-            var items = voice.Items
-                .Select(item => new HealthSelfCheckItemDto(item.Code, item.Severity, "Voice", item.Message))
-                .ToArray();
-            categories.Add(BuildCategory("Voice", items));
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            categories.Add(BuildCategory(
-                "Voice",
-                [new HealthSelfCheckItemDto("VoiceSelfCheckFailed", VoiceSelfCheckSeverities.Error, "Voice", exception.Message)]));
-        }
-
-        try
-        {
-            var archive = await _archiveSelfCheck.CheckAsync(cancellationToken).ConfigureAwait(false);
-            categories.Add(BuildCategory(ArchiveSelfCheckService.CategoryArchive, archive));
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            categories.Add(BuildCategory(
-                ArchiveSelfCheckService.CategoryArchive,
-                [new HealthSelfCheckItemDto("ArchiveSelfCheckFailed", ArchiveSelfCheckLevels.Error, ArchiveSelfCheckService.CategoryArchive, exception.Message)]));
-        }
-
-        try
-        {
-            var logs = await _maintenanceSelfCheck.CheckLogsAsync(cancellationToken).ConfigureAwait(false);
-            categories.Add(BuildCategory("Logs", logs));
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            categories.Add(BuildCategory(
-                "Logs",
-                [new HealthSelfCheckItemDto("LogsSelfCheckFailed", MaintenanceSelfCheckLevels.Error, "Logs", exception.Message)]));
-        }
-
-        try
-        {
-            var database = await _maintenanceSelfCheck.CheckDatabaseAsync(cancellationToken).ConfigureAwait(false);
-            categories.Add(BuildCategory("Database", database));
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            categories.Add(BuildCategory(
-                "Database",
-                [new HealthSelfCheckItemDto("DatabaseSelfCheckFailed", MaintenanceSelfCheckLevels.Error, "Database", exception.Message)]));
-        }
-
-        try
-        {
-            var crossDay = await _crossDayScan.CheckSelfCheckAsync(cancellationToken).ConfigureAwait(false);
-            categories.Add(BuildCategory("CrossDay", crossDay));
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            categories.Add(BuildCategory(
-                "CrossDay",
-                [new HealthSelfCheckItemDto("CrossDaySelfCheckFailed", MaintenanceSelfCheckLevels.Error, "CrossDay", exception.Message)]));
-        }
-
-        return new HealthSelfCheckResponse(now, categories);
-    }
-
-    private static HealthSelfCheckCategoryDto BuildCategory(string category, IReadOnlyList<HealthSelfCheckItemDto> items)
-        => new(
-            category,
-            items.Count(item => item.Level == "Error"),
-            items.Count(item => item.Level == "Warn"),
-            items);
 
     private static JsonNode BuildConfigSnapshot(
         StoreConfig? storeConfig,
