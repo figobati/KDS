@@ -348,9 +348,20 @@ public sealed record CallLogListResponse(int Total, int Page, int PageSize, IRea
 /// <summary>统一健康检查自检条目（PRD 08 §10.8 / 09 §11.7.4 统一 <c>Code / Level / Category / Detail</c> 模型）。</summary>
 /// <param name="Code">稳定码（如 <c>TtsVoiceUnavailable:zh-CN</c> / <c>VoiceQuietHoursInvalid</c>）。</param>
 /// <param name="Level"><c>Error</c> | <c>Warn</c> | <c>Info</c>。</param>
-/// <param name="Category">自检类别（本卡落 <c>Voice</c>）。</param>
+/// <param name="Category">自检类别（<c>Voice</c> / <c>Archive</c> / … / <c>I18n</c>，设计 §8.1 固定 8 类）。</param>
 /// <param name="Detail">面向人的说明。</param>
-public sealed record HealthSelfCheckItemDto(string Code, string Level, string Category, string? Detail);
+/// <param name="Action">
+/// 修复入口（可选；additive，设计 <c>docs/Design/routing-selfcheck-and-dbsetup.md</c> §8.2 / §8.5 / 附录 B 闭集：
+/// <c>Config.Station</c> / <c>Config.Terminal</c> / <c>Config.Table</c> / <c>Config.Dish</c> /
+/// <c>Print.Printer</c> / <c>Print.Rule</c> / <c>Print.Template</c> / <c>Print.Jobs</c> / <c>Setup.DbSetup</c>）。
+/// 既有 5 类旧项恒 <see langword="null"/>（不破旧构造/序列化）。
+/// </param>
+public sealed record HealthSelfCheckItemDto(
+    string Code,
+    string Level,
+    string Category,
+    string? Detail,
+    string? Action = null);
 
 /// <summary>统一健康检查的一个类别（<c>GET /api/Admin/Health/SelfCheck</c> 的 <c>Categories[]</c> 元素）。</summary>
 /// <param name="Category">类别名（<c>Voice</c>）。</param>
@@ -365,5 +376,5 @@ public sealed record HealthSelfCheckCategoryDto(
 
 /// <summary><c>GET /api/Admin/Health/SelfCheck</c> 响应（PRD 09 §11.7.4 统一结果结构）。</summary>
 /// <param name="CheckedAt">检查时刻。</param>
-/// <param name="Categories">各类别自检结果（本卡并入 <c>Voice</c> 类）。</param>
+/// <param name="Categories">各类别自检结果（固定 8 类，顺序见 <c>HealthSelfCheckAggregator.CategoryOrder</c>）。</param>
 public sealed record HealthSelfCheckResponse(DateTimeOffset CheckedAt, IReadOnlyList<HealthSelfCheckCategoryDto> Categories);

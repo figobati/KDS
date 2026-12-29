@@ -611,8 +611,8 @@ public sealed class DiagnosticsApiTests
         Assert.NotEqual(default, health.CheckedAt);
         var names = health.Categories.Select(category => category.Category).ToArray();
 
-        // 路由自检-卡4（设计 §8.3）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等
-        // （替代原「逐项 Contains 4 类」：覆盖 Voice 在内 5 类固定顺序；卡7 加 3 类后常量只增、断言自动跟随）
+        // 路由自检-卡4+卡7（设计 §8.3 / §8.1）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等
+        // （替代原「逐项 Contains 4 类」：固定 8 类含 Voice / Routing / Printing / I18n，顺序固定）
         Assert.Equal(HealthSelfCheckAggregator.CategoryOrder, names);
         foreach (var expected in new[] { "Archive", "CrossDay", "Logs", "Database" })
         {

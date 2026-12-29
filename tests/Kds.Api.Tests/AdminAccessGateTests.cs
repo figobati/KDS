@@ -156,6 +156,10 @@ public sealed class AdminAccessGateTests
                      ("/api/Admin/CallLogs", "GET"),
                      ("/api/Admin/Voice/SelfCheck", "GET"),
                      ("/api/Admin/Health/SelfCheck", "GET"),
+                     ("/api/Admin/Health/SelfCheck/Report", "GET"),
+                     ("/api/Admin/Routing/SelfCheck", "GET"),
+                     ("/api/Admin/Print/SelfCheck", "GET"),
+                     ("/api/Admin/I18n/SelfCheck", "GET"),
                  })
         {
             var policy = FindPolicy(endpoints, route, method);

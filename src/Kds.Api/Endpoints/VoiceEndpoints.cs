@@ -195,9 +195,10 @@ public static class VoiceEndpoints
             }).RequireAdminSession();
 
         // 统一健康检查出口（PRD 09 §11.7.4；设计 docs/Design/routing-selfcheck-and-dbsetup.md §8.2）：
-        // 唯一实现 = HealthSelfCheckAggregator（Voice / Archive / Logs / Database / CrossDay 5 类，固定顺序；
-        // 诊断包 health.json 同源）。每类自检独立 try-catch，任一服务异常 → 该类别 1 条 Error，不拖垮整响应；
-        // 响应直出 HealthSelfCheckResponse，不套 {ErrorCode} 信封（保持现状，前端 E2E 已按直出解析）。
+        // 唯一实现 = HealthSelfCheckAggregator（固定 8 类：Voice / Archive / Logs / Database / CrossDay / Routing /
+        // Printing / I18n；诊断包 health.json 与健康报告 Report 同源）。每类自检独立 try-catch，
+        // 任一服务异常 → 该类别 1 条 Error，不拖垮整响应；响应直出 HealthSelfCheckResponse，
+        // 不套 {ErrorCode} 信封（保持现状，前端 E2E 已按直出解析）。
         app.MapGet(
             "/api/Admin/Health/SelfCheck",
             async (HealthSelfCheckAggregator aggregator, CancellationToken cancellationToken) =>
