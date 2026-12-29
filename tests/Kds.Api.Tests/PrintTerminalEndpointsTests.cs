@@ -131,6 +131,45 @@ public sealed class PrintTerminalEndpointsTests
     }
 
     [Fact]
+    public async Task E1_max_one_claims_one_job_per_poll_and_next_poll_claims_the_next()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var terminal = await PrintTestKit.SeedTerminalAsync(host, enablePrint: true);
+        var printerA = await PrintTestKit.CreateUsbPrinterAsync(host, "打印机A", terminal.Uid);
+        var printerB = await PrintTestKit.CreateUsbPrinterAsync(host, "打印机B", terminal.Uid);
+        var jobA = await PrintTestKit.SeedJobAsync(host, printerA.Uid, executorTerminalId: terminal.Uid);
+        var jobB = await PrintTestKit.SeedJobAsync(host, printerB.Uid, executorTerminalId: terminal.Uid);
+
+        // 执行器节奏的服务端前提：max=1 时一次只领 1 条（尽管两台打印机各有一条可领）
+        var (status, body) = await PrintTestKit.SendDeviceAsync(
+            host, HttpMethod.Get, $"/api/Print/Jobs?terminalId={terminal.Uid}&max=1", PrintTestKit.DeviceKey);
+        Assert.Equal(HttpStatusCode.OK, status);
+        var first = KdsApiTestHost.Parse<PrintClaimResponse>(body);
+        var firstJob = Assert.Single(first.Jobs);
+
+        // 不先回执，直接第二次 E1 max=1 → 领到下一条（另一台打印机未被 BusyKey 占）
+        (status, body) = await PrintTestKit.SendDeviceAsync(
+            host, HttpMethod.Get, $"/api/Print/Jobs?terminalId={terminal.Uid}&max=1", PrintTestKit.DeviceKey);
+        Assert.Equal(HttpStatusCode.OK, status);
+        var second = KdsApiTestHost.Parse<PrintClaimResponse>(body);
+        var secondJob = Assert.Single(second.Jobs);
+        Assert.NotEqual(firstJob.JobId, secondJob.JobId);
+        Assert.Equal(
+            new[] { jobA.Uid, jobB.Uid }.OrderBy(id => id),
+            new[] { firstJob.JobId, secondJob.JobId }.OrderBy(id => id));
+
+        // 第三次 E1 max=1 → 已无 Pending，返回空 Jobs
+        (status, body) = await PrintTestKit.SendDeviceAsync(
+            host, HttpMethod.Get, $"/api/Print/Jobs?terminalId={terminal.Uid}&max=1", PrintTestKit.DeviceKey);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Empty(KdsApiTestHost.Parse<PrintClaimResponse>(body).Jobs);
+
+        await using var db = host.CreateDbContext();
+        var rows = await db.PrintJobs.AsNoTracking().Where(j => j.Uid == jobA.Uid || j.Uid == jobB.Uid).ToListAsync();
+        Assert.All(rows, j => Assert.Equal(PrintJobStatuses.Printing, j.Status));
+    }
+
+    [Fact]
     public async Task E2_payload_renders_base64_and_rejects_unclaimed_or_expired_lease()
     {
         await using var host = await KdsApiTestHost.StartAsync();

@@ -58,7 +58,9 @@ public sealed class AdminAccessGateTests
         // + 语音播报 2 个窄写端点（PUT /api/Admin/terminals/{uid}/Voice + PUT /api/Admin/StoreConfig/Voice，语音卡 5）= 33
         // + 打印子系统 13 个写端点（打印机 POST/PUT/DELETE + Test + ClearQueue、规则 POST/PUT/DELETE、
         //   模板 POST/PUT/DELETE、Preview、Jobs/Reprint）= 46
-        Assert.Equal(46, guarded.Count);
+        // + 本地打印窄写端点 1 个（PUT /api/Admin/terminals/{uid}/Print，本地打印卡 1）= 47
+        Assert.Equal(47, guarded.Count);
+        Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/Print", guarded);
         Assert.Contains("PUT /api/Admin/terminals/{uid:guid}/Voice", guarded);
         Assert.Contains("PUT /api/Admin/StoreConfig/Voice", guarded);
         Assert.Contains("POST /api/Admin/Setup/TestDb", guarded);
@@ -140,7 +142,12 @@ public sealed class AdminAccessGateTests
         Assert.NotNull(cardRowsPolicy);
         Assert.Equal(AdminPermission.ConfigEdit, cardRowsPolicy!.Permission);
 
-        // 语音播报卡5 两个窄写端点（设计 voice-screen-playback §4.11）：写端点 ConfigEdit + 会话
+        // 本地打印卡1 窄写端点（设计 terminal-direct-printing §5.2）：写端点 ConfigEdit + 会话
+        var terminalPrintPolicy = FindPolicy(endpoints, "/api/Admin/terminals/{uid:guid}/Print", "PUT");
+        Assert.NotNull(terminalPrintPolicy);
+        Assert.True(terminalPrintPolicy!.SessionRequired);
+        Assert.Equal(AdminPermission.ConfigEdit, terminalPrintPolicy.Permission);
+
         var terminalVoicePolicy = FindPolicy(endpoints, "/api/Admin/terminals/{uid:guid}/Voice", "PUT");
         Assert.NotNull(terminalVoicePolicy);
         Assert.True(terminalVoicePolicy!.SessionRequired);

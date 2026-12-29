@@ -32,7 +32,10 @@ public sealed record AdminTerminalDto(
     bool IsOnline,
     bool EnableVoice = true,
     bool EnableCall = true,
-    int CallRepeatCount = 1);
+    int CallRepeatCount = 1,
+    bool EnablePrint = false,
+    bool EnableReprint = false,
+    int PrintPriority = 0);
 
 /// <summary>档口条目（含反选规则三列，D1 口径）。</summary>
 public sealed record AdminStationDto(
@@ -143,6 +146,27 @@ public sealed class AdminTerminalVoiceRequest
 
     /// <summary>本屏作为播报落点的重复次数（可选，1..5；缺省 = 保持原值）。</summary>
     public int? CallRepeatCount { get; init; }
+}
+
+/// <summary>
+/// <c>PUT /api/Admin/terminals/{uid}/Print</c> 请求（设计 <c>docs/Design/terminal-direct-printing.md</c> §5.2）：
+/// 只改该屏的 <c>EnablePrint</c> / <c>EnableReprint</c> / <c>PrintPriority</c>，不触碰终端其它字段。
+/// </summary>
+/// <remarks>
+/// <c>EnablePrint</c> 缺失 / <see langword="null"/> → <c>VALIDATION_FAILED</c>（<c>EnablePrintRequired</c>）；
+/// <c>EnableReprint</c> 缺省 / <see langword="null"/> = 保持原值；
+/// <c>PrintPriority</c> 缺省 / <see langword="null"/> = 保持原值，给值必须 <c>0..100</c>，否则 <c>PrintPriorityOutOfRange</c>。
+/// </remarks>
+public sealed class AdminTerminalPrintRequest
+{
+    /// <summary>是否允许本屏执行本地打印（必填）。</summary>
+    public bool? EnablePrint { get; init; }
+
+    /// <summary>是否允许本屏补打（可选；缺省 = 保持原值）。</summary>
+    public bool? EnableReprint { get; init; }
+
+    /// <summary>本地打印优先级（可选，<c>0..100</c>；缺省 = 保持原值）。</summary>
+    public int? PrintPriority { get; init; }
 }
 
 /// <summary>
