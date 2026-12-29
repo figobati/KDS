@@ -1,10 +1,8 @@
 namespace Kds.Api.Endpoints;
 
-using Kds.Api.Archive;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
-using Kds.Api.CrossDay;
-using Kds.Api.Maintenance;
+using Kds.Api.Health;
 using Kds.Api.Services;
 using Kds.Core.Auth;
 using Kds.Core.Domain.Enums;
@@ -23,20 +21,20 @@ public static class VoiceEndpoints
     /// <summary>离线补发动作名（PRD 08 §10.5.3：<c>CallTable</c>）。</summary>
     public const string ActionCallTable = "CallTable";
 
-    /// <summary>统一健康检查里语音自检的类别名（设计 §3.3：<c>Category="Voice"</c>）。</summary>
-    public const string HealthCategoryVoice = "Voice";
+    /// <summary>统一健康检查里语音自检的类别名（= <see cref="HealthCategoryNames.Voice"/>，设计 §3.3 / §8.1）。</summary>
+    public const string HealthCategoryVoice = HealthCategoryNames.Voice;
 
-    /// <summary>统一健康检查里归档自检的类别名（设计 archive-businessday-logs §10.6：<c>Category="Archive"</c>）。</summary>
-    public const string HealthCategoryArchive = ArchiveSelfCheckService.CategoryArchive;
+    /// <summary>统一健康检查里归档自检的类别名（= <see cref="HealthCategoryNames.Archive"/>，设计 archive-businessday-logs §10.6）。</summary>
+    public const string HealthCategoryArchive = HealthCategoryNames.Archive;
 
-    /// <summary>统一健康检查里文件日志自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
-    public const string HealthCategoryLogs = "Logs";
+    /// <summary>统一健康检查里文件日志自检的类别名（= <see cref="HealthCategoryNames.Logs"/>）。</summary>
+    public const string HealthCategoryLogs = HealthCategoryNames.Logs;
 
-    /// <summary>统一健康检查里数据库自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
-    public const string HealthCategoryDatabase = "Database";
+    /// <summary>统一健康检查里数据库自检的类别名（= <see cref="HealthCategoryNames.Database"/>）。</summary>
+    public const string HealthCategoryDatabase = HealthCategoryNames.Database;
 
-    /// <summary>统一健康检查里跨日未完成自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
-    public const string HealthCategoryCrossDay = "CrossDay";
+    /// <summary>统一健康检查里跨日未完成自检的类别名（= <see cref="HealthCategoryNames.CrossDay"/>）。</summary>
+    public const string HealthCategoryCrossDay = HealthCategoryNames.CrossDay;
 
     /// <summary>注册叫号端点。</summary>
     /// <param name="app">端点路由。</param>
@@ -196,97 +194,18 @@ public static class VoiceEndpoints
                 return Success(result);
             }).RequireAdminSession();
 
-        // 统一健康检查出口（PRD 09 §11.7.4）：Voice 类（Routing / Printing / I18n 自检尚未实现）+
-        // Archive 类（设计 archive-businessday-logs §10.6 / §4.6）+ Logs / Database / CrossDay 类（设计 §10.6）；
-        // 任一服务异常 → 该类别 1 条 Error，不拖垮整响应
+        // 统一健康检查出口（PRD 09 §11.7.4；设计 docs/Design/routing-selfcheck-and-dbsetup.md §8.2）：
+        // 唯一实现 = HealthSelfCheckAggregator（Voice / Archive / Logs / Database / CrossDay 5 类，固定顺序；
+        // 诊断包 health.json 同源）。每类自检独立 try-catch，任一服务异常 → 该类别 1 条 Error，不拖垮整响应；
+        // 响应直出 HealthSelfCheckResponse，不套 {ErrorCode} 信封（保持现状，前端 E2E 已按直出解析）。
         app.MapGet(
             "/api/Admin/Health/SelfCheck",
-            async (
-                VoiceSelfCheckService service,
-                ArchiveSelfCheckService archiveSelfCheck,
-                MaintenanceSelfCheckService maintenanceSelfCheck,
-                CrossDayScanService crossDayService,
-                TimeProvider clock,
-                CancellationToken cancellationToken) =>
+            async (HealthSelfCheckAggregator aggregator, CancellationToken cancellationToken) =>
             {
-                var checkedAt = clock.GetLocalNow();
-                var categories = new List<HealthSelfCheckCategoryDto>();
-
-                try
-                {
-                    var voice = await service.CheckAsync(cancellationToken).ConfigureAwait(false);
-                    var items = voice.Items
-                        .Select(item => new HealthSelfCheckItemDto(item.Code, item.Severity, HealthCategoryVoice, item.Message))
-                        .ToArray();
-                    categories.Add(BuildHealthCategory(HealthCategoryVoice, items));
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    categories.Add(BuildHealthCategory(
-                        HealthCategoryVoice,
-                        [new HealthSelfCheckItemDto("VoiceSelfCheckFailed", VoiceSelfCheckSeverities.Error, HealthCategoryVoice, exception.Message)]));
-                }
-
-                try
-                {
-                    var archiveItems = await archiveSelfCheck.CheckAsync(cancellationToken).ConfigureAwait(false);
-                    categories.Add(BuildHealthCategory(HealthCategoryArchive, archiveItems));
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    categories.Add(BuildHealthCategory(
-                        HealthCategoryArchive,
-                        [new HealthSelfCheckItemDto("ArchiveSelfCheckFailed", ArchiveSelfCheckLevels.Error, HealthCategoryArchive, exception.Message)]));
-                }
-
-                try
-                {
-                    var logs = await maintenanceSelfCheck.CheckLogsAsync(cancellationToken).ConfigureAwait(false);
-                    categories.Add(BuildHealthCategory(HealthCategoryLogs, logs));
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    categories.Add(BuildHealthCategory(
-                        HealthCategoryLogs,
-                        [new HealthSelfCheckItemDto("LogsSelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryLogs, exception.Message)]));
-                }
-
-                try
-                {
-                    var database = await maintenanceSelfCheck.CheckDatabaseAsync(cancellationToken).ConfigureAwait(false);
-                    categories.Add(BuildHealthCategory(HealthCategoryDatabase, database));
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    categories.Add(BuildHealthCategory(
-                        HealthCategoryDatabase,
-                        [new HealthSelfCheckItemDto("DatabaseSelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryDatabase, exception.Message)]));
-                }
-
-                try
-                {
-                    var crossDay = await crossDayService.CheckSelfCheckAsync(cancellationToken).ConfigureAwait(false);
-                    categories.Add(BuildHealthCategory(HealthCategoryCrossDay, crossDay));
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    categories.Add(BuildHealthCategory(
-                        HealthCategoryCrossDay,
-                        [new HealthSelfCheckItemDto("CrossDaySelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryCrossDay, exception.Message)]));
-                }
-
-                return Success(new HealthSelfCheckResponse(checkedAt, categories));
+                var response = await aggregator.BuildAsync(cancellationToken).ConfigureAwait(false);
+                return Success(response);
             }).RequireAdminSession();
     }
-
-    private static HealthSelfCheckCategoryDto BuildHealthCategory(
-        string category,
-        IReadOnlyList<HealthSelfCheckItemDto> items)
-        => new(
-            category,
-            items.Count(item => item.Level == VoiceSelfCheckSeverities.Error),
-            items.Count(item => item.Level == VoiceSelfCheckSeverities.Warn),
-            items);
 
     /// <summary>操作人 = 登录账号 <c>UserAccount.UserName</c>（会话上下文取，不取请求体；设计 §6.8）。</summary>
     private static string OperatorNameOf(HttpContext httpContext)
