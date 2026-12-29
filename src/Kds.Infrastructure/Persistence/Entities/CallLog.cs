@@ -12,6 +12,7 @@ public sealed class CallLog
     public Guid? TableId { get; set; }
     public string? TableCodeSnapshot { get; set; }
     public Guid? TerminalId { get; set; }
+    public Guid? PlayTerminalId { get; set; }
     public string? OperatorName { get; set; }
     public string TriggerSource { get; set; } = null!;
     public string? RenderedText { get; set; }

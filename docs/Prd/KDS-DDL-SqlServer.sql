@@ -95,6 +95,8 @@ CREATE TABLE StoreConfig (
     CallAutoOnAllExpo               bit              NOT NULL CONSTRAINT DF_StoreConfig_Caoe DEFAULT 0,
     TtsVolume                       int              NOT NULL CONSTRAINT DF_StoreConfig_Tv  DEFAULT 100,
     TtsRate                         int              NOT NULL CONSTRAINT DF_StoreConfig_Tr  DEFAULT 0,
+    VoiceOutput                     nvarchar(16)     NOT NULL CONSTRAINT DF_StoreConfig_Vo  DEFAULT N'Screen',
+    VoiceTerminalId                 uniqueidentifier NULL,
     CreatedAt                       datetimeoffset   NOT NULL,
     CreatedBy                       nvarchar(64)     NULL,
     UpdatedAt                       datetimeoffset   NOT NULL,
@@ -742,6 +744,7 @@ CREATE TABLE CallLog (
     TableId                         uniqueidentifier NULL,
     TableCodeSnapshot               nvarchar(64)     NULL,
     TerminalId                      uniqueidentifier NULL,
+    PlayTerminalId                  uniqueidentifier NULL,   -- 播报落点屏 Uid；NULL = Master 本机 / 未播
     OperatorName                    nvarchar(64)     NULL,
     TriggerSource                   nvarchar(16)     NOT NULL CONSTRAINT DF_CallLog_Ts DEFAULT N'Manual',
     RenderedText                    nvarchar(500)    NULL,
@@ -749,8 +752,8 @@ CREATE TABLE CallLog (
     Lang                            nvarchar(16)     NULL,
     TtsProvider                     nvarchar(32)     NULL,
     SpeakResult                     nvarchar(16)     NOT NULL CONSTRAINT DF_CallLog_Sr DEFAULT N'Skipped',
-    SkipReason                      nvarchar(32)     NULL,
-    ErrorMessage                    nvarchar(200)    NULL,
+    SkipReason                      nvarchar(32)     NULL,   -- 值域：QuietHours / VoiceDisabled / TemplateEmpty / NoTts / VoiceTargetInvalid；NULL = 待播
+    ErrorMessage                    nvarchar(200)    NULL,   -- 列级值：TtsVoiceUnavailable:{lang} / Timeout / ProviderReturnedFalse / PlatformNotSupported / ScreenOffline / ScreenPushFailed / ScreenAckTimeout / AudioTooLarge / AudioNotFound / AudioFetchFailed / AutoplayBlocked / PlayError / PlayQueueFull / PlayFailed
     BusinessDate                    date             NOT NULL,
     CreatedAt                       datetimeoffset   NOT NULL
 );
@@ -1021,5 +1024,10 @@ ALTER TABLE DailyDimStat   ADD P50ElapsedSeconds    int NULL;
 -- 归档/营业日/日志（docs/Design/archive-businessday-logs.md §3.1；+2 索引，表/列不变，索引 75 → 77）
 CREATE INDEX IX_OperationLog_Biz_Action ON OperationLog (BusinessDate, Action);
 CREATE INDEX IX_EventLog_Time ON EventLog (ReceivedAt);
+
+-- 语音播报落点（docs/Design/voice-screen-playback.md §4.1；+3 列，索引/表数不变）
+ALTER TABLE StoreConfig ADD VoiceOutput     nvarchar(16)     NOT NULL CONSTRAINT DF_StoreConfig_Vo DEFAULT N'Screen';
+ALTER TABLE StoreConfig ADD VoiceTerminalId uniqueidentifier NULL;
+ALTER TABLE CallLog     ADD PlayTerminalId  uniqueidentifier NULL;
 
 -- <<< KDS-UPGRADE-SCRIPT-END

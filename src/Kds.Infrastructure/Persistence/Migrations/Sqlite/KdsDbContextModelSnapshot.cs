@@ -127,6 +127,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("PlayTerminalId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RenderedText")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
@@ -2833,6 +2836,16 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
 
                     b.Property<string>("UpdatedBy")
                         .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VoiceOutput")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Screen");
+
+                    b.Property<Guid?>("VoiceTerminalId")
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("WarnRatio")
