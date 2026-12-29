@@ -346,24 +346,33 @@ public sealed class ArchiveMoveService
                 break;
             }
 
-            // ⑤ 主库 EF 单语句删除（写路径纪律：ExecuteDeleteAsync；原子执行，重复执行幂等）。
+            // ⑤ 主库删除（provider 分支，设计 §5.4）：
+            //    - SQLite：主库 EF 单语句删除（ExecuteDeleteAsync；原子执行，重复执行幂等）；
+            //    - SQL Server：MoveBatchAsync 已在同一连接同一事务内「写卷 + 校验 + 删主库明细」原子提交（同实例跨库），此处不再发 EF DELETE。
             int deleted;
-            try
+            if (_store is IArchiveCrossDatabaseMoveStore { DeletesMainRowsOnMove: true })
             {
-                deleted = await _db.OrderDetails
-                    .Where(detail => batchIds.Contains(detail.OrderId))
-                    .ExecuteDeleteAsync(cancellationToken)
-                    .ConfigureAwait(false);
+                deleted = batchDetailCount;
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            else
             {
-                errorCode = ArchiveLogCodes.WriteFailed;
-                _logger.LogWarning(
-                    exception,
-                    "{Code}: 删主库明细失败 month={Month}（卷已写，幂等重试）",
-                    ArchiveLogCodes.WriteFailed,
-                    volumeMonth);
-                break;
+                try
+                {
+                    deleted = await _db.OrderDetails
+                        .Where(detail => batchIds.Contains(detail.OrderId))
+                        .ExecuteDeleteAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    errorCode = ArchiveLogCodes.WriteFailed;
+                    _logger.LogWarning(
+                        exception,
+                        "{Code}: 删主库明细失败 month={Month}（卷已写，幂等重试）",
+                        ArchiveLogCodes.WriteFailed,
+                        volumeMonth);
+                    break;
+                }
             }
 
             if (deleted != batchDetailCount)
@@ -510,14 +519,18 @@ public sealed class ArchiveMoveService
             return existing;
         }
 
+        // C17：SQLite 卷登记文件名/相对路径；SQL Server 卷登记归档库名（FileName = FilePath = KdsArchive_yyyy_MM）。
+        var isSqlServer = string.Equals(_store.Engine, SqlServerArchiveStore.EngineSqlServer, StringComparison.Ordinal);
+        var fileName = isSqlServer ? SqlServerArchiveStore.DatabaseName(volumeMonth) : ArchiveVolumeLayout.FileName(volumeMonth);
+        var filePath = isSqlServer ? fileName : ArchiveVolumeLayout.RelativeFilePath(volumeMonth);
         var row = new ArchiveVolume
         {
             Uid = Guid.NewGuid(),
             StoreId = storeId,
             VolumeMonth = volumeMonth,
             Engine = _store.Engine,
-            FileName = ArchiveVolumeLayout.FileName(volumeMonth),
-            FilePath = ArchiveVolumeLayout.RelativeFilePath(volumeMonth),
+            FileName = fileName,
+            FilePath = filePath,
             Status = ArchiveVolumeStatuses.Writing,
             CreatedAt = writtenAt,
             UpdatedAt = writtenAt,

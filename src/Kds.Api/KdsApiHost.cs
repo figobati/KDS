@@ -207,7 +207,8 @@ public static class KdsApiHost
             var archivePaths = services.GetRequiredService<ArchivePaths>();
             var configuration = services.GetRequiredService<IConfiguration>();
             var vacuumOnSeal = !bool.TryParse(configuration[ArchiveSealService.VacuumOnSealConfigurationKey], out var configured) || configured;
-            return new SqliteArchiveStore(archivePaths.RootPath, apiOptions.ConnectionString, vacuumOnSeal);
+            // 卡 11 provider 选实现：Sqlite → SqliteArchiveStore（卷文件）；SqlServer → SqlServerArchiveStore（同实例独立归档库）。
+            return ArchiveStoreFactory.Create(apiOptions.DatabaseProvider, archivePaths.RootPath, apiOptions.ConnectionString, vacuumOnSeal);
         });
         builder.Services.AddSingleton<ArchiveRuntimeState>();
         builder.Services.AddScoped<ArchiveMoveService>();
