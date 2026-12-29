@@ -816,7 +816,7 @@ function setUrl(o){
 function gotoView(v){
   if(!viewAllowed(v))return;
   S.view=v;S.termEdit=null;S.stEdit=null;S.tbl.drawer=null;S.modal=null;S.confirm=null;S.scopeDraft=null;S.voice.history.open=false;S.so.drawer=null;S.vd.drawer=null;
-  setUrl({view:v==='overview'?null:v,init:null});render();scrollTo(0,0);
+  setUrl({view:v==='overview'?null:v,init:null});render();/* 固定外壳后滚动容器是内容区（.adm-canvas），切菜单归零内容区，document 本身不再滚 */const cv=document.querySelector('.adm-canvas');if(cv)cv.scrollTop=0;
   /* 语音播报模板：进入页面时按需拉矩阵（GET /api/Admin/VoiceTemplates） */
   if(v==='voice'&&S.voice.state!=='ok'&&S.voice.state!=='loading')admLoadVoice();
   /* 沽清管理 B-16 + 报损：进页按需拉配置 / 列表 */
