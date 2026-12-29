@@ -24,9 +24,19 @@ public sealed class MasterSnapshot : IServedStageProbe
 
     private MasterSnapshotData _data = MasterSnapshotData.Empty;
     private long _revision;
+    private long _configRevision;
 
     /// <summary>当前投影版本号（每次行变更 +1；终端据此判增量/全量）。</summary>
     public long Revision => Interlocked.Read(ref _revision);
+
+    /// <summary>
+    /// 配置版本号：**只在 <see cref="Load"/>（整体替换投影）时 +1**，行级变更（<see cref="UpdateLine"/>）不动。
+    /// <para>
+    /// 供路由快照缓存判断失效（设计 <c>routing-selfcheck-and-dbsetup.md</c> C14 / §3.5）：路由/矩阵只依赖配置，
+    /// 用 <see cref="Revision"/> 判失效会被订单刷爆，故单列一个只随配置加载变化的号。
+    /// </para>
+    /// </summary>
+    public long ConfigRevision => Interlocked.Read(ref _configRevision);
 
     /// <summary>门店配置。</summary>
     public StoreState Store => Volatile.Read(ref _data).Store;
@@ -41,6 +51,7 @@ public sealed class MasterSnapshot : IServedStageProbe
         {
             Volatile.Write(ref _data, data);
             Interlocked.Increment(ref _revision);
+            Interlocked.Increment(ref _configRevision);
         }
     }
 

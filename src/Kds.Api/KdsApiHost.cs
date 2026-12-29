@@ -14,6 +14,7 @@ using Kds.Api.Maintenance;
 using Kds.Api.Outbox;
 using Kds.Api.Realtime;
 using Kds.Api.Reporting;
+using Kds.Api.Routing;
 using Kds.Api.Seeding;
 using Kds.Api.Services;
 using Kds.Api.Snapshot;
@@ -127,6 +128,11 @@ public static class KdsApiHost
         builder.Services.AddSingleton<DisplayQueryService>();
         builder.Services.AddSingleton<AdminQueryService>();
         builder.Services.AddSingleton<TerminalConfigService>();
+        // 路由自检（设计 routing-selfcheck §3.5 / §3.6）：RoutingCache 单例（按 ConfigRevision 懒重建 + 单飞）；
+        // 组装器与自检服务 scoped（与请求同一个 KdsDbContext，仅重建时 2 条批量读）。
+        builder.Services.AddSingleton<RoutingCache>();
+        builder.Services.AddScoped<RoutingSnapshotBuilder>();
+        builder.Services.AddScoped<RoutingSelfCheckService>();
 
         // 实时同步三件套（PRD 02 §2.10 / 08 §10.5 / 07 §9.14）：
         // 环缓冲 + 增量推送服务 + Outbox 投递器。全是单例，全程吃内存投影（0 查库）。
@@ -287,6 +293,7 @@ public static class KdsApiHost
         app.MapAdminOutboxEndpoints();
         app.MapAdminArchiveEndpoints();
         app.MapAdminDiagnosticsEndpoints();
+        app.MapRoutingEndpoints();
         app.MapAuthEndpoints();
 
         // 终端实时推送 Hub（PRD 08 §10.5：/hub/KdsHub?terminalId=...&deviceKey=...）
