@@ -38,6 +38,9 @@ public sealed record VoiceLangCoverage(string Lang, bool Available, string? Voic
 /// <param name="QuietHoursValid"><c>StoreConfig.CallQuietHours</c> 是否合法（非法整串忽略，不静音）。</param>
 /// <param name="CooldownSeconds"><c>StoreConfig.CallCooldownSeconds</c>（&lt;0 视为 0）。</param>
 /// <param name="Items">自检条目（Error/Warn/Info）。</param>
+/// <param name="VoiceOutput">门店播报落点模式（已归一化：<c>Screen</c> / <c>Master</c>；设计 voice-screen-playback §4.14）。</param>
+/// <param name="VoiceTerminalId">指定播报屏 <c>TerminalConfig.Uid</c>（<see langword="null"/> = 跟随发起屏）。</param>
+/// <param name="EffectiveTargetTerminalId">当前生效的播报落点（<c>Screen</c> 模式 = <c>VoiceTerminalId</c>；<c>Master</c> 模式 = <see langword="null"/>）。</param>
 public sealed record VoiceSelfCheckResult(
     string ActiveProvider,
     string EffectiveProvider,
@@ -45,7 +48,10 @@ public sealed record VoiceSelfCheckResult(
     IReadOnlyList<VoiceLangCoverage> LangCoverage,
     bool QuietHoursValid,
     int CooldownSeconds,
-    IReadOnlyList<VoiceSelfCheckItem> Items);
+    IReadOnlyList<VoiceSelfCheckItem> Items,
+    string VoiceOutput = "Screen",
+    Guid? VoiceTerminalId = null,
+    Guid? EffectiveTargetTerminalId = null);
 
 /// <summary>
 /// 语音自检服务（设计 <c>docs/Design/voice-call.md</c> §3.3）：读 <c>StoreConfig</c> 的语音相关配置 + 注册表 + 已装 SAPI 语音，
@@ -190,6 +196,12 @@ public sealed class VoiceSelfCheckService
                 "CallCooldownSeconds=0：同桌不冷却，连点 / 离线重放可能重复播报"));
         }
 
+        // 播报落点（设计 voice-screen-playback §4.14）：VoiceOutput 已归一化（脏值按 Screen 跑）；
+        // 生效落点 = Screen 模式取 VoiceTerminalId，Master 模式恒 null（VoiceTerminalId 被忽略）
+        var voiceOutput = VoiceOutputModes.Normalize(store?.VoiceOutput);
+        var voiceTerminalId = store?.VoiceTerminalId;
+        var effectiveTargetTerminalId = voiceOutput == VoiceOutputModes.Master ? null : voiceTerminalId;
+
         return new VoiceSelfCheckResult(
             activeProvider,
             effectiveProvider,
@@ -197,6 +209,9 @@ public sealed class VoiceSelfCheckService
             coverage,
             quietHoursValid,
             cooldownSeconds,
-            items);
+            items,
+            voiceOutput,
+            voiceTerminalId,
+            effectiveTargetTerminalId);
     }
 }

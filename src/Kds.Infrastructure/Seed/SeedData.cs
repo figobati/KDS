@@ -136,6 +136,9 @@ public static class SeedData
             StaffSource = "Local",
             HqUploadScope = "StatOnly",
 
+            // 语音播报落点（设计 voice-screen-playback §4.1）：首装显式落 Screen
+            VoiceOutput = "Screen",
+
             CreatedAt = timestamp,
             CreatedBy = "SeedData",
             UpdatedAt = timestamp,

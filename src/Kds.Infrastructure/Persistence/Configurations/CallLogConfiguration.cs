@@ -21,6 +21,8 @@ public sealed class CallLogConfiguration : IEntityTypeConfiguration<CallLog>
         builder.Property(x => x.TableId);
         builder.Property(x => x.TableCodeSnapshot).HasMaxLength(64);
         builder.Property(x => x.TerminalId);
+        // 播报落点屏 Uid（Screen 模式 = 目标屏；Master 模式 / 未播 = NULL；设计 voice-screen-playback §4.1）
+        builder.Property(x => x.PlayTerminalId);
         builder.Property(x => x.OperatorName).HasMaxLength(64);
         builder.Property(x => x.TriggerSource).IsRequired().HasMaxLength(16).HasDefaultValue("Manual");
         builder.Property(x => x.RenderedText).HasMaxLength(500);
@@ -28,7 +30,11 @@ public sealed class CallLogConfiguration : IEntityTypeConfiguration<CallLog>
         builder.Property(x => x.Lang).HasMaxLength(16);
         builder.Property(x => x.TtsProvider).HasMaxLength(32);
         builder.Property(x => x.SpeakResult).IsRequired().HasMaxLength(16).HasDefaultValue("Skipped");
+        // SkipReason 值域（列级）：QuietHours / VoiceDisabled / TemplateEmpty / NoTts / VoiceTargetInvalid；NULL 且 Skipped = 待播
         builder.Property(x => x.SkipReason).HasMaxLength(32);
+        // ErrorMessage 值域（列级，截断 200）：TtsVoiceUnavailable:{lang} / Timeout / ProviderReturnedFalse / PlatformNotSupported / 异常首行；
+        // 新增屏侧码：ScreenOffline / ScreenPushFailed / ScreenAckTimeout / AudioTooLarge / AudioNotFound / AudioFetchFailed /
+        // AutoplayBlocked / PlayError / PlayQueueFull / PlayFailed（设计 voice-screen-playback §4.15）
         builder.Property(x => x.ErrorMessage).HasMaxLength(200);
         builder.Property(x => x.BusinessDate);
         builder.Property(x => x.CreatedAt);

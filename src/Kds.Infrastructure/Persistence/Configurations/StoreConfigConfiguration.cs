@@ -95,6 +95,8 @@ public sealed class StoreConfigConfiguration : IEntityTypeConfiguration<StoreCon
         builder.Property(x => x.CallAutoOnAllExpo).HasDefaultValue(false);
         builder.Property(x => x.TtsVolume).HasDefaultValue(100);
         builder.Property(x => x.TtsRate).HasDefaultValue(0);
+        builder.Property(x => x.VoiceOutput).IsRequired().HasMaxLength(16).HasDefaultValue("Screen");
+        builder.Property(x => x.VoiceTerminalId);
         builder.Property(x => x.CreatedAt);
         builder.Property(x => x.CreatedBy).HasMaxLength(64);
         builder.Property(x => x.UpdatedAt);

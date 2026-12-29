@@ -113,6 +113,8 @@ CREATE TABLE StoreConfig (
     CallAutoOnAllExpo               INTEGER NOT NULL DEFAULT 0,
     TtsVolume                       INTEGER NOT NULL DEFAULT 100,
     TtsRate                         INTEGER NOT NULL DEFAULT 0,
+    VoiceOutput                     TEXT    NOT NULL DEFAULT 'Screen', -- Screen（作业屏本地播）/ Master（主机音箱播）
+    VoiceTerminalId                 TEXT,                             -- 指定播报屏 Uid；NULL = 跟随发起屏
     -- 审计
     CreatedAt                       TEXT    NOT NULL,
     CreatedBy                       TEXT,
@@ -794,6 +796,7 @@ CREATE TABLE CallLog (
     TableId                         TEXT,
     TableCodeSnapshot               TEXT,
     TerminalId                      TEXT,
+    PlayTerminalId                  TEXT,                       -- 播报落点屏 Uid；NULL = Master 本机 / 未播
     OperatorName                    TEXT,
     TriggerSource                   TEXT    NOT NULL DEFAULT 'Manual',
     RenderedText                    TEXT,
@@ -801,8 +804,8 @@ CREATE TABLE CallLog (
     Lang                            TEXT,
     TtsProvider                     TEXT,
     SpeakResult                     TEXT    NOT NULL DEFAULT 'Skipped',
-    SkipReason                      TEXT,                       -- QuietHours / VoiceDisabled / TemplateEmpty / NoTts；NULL = 待播
-    ErrorMessage                    TEXT,
+    SkipReason                      TEXT,                       -- QuietHours / VoiceDisabled / TemplateEmpty / NoTts / VoiceTargetInvalid；NULL = 待播
+    ErrorMessage                    TEXT,                       -- 列级值：TtsVoiceUnavailable:{lang} / Timeout / ProviderReturnedFalse / PlatformNotSupported / ScreenOffline / ScreenPushFailed / ScreenAckTimeout / AudioTooLarge / AudioNotFound / AudioFetchFailed / AutoplayBlocked / PlayError / PlayQueueFull / PlayFailed
     BusinessDate                    TEXT    NOT NULL,
     CreatedAt                       TEXT    NOT NULL
 );
@@ -1076,5 +1079,10 @@ ALTER TABLE DailyDimStat   ADD COLUMN P50ElapsedSeconds     INTEGER;
 -- 归档/营业日/日志（docs/Design/archive-businessday-logs.md §3.1；+2 索引，表/列不变，索引 75 → 77）
 CREATE INDEX IX_OperationLog_Biz_Action ON OperationLog (BusinessDate, Action);
 CREATE INDEX IX_EventLog_Time ON EventLog (ReceivedAt);
+
+-- 语音播报落点（docs/Design/voice-screen-playback.md §4.1；+3 列，索引/表数不变）
+ALTER TABLE StoreConfig ADD COLUMN VoiceOutput     TEXT NOT NULL DEFAULT 'Screen';
+ALTER TABLE StoreConfig ADD COLUMN VoiceTerminalId TEXT;
+ALTER TABLE CallLog     ADD COLUMN PlayTerminalId  TEXT;
 
 -- <<< KDS-UPGRADE-SCRIPT-END

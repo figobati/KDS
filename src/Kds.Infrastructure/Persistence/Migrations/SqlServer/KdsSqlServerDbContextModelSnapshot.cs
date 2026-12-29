@@ -132,6 +132,9 @@ namespace Kds.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<Guid?>("OrderId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("PlayTerminalId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("RenderedText")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -2840,6 +2843,16 @@ namespace Kds.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<string>("UpdatedBy")
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("VoiceOutput")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("Screen");
+
+                    b.Property<Guid?>("VoiceTerminalId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<decimal>("WarnRatio")
                         .ValueGeneratedOnAdd()

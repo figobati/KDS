@@ -87,6 +87,8 @@ public sealed class StoreConfig
     public bool CallAutoOnAllExpo { get; set; }
     public int TtsVolume { get; set; }
     public int TtsRate { get; set; }
+    public string VoiceOutput { get; set; } = "Screen";
+    public Guid? VoiceTerminalId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public string? CreatedBy { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
