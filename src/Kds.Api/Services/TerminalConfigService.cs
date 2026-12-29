@@ -4,6 +4,7 @@ using Kds.Api.Contracts;
 using Kds.Api.Outbox;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Voice;
 using Microsoft.Extensions.Options;
 
 /// <summary>
@@ -39,6 +40,7 @@ public sealed class TerminalConfigService(MasterSnapshot snapshot, IOptions<PosC
         var soldOutMode = string.IsNullOrWhiteSpace(snapshot.Store.SoldOutMode)
             ? SoldOutModeDefault
             : snapshot.Store.SoldOutMode;
+        var store = snapshot.Store;
 
         return ApiOutcome<TerminalConfigResponse>.Ok(new TerminalConfigResponse(
             ErrorCode.Ok.ToWireName(),
@@ -50,6 +52,12 @@ public sealed class TerminalConfigService(MasterSnapshot snapshot, IOptions<PosC
             terminal.EnableOperate,
             soldOutMode,
             posCapabilities.Value.SupportsUnableToCook,
-            posCapabilities.Value.SupportsSoldOut));
+            posCapabilities.Value.SupportsSoldOut,
+            terminal.EnableCall,
+            terminal.EnableVoice,
+            terminal.CurrentLang,
+            terminal.CallRepeatCount,
+            VoiceOutputModes.Normalize(store.VoiceOutput),
+            store.VoiceTerminalId));
     }
 }

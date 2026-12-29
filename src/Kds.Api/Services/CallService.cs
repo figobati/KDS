@@ -6,6 +6,7 @@ using Dapper;
 using Kds.Api.Contracts;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Ports.Voice;
 using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
@@ -67,6 +68,7 @@ public sealed class CallService(
     private const string SkipQuietHours = "QuietHours";
     private const string SkipVoiceDisabled = "VoiceDisabled";
     private const string SkipNoTts = "NoTts";
+    private const string SkipVoiceTargetInvalid = VoiceSkipReasons.VoiceTargetInvalid;
 
     private const string TokenTableNo = "{TableNo}";
     private const string TokenTableNos = "{TableNos}";
@@ -198,6 +200,7 @@ public sealed class CallService(
         var lang = string.IsNullOrWhiteSpace(terminal.CurrentLang) ? store.DefaultLang : terminal.CurrentLang.Trim();
         var tableCode = ResolveTableCode(request, tableLines);
         var cooldown = Math.Max(0, store.CallCooldownSeconds);
+        var voiceTarget = ResolveVoiceTarget(store, terminalId);
 
         // ③ 模板解析（5 级回退链）+ 渲染上下文（按模板用到的变量集按需 Q1 / Q2，0~2 次点查）
         var resolved = await templates.ResolveAsync(VoiceVariables.SceneCall, lang, cancellationToken).ConfigureAwait(false);
@@ -238,7 +241,9 @@ public sealed class CallService(
                     SpeakResult: VoiceSpeakResults.Skipped,
                     CooldownSeconds: cooldown,
                     CooldownRemainingSeconds: remaining,
-                    Ignored: true));
+                    Ignored: true,
+                    VoiceOutput: voiceTarget.Output,
+                    PlayTerminalId: null));
             }
 
             // b) 渲染（纯函数单遍；模板空时 rendered = ""）
@@ -256,14 +261,16 @@ public sealed class CallService(
                 }
             }
 
-            // c) 跳过原因优先级（设计 §5.3：空模板 → 静音 → 本屏语音关 → 无 TTS → 待播入队）
+            // c) 跳过原因优先级（设计 voice-screen-playback §4.5：空模板 → 静音 → 目标无效 → 语音关 → 无 TTS → 待播入队）
             var skipReason = ResolveSkipReason(
                 templateBody,
                 terminal,
                 store,
                 now,
+                voiceTarget,
                 out var providerColumn,
                 out var providerName);
+            var playTerminalId = ResolvePlayTerminalId(voiceTarget, skipReason);
 
             // d) INSERT CallLog 一行（单条 INSERT，无事务包裹；Skipped+SkipReason=NULL = 待播）
             callLogUid = Guid.NewGuid();
@@ -275,6 +282,7 @@ public sealed class CallService(
                 TableId = request.TableId,
                 TableCodeSnapshot = string.IsNullOrEmpty(tableCode) ? null : tableCode,
                 TerminalId = terminalId,
+                PlayTerminalId = playTerminalId,
                 OperatorName = request.OperatorName,
                 TriggerSource = TriggerManual,
                 RenderedText = rendered.Length == 0 ? null : rendered,
@@ -305,7 +313,9 @@ public sealed class CallService(
                 VoiceSpeakResults.Skipped,
                 cooldown,
                 CooldownRemainingSeconds: 0,
-                Ignored: false);
+                Ignored: false,
+                VoiceOutput: voiceTarget.Output,
+                PlayTerminalId: playTerminalId);
         }
         finally
         {
@@ -322,8 +332,10 @@ public sealed class CallService(
                 Volume: store.TtsVolume,
                 Rate: store.TtsRate,
                 OutputDevice: options.OutputDevice,
-                RepeatCount: Math.Clamp(terminal.CallRepeatCount, VoiceDispatchService.MinRepeatCount, VoiceDispatchService.MaxRepeatCount),
-                ProviderName: enqueueProvider);
+                RepeatCount: ResolveRepeatCount(voiceTarget, terminal),
+                ProviderName: enqueueProvider,
+                Output: voiceTarget.Output,
+                TargetTerminalId: voiceTarget.Output == VoiceOutputModes.Master ? null : voiceTarget.TargetTerminalId);
             if (!queue.TryEnqueue(job))
             {
                 logger.LogWarning(
@@ -469,6 +481,7 @@ public sealed class CallService(
         }
 
         // ④ 模板解析（Lang = StoreConfig.DefaultLang，Q1 默认）+ 渲染（锁外：只读点查，不参与竞态）
+        var voiceTarget = ResolveVoiceTarget(store, terminalId);
         var lang = store.DefaultLang;
         var resolved = await templates.ResolveAsync(VoiceVariables.SceneAllDone, lang, cancellationToken).ConfigureAwait(false);
         var templateBody = resolved?.Body;
@@ -490,14 +503,17 @@ public sealed class CallService(
             }
         }
 
-        // §5.3 跳过原因优先级（terminal = null：自动叫号不判本屏 EnableVoice，Q3）
+        // 设计 voice-screen-playback §4.5 跳过原因优先级（terminal = null：自动叫号在 Master 模式不判本屏 EnableVoice；
+        // Screen 模式看目标屏 EnableVoice）
         var skipReason = ResolveSkipReason(
             templateBody,
             terminal: null,
             store,
             now,
+            voiceTarget,
             out var providerColumn,
             out var providerName);
+        var playTerminalId = ResolvePlayTerminalId(voiceTarget, skipReason);
 
         // ⑤ 桌锁关键段（与 §5.1 步骤 4 同一组 64 条带、同一冷却窗口）：冷却 seek → INSERT CallLog
         var cooldown = Math.Max(0, store.CallCooldownSeconds);
@@ -525,6 +541,7 @@ public sealed class CallService(
                 TableId = tableId,
                 TableCodeSnapshot = string.IsNullOrEmpty(tableCode) ? null : tableCode,
                 TerminalId = terminalId,
+                PlayTerminalId = playTerminalId,
                 OperatorName = operatorName,
                 TriggerSource = TriggerAutoAllExpo,
                 RenderedText = rendered.Length == 0 ? null : rendered,
@@ -544,14 +561,14 @@ public sealed class CallService(
             gate.Release();
         }
 
-        // ⑥ 释放锁 → skipReason == NULL 入队（非阻塞；重复次数取「本屏」CallRepeatCount，缺省 1）
+        // ⑥ 释放锁 → skipReason == NULL 入队（非阻塞；Screen 取目标屏 CallRepeatCount，Master 取最后推进屏，缺省 1）
         var enqueued = false;
         if (skipReason is null && providerName is not null)
         {
-            var repeatCount = VoiceDispatchService.MinRepeatCount;
+            TerminalState? advancingScreen = null;
             if (terminalId is { } screenId && snapshot.TryGetTerminal(screenId, out var screen))
             {
-                repeatCount = Math.Clamp(screen.CallRepeatCount, VoiceDispatchService.MinRepeatCount, VoiceDispatchService.MaxRepeatCount);
+                advancingScreen = screen;
             }
 
             var job = new VoiceJob(
@@ -561,8 +578,10 @@ public sealed class CallService(
                 Volume: store.TtsVolume,
                 Rate: store.TtsRate,
                 OutputDevice: options.OutputDevice,
-                RepeatCount: repeatCount,
-                ProviderName: providerName);
+                RepeatCount: ResolveRepeatCount(voiceTarget, advancingScreen),
+                ProviderName: providerName,
+                Output: voiceTarget.Output,
+                TargetTerminalId: voiceTarget.Output == VoiceOutputModes.Master ? null : voiceTarget.TargetTerminalId);
             enqueued = queue.TryEnqueue(job);
             if (!enqueued)
             {
@@ -605,12 +624,92 @@ public sealed class CallService(
         return locks;
     }
 
-    /// <summary>跳过原因 + <c>TtsProvider</c> 列值（设计 §5.3 优先级 1~5；<paramref name="terminal"/> 为 <see langword="null"/> = 自动叫号，不判本屏 <c>EnableVoice</c>）。</summary>
+    /// <summary>
+    /// 播报落点判定（设计 <c>docs/Design/voice-screen-playback.md</c> §4.3，纯函数）：
+    /// <c>VoiceOutput=Master</c> → <c>{Master, null}</c>；否则（<c>Screen</c>）<c>cand = VoiceTerminalId ?? initiatorTerminalId</c>，
+    /// 无候选 / 快照无此屏 / 屏 <c>IsEnabled=false</c> → Invalid；否则 Target=cand。
+    /// </summary>
+    /// <param name="store">门店快照。</param>
+    /// <param name="initiatorTerminalId">发起屏 <c>Uid</c>（发起屏：手动叫号 = 本屏；自动叫号 = 最后推进屏，可空）。</param>
+    /// <returns>落点判定结果（输出模式 / 目标屏 Uid / 是否有效）。</returns>
+    public VoiceTargetResolution ResolveVoiceTarget(StoreState store, Guid? initiatorTerminalId)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+
+        var output = VoiceOutputModes.Normalize(store.VoiceOutput);
+        if (output == VoiceOutputModes.Master)
+        {
+            return new VoiceTargetResolution(output, null, IsValid: true);
+        }
+
+        var candidate = store.VoiceTerminalId ?? initiatorTerminalId;
+        if (candidate is not { } targetId)
+        {
+            return new VoiceTargetResolution(output, null, IsValid: false);
+        }
+
+        if (!snapshot.TryGetTerminal(targetId, out var target) || !target.IsEnabled)
+        {
+            return new VoiceTargetResolution(output, null, IsValid: false);
+        }
+
+        return new VoiceTargetResolution(output, targetId, IsValid: true);
+    }
+
+    /// <summary>
+    /// <c>CallLog.PlayTerminalId</c> 口径（设计 §4.5 表）：仅 <c>Screen</c> 模式且目标有效、且未被优先级 1/2/3
+    /// （<c>TemplateEmpty</c> / <c>QuietHours</c> / <c>VoiceTargetInvalid</c>）跳过时填目标屏 Uid；否则 <see langword="null"/>。
+    /// </summary>
+    private static Guid? ResolvePlayTerminalId(VoiceTargetResolution voiceTarget, string? skipReason)
+        => voiceTarget.Output == VoiceOutputModes.Screen
+           && voiceTarget.IsValid
+           && skipReason is not (SkipTemplateEmpty or SkipQuietHours or SkipVoiceTargetInvalid)
+            ? voiceTarget.TargetTerminalId
+            : null;
+
+    /// <summary>
+    /// 重复播报次数（设计 C3 / D7）：<c>Screen</c> 模式取目标屏 <c>CallRepeatCount</c>；<c>Master</c> 模式取发起屏
+    /// （自动叫号 = 最后推进屏，可空）<c>CallRepeatCount</c>；夹紧 1~5，缺省 1。
+    /// </summary>
+    private int ResolveRepeatCount(VoiceTargetResolution voiceTarget, TerminalState? initiator)
+    {
+        TerminalState? repeatScreen = null;
+        if (voiceTarget.Output == VoiceOutputModes.Screen)
+        {
+            if (voiceTarget.TargetTerminalId is { } targetId && snapshot.TryGetTerminal(targetId, out var target))
+            {
+                repeatScreen = target;
+            }
+        }
+        else
+        {
+            repeatScreen = initiator;
+        }
+
+        return repeatScreen is null
+            ? VoiceDispatchService.MinRepeatCount
+            : Math.Clamp(repeatScreen.CallRepeatCount, VoiceDispatchService.MinRepeatCount, VoiceDispatchService.MaxRepeatCount);
+    }
+
+    /// <summary>
+    /// 跳过原因 + <c>TtsProvider</c> 列值（设计 voice-screen-playback §4.5 优先级 1~6，顺序即优先级）：
+    /// ① 空模板 → ② 静音时段 → ③ Screen 目标无效 <c>VoiceTargetInvalid</c> → ④ <c>VoiceDisabled</c>
+    /// （Screen 看目标屏 <c>EnableVoice</c>；Master + 手动看发起屏）→ ⑤ <c>NoTts</c>（不可派发 或 Screen 下不实现
+    /// <c>ITtsSynthesizer</c>）→ ⑥ 待播（<see langword="null"/>）。
+    /// </summary>
+    /// <param name="templateBody">模板正文。</param>
+    /// <param name="terminal">手动叫号 = 发起屏；自动叫号 <see langword="null"/>。</param>
+    /// <param name="store">门店快照。</param>
+    /// <param name="now">当前时刻。</param>
+    /// <param name="voiceTarget">落点判定。</param>
+    /// <param name="providerColumn"><c>CallLog.TtsProvider</c> 列值。</param>
+    /// <param name="providerName">入队用的提供者线上名（skipReason == null 时非空）。</param>
     private string? ResolveSkipReason(
         string? templateBody,
         TerminalState? terminal,
         StoreState store,
         DateTimeOffset now,
+        VoiceTargetResolution voiceTarget,
         out string? providerColumn,
         out string? providerName)
     {
@@ -636,21 +735,50 @@ public sealed class CallService(
             return SkipQuietHours;
         }
 
-        // 3 手动叫号 ∧ !EnableVoice → VoiceDisabled（自动叫号 terminal=null，不判此项，Q3）
-        if (terminal is not null && !terminal.EnableVoice)
+        var output = voiceTarget.Output;
+
+        // 3 Screen 模式 ∧ 目标屏解析失败 → VoiceTargetInvalid（排在 VoiceDisabled 之前）
+        TerminalState? targetScreen = null;
+        if (output == VoiceOutputModes.Screen)
+        {
+            if (!voiceTarget.IsValid)
+            {
+                return SkipVoiceTargetInvalid;
+            }
+
+            if (voiceTarget.TargetTerminalId is not { } targetId
+                || !snapshot.TryGetTerminal(targetId, out var foundTarget))
+            {
+                return SkipVoiceTargetInvalid;
+            }
+
+            targetScreen = foundTarget;
+
+            // 4 Screen：看目标屏 EnableVoice
+            if (!targetScreen.EnableVoice)
+            {
+                return SkipVoiceDisabled;
+            }
+        }
+
+        // 4 Master：仅手动叫号看发起屏 EnableVoice（自动叫号不看任何屏，Q3 保留）
+        if (output == VoiceOutputModes.Master && terminal is not null && !terminal.EnableVoice)
         {
             return SkipVoiceDisabled;
         }
 
-        // 4 TtsProvider 取不到可派发实现（Console / Http / CustomWebhook / 未识别）→ NoTts（列记配置原值）
-        if (!registry.IsDispatchable(store.TtsProvider))
+        // 5 TtsProvider 取不到可派发实现（Console / Http / CustomWebhook / 未识别）或 Screen 模式下不实现 ITtsSynthesizer → NoTts
+        var provider = registry.Find(store.TtsProvider);
+        if (provider is null
+            || !registry.IsDispatchable(store.TtsProvider)
+            || (output == VoiceOutputModes.Screen && provider is not ITtsSynthesizer))
         {
             providerColumn = store.TtsProvider;
             return SkipNoTts;
         }
 
-        // 5 否则（LocalSapi 已注册）→ 待播（SkipReason=NULL）→ 入队
-        providerName = registry.Find(store.TtsProvider)!.Name;
+        // 6 否则 → 待播（SkipReason=NULL）→ 入队
+        providerName = provider.Name;
         providerColumn = providerName;
         return null;
     }
@@ -983,6 +1111,14 @@ public sealed class CallService(
         public string? ItemName { get; set; }
     }
 }
+
+/// <summary>
+/// 播报落点判定结果（设计 <c>docs/Design/voice-screen-playback.md</c> §4.3 <see cref="CallService.ResolveVoiceTarget"/>）。
+/// </summary>
+/// <param name="Output">归一化输出模式（<c>Screen</c> / <c>Master</c>）。</param>
+/// <param name="TargetTerminalId">目标屏 <c>Uid</c>（<c>Screen</c> 模式有效时非空；<c>Master</c> 模式恒空）。</param>
+/// <param name="IsValid"><see langword="false"/> = <c>Screen</c> 模式目标屏解析失败（<c>Skipped/VoiceTargetInvalid</c>）。</param>
+public readonly record struct VoiceTargetResolution(string Output, Guid? TargetTerminalId, bool IsValid);
 
 /// <summary>
 /// 自动叫号钩子结果（设计 <c>docs/Design/voice-call.md</c> §5.2；调用方只记日志，不据此改划单返回）。

@@ -63,11 +63,17 @@ public sealed record TerminalIncrementDto(
 /// <param name="ConfigVersion">变更后的配置版本。</param>
 /// <param name="EnableScreenWindowControls">该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认关）。</param>
 /// <param name="CardRows">每卡行数（屏级独立：<c>0</c> = 自动（默认），<c>1~4</c> = 固定行数）。</param>
+/// <param name="EnableVoice">本屏作为播报落点是否出声（<c>Screen</c> 模式本屏静音开关）。</param>
+/// <param name="EnableCall">本屏【叫号】按钮开关。</param>
+/// <param name="CallRepeatCount">本屏作为播报落点的重复次数（1~5）。</param>
 public sealed record ConfigChangedDto(
     Guid TerminalId,
     int ConfigVersion,
     bool EnableScreenWindowControls,
-    int CardRows);
+    int CardRows,
+    bool EnableVoice = true,
+    bool EnableCall = true,
+    int CallRepeatCount = 1);
 
 /// <summary>线上 JSON 口径的静态序列化选项（落 <c>OutboxMessage.Payload</c> 等不经 MVC 管道的载荷用）。</summary>
 /// <remarks>PRD §1.5 / 06 §10：**JSON 强制 PascalCase**，枚举走 PascalCase 文本，不缩进。</remarks>

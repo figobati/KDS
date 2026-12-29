@@ -334,7 +334,7 @@ public sealed class VoiceSelfCheckServiceTests
     }
 
     private static TtsProviderRegistry CreateRegistry(params string[] names)
-        => new(names.Select(name => (ITtsProvider)new RecordingTtsProvider(name)));
+        => new(names.Select(name => (ITtsProvider)new RecordingTtsSynthesizer(name)));
 
     private static VoiceSelfCheckService CreateService(
         Kds.Infrastructure.Persistence.KdsDbContext context,

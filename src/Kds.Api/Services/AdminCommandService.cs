@@ -8,6 +8,7 @@ using Kds.Api.Contracts;
 using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.SignalR;
@@ -297,6 +298,137 @@ public sealed class AdminCommandService(
             CardRowsApplyOutcome.ConstraintViolation => Fail(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(uid)}"),
             _ => OkTerminal(uid),
         };
+    }
+
+    /// <summary>
+    /// 窄写本屏语音（<c>PUT /api/Admin/terminals/{uid}/Voice</c>，设计 voice-screen-playback §4.11）：
+    /// 只碰 <c>EnableVoice</c> / <c>CallRepeatCount</c>，值变化才写库 + <c>ConfigVersion + 1</c> → 重载投影 →
+    /// 只推本终端 <c>ConfigChanged</c>；同值幂等（不写库 / 不递增 / 不重载 / 不推送）。
+    /// </summary>
+    /// <remarks>
+    /// 校验：<c>EnableVoice</c> 必填（否则 <c>EnableVoiceRequired</c>）；<c>CallRepeatCount</c> 可选 1..5
+    /// （否则 <c>CallRepeatCountOutOfRange</c>）；未知 / 软删终端 → <c>TerminalNotFound:{uid}</c>。不写 <c>OperationLog</c>。
+    /// </remarks>
+    /// <param name="uid">终端 <c>Uid</c>。</param>
+    /// <param name="request">本屏语音开关 + 可选重复次数。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminTerminalDto>>> UpdateTerminalVoiceAsync(
+        Guid uid,
+        AdminTerminalVoiceRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.EnableVoice is not { } enableVoice)
+        {
+            return Fail(ErrorCode.ValidationFailed, "EnableVoiceRequired");
+        }
+
+        if (request.CallRepeatCount is { } requestedRepeat && !IsValidCallRepeatCount(requestedRepeat))
+        {
+            return Fail(ErrorCode.ValidationFailed, "CallRepeatCountOutOfRange");
+        }
+
+        var entity = await db.TerminalConfigs
+            .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return Fail(ErrorCode.ValidationFailed, $"TerminalNotFound:{FormatGuid(uid)}");
+        }
+
+        var repeatCount = request.CallRepeatCount ?? entity.CallRepeatCount;
+        if (entity.EnableVoice == enableVoice && entity.CallRepeatCount == repeatCount)
+        {
+            // 幂等：值未变化时不写库、不递增、不重载投影、不推送
+            return OkTerminal(uid);
+        }
+
+        entity.EnableVoice = enableVoice;
+        entity.CallRepeatCount = repeatCount;
+        entity.ConfigVersion += 1;
+        entity.UpdatedAt = TruncateToSeconds(now);
+        entity.UpdatedBy = OperatorName;
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Fail(ErrorCode.ValidationFailed, $"ConstraintViolation:TerminalUid={FormatGuid(uid)}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+        await PushConfigChangedAsync(uid, cancellationToken).ConfigureAwait(false);
+        return OkTerminal(uid);
+    }
+
+    /// <summary>
+    /// 窄写门店播报落点（<c>PUT /api/Admin/StoreConfig/Voice</c>，设计 voice-screen-playback §4.11）：
+    /// 只改 <c>VoiceOutput</c> / <c>VoiceTerminalId</c> 两列 + <c>UpdatedAt/UpdatedBy</c>；值变化才写库 →
+    /// <see cref="ReloadProjectionAsync"/>；<b>不推 <c>ConfigChanged</c>、不递增任何终端 <c>ConfigVersion</c></b>；
+    /// 同值幂等（不写库、不重载）；不写 <c>OperationLog</c>。
+    /// </summary>
+    /// <remarks>
+    /// 校验：<c>VoiceOutput</c> 必填 <c>Screen</c>|<c>Master</c>（大小写不敏感，否则 <c>InvalidVoiceOutput</c>）；
+    /// <c>VoiceTerminalId</c> 非空须存在且未软删（否则 <c>VoiceTerminalNotFound</c>；允许指向停用 / 静音屏）；
+    /// 无 <c>StoreConfig</c> 行 → <c>StoreConfigNotFound</c>。
+    /// </remarks>
+    /// <param name="request">门店播报落点两列。</param>
+    /// <param name="now">Master 时钟当前时刻。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    public async Task<ApiOutcome<AdminWriteResponse<AdminStoreVoiceDto>>> UpdateStoreVoiceAsync(
+        AdminStoreVoiceRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!VoiceOutputModes.IsValid(request.VoiceOutput))
+        {
+            return FailStoreVoice(ErrorCode.ValidationFailed, "InvalidVoiceOutput");
+        }
+
+        var normalizedOutput = VoiceOutputModes.Normalize(request.VoiceOutput);
+
+        if (request.VoiceTerminalId is { } targetId)
+        {
+            var exists = await db.TerminalConfigs
+                .AnyAsync(x => x.Uid == targetId && !x.IsDeleted, cancellationToken)
+                .ConfigureAwait(false);
+            if (!exists)
+            {
+                return FailStoreVoice(ErrorCode.ValidationFailed, "VoiceTerminalNotFound");
+            }
+        }
+
+        var entity = await db.StoreConfigs
+            .OrderBy(x => x.Uid)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (entity is null)
+        {
+            return FailStoreVoice(ErrorCode.ValidationFailed, "StoreConfigNotFound");
+        }
+
+        if (VoiceOutputModes.Normalize(entity.VoiceOutput) == normalizedOutput
+            && entity.VoiceTerminalId == request.VoiceTerminalId)
+        {
+            // 同值幂等：不写库、不重载快照、不推送，200 返回当前归一化值
+            return OkStoreVoice(normalizedOutput, entity.VoiceTerminalId);
+        }
+
+        entity.VoiceOutput = normalizedOutput;
+        entity.VoiceTerminalId = request.VoiceTerminalId;
+        entity.UpdatedAt = TruncateToSeconds(now);
+        entity.UpdatedBy = OperatorName;
+        if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return FailStoreVoice(ErrorCode.ValidationFailed, $"ConstraintViolation:StoreConfigUid={FormatGuid(entity.Uid)}");
+        }
+
+        await ReloadProjectionAsync(now, cancellationToken).ConfigureAwait(false);
+
+        // 设计 §4.10：VoiceOutput / VoiceTerminalId 变更不推 ConfigChanged、不递增终端 ConfigVersion
+        return OkStoreVoice(normalizedOutput, entity.VoiceTerminalId);
     }
 
     /// <summary>
@@ -1135,7 +1267,17 @@ public sealed class AdminCommandService(
         try
         {
             await hub.Clients.Group(KdsHub.GroupFor(terminal.Uid))
-                .SendAsync("ConfigChanged", new ConfigChangedDto(terminal.Uid, terminal.ConfigVersion, terminal.EnableScreenWindowControls, terminal.CardRows), cancellationToken)
+                .SendAsync(
+                    "ConfigChanged",
+                    new ConfigChangedDto(
+                        terminal.Uid,
+                        terminal.ConfigVersion,
+                        terminal.EnableScreenWindowControls,
+                        terminal.CardRows,
+                        terminal.EnableVoice,
+                        terminal.EnableCall,
+                        terminal.CallRepeatCount),
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -1184,17 +1326,37 @@ public sealed class AdminCommandService(
             return FailConfig(ErrorCode.Unauthorized, "TerminalNotFound");
         }
 
+        var store = snapshot.Store;
         return ApiOutcome<TerminalConfigResponse>.Ok(new TerminalConfigResponse(
             ErrorCode.Ok.ToWireName(),
             terminal.Uid,
             terminal.ConfigVersion,
             terminal.IsEnabled,
             terminal.EnableScreenWindowControls,
-            terminal.CardRows));
+            terminal.CardRows,
+            terminal.EnableOperate,
+            string.IsNullOrWhiteSpace(store.SoldOutMode) ? "PosConfirm" : store.SoldOutMode,
+            true,
+            true,
+            terminal.EnableCall,
+            terminal.EnableVoice,
+            terminal.CurrentLang,
+            terminal.CallRepeatCount,
+            VoiceOutputModes.Normalize(store.VoiceOutput),
+            store.VoiceTerminalId));
     }
 
     private static ApiOutcome<TerminalConfigResponse> FailConfig(ErrorCode code, string? reason = null)
         => ApiOutcome<TerminalConfigResponse>.Fail(code, reason);
+
+    private static ApiOutcome<AdminWriteResponse<AdminStoreVoiceDto>> OkStoreVoice(string voiceOutput, Guid? voiceTerminalId)
+        => ApiOutcome<AdminWriteResponse<AdminStoreVoiceDto>>.Ok(
+            new AdminWriteResponse<AdminStoreVoiceDto>(
+                ErrorCode.Ok.ToWireName(),
+                new AdminStoreVoiceDto(voiceOutput, voiceTerminalId)));
+
+    private static ApiOutcome<AdminWriteResponse<AdminStoreVoiceDto>> FailStoreVoice(ErrorCode code, string reason)
+        => ApiOutcome<AdminWriteResponse<AdminStoreVoiceDto>>.Fail(code, reason);
 
     /// <summary>每卡行数共享写路径的结果（管理端 / 屏端按各自契约翻译成错误码）。</summary>
     private enum CardRowsApplyOutcome
@@ -1517,6 +1679,9 @@ public sealed class AdminCommandService(
 
     /// <summary>每卡行数合法取值：<c>0</c> = 自动按卡片高度算；<c>1~4</c> = 固定行数。</summary>
     private static bool IsValidCardRows(int cardRows) => cardRows is >= 0 and <= 4;
+
+    /// <summary>本屏重复播报次数合法取值：<c>1~5</c>（设计 voice-screen-playback §4.11）。</summary>
+    private static bool IsValidCallRepeatCount(int repeatCount) => repeatCount is >= 1 and <= 5;
 
     /// <summary>写库时间统一秒级精度（双引擎约定）。</summary>
     private static DateTimeOffset TruncateToSeconds(DateTimeOffset value)
