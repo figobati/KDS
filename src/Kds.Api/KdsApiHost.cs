@@ -4,6 +4,7 @@ using System.Net;
 using System.Text.Json.Serialization;
 using Kds.Api.Archive;
 using Kds.Api.Configuration;
+using Kds.Api.Config;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
 using Kds.Api.CrossDay;
@@ -272,6 +273,8 @@ public static class KdsApiHost
         builder.Services.AddScoped<HealthSelfCheckAggregator>();
         // 健康自检 CSV 报告（设计 §8.4 / 卡7）：同源聚合器 + 留痕 OperationLog(Action="SelfCheckReport")
         builder.Services.AddScoped<HealthReportService>();
+        // 配置快照导出（设计 §9.2 / 卡12）：只读导出，不写 OperationLog；导入本期不做（Q9）
+        builder.Services.AddScoped<ConfigSnapshotService>();
         // 管理端日志 / 诊断包 / 数据库状态（设计 archive-businessday-logs §10.1 / §10.3 / §10.5）
         builder.Services.AddScoped<AdminLogsService>();
         builder.Services.AddScoped<DbStatusService>();
@@ -334,6 +337,7 @@ public static class KdsApiHost
         app.MapI18nEndpoints();
         app.MapRoutingEndpoints();
         app.MapHealthEndpoints();
+        app.MapConfigEndpoints();
         app.MapAuthEndpoints();
         app.MapSetupEndpoints();
 
