@@ -153,6 +153,8 @@ public static class KdsApiHost
         builder.Services.AddSingleton<RoutingCache>();
         builder.Services.AddScoped<RoutingSnapshotBuilder>();
         builder.Services.AddScoped<RoutingSelfCheckService>();
+        // 路由追溯 / 矩阵 / 导出（设计 §4 / §5；scoped：只读快照 + 在线态，不持 DbContext）
+        builder.Services.AddScoped<RoutingQueryService>();
 
         // 实时同步三件套（PRD 02 §2.10 / 08 §10.5 / 07 §9.14）：
         // 环缓冲 + 增量推送服务 + Outbox 投递器。全是单例，全程吃内存投影（0 查库）。

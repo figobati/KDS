@@ -158,6 +158,9 @@ public enum ErrorCode
 
     /// <summary>归档卷 <c>SchemaVersion</c> 高于当前程序支持（HTTP 409，<c>Reason=Volume:{month}</c>）。</summary>
     ArchiveSchemaUnsupported,
+
+    /// <summary>品项不存在（路由追溯未知品项；HTTP 404，<c>Reason=ItemNotFound:{code或uid}</c>；路由自检设计 §4.1 / 附录 B）。</summary>
+    ItemNotFound,
 }
 
 /// <summary><see cref="ErrorCode"/> 与线上字符串的映射（唯一派生规则）。</summary>

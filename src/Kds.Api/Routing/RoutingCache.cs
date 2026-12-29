@@ -25,6 +25,7 @@ public sealed record RoutingScaleInfo(int Items, int Stations, int Screens, int 
 /// <param name="Context">已编译上下文（<see cref="RouteResolver.Compile"/>；追溯 / 矩阵 / 自检复用，避免重复编译）。</param>
 /// <param name="Findings">自检问题实例（<see cref="RouteResolver.EvaluateSelfCheck(RouteContext?)"/>；一条 = 一个实例，按 §3.3 表 1..10 顺序；超规模上限时末尾含 <c>ROUTING_SCALE_EXCEEDED</c>）。</param>
 /// <param name="Scale">规模计数。</param>
+/// <param name="DishTypeSortOrder">品类 <c>DishType.Uid</c> → <c>DishType.SortOrder</c>（矩阵默认排序「品类」键用，§5.2；缺省空表）。</param>
 public sealed record RoutingSnapshot(
     long ConfigRevision,
     DateTimeOffset BuiltAt,
@@ -32,7 +33,8 @@ public sealed record RoutingSnapshot(
     RouteModel Model,
     RouteContext Context,
     IReadOnlyList<RoutingFinding> Findings,
-    RoutingScaleInfo Scale);
+    RoutingScaleInfo Scale,
+    IReadOnlyDictionary<Guid, int> DishTypeSortOrder);
 
 /// <summary>
 /// 路由快照缓存（设计 <c>docs/Design/routing-selfcheck-and-dbsetup.md</c> §3.5 / §3.6）：
@@ -134,7 +136,8 @@ public sealed class RoutingCache
                     build.Model.Screens.Count,
                     build.Model.Tables.Count,
                     build.PaneCount,
-                    build.Truncated));
+                    build.Truncated),
+                build.DishTypeSortOrder);
 
             _current = snapshot;
             Interlocked.Increment(ref _buildCount);
