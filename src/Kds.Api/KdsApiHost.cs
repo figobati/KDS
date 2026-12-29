@@ -110,7 +110,19 @@ public static class KdsApiHost
 
         // IPv6 双栈监听（等价 IPv6Any + DualMode）：Windows 的 localhost 优先解析成 ::1，
         // 只绑 IPAddress.Any（IPv4）会让 http://localhost:5000 连不上；ListenAnyIP 同时接受 IPv4 + IPv6。
-        builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenAnyIP(options.Port));
+        builder.WebHost.ConfigureKestrel(kestrel =>
+        {
+            // ListenLoopbackOnly=true：只绑 IPv4 回环（127.0.0.1），测试/本机调试用——Windows 防火墙不弹授权；
+            // 缺省 false：ListenAnyIP（IPv6 双栈 AnyIP，生产 LAN 可达）。
+            if (options.ListenLoopbackOnly)
+            {
+                kestrel.Listen(IPAddress.Loopback, options.Port);
+            }
+            else
+            {
+                kestrel.ListenAnyIP(options.Port);
+            }
+        });
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<TimeProvider>(clock ?? TimeProvider.System);

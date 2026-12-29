@@ -103,6 +103,8 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
             DatabaseProvider = KdsApiOptions.ProviderSqlite,
             StoreId = storeId ?? KdsApiOptions.DefaultStoreId,
             Port = port,
+            // 只绑 127.0.0.1：客户端本来就连 http://127.0.0.1:{port}；绑 AnyIP 会让 Windows 防火墙每次弹 testhost 授权。
+            ListenLoopbackOnly = true,
             UseWindowsService = false,
             SeedDemoOrders = true,
             ContentRootPath = AppContext.BaseDirectory,

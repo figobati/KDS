@@ -234,6 +234,7 @@ public sealed class HostProfileTests
                 ConnectionString = $"Data Source={Path.Combine(baseDirectory, "kds.db")}",
                 DatabaseProvider = KdsApiOptions.ProviderSqlite,
                 Port = port,
+                ListenLoopbackOnly = true,
                 UseWindowsService = false,
                 SeedDemoOrders = false,
                 ServeStaticFiles = false,

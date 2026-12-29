@@ -161,6 +161,8 @@ export default async function globalSetup(): Promise<void> {
     ...process.env,
     // 独立端口 + 独立数据根；:5000 与 data/kds.db 一概不碰
     KDS_Kds__Port: String(HOST_PORT),
+    // 只绑 127.0.0.1（HOST_BASE_URL 本来就是 127.0.0.1），省得 playwright 宿主在 Windows 防火墙弹授权
+    KDS_Kds__ListenLoopbackOnly: 'true',
     KDS_Kds__RuntimeProfile: 'Console',
     KDS_Kds__UseWindowsService: 'false',
     KDS_Kds__DataRoot: DATA_ROOT,
