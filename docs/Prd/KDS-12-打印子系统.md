@@ -26,10 +26,10 @@
 └──────────────────────────┬──────────────────────────────┘
                            ▼ 生成 PrintJob（幂等，冻结内容快照）
 ┌─────────────── 通道层（谁执行物理打印）────────────────┐
-│  MasterDirect   ：网络打印机（TCP 9100 / Windows 队列）   │
-│                    → Master 统一出单，**天然串行化**        │
-│  TerminalDirect ：USB / 蓝牙打印机（就近、有距离限制）      │
-│                    → 由指定的**执行终端**出单               │
+│  MasterDirect   ：网络打印机（ESC/POS over TCP 9100）       │
+│                    → Master 统一出单，**天然串行化**         │
+│  TerminalDirect ：USB / 蓝牙打印机（Windows 系统打印队列，  │
+│                    RAW 字节）→ Kds.App 作业屏壳内执行器出单  │
 └──────────────────────────┬──────────────────────────────┘
                            ▼
 ┌─────────────── 队列层（每个执行终端独立队列）──────────┐
@@ -43,10 +43,10 @@
 | 连接方式 | 交给谁执行 | 优点 | 限制 |
 |----------|-----------|------|------|
 | **网络打印机**（Ethernet/WiFi，ESC/POS over TCP 9100） | **Master** | 单队列串行化、状态集中监控、断网可排队 | 打印机需在后厨网内；Master 需能路由到该 IP |
-| **USB 打印机** | **终端**（本机） | 就近出纸、便宜 | 只能由插着它的那台终端打；该终端关机即无法出单 |
-| **蓝牙打印机** | **终端**（本机） | 无线、位置灵活 | **有距离限制**；**浏览器终端不支持蓝牙**（需原生客户端或本地打印代理） |
+| **USB 打印机** | **`Kds.App` 作业屏壳**（WPF+WebView2）内的打印执行器（本机） | 就近出纸、便宜 | 只能由插着它的那台终端打；该终端关机/离线时任务滞留 `Pending` |
+| **蓝牙打印机** | **`Kds.App` 作业屏壳**内的打印执行器（本机） | 无线、位置灵活 | **有距离限制**；需在终端 Windows 里配对并装成打印队列；**纯浏览器终端不支持**（`Kds.App` 壳是唯一本地打印形态） |
 
-> ⚠️ **浏览器终端的硬限制**：纯 BS 终端（Win7 / 安卓浏览器）无法直接驱 USB 或蓝牙打印机。若门店用这类终端出单，必须二选一：① 该单据改由**网络打印机**经 Master 出；② 在该机位部署**本地打印代理**（小服务/原生壳）。这一点必须在上门实施前确认，否则现场无法交付。
+> ⚠️ **浏览器终端的硬限制**：纯 BS 终端（Win7 / 安卓浏览器）不能驱 USB 或蓝牙打印机。若门店用这类终端出单，必须二选一：① 该单据改由**网络打印机**经 Master 出；② 在该机位安装 **`Kds.App` 作业屏壳（WPF+WebView2）**——它是本地打印的唯一形态（进程内打印执行器直驱 Windows 系统打印队列，RAW 字节）。Win7 只能 Edge 109 → 只能走网络机。这一点必须在上门实施前确认，否则现场无法交付。
 
 ### 16.3 打印机绑定：**关联档口还是关联屏？——两者都不是二选一**
 
@@ -65,12 +65,15 @@
 
 ```
 1. 该 (Stage, Station) 存在启用的 MasterDirect 打印机 → Master 执行（唯一，天然不重复）
-2. 否则存在启用的 TerminalDirect 打印机且其执行终端在线 →
-   选「同档口绑定终端中 PrintPriority 最高（默认 TerminalId 升序最先）」的那一台
+2. 否则存在启用的 TerminalDirect 打印机 →
+   选「同档口绑定终端中 PrintPriority 最高（平手按执行终端 Uid 升序，再按打印机 Uid 升序）」的那一台
+   （执行终端在线状态不参与生成时选择；离线则任务滞留 Pending，由自检 PRINTER_NO_EXECUTOR 告警 + 人工补打/改绑恢复）
 3. 否则 → 任务保持 Pending，屏幕告警"打印机离线"，支持人工补打
 ```
 
 > 明确**不做**"多台同时出同一张单"（除非门店显式配置"双联打印"，这属于 V2 的 `PrintRule.Copies`）。
+
+> **同一 `PrintJob` 永不克隆给第二台终端**：任务生成时一次性写死 `ExecutorTerminalId`，执行终端离线也不漂移、不回退到另一台。
 
 ### 16.4 触发时机与模板类型
 
@@ -437,12 +440,12 @@ Pending ──claim──► Printing ──ok──► Success
 |------|------|
 | 幂等键 | 按模板聚合键定（§16.4 拆单）：`ItemSlip` = `IS:{DetailId:N}:{Stage}:{Trigger}`；`ItemSummary` = `IM:{sha1hex16(MergeKey)}:{Stage}:{Trigger}`；`OrderSummary` = `OS:{OrderId:N}:{Stage}:{Trigger}`；测试页 `TEST:{PrinterUid:N}:{yyyyMMddHHmmss}`。唯一索引 `UX_PrintJob_Idempotency (IdempotencyKey, PrintIndex)` 命中即**静默跳过**（同一划单请求重发 / 双击只出一张）。二态门店 `Stage="*"` 进键。同一菜同一阶段同一触发**只自动打一次**；**部分划单只首次自动打印**，后续可手动补打（Q1，补打 `PrintIndex+1`、`ReRender=true` 取当前份数） |
 | 投递语义 | **至少一次**（宁可重复不可漏打），重复由"第 N 次打印"标识 + 打印记录核对 |
-| 执行端拉取 | `GET /api/Print/Jobs?terminalId=&max=10` 领取任务（**原子 claim**：单条条件 `UPDATE ... WHERE Status='Pending'` 定胜负 + 租约 `LeaseUntil = now + 120s`，超时后台 sweep 15s 内回收；`max` 默认 10、范围 1–20；`BusyKey` 已占用打印机过滤，同打印机串行） |
+| 执行端拉取 | `GET /api/Print/Jobs?terminalId=&max=10` 领取任务（**原子 claim**：单条条件 `UPDATE ... WHERE Status='Pending'` 定胜负 + 租约 `LeaseUntil = now + 120s`，超时后台 sweep 15s 内回收；`max` 默认 10、范围 1–20；`BusyKey` 已占用打印机过滤，同打印机串行；`Kds.App` 本地执行器固定 `max=1`（一次一单、空闲 1500ms）） |
 | 回执 | `POST /api/Print/Jobs/{jobId}/Result`（`Success` / `Failed` + **任务级 `ErrorCode` 白名单** + `ErrorMessage` ≤500 截断 + 耗时）；对已 `Success` 重复回执幂等（`200 Idempotent:true`），对 `DeadLetter`/`Cancelled` → `409 PRINT_JOB_STATE_INVALID` `Reason=StatusNotPrintable` |
 | 重试 | `RetryCount` 累计失败次数（含租约过期回收），上限 **5**；退避按 `UpdatedAt + Backoff(RetryCount) <= now` 判定：`[5s, 15s, 45s, 120s, 300s]`；达上限 → `DeadLetter`（不再重试，人工补打） |
 | 串行化 | **同一台打印机同一时刻只允许一个任务**；串行化键 `BusyKey`：`Network` = `NET:{PrinterHost}:{PrinterPort}`（同一 IP 的多条配置共享队列，避免并发写 Socket 乱序）；`Usb`/`Bluetooth` = `DEV:{PrinterUid}` |
 | 优先级 | `Priority` 生成时写死：`OnItemCancel` 100 > `OnStageComplete` 80 > `OnRemind` 60 > `OnStageEnter` 50 > `OnOrderDone` 40 > `Test` 10（补打 90）；同级 `CreatedAt ASC, Uid ASC` |
-| 断网 | 终端本地队列继续打印（网络机不可用则挂起），恢复后与 Master 对账（按 `JobId` 幂等） |
+| 断网 | `Network` 机不可用则挂起；**V1 无终端本地队列**：终端离线时本地机（`Usb`/`Bluetooth`）任务滞留 Master `Pending`（自检 `PRINTER_NO_EXECUTOR` / `QUEUE_BACKLOG` 告警），恢复后自动续打；网络恢复后与 Master 按 `JobId` 幂等对账 |
 | 不阻塞 | **任务行与划单同写事务落库（仅一次本地 INSERT，零渲染零网络）**，渲染与出单异步；打印失败只在状态机里发生、**绝不回滚划单**（Q2 / 设计 C5；DB 不可用时划单本身也失败，不存在"打印失败回滚划单"） |
 | 快照 | 任务生成时冻结渲染内容 + 模板副本 + 语言 + 字体绑定（全部已有语言键原样冻结）；**补打 `ReRender=false` 逐字复制原快照**（不读库不重解析、字节级一致）；`ReRender=true` 才按当前订单/品项/模板重建 |
 | 清空队列 | `ClearPrintQueue` 写 `PrinterConfig.QueueClearedAt`（**按打印机记时间点**，设计 C7），**不删任务**；claim 时 `CreatedAt < QueueClearedAt` 的 `Pending` 就地置 `Cancelled` + `ErrorCode=QUEUE_CLEARED`（`CreatedAt == T` 视为不早于清空点照常出单；在途 `Printing` 不受影响、允许完成回执） |
@@ -455,12 +458,12 @@ Pending ──claim──► Printing ──ok──► Success
 
 | 页面 | 内容 |
 |------|------|
-| **打印机配置** | 新增/编辑打印机（`CONFIG_EDIT`）：`PrinterName`、型号、`ConnectionType`（`Network` / `Usb` / `Bluetooth`）、IP+端口（网络，缺省 9100）或执行终端（本地）、`PaperWidth`（**58/76/80mm**）、`Encoding`（V1 恒 `GB18030`）、`RenderMode`（`Image` / `EscPos`）、`IsEnabled`、`FallbackPrinterId`（备打，可选，禁自环/成环）；列表带在线状态 `IsOnline`（网络机 30s TCP 探测 / 本地机取执行终端在线）与待打数 `PendingCount`；**清空队列**（`POST .../ClearQueue` → 写 `QueueClearedAt`，不删任务，返回受影响 `Pending` 数）；**测试页**（`POST .../Test` → 3s TCP 探测 + 测试任务 `Trigger=Test` + 中文样张）；删除被规则 / 备打引用或有在途任务 → `409 PRINT_CONFIG_IN_USE` |
+| **打印机配置** | 新增/编辑打印机（`CONFIG_EDIT`）：`PrinterName`（`Network` = 显示名；**`Usb`/`Bluetooth` = Windows 打印队列名**，标签改「Windows 打印队列名」+ 提示「与『打印机和扫描仪』中的队列名完全一致（大小写不敏感）；测试页可验证」）、型号、`ConnectionType`（`Network` / `Usb` / `Bluetooth`，单选三值，缺省 `Network`，切换时清空另一组字段）、IP+端口（网络，缺省 9100）或执行终端（本地；`Usb`/`Bluetooth` 必填，下拉只列启用终端并显示在线 🟢/🔴 与 ⚠ 未开启本地打印标记，`Network` 置灰）、`PaperWidth`（**58/76/80mm**）、`Encoding`（V1 恒 `GB18030`）、`RenderMode`（`Image` / `EscPos`）、`IsEnabled`、`FallbackPrinterId`（备打，可选，禁自环/成环；**V1 备打限同 `ConnectionType`**，跨类型拒绝 `FallbackConnectionTypeMismatch`）；列表带在线状态 `IsOnline`（网络机 30s TCP 探测 / 本地机取执行终端在线）与待打数 `PendingCount`；**清空队列**（`POST .../ClearQueue` → 写 `QueueClearedAt`，不删任务，返回受影响 `Pending` 数）；**测试页**（`POST .../Test` → 网络机 3s TCP 探测 + 测试任务 `Trigger=Test` + 中文样张立即出单；**本地机 `Reachable=true` 只表示任务已入队**，UI 用返回的 `PrintJobId` 轮询 A10（500ms、≤15s 看结果：`Success` = 已出纸 / `Failed`·`DeadLetter` 展示 `ErrorCode` + `ErrorMessage` / 15s 仍 `Pending` 提示执行终端未领取 / `Printing` 超 90s 提示打印超时））；删除被规则 / 备打引用或有在途任务 → `409 PRINT_CONFIG_IN_USE` |
 | **打印规则** | 按（阶段 × 档口）配（`CONFIG_EDIT`）：是否打印、模板、触发时机、执行打印机、份数（V1 只接受 1）；二态门店（`EnableWorkflowState=false`）`Stage` 下拉只出现 `*`（三态门店只出现 `Prep/Cook/Expo`，混用拒绝 `StageModeMismatch`）；`Trigger=None` 时模板/打印机必须为空；软删行占唯一索引 → 撞软删行提示 `RuleAlreadyExistsSoftDeleted:{uid}`（先恢复，V1 不复活）；`(StationId, Stage)` 冲突 `RuleAlreadyExists` |
 | **模板管理** | 模板列表（`OrderSummary` / `ItemSummary` / `ItemSlip`，**语言无关、不按语言分份**）+ **模板树编辑**（`BodyJson`，11 节点）+ 变量插入 + **语言模式**（`LangMode` 单/双）+ **主/副语言**（`PrimaryLang` 空=门店 `MainLang`；`Dual` 时 `SecondaryLang` 必填且 ≠ 主语言）+ **副语言排法**（`SecondLine` / `Parenthesis`，表格行自动降级）+ **字体绑定**（每语言一个 `FontId` 下拉 + `"*"` 通配，选项来自 `GET /api/Admin/Print/Fonts`，`Available=false` 灰显「未安装」）+ **实时预览**（`POST /Preview` 出 PNG，与打印共用同一渲染器；预览可临时覆盖语言模式/语言/纸宽）+ 保存响应顶层 `Warnings`（`FontUnavailable:{FontId}`）+ `Version` 每次 +1、每类默认模板互斥 |
 | **打印记录（可反查）** | 见下方「打印记录闭环」：列表筛选（时间 / 桌台 `TableCodeSnapshot` / 品项 `ItemNameSnapshot` / 目标打印机 / 实际执行打印机 `LastPrinterId` / 执行终端 / 状态 / `PrintIndex` / 触发）；**详情**（`GET .../Jobs/{jobId}`）含 `ContentSnapshot` 全文、`RenderMode` + `RenderModeSource`、`ErrorCode` / `ErrorMessage` / `ElapsedMs` / `RetryCount`、时间戳（`CreatedAt`/`UpdatedAt`/`CompletedAt`/`LeaseUntil`）与**补打链 `ReprintChain { RootJobId, Jobs[] }`**（一次查询取根+全部后代，禁 N+1）；**完整状态流转时间线 V1.1**（需事件表，Q4） |
 | **补打** | 记录行 → 补打（`POST /api/Admin/Print/Jobs/{jobId}/Reprint`，权限 `REPRINT`；请求体 `{ ReRender }` 缺省 false）：`PrintIndex = MAX+1`（同 `IdempotencyKey`）、`SourceJobId = 被补打任务`、`Priority = 90`；`ReRender=false` 逐字复制原快照（字节级一致），`ReRender=true` 用当前数据 + 模板重建并重裁渲染模式；仅终态 `Success/Failed/DeadLetter/Cancelled` 可补打（`Pending/Printing` → `409 PRINT_JOB_STATE_INVALID` `Reason=StatusNotPrintable`）；屏端补打另有 `POST /api/Terminal/{terminalId}/Print/Reprint`（`EnableReprint=1`，`deviceKey` 鉴权，不经管理端会话） |
-| **自检（13 项）** | `GET /api/Admin/Print/SelfCheck` 复用统一结果模型 `{ Code, Level, Category:"Print", Message, RefUid? }`，见下方「自检项」表；含 `TEMPLATE_RENDER_FAIL` 用默认样例实跑渲染、`SECONDARY_LANG_MISSING` 近 24h 快照 `Warnings` 计数 |
+| **自检（14 项）** | `GET /api/Admin/Print/SelfCheck` 逐实例条目复用统一结果模型 `{ Code, Level, Category:"Printing", Message, Refs[], DetailTotal, Truncated }`（`Success(Item)` 信封，含 `CheckedAt` / `DurationMs` / `Scale` / `Summary{Errors,Warnings,Infos,ByCode[]}`，每 Code ≤ 50 条，`?probe=false` 跳过网络探测；契约见 08 §10.5.7 A12），见下方「自检项」表；含 `TEMPLATE_RENDER_FAIL` 用默认样例实跑渲染、`SECONDARY_LANG_MISSING` 近 24h 快照 `Warnings` 计数 |
 
 **打印记录闭环（`PrintJob` 即记录，可反查）**
 
@@ -491,7 +494,7 @@ Pending ──claim──► Printing ──ok──► Success
 | 检查项 | 严重度 | 触发 / 后果 |
 |--------|:------:|------|
 | `PRINTER_UNREACHABLE` 打印机 TCP 不通 | 高 | 启用网络机近 60s 无成功探测；出不了单 |
-| `PRINTER_NO_EXECUTOR` 本地机未指定执行终端 / 终端停用或离线 | 高 | 该机位不出单 |
+| `PRINTER_NO_EXECUTOR` 本地机未指定执行终端 / 终端不存在 / 终端停用 / **终端未开本地打印（`EnablePrint=false`）** / 离线（SignalR） | 高 | 该机位不出单；文案按失败原因区分（未指定 / 已停用 / 未开启本地打印 / 离线） |
 | `RULE_WITHOUT_PRINTER` 档口开了打印但无可用打印机 | 高 | 静默不出单 |
 | `RULE_WITHOUT_TEMPLATE` 启用规则缺模板 | 高 | 静默不出单 |
 | `TEMPLATE_RENDER_FAIL` 模板渲染异常 | 高 | 用默认样例实跑渲染失败；打空白/报错 |
@@ -503,19 +506,21 @@ Pending ──claim──► Printing ──ok──► Success
 | `QUEUE_BACKLOG` 任一打印机 `Pending > 50` | 中 | 出单延迟 |
 | `DEAD_LETTER` 存在终态失败任务 | 中 | 需人工补打 |
 | `SECONDARY_LANG_MISSING` 近 24h 任务快照 `Warnings` 含 `SecondaryMissing` | 低 | 副语言缺译（已抑制副行，不重复不出空括号） |
+| **`EXECUTOR_WITHOUT_PRINTER`** 屏幕已开启本地打印（`IsEnabled && EnablePrint`）但没有任何启用的 `Usb/Bluetooth` 打印机以它为执行终端 | 低 | 屏幕白占本地打印配置；管理端终端打印分区显示 ⚠「未绑定任何本地打印机」 |
 
-> 共 **13 项**（v7.16 由 7 项扩至 13 项：补 `RULE_WITHOUT_TEMPLATE`、`TEMPLATE_NODE_UNSUPPORTED`、`FONT_MISSING`、`FONT_LANG_UNSUPPORTED`、`RENDER_MODE_DOWNGRADED`、`SECONDARY_LANG_MISSING`）。统一结果模型 `{ Code, Level, Category:"Print", Message, RefUid? }`，并入 §11.7.4 健康检查统一出口；`GET /api/Admin/Print/SelfCheck` 输出全部 13 项。
+> 共 **14 项**（v7.16 由 7 项扩至 13 项：补 `RULE_WITHOUT_TEMPLATE`、`TEMPLATE_NODE_UNSUPPORTED`、`FONT_MISSING`、`FONT_LANG_UNSUPPORTED`、`RENDER_MODE_DOWNGRADED`、`SECONDARY_LANG_MISSING`；v7.17 TerminalDirect 新增 `EXECUTOR_WITHOUT_PRINTER`(低)，`PRINTER_NO_EXECUTOR` 判据补 `EnablePrint`）。统一结果模型 `{ Code, Level, Category:"Printing", Message, Refs[], DetailTotal, Truncated }`（`Refs[].Kind` ∈ `Printer` / `Rule` / `Template` / `Job` / `Terminal`），并入 §11.7.4 健康检查统一出口；`GET /api/Admin/Print/SelfCheck` 输出全部 14 项。
 
 ### 16.8 配置项（落在 `TerminalConfig` / `Station` / 新表）
 
 | 配置 | 位置 | 说明 |
 |------|------|------|
-| `EnablePrint` | `TerminalConfig` | 该终端**是否允许本地执行打印任务**（浏览器终端默认 false，USB/蓝牙需原生端或本地代理） |
-| `EnableReprint` | `TerminalConfig` | 是否允许在该屏**补打**（综合屏默认 false） |
+| `EnablePrint` | `TerminalConfig` | 该终端**是否允许本地执行打印任务**：只有 `Kds.App` 作业屏壳（WPF+WebView2）是唯一本地执行形态，**纯浏览器终端恒为 false**（不能驱 USB/蓝牙，只能出网络机经 Master）；缺省 `false`，由 `PUT /api/Admin/terminals/{uid}/Print` 窄写；E1 门禁：未开 → `403 TERMINAL_NOT_ALLOWED Reason=EnablePrintDisabled` |
+| `EnableReprint` | `TerminalConfig` | 是否允许在该屏**补打**（综合屏默认 false；只门禁 E4，与 `EnablePrint` 独立；由 `PUT /api/Admin/terminals/{uid}/Print` 窄写） |
 | `PrintTrigger` / `PrintTemplateId` | `PrintRule`（按阶段×档口） | 打不打、用哪个模板 |
 | `PrinterId` | `PrintRule` | 该规则由哪台打印机执行（`Trigger != None && IsEnabled` 时必填） |
 | `PrintRule.Stage` | `PrintRule` | `Prep`/`Cook`/`Expo`（三态门店）或 `*`（二态门店 `EnableWorkflowState=false`，匹配 `Stage=NULL` 的划单；混用拒绝 `StageModeMismatch`） |
-| `FallbackPrinterId` / `QueueClearedAt` | `PrinterConfig` | 备打打印机 / 清空队列时间点（按打印机；§16.6） |
+| `FallbackPrinterId` / `QueueClearedAt` | `PrinterConfig` | 备打打印机 / 清空队列时间点（按打印机；§16.6）；**V1 备打限同 `ConnectionType`**（本地↔本地、网络↔网络；跨类型 A2 拒绝 `FallbackConnectionTypeMismatch`，D15） |
+| `PrinterConfig.PrinterName` | `PrinterConfig` | 打印机名称；**`Usb`/`Bluetooth` 本地机 = Windows 打印队列名**（不另设列；执行器直接用 E1 返回的 `PrinterName` 作为队列名） |
 | `PaperWidth` | `PrinterConfig` | `Mm58` / `Mm76` / `Mm80`（v7.16 补 76mm） |
 | `RenderMode` | `PrinterConfig` | `Image`（默认）/ `EscPos`；生效值由任务生成时裁决写 `PrintJob.RenderMode` |
 | **`FontBindingsJson`** | `PrintTemplate` | **字体按语言绑定**（JSON：`{"zh-CN":"SimHei","zh-TW":"NotoSansTC","en-US":"Arial"}`，`"*"` 通配；缺省 `{}` 走 `DefaultForLang`：zh-CN SimHei / en-US Arial / zh-TW NotoSansTC） |
@@ -523,7 +528,7 @@ Pending ──claim──► Printing ──ok──► Success
 | **`PrimaryLang`** | `PrintTemplate` | 主语言；空 ⇒ `StoreConfig.MainLang` |
 | **`SecondaryLang`** | `PrintTemplate` | 副语言；`Dual` 时显式必填且 ≠ 生效主语言 |
 | **`DualLayout`** | `PrintTemplate` | 副语言排法：`SecondLine`（默认）/ `Parenthesis`（表格节点自动降级 `SecondLine`） |
-| `PrintPriority` | `TerminalConfig` | 同档口多台本地机时的执行优先级 |
+| `PrintPriority` | `TerminalConfig` | 同档口多台本地机时的执行优先级（0–100，缺省 0）；**仅规则未绑定打印机时生效**，平手按 `ExecutorTerminalId` 升序（再按打印机 `Uid`）；由 `PUT /api/Admin/terminals/{uid}/Print` 窄写 |
 
 ### 16.9 边界与风险
 
@@ -531,7 +536,10 @@ Pending ──claim──► Printing ──ok──► Success
 |------|------|
 | 与 POS 下单小票重复 | 定位收窄（只做完成单 / 退菜单 / 催菜单），实施前确认门店现有打单流程 |
 | 打印机型号碎片化 | **V1 锁定 ESC/POS over TCP 9100 + 指定热敏型号清单**；非清单型号不承诺 |
-| 浏览器终端不能驱 USB/蓝牙 | 实施前按机位确认：改网络机经 Master，或该机位部署本地打印代理 |
+| 纯浏览器终端不能驱 USB/蓝牙 | 该机位装 `Kds.App` 作业屏壳（本地打印唯一形态），或改网络机经 Master；Win7 只能 Edge 109 → 只能网络机 |
+| 本地机「在线」≠ 队列存在 | `IsOnline` 对本地机只表示执行终端在线（SignalR）；缓解：测试页轮询 A10 看 `Success`/`Failed` + 任务记录 + 自检 `PRINTER_NO_EXECUTOR` |
+| Windows 打印队列 RAW 的异步语义 | `WritePrinter` 返回 ≠ 已出纸；缓解：等作业完成（轮询 spooler 状态位映射 `PAPER_OUT`/`PRINTER_OFFLINE`/`IO_ERROR`）+ 单笔预算 + 超时 `WRITE_TIMEOUT` |
+| 终端中断可能重出一张 | at-least-once 语义；缓解：`RetryCount` / `PrintIndex` 在任务记录可辨 + 补打链 + 自检告警 |
 | 中文乱码 | 强制 `GB18030`；模板自检做"中文样张"试打 |
 | 西文扩展字符 | `€` 等符号部分机型需 `ESC t n` 切 codepage 或特殊字节映射；编码探测不盲用默认，按机型确认 |
 | 重复出单（以为加菜） | 幂等键 + "第 N 次打印" + 打印记录可查 |
@@ -542,11 +550,11 @@ Pending ──claim──► Printing ──ok──► Success
 
 | 版本 | 范围 | 估时 |
 |------|------|------|
-| **V1 最小** | 网络打印机（TCP 9100，Master 直出）+ `OnStageComplete` + 单菜/多菜两模板 + `Bitmap` 软字体渲染 + 记录/补打/自检 + 预览 | 8~11 人日 |
-| V1.1 | **模板自定义编辑器（简化版：固定骨架 + 字段/样式，多语言走语言包 key）** + `EscPos` 原生指令模式（速度优化）+ 终端本地 USB 打印代理（Windows 服务） | +10~14 人日 |
-| V2 | 蓝牙（原生端）、份数/双联、标签打印（TSPL）、模板导入/导出 | +8~12 人日 |
+| **V1 最小** | 网络打印机（TCP 9100，Master 直出）+ `OnStageComplete` + 单菜/多菜两模板 + `Bitmap` 软字体渲染 + 记录/补打/自检 + 预览 + **TerminalDirect：`Kds.App` 作业屏壳本地 USB / 蓝牙打印**（Windows 打印队列 RAW，含 `EnablePrint`/`EnableReprint`/`PrintPriority` 配置、测试页轮询 A10、自检 14 项） | 8~11 人日 |
+| V1.1 | **模板自定义编辑器（简化版：固定骨架 + 字段/样式，多语言走语言包 key）** + `EscPos` 原生指令模式（速度优化） | +10~14 人日 |
+| V2 | 份数/双联、标签打印（TSPL）、模板导入/导出 | +8~12 人日 |
 
-> **建议**：V1 先做**网络机 + 软字体渲染（Bitmap）**这条路——它同时解决"多语言不乱码"和"门店个性化排版"，且不需要终端驱动能力；本地 USB/蓝牙留给 V1.1，等确认门店机位与终端形态后再投。
+> **建议**：V1 = **网络机（MasterDirect）+ 本地 USB/蓝牙（TerminalDirect，`Kds.App` 壳）** + 软字体渲染（Bitmap）——同时解决"多语言不乱码"和"门店个性化排版"；本地机只在装有 `Kds.App` 作业屏壳的机位启用，纯浏览器机位仍走网络机。
 
 ---
 

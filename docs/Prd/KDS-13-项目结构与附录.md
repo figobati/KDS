@@ -6,7 +6,7 @@
 Kds.sln
 ├── src/
 │   ├── Kds.Core/              // 领域模型、事件契约、状态机、档口匹配（含 IPrintTaskSink / PrintTaskHint 端口）
-│   ├── Kds.App/               // Windows 客户端壳（WPF + WebView2，不含服务端）
+│   ├── Kds.App/               // Windows 客户端壳（WPF + WebView2，不含服务端；Printing/ = 本地打印执行器）
 │   ├── Kds.Api/               // Master 服务端（Windows 服务宿主 + Kestrel 固定端口，v7.12；引用 Kds.Printing）
 │   ├── Kds.Infrastructure/    // EF Core、MQTT、SignalR、PrintTaskSink（打印落库）
 │   ├── Kds.Workflow/          // 工作流引擎（StagePath、联动判定、档口筛选）
@@ -16,9 +16,10 @@ Kds.sln
 └── tests/
     ├── Kds.Core.Tests/        // 档口匹配、StagePath、状态机单测
     ├── Kds.Workflow.Tests/    // 引擎规则与边界用例
-    ├── Kds.Infrastructure.Tests/ // 双引擎 DDL 契约（29 表 / 75 索引）+ 种子 + 迁移 + 数据层
+    ├── Kds.Infrastructure.Tests/ // 双引擎 DDL 契约（29 表 / 77 索引）+ 种子 + 迁移 + 数据层
     ├── Kds.Printing.Tests/    // 打印子系统：Golden 1bpp 图、折行/对齐/字号/字体回退/双语/裁决/快照幂等/队列 + G1 渲染自检
     ├── Kds.Api.Tests/         // 接口契约与幂等测试（含打印端点 E1–E4 / A1–A12）
+    ├── Kds.App.Tests/         // 客户端壳单测（含 Printing/ 本地打印执行器 T1–T15）
     └── Kds.AcceptanceTests/   // 验收/契约测试（M1-M15 + schema 24 条），独立项目
 ```
 
@@ -30,8 +31,17 @@ Kds.sln
 | 目录划分 | `Fonts/`（FontCatalog / FontResolver）、`Templates/`（PrintTemplateNode / TemplateParser / TemplateSaveValidator / TemplateVocabulary / TemplateLanguagePack）、`Layout/`（LayoutEngine / LineBreaker / PaperLayout / TextWidthMeasurer / BaselineLayout / DotMath / LayoutValueResolver / PrintLanguagePacks）、`Rendering/`（BitmapRenderer / GsV0Encoder / EscPosRenderer / RenderModeDecider / Gb18030Encoding）、`Snapshot/`（ContentSnapshot / PrintSnapshotBuilder / SnapshotReader）、`Queue/`（PrintJobFactory / PrintJobRenderer / PrintDispatcher / PrintQueueStore / PrintClaimSql / PrintRetentionService）、`Rules/`（PrintRuleStage / PrintPaperWidth）、`Delivery/`（Tcp9100Sender）、`Resources/Fonts/`（随包 Noto Sans SC/TC/Latin + SIL OFL LICENSE） |
 | NuGet（版本写死不浮动） | **`SkiaSharp` 3.119.1** + **`SkiaSharp.NativeAssets.Win32` 3.119.1（仅 x64，随 Master 分发）**；渲染只用 SkiaSharp（不用 System.Drawing.Common / ImageSharp / 无头浏览器 / FreeType P/Invoke） |
 | 字体来源 | **不随包分发 Windows 字体**：探测顺序 `%ProgramData%\Kds\fonts\` → `%WINDIR%\Fonts\` → `<AppDir>/Resources/Fonts/`（随包 Noto）；缺文件记 `FontUnavailable:{FontId}` 并按回退链逐字回退（永不出空白） |
-| 测试归属 | `tests/Kds.Printing.Tests`：Golden 1bpp（`Golden/*.1bpp` + `.sha256`，`KDS_UPDATE_GOLDEN=1` 重生成）+ 折行 / 对齐 / 字号 / 字体回退 / 双语 / 渲染模式裁决 / 快照幂等 / 队列重试备打清理；`tests/Kds.Api.Tests`：端点契约（claim 并发、回执、补打、清空队列、模板校验、字体语言校验）；`tests/Kds.Infrastructure.Tests`：迁移 + 种子 + 29 表 / 75 索引契约 |
+| 测试归属 | `tests/Kds.Printing.Tests`：Golden 1bpp（`Golden/*.1bpp` + `.sha256`，`KDS_UPDATE_GOLDEN=1` 重生成）+ 折行 / 对齐 / 字号 / 字体回退 / 双语 / 渲染模式裁决 / 快照幂等 / 队列重试备打清理；`tests/Kds.Api.Tests`：端点契约（claim 并发、回执、补打、清空队列、模板校验、字体语言校验）；`tests/Kds.Infrastructure.Tests`：迁移 + 种子 + 29 表 / 77 索引契约 |
 | **G1 门禁（打印模板渲染自检）** | 构建门禁跑 `tests/Kds.Printing.Tests` 的 `PrintSeedRenderGateTests`：**3 种子模板（`OrderSummary` / `ItemSummary` / `ItemSlip`）× 58/76/80mm × 单/双语（`SecondLine` / `Parenthesis`）× 随包默认字体**，实跑 `LayoutEngine` + `BitmapRenderer`，要求 0 异常 / 0 告警 / 非空白页 / `WidthDots` = 384/480/576；失败退出码非 0（对齐 09 §11.7.6 G1） |
+
+**本地打印执行器结构（v7.17 TerminalDirect，设计 `docs/Design/terminal-direct-printing.md` §4.9）**：
+
+| 项 | 约定 |
+|---|---|
+| 目录 | `src/Kds.App/Printing/`（执行器 + `winspool.drv` P/Invoke，**无新 NuGet**）：`PrintExecutorOptions`、`PrintApiContracts`、`PrintApiClient`、`PrintErrorMapper`、`IPrinterQueueTransport`、`WinSpoolPrinterQueue`、`PrintExecutorLoop`；`src/Kds.App/App.xaml.cs` 的 `RunScreen` 在窗口显示后且 `terminalId` 非空时启动执行器，退出时取消 CTS 并最多等 2s |
+| 运行形态 | 仅 `Kds.App --mode screen` 作业屏壳内进程内后台循环（`max=1`、空闲 1500ms、不续租、单笔预算 `min(90s, max(15s, LeaseUntil−ServerNow−15s))`）；不新增 Windows 服务、不引用 `Kds.Api`/`Kds.Printing` |
+| 测试 | `tests/Kds.App.Tests/Printing/`（`FakePrintApiHandler` / `FakePrinterQueueTransport` / `FakeClock`，不依赖真实打印机）：执行器循环 T1–T15、错误码映射、租约预算、API 契约、spooler 分块 |
+| 计数口径（v7.17） | 表 **29** 不变 / 索引 **77** 不变 / `PrinterConfig` **21 列** 不变 / DDL 与 EF 迁移 **0** 改动；REST 端点 **+1**（`PUT /api/Admin/terminals/{uid}/Print` → 08 §10.8 43 行变 **44 行**，REST **106→107 端点 / 116→117 方法**）；自检 **13 → 14 项**；语言包三语各 **1303** 条（卡4 +94） |
 
 **测试框架（v6.95 定案）**：
 

@@ -634,9 +634,9 @@ Kds.Infrastructure/
 | **`PrintItemSlipOnBump`** | bit | 否 | 0 | **划单时打印制作单**（等价于 `PrintRule.Trigger = OnStageComplete` 的快捷开关） |
 | `EnableOperate` | bit | 否 | 1 | 屏幕是否允许划单（**综合屏默认 false**） |
 | `IsEnabled` | bit | 否 | 1 | **终端是否启用**（配置权威在 Master，§5.1）。置 0 后拒绝连接并提示"本终端已被停用"，用于撤场 / 换机时不误接单 |
-| `EnablePrint` | bit | 否 | 0 | **是否允许本终端执行打印任务**（USB / 蓝牙打印机）。**浏览器终端默认 false**，需原生端或本地打印代理（§16.2） |
+| `EnablePrint` | bit | 否 | 0 | **是否允许本终端执行打印任务**（USB / 蓝牙打印机）。缺省 0；只有 `Kds.App` 作业屏壳（WPF+WebView2）内的打印执行器能执行本地打印，**纯浏览器终端恒 false**（§16.2）；由 `PUT /api/Admin/terminals/{uid}/Print` 窄写（v7.17） |
 | `EnableReprint` | bit | 否 | 0 | 是否允许在本屏**补打**（综合屏默认 false） |
-| `PrintPriority` | int | 否 | 0 | 同档口多台本地打印机时，选执行终端的优先级（大者优先，默认按 `TerminalId` 升序兜底） |
+| `PrintPriority` | int | 否 | 0 | 同档口多台本地打印机时，选执行终端的优先级（大者优先；平手按执行终端 `Uid` 升序，再按打印机 `Uid` 升序；仅规则未绑定打印机时生效，v7.17） |
 | `StaffName` | nvarchar(64) | 是 | — | **送单人 / 操作员**（打印票样"送单人"字段来源；为空时回退终端名，§16.4.1） |
 | `PaneLayout` | Enum | 否 | `Single` | **分屏布局（V1.1 功能预留）**：`Single` / `Split2` / `Split3`；**V1 恒为 `Single` 且无配置入口**（§9.21）；非 `Single` 时锁定 `ActiveView = DishMode` + `SinglePortion = 开`（§3.7） |
 | `Merge_DiffOrder` | bit | 否 | 1 | 合并条件①：不同订单合并 |
@@ -1465,14 +1465,14 @@ StationIndex（单例，配置变更时重建）：
 |------|------|:----:|------|------|
 | `Uid` | Guid | 否 | — | 主键 |
 | `StoreId` | string(32) | 否 | — | 门店 UID |
-| `PrinterName` | nvarchar(200) | 否 | — | 打印机名称（管理端显示） |
+| `PrinterName` | nvarchar(200) | 否 | — | 打印机名称（管理端显示）；**`Usb`/`Bluetooth` 时本列即 Windows 打印队列名**（唯一标识，无独立列；执行器直接用 E1 返回的该值作队列名，大小写不敏感；`Network` 仍为显示名） |
 | `Model` | nvarchar(100) | 是 | — | 型号（用于兼容清单标识） |
 | `ConnectionType` | Enum | 否 | `Network` | `Network`（TCP） / `Usb` / `Bluetooth` |
 | `PrinterHost` | nvarchar(64) | 是 | — | IP（`Network` 必填） |
 | `PrinterPort` | int | 是 | 9100 | 端口（`Network`） |
-| `ExecutorTerminalId` | Guid | 是 | — | **执行终端**（`Usb` / `Bluetooth` 必填；`Network` 为空表示由 Master 执行） |
+| `ExecutorTerminalId` | Guid | 是 | — | **执行终端**（`Usb` / `Bluetooth` 必填且必须指向启用未删的终端——A2 保存校验 `ExecutorTerminalRequired` / `TerminalNotFound:{uid}`；`Network` 恒空，为空表示由 Master 执行，带值拒绝 `ExecutorTerminalMustBeNull`） |
 | `OwnerStationId` | Guid | 是 | — | 归属档口（路由用；见 §16.3） |
-| **`FallbackPrinterId`** | Guid | 是 | — | **备打打印机**（§16.6 / 设计 C2）：主打印机失败超 60s 切备打；同表自引用，**不建外键**；禁自环 / 成环（保存校验 `FallbackCycle`） |
+| **`FallbackPrinterId`** | Guid | 是 | — | **备打打印机**（§16.6 / 设计 C2）：主打印机失败超 60s 切备打；同表自引用，**不建外键**；禁自环 / 成环（保存校验 `FallbackCycle`）；**V1 备打限同 `ConnectionType`**（跨类型保存拒绝 `FallbackConnectionTypeMismatch`，D15） |
 | `PaperWidth` | Enum | 否 | `Mm58` | `Mm58` / **`Mm76`** / `Mm80`（`Mm76` 为打印子系统补入，**只增不改**） |
 | `Encoding` | nvarchar(32) | 否 | `GB18030` | 编码（ESC/POS 中文必须 GB18030） |
 | `RenderMode` | Enum | 否 | `Image` | `Image`（位图，兼容性最好）/ `EscPos`（原生指令，快）；生效值由任务生成时裁决写 `PrintJob.RenderMode`（§16.5） |
@@ -1484,7 +1484,7 @@ StationIndex（单例，配置变更时重建）：
 
 **索引**：`IX_PrinterConfig_Station (StoreId, OwnerStationId)`；`IX_PrinterConfig_Executor (ExecutorTerminalId)`（v7.16 无增删）。
 
-> **列数对账（v7.16）**：本表 18 行 = DDL **21 列**（17 单列行 + 审计合并 1 行覆盖 `CreatedAt`/`UpdatedAt` 2 列 + DDL 另含 `CreatedBy`/`UpdatedBy` 2 列）。`PaperWidth` 值域扩 `Mm76` **不改列定义**（校验在应用层 `Kds.Printing.Rules.PrintPaperWidth`）。
+> **列数对账（v7.16 / v7.17）**：本表 18 行 = DDL **21 列**（17 单列行 + 审计合并 1 行覆盖 `CreatedAt`/`UpdatedAt` 2 列 + DDL 另含 `CreatedBy`/`UpdatedBy` 2 列）。`PaperWidth` 值域扩 `Mm76` **不改列定义**（校验在应用层 `Kds.Printing.Rules.PrintPaperWidth`）。**v7.17 TerminalDirect 零列变更**：本地机复用 `PrinterName` 作 Windows 打印队列名，仍 **21 列**（无新增表 / 列 / 索引 / 迁移）。
 
 ### 9.18 PrintRule 打印规则表（阶段 × 档口 → 打印机 + 模板）
 
@@ -1943,7 +1943,7 @@ StationIndex（单例，配置变更时重建）：
 | `PrintItemSlipOnBump` | 共享 | 按需快照 | 划单即打印是业务行为（等价 `PrintRule.Trigger = OnStageComplete`） |
 | `EnableOperate` | 共享 | 按需快照 | 能否划单是屏的作业授权，总部要能核对"这块屏为什么没有产出数据" |
 | `IsEnabled` | 共享 | 按需快照 | 停用一块屏是撤场/换机的现场决定，也应能被远程协助 |
-| `EnablePrint` | 纯本地 | — | 取决于这台机器是否插了 USB/蓝牙打印机或装了打印代理 |
+| `EnablePrint` | 纯本地 | — | 取决于这台机器是否装有 `Kds.App` 作业屏壳并接了 USB/蓝牙打印队列（V1 无本地打印代理） |
 | `EnableReprint` | 共享 | 按需快照 | 补打是权限策略，连锁可统一收紧 |
 | `PrintPriority` | 纯本地 | — | 同档口多台本地打印机的执行优先级，纯本机事实 |
 | `StaffName` | 纯本地 | — | 本机操作员显示名，随换班变；进云端属人员信息（PII），且无同步价值 |
