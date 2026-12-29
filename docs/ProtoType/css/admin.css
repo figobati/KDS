@@ -5,10 +5,11 @@
    间距分组（面板之间 22px、面板内 16px）、主动作实底 / 次动作描边 / 弱动作 ghost。
    ========================================================================== */
 
-.adm{display:flex;flex-direction:column;min-height:100vh}
+/* 固定外壳（100vh 应用框架）：顶栏 + 侧栏不滚，只有 .adm-canvas 内容区自己滚 */
+.adm{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;overflow:hidden}
 
 /* 顶栏 */
-.adm-top{display:flex;align-items:center;gap:16px;height:54px;padding:0 26px;
+.adm-top{flex:none;display:flex;align-items:center;gap:16px;height:54px;padding:0 26px;
   background:var(--bg-surface);border-bottom:1px solid var(--border)}
 .adm-logo{font-size:var(--fs-lg);font-weight:800;letter-spacing:.06em;color:var(--brand-ink)}
 .adm-top .store{padding-inline-start:15px;border-inline-start:1px solid var(--border);
@@ -19,9 +20,10 @@
 .adm-lang:focus{outline:none;border-color:var(--brand)}
 
 /* 主体：左分组导航 + 右内容画布 */
-.adm-body{display:flex;align-items:flex-start;flex:1;min-height:0}
-.adm-side{position:sticky;top:0;align-self:flex-start;flex:none;width:212px;max-height:100vh;overflow:auto;
-  min-height:calc(100vh - 54px);padding:18px 12px 32px;background:var(--bg-surface);border-inline-end:1px solid var(--border)}
+.adm-body{display:flex;align-items:stretch;flex:1;min-height:0}
+/* 侧栏撑满主体高度、自身可滚（菜单项多时不带动右侧内容） */
+.adm-side{position:static;align-self:auto;flex:none;width:212px;height:100%;max-height:none;overflow-y:auto;
+  min-height:0;padding:18px 12px 32px;background:var(--bg-surface);border-inline-end:1px solid var(--border)}
 .adm-grp + .adm-grp{margin-top:20px}
 .adm-grp-hd{padding:0 10px 8px;font-size:var(--fs-xs);font-weight:800;letter-spacing:.14em;
   color:var(--text-3);text-transform:uppercase}
@@ -38,7 +40,8 @@
 .adm-nav-item .arrow{margin-inline-start:auto;font-size:var(--fs-xs);color:var(--text-3)}
 
 /* 内容画布 */
-.adm-canvas{flex:1;min-width:0;padding:28px 32px 56px;background:var(--bg-page)}
+.adm-canvas{flex:1;min-width:0;height:100%;overflow-y:auto;overscroll-behavior:contain;
+  padding:28px 32px 56px;background:var(--bg-page)}
 .adm-wrap{max-width:1240px;margin:0 auto}
 
 /* 页头（第 1 级标题） */
@@ -132,7 +135,8 @@
 /* 窄屏：侧栏折成横向分组条，内容画布占满宽度（分组标题仍保留，层次不散） */
 @media (max-width:900px){
   .adm-body{flex-direction:column}
-  .adm-side{position:static;width:100%;max-height:none;min-height:0;display:flex;flex-wrap:wrap;gap:12px 18px;
+  .adm-side{position:static;width:100%;height:auto;max-height:none;min-height:0;overflow:visible;
+    display:flex;flex-wrap:wrap;gap:12px 18px;
     padding:10px 16px;border-inline-end:0;border-bottom:1px solid var(--border)}
   .adm-grp{display:flex;align-items:center;gap:2px}
   .adm-grp + .adm-grp{margin-top:0}
@@ -141,7 +145,7 @@
     border-bottom:2px solid transparent}
   .adm-nav-item.on{border-bottom-color:var(--brand);background:transparent}
   .adm-nav-item .c,.adm-nav-item .arrow{margin-inline-start:6px}
-  .adm-canvas{padding:20px 16px 40px}
+  .adm-canvas{height:auto;flex:1;min-height:0;overflow-y:auto;padding:20px 16px 40px}
 }
 
 /* ==========================================================================
