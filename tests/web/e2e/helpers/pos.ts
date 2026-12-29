@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { APIRequestContext, Page, expect } from '@playwright/test';
-import { DISH, STORE_ID, TABLES, TERMINAL_ID, TableCode } from './ids';
+import { HOST_BASE_URL } from '../../support/env';
+import { DISH, STORE_ID, TABLES, TERMINAL_ID } from './ids';
 
 /** POST /api/Pos/Events · Order.Create 的一条明细。 */
 export interface OrderLine {
@@ -27,9 +28,81 @@ export interface ActiveDetail {
   RemainingQty: number;
   Stage: string;
   Version: number;
+  SaleMode?: string | null;
 }
 
 let orderSeq = 0;
+
+/** 用例用 DiningTable.Sync 自建的测试桌台（TableCode → TableId）；不动种子 6 张桌，避免 spec 间互相干扰。 */
+const syncedTables: Record<string, string> = {};
+
+/** 经 DiningTable.Sync 在「一楼大厅」建一张测试桌台（大厅综合屏可见）；返回 TableId。 */
+export async function syncTable(
+  request: APIRequestContext,
+  tableCode: string,
+  areaName = '一楼大厅',
+): Promise<string> {
+  const tableId = randomUUID();
+  const now = isoWithOffset();
+  const event = {
+    EventId: randomUUID(),
+    EventType: 'DiningTable.Sync',
+    PosSource: 'SelfPos01',
+    StoreId: STORE_ID,
+    Timestamp: now,
+    ProtocolVersion: '1.0',
+    Payload: {
+      Tables: [
+        {
+          TableId: tableId,
+          ExternalTableId: `EXT-${tableCode}`,
+          TableCode: tableCode,
+          TableName: { 'zh-CN': `测试桌 ${tableCode}` },
+          AreaName: areaName,
+          SeatCount: 4,
+          SortOrder: 90,
+          IsEnabled: true,
+        },
+      ],
+    },
+  };
+  const response = await request.post(`${HOST_BASE_URL}/api/Pos/Events`, { data: event });
+  const body = (await response.json()) as { ErrorCode?: string; ErrorMessage?: string };
+  expect(response.status(), `DiningTable.Sync 失败：${JSON.stringify(body)}`).toBe(200);
+  expect(body.ErrorCode, `DiningTable.Sync 失败：${JSON.stringify(body)}`).toBe('OK');
+  syncedTables[tableCode] = tableId;
+  return tableId;
+}
+
+/** 经 Menu.Sync 建 / 改一个测试品项（称重菜 SaleMode=ByWeight + 步长）。 */
+export async function syncDish(
+  request: APIRequestContext,
+  dish: { ItemCode: string; DishName: string; SaleMode?: 'ByPiece' | 'ByWeight'; QtyStep?: number; Unit?: string },
+): Promise<void> {
+  const now = isoWithOffset();
+  const item: Record<string, unknown> = {
+    ItemCode: dish.ItemCode,
+    ItemName: { 'zh-CN': dish.DishName },
+    TypeCode: 'HT',
+    IsEnabled: true,
+  };
+  if (dish.SaleMode) item.SaleMode = dish.SaleMode;
+  if (dish.QtyStep !== undefined) item.QtyStep = dish.QtyStep;
+  if (dish.Unit) item.Unit = dish.Unit;
+  const event = {
+    EventId: randomUUID(),
+    EventType: 'Menu.Sync',
+    PosSource: 'SelfPos01',
+    StoreId: STORE_ID,
+    Timestamp: now,
+    ProtocolVersion: '1.0',
+    Payload: { Items: [item] },
+  };
+  const response = await request.post(`${HOST_BASE_URL}/api/Pos/Events`, { data: event });
+  const body = (await response.json()) as { ErrorCode?: string; ErrorMessage?: string };
+  expect(response.status(), `Menu.Sync 失败：${JSON.stringify(body)}`).toBe(200);
+  expect(body.ErrorCode, `Menu.Sync 失败：${JSON.stringify(body)}`).toBe('OK');
+}
 
 /** 带本地时区偏移的 ISO 8601（接口层要求带时区；OrderCreateTime 须落在接收时刻 96h 内）。 */
 export function isoWithOffset(date: Date = new Date()): string {
@@ -50,10 +123,10 @@ export function isoWithOffset(date: Date = new Date()): string {
  */
 export async function createOrder(
   request: APIRequestContext,
-  tableCode: TableCode,
+  tableCode: string,
   lines: OrderLine[],
 ): Promise<CreatedOrder> {
-  const tableId = TABLES[tableCode];
+  const tableId = syncedTables[tableCode] ?? (TABLES as Record<string, string>)[tableCode];
   if (!tableId) {
     throw new Error(`未知桌台 ${tableCode}`);
   }
@@ -82,7 +155,7 @@ export async function createOrder(
     },
   };
 
-  const response = await request.post('/api/Pos/Events', { data: event });
+  const response = await request.post(`${HOST_BASE_URL}/api/Pos/Events`, { data: event });
   const body = (await response.json()) as {
     ErrorCode?: string;
     ErrorMessage?: string;
@@ -121,9 +194,10 @@ export async function findDetailId(
   return row.DetailId;
 }
 
-/** 打开作业屏并等首批数据落地（`.kds-boot` 占位消失 = 首次 /ActiveItems 已应用）。 */
-export async function openBoard(page: Page): Promise<void> {
-  await page.goto('/app.html');
+/** 打开作业屏并等首批数据落地（`.kds-boot` 占位消失 = 首次 /ActiveItems 已应用）。
+ *  stage 固定工序页签（缺省由 pickBusiestStage 自动挑「待处理行最多」的工序，跨用例会被推进后的行带偏）。 */
+export async function openBoard(page: Page, stage?: string): Promise<void> {
+  await page.goto(stage ? `/app.html?stage=${encodeURIComponent(stage)}` : '/app.html');
   await expect(page.locator('.wk-top')).toBeVisible();
   await expect(page.locator('.kds-boot')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator('.wk-kbdock .wk-q')).toBeVisible();
