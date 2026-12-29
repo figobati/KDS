@@ -398,7 +398,11 @@ public static class SnapshotLoader
             terminal.EnableCall,
             terminal.EnableVoice,
             terminal.CallRepeatCount,
-            string.IsNullOrWhiteSpace(terminal.PaneLayout) ? "Single" : terminal.PaneLayout);
+            string.IsNullOrWhiteSpace(terminal.PaneLayout) ? "Single" : terminal.PaneLayout,
+            // 本地打印三列（设计 terminal-direct-printing §5.3）：管理端 DTO 回显用，窄写端点维护
+            terminal.EnablePrint,
+            terminal.EnableReprint,
+            terminal.PrintPriority);
     }
 
     /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>

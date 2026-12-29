@@ -87,6 +87,18 @@ internal static class AdminCommandEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             }).RequireAdminPermission(AdminPermission.ConfigEdit);
 
+        // 本地打印三列（窄写端点，设计 terminal-direct-printing §5.2）：只改 EnablePrint / EnableReprint / PrintPriority；
+        // 幂等；三值有变化才 ConfigVersion+1 → 重载投影 → 只推该屏 ConfigChanged；不写 OperationLog
+        app.MapPut(
+            "/api/Admin/terminals/{uid:guid}/Print",
+            async (Guid uid, AdminTerminalPrintRequest request, AdminCommandService service, TimeProvider clock, CancellationToken cancellationToken) =>
+            {
+                var outcome = await service
+                    .UpdateTerminalPrintAsync(uid, request, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            }).RequireAdminPermission(AdminPermission.ConfigEdit);
+
         // 门店播报落点（窄写端点，设计 voice-screen-playback §4.11）：只改 VoiceOutput / VoiceTerminalId 两列；
         // 幂等；值变化才写库 + 重载投影；不推 ConfigChanged、不递增终端 ConfigVersion；不写 OperationLog
         app.MapPut(
