@@ -17,12 +17,14 @@ using Kds.Api.Realtime;
 using Kds.Api.Reporting;
 using Kds.Api.Seeding;
 using Kds.Api.Services;
+using Kds.Api.Setup;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 using Kds.Core.Ports;
 using Kds.Infrastructure.Archive;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Printing;
+using Kds.Infrastructure.Setup;
 using Kds.Infrastructure.Voice;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -242,6 +244,8 @@ public static class KdsApiHost
         builder.Services.AddScoped<AdminLogsService>();
         builder.Services.AddScoped<DbStatusService>();
         builder.Services.AddScoped<DiagnosticsPackageService>();
+        // 数据库 12 项只读检测（设计 routing-selfcheck-and-dbsetup.md §11.3 / §11.6）：POST /api/Admin/Setup/TestDb 与 Kds.DbSetup 共用同一份检测代码
+        builder.Services.AddScoped<DbProbeService>();
         builder.Services.AddSingleton<MaintenanceHostedService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<MaintenanceHostedService>());
 
@@ -265,6 +269,10 @@ public static class KdsApiHost
         });
 
         var app = builder.Build();
+
+        // 连接解析结论落启动日志（设计 routing-selfcheck-and-dbsetup.md §10.6 / §10.9）：
+        // 只打 provider/source/fileStatus/路径与脱敏原因；不打印连接串/密码/用户名。
+        LogConnectionConfiguration(app.Logger, options);
 
         app.Use(MapApiExceptionsAsync);
 
@@ -292,6 +300,7 @@ public static class KdsApiHost
         app.MapAdminArchiveEndpoints();
         app.MapAdminDiagnosticsEndpoints();
         app.MapAuthEndpoints();
+        app.MapSetupEndpoints();
 
         // 打印自检（设计 routing-selfcheck-and-dbsetup.md §6.5）：Success(Item) 信封；只读、RequireAdminSession
         app.MapGet(
@@ -430,6 +439,39 @@ public static class KdsApiHost
         }
 
         db.UseSqlite(options.ConnectionString);
+    }
+
+    /// <summary>
+    /// 启动日志三行（§10.6 / §10.9）：
+    /// ① Info 连接摘要（provider/source/fileStatus/file，不含连接串）；
+    /// ② Warn 环境变量覆盖配置文件（<see cref="KdsApiOptions.ConnectionWarning"/>，不含用户名/密码）；
+    /// ③ Error 忽略损坏的 connection.json 并回落 SQLite（带文件路径 + 脱敏原因；Console 降级路径）。
+    /// </summary>
+    private static void LogConnectionConfiguration(ILogger logger, KdsApiOptions options)
+    {
+        logger.LogInformation(
+            "数据库连接配置：provider={Provider} source={Source} fileStatus={FileStatus} file={File}",
+            options.DatabaseProvider,
+            options.ConnectionSource,
+            options.ConnectionFileStatus,
+            options.ConnectionFilePath ?? "(none)");
+
+        if (!string.IsNullOrWhiteSpace(options.ConnectionWarning))
+        {
+            logger.LogWarning("{Warning}", options.ConnectionWarning);
+        }
+
+        var degraded = !string.Equals(options.ConnectionSource, ConnectionSources.Environment, StringComparison.Ordinal)
+            && options.ConnectionFileStatus is ConnectionFileStatuses.Invalid
+                or ConnectionFileStatuses.DecryptFailed
+                or ConnectionFileStatuses.Unreadable;
+        if (degraded)
+        {
+            logger.LogError(
+                "已忽略损坏的 connection.json，使用临时 SQLite 默认库：{Error}（文件：{Path}）",
+                options.ConnectionFileError ?? options.ConnectionFileStatus,
+                options.ConnectionFilePath ?? "(none)");
+        }
     }
 
     /// <summary>端点兜底：业务失败一律走错误信封（E3），这里只兜「请求格式错」与「程序错」。</summary>

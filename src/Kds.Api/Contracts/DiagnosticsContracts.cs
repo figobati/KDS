@@ -135,6 +135,7 @@ public sealed record AdminEventLogDto
 /// <param name="LogReuseWaitDesc">SQL Server 日志复用等待原因。</param>
 /// <param name="LastBackupAt">备份目录最新文件时间（UTC）。</param>
 /// <param name="BackupFileCount">备份目录匹配文件数。</param>
+/// <param name="Connection">当前连接摘要（设计 routing-selfcheck-and-dbsetup.md §10.8；只给 Provider/Source/FileStatus，不含 server/database/用户名/连接串）。</param>
 public sealed record DbStatusResponse(
     string ErrorCode,
     DateTimeOffset CheckedAt,
@@ -155,7 +156,20 @@ public sealed record DbStatusResponse(
     double? LdfSpaceUsedPercent,
     string? LogReuseWaitDesc,
     DateTimeOffset? LastBackupAt,
-    int BackupFileCount);
+    int BackupFileCount,
+    DbConnectionSummary? Connection = null);
+
+/// <summary>
+/// 当前连接摘要（设计 §10.8 / §10.9）：只给 <c>Provider</c> + <c>Source</c> + <c>FileStatus</c>，
+/// <b>不含</b> server / database / 用户名 / 连接串（避免内网拓扑与凭据外泄）。
+/// </summary>
+/// <param name="Provider">EF Core provider（<c>Sqlite</c> / <c>SqlServer</c>）。</param>
+/// <param name="Source">连接来源（<c>Environment</c> / <c>ConnectionFile</c> / <c>Config</c> / <c>Default</c>）。</param>
+/// <param name="FileStatus"><c>connection.json</c> 读取状态（<c>None</c> / <c>Ok</c> / <c>Invalid</c> / <c>DecryptFailed</c> / <c>Unreadable</c>）。</param>
+public sealed record DbConnectionSummary(
+    string Provider,
+    string Source,
+    string FileStatus);
 
 /// <summary>
 /// 诊断包 <c>db-meta.json</c> 载荷：§10.5 <c>Db/Status</c> 同构 + 各表 <c>COUNT(*)</c>（§10.3）。
