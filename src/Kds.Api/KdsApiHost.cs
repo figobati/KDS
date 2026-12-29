@@ -6,6 +6,7 @@ using Kds.Api.Archive;
 using Kds.Api.Configuration;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
+using Kds.Api.CrossDay;
 using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
 using Kds.Api.Maintenance;
@@ -157,6 +158,11 @@ public static class KdsApiHost
         builder.Services.AddScoped<LineCommandService>();
         builder.Services.AddScoped<AdminCommandService>();
         builder.Services.AddScoped<AdminOutboxService>();
+        // 跨日未完成（设计 archive-businessday-logs §9）：扫描/三策略（P0 钩子）+ 清单查询 + 恢复
+        builder.Services.AddScoped<CrossDayScanService>();
+        builder.Services.AddScoped<IBusinessDaySwitchHook>(services => services.GetRequiredService<CrossDayScanService>());
+        builder.Services.AddScoped<CrossDayQueryService>();
+        builder.Services.AddScoped<CrossDayResumeService>();
         // 管理端沽清审批流（设计 sold-out-void §5.1–§5.4：列表读 / Approve / Release）
         builder.Services.AddScoped<SoldOutAdminService>();
         builder.Services.AddScoped<AdminOverviewService>();

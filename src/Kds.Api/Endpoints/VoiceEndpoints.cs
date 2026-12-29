@@ -3,6 +3,7 @@ namespace Kds.Api.Endpoints;
 using Kds.Api.Archive;
 using Kds.Api.Auth;
 using Kds.Api.Contracts;
+using Kds.Api.CrossDay;
 using Kds.Api.Maintenance;
 using Kds.Api.Services;
 using Kds.Core.Auth;
@@ -33,6 +34,9 @@ public static class VoiceEndpoints
 
     /// <summary>统一健康检查里数据库自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
     public const string HealthCategoryDatabase = "Database";
+
+    /// <summary>统一健康检查里跨日未完成自检的类别名（设计 archive-businessday-logs §10.6）。</summary>
+    public const string HealthCategoryCrossDay = "CrossDay";
 
     /// <summary>注册叫号端点。</summary>
     /// <param name="app">端点路由。</param>
@@ -200,6 +204,7 @@ public static class VoiceEndpoints
                 VoiceSelfCheckService service,
                 ArchiveSelfCheckService archiveSelfCheck,
                 MaintenanceSelfCheckService maintenanceSelfCheck,
+                CrossDayScanService crossDayService,
                 TimeProvider clock,
                 CancellationToken cancellationToken) =>
             {
@@ -255,6 +260,18 @@ public static class VoiceEndpoints
                     categories.Add(BuildHealthCategory(
                         HealthCategoryDatabase,
                         [new HealthSelfCheckItemDto("DatabaseSelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryDatabase, exception.Message)]));
+                }
+
+                try
+                {
+                    var crossDay = await crossDayService.CheckSelfCheckAsync(cancellationToken).ConfigureAwait(false);
+                    categories.Add(BuildHealthCategory(HealthCategoryCrossDay, crossDay));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    categories.Add(BuildHealthCategory(
+                        HealthCategoryCrossDay,
+                        [new HealthSelfCheckItemDto("CrossDaySelfCheckFailed", MaintenanceSelfCheckLevels.Error, HealthCategoryCrossDay, exception.Message)]));
                 }
 
                 return Success(new HealthSelfCheckResponse(checkedAt, categories));

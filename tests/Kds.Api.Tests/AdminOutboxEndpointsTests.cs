@@ -340,7 +340,8 @@ public sealed class AdminOutboxEndpointsTests
 
             var after = await db.OrderDetails.AsNoTracking().SingleAsync(row => row.DetailId == detail.DetailId);
             Assert.Equal(WorkflowStage.Closed, after.WorkflowStage);
-            Assert.Equal("CrossDayAutoClose", after.ClosedReason);
+            // 卡 7：管理端 HTTP 关闭恒 CrossDayManual（CrossDayAutoClose 仅自动策略/内部入参）
+            Assert.Equal("CrossDayManual", after.ClosedReason);
             Assert.NotNull(after.ClosedAt);
             Assert.Equal(detail.CancelledQty + remaining, after.CancelledQty);
             Assert.Equal(detail.Version + 1, after.Version);
