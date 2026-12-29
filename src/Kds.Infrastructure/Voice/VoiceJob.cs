@@ -12,6 +12,8 @@ namespace Kds.Infrastructure.Voice;
 /// <param name="OutputDevice">提示性字段（D3；透传给 <see cref="Kds.Core.Ports.Voice.TtsRequest.OutputDevice"/>）。</param>
 /// <param name="RepeatCount">重复播报次数（派发时夹紧 1~5）。</param>
 /// <param name="ProviderName">线上名（<c>TtsProviderRegistry</c> 按 OrdinalIgnoreCase 查找）。</param>
+/// <param name="Output">播报落点模式：<c>"Screen"</c>（作业屏本地播放）/ <c>"Master"</c>（Master 本机音箱，缺省 = 旧行为；设计 voice-screen-playback §4.6）。</param>
+/// <param name="TargetTerminalId"><c>Screen</c> 模式必填 = 目标屏 <c>Uid</c>；<c>Master</c> 模式 <see langword="null"/>。</param>
 public sealed record VoiceJob(
     Guid CallLogUid,
     string Text,
@@ -20,4 +22,6 @@ public sealed record VoiceJob(
     int Rate,
     string? OutputDevice,
     int RepeatCount,
-    string ProviderName);
+    string ProviderName,
+    string Output = "Master",
+    Guid? TargetTerminalId = null);
