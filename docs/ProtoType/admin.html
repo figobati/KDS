@@ -628,6 +628,10 @@ const S={view:'overview',me:'',lang:'zh',authed:false,authChecking:true,disp:'',
   termWinSaving:{},
   /* 终端卡「每卡行数」下拉：保存中标记（终端 id → true，防重复提交 + 禁用下拉） */
   termCardSaving:{},
+  /* 终端卡「本屏语音 / 重复播报次数」保存中标记（终端 id → true，防重复提交） */
+  termVoiceSaving:{},
+  /* 门店设置（系统设置）· 播报落点（voice-screen-playback §4.11）：草稿 + 服务端回显 + 保存结果 */
+  vs:{state:'idle',output:'Screen',terminalId:'',savedOutput:'Screen',savedTerminalId:'',busy:false,msg:'',msgKind:''},
   routing:{kw:'',abnormalOnly:false},comp:{day:'2026/11/26',kw:'',mine:true,page:1,size:10},
   /* 概览看板 B-03：时间控件（range=today|5d|7d|30d|3m，date=自选单日）+ 服务端数据 */
   ov:{range:'today',date:'',data:null,state:'loading',error:''},
@@ -686,7 +690,7 @@ const NAV=[
   {grp:'概览',items:[{id:'overview',label:'概览'}]},
   {grp:'配置',items:[{id:'terminals',label:'终端管理'},{id:'stations',label:'档口管理'},
     {id:'tables',label:'桌台管理'},{id:'dishes',label:'菜品管理'},{id:'routing',label:'路由矩阵',key:'adm.routing.matrix.title'},
-    {id:'print',key:'adm.print.title'},{id:'voice',label:'语音播报模板'}]},
+    {id:'print',key:'adm.print.title'},{id:'voice',label:'语音播报模板'},{id:'store',key:'adm.settings.title'}]},
   {grp:'运营',items:[{id:'accounts',label:'账号管理'},{id:'completed',label:'已完成查询'},
     {id:'soldout',label:'沽清管理'},{id:'voids',label:'报损'},{id:'crossday',label:'跨日未完成'}]},
   {grp:'报表',items:[{id:'reports',label:'报表',i18n:'adm.report.daily'},{id:'reportDetail',label:'明细',i18n:'adm.report.detail'}]},
@@ -695,7 +699,8 @@ const NAV=[
 const VIEWS={overview:viewOverview,terminals:viewTerminals,stations:viewStations,tables:viewTables,
   dishes:viewDishes,routing:viewRouting,accounts:viewAccounts,completed:viewCompleted,voice:viewVoice,
   soldout:viewSoldOut,voids:viewVoids,reports:viewReports,reportDetail:viewReportDetail,
-  archive:viewArchive,crossday:viewCrossDay,logs:viewLogs,diag:viewDiag,print:viewPrint,dbconn:viewDbConn};
+  archive:viewArchive,crossday:viewCrossDay,logs:viewLogs,diag:viewDiag,print:viewPrint,dbconn:viewDbConn,
+  store:viewStore};
 /* 管理端页面 → 权限点（权限门禁方案 §3.10 / §3.12）：过闸后按 S.perms 过滤导航与视图 */
 const NAV_PERM={overview:'VIEW_REPORTS',completed:'VIEW_REPORTS',terminals:'CONFIG_EDIT',stations:'CONFIG_EDIT',
   tables:'CONFIG_EDIT',dishes:'CONFIG_EDIT',routing:'CONFIG_EDIT',accounts:'ACCOUNT_MANAGE',loginlogs:'ACCOUNT_MANAGE',
@@ -713,7 +718,8 @@ const ROLE_DEFAULT_STAGES={Prep:['Prep'],Cook:['Cook'],Expo:['Expo'],'':['Prep',
 const MERGE_GLOBAL={diffOrder:true,diffFlavor:true,dineTake:true,combo:true,timeout:true,rush:true,hold:true};
 function defaultMerge(){const o={};ALL_STAGES.forEach(st=>o[st]={topping:false,custom:false,rules:{...MERGE_GLOBAL}});return o}
 /* v2 数据里只有综合屏带 merge；工序屏编辑抽屉也要能用，统一补一份默认配置 */
-DATA.terminals.forEach(t=>{if(!t.merge)t.merge=defaultMerge();if(!Array.isArray(t.tableIds))t.tableIds=[];if(!Array.isArray(t.tableAreaIds))t.tableAreaIds=[]});
+DATA.terminals.forEach(t=>{if(!t.merge)t.merge=defaultMerge();if(!Array.isArray(t.tableIds))t.tableIds=[];if(!Array.isArray(t.tableAreaIds))t.tableAreaIds=[];
+  if(t.enableVoice===undefined)t.enableVoice=true;if(!(Number(t.callRepeat)>=1&&Number(t.callRepeat)<=5))t.callRepeat=1});
 
 /* ---------- 屏显示范围：区域（厅面）∪ 桌台（v7.11） ----------
    区域标识 = DiningTable.AreaName 文本（V1 无区域表、无 Uid，07 §9.7）。
@@ -831,6 +837,8 @@ function gotoView(v){
   if(v==='diag'){if(admHasPerm(PERM_DIAG)){admLoadHealth();admLoadDbStatus();}else render();}
   if(v==='routing')admLoadMatrix();
   if(v==='print')admLoadPrintSelfCheck();
+  /* 门店设置 · 播报落点：进页拉当前值回显（GET /api/Admin/Voice/SelfCheck 的 VoiceOutput/VoiceTerminalId） */
+  if(v==='store')admLoadVoiceSettings();
   /* 点页时轻量探一次 /api/Auth/Me：读端点本卡不锁（U3），但会话被撤销/过期后点任意页要能回登录页 */
   admFetchJson('/api/Auth/Me').catch(()=>{});
 }
@@ -858,6 +866,13 @@ function drawerTerm(){
     <div class="drawer-sec"><span class="sec-lbl">类型</span>
       <div class="scope-row"><span class="chip on">${t.type==='Composite'?'综合屏':'工序屏'}</span>
         <span class="note" style="margin-top:0">由主机分配，不可修改</span></div></div>
+    <div class="drawer-sec"><span class="sec-lbl">${esc(admK('adm.term.voiceEnable'))} / ${esc(admK('adm.term.callRepeat'))}</span>
+      <div class="scope-row">${sw(t.enableVoice!==false,'term:voiceEnable',`data-id="${t.id}"`+(S.termVoiceSaving[t.id]||!admHasPerm('CONFIG_EDIT')?' disabled':''))}<span>${esc(admK('adm.term.voiceEnable'))}</span>
+        <span class="lbl">${esc(admK('adm.term.callRepeat'))}</span>
+        <select class="adm-inp" data-sel="term:callRepeat" data-id="${t.id}" aria-label="${esc(admK('adm.term.callRepeat'))}"
+          style="width:60px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termVoiceSaving[t.id]||!admHasPerm('CONFIG_EDIT')?' disabled':''}>
+          ${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(t.callRepeat||1)===n?'selected':''}>${n}</option>`).join('')}
+        </select></div></div>
     ${roleGrid(t,t.stages||[])}
     <div class="drawer-sec"><span class="sec-lbl">绑定档口</span><div class="adm-chips">
       ${DATA.stations.filter(s=>s.enabled).map(s=>`<button class="chip ${(t.stations||[]).includes(s.id)?'on':''}" data-act="term:station" data-id="${t.id}" data-v="${s.id}">${esc(s.name)}</button>`).join('')}</div></div>
@@ -1253,6 +1268,7 @@ function termDetail(t){
   </div>`;
 }
 function viewTerminals(){
+  const canEdit=admHasPerm('CONFIG_EDIT');
   return hd('终端管理','一块屏一条记录。<b>卡片头只展示屏名 / 编码 / 在线与启用状态</b>，角色、档口、桌台范围等细节默认收起，点「详情」展开、点「编辑」改配置；终端编码由主机分配，屏上不能自己改。',
     `<button class="btn" data-act="nav" data-v="routing">路由自检 <span class="tag late">${badCount()}</span></button>
      <button class="btn primary" data-act="term:new">+ 新建屏</button>`)+
@@ -1260,7 +1276,8 @@ function viewTerminals(){
   `<div class="adm-terms">`+DATA.terminals.map(t=>{
     const open=!!S.termOpen[t.id];
     const [role,bound,range]=termMeta(t);
-    return `<article class="adm-term ${t.enabled?'':'is-off'}">
+    const voiceDis=(S.termVoiceSaving[t.id]||!canEdit)?' disabled':'';
+    return `<article class="adm-term ${t.enabled?'':'is-off'}" data-id="${t.id}">
       <div class="adm-term-hd">
         <div class="term-id"><span class="nm">${esc(t.name)}</span><span class="code">${esc(t.code)}</span></div>
         <span class="sp"></span>
@@ -1281,11 +1298,73 @@ function viewTerminals(){
         </select>
         <span class="lbl">窗口按钮</span>${sw(!!t.winControls,'term:winControls',
           `data-id="${t.id}" title="${esc(ADM_WIN_TIP)}"`+(S.termWinSaving[t.id]?' disabled':''))}
+        <span class="lbl">${esc(admK('adm.term.voiceEnable'))}</span>${sw(t.enableVoice!==false,'term:voiceEnable',
+          `data-id="${t.id}"`+voiceDis)}
+        <span class="lbl">${esc(admK('adm.term.callRepeat'))}</span>
+        <select class="adm-inp" data-sel="term:callRepeat" data-id="${t.id}" aria-label="${esc(admK('adm.term.callRepeat'))}"
+          style="width:60px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${voiceDis}>
+          ${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(t.callRepeat||1)===n?'selected':''}>${n}</option>`).join('')}
+        </select>
         <span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
         <button class="btn sm" data-act="term:edit" data-id="${t.id}">编辑</button>
       </div>
     </article>`;
   }).join('')+`</div>`;
+}
+/* ---------- 门店设置（系统设置 · 播报落点，voice-screen-playback §4.11） ----------
+   · 读：GET /api/Admin/Voice/SelfCheck 的 VoiceOutput / VoiceTerminalId（0 查库自检载荷）回显到两个下拉；
+   · 写：PUT /api/Admin/StoreConfig/Voice { VoiceOutput: Screen|Master, VoiceTerminalId: uid|null }；
+   · 错误 Reason 映射业务文案（adm.voice.err.*），不把 ErrorCode / Reason 原文露给用户；
+   · 权限：无 CONFIG_EDIT（Viewer）= 只读（控件禁用 + 保存禁用 + 「只读」标记）。 */
+function admVoiceErrText(err){
+  const base=String((err&&err.Reason)||'').split(':')[0];
+  if(base==='InvalidVoiceOutput')return admK('adm.voice.err.invalidOutput');
+  if(base==='VoiceTerminalNotFound')return admK('adm.voice.err.terminalNotFound');
+  if(base==='EnableVoiceRequired')return admK('adm.voice.err.enableVoiceRequired');
+  return admTx('操作未完成，请稍后重试');
+}
+async function admLoadVoiceSettings(){
+  const st=S.vs;
+  if(st.state==='loading')return;
+  st.state='loading';
+  if(S.view==='store')render();
+  try{
+    const r=await admFetchJson('/api/Admin/Voice/SelfCheck');
+    st.output=(r&&r.VoiceOutput==='Master')?'Master':'Screen';
+    st.terminalId=(r&&r.VoiceTerminalId)?String(r.VoiceTerminalId):'';
+    st.savedOutput=st.output;st.savedTerminalId=st.terminalId;
+    st.state='ok';st.msg='';st.msgKind='';
+  }catch(err){
+    if(err&&err.SessionLost)return;
+    st.state='error';st.msg=admTx('操作未完成，请稍后重试');st.msgKind='bad';
+  }
+  if(S.view==='store')render();
+}
+function viewStore(){
+  const st=S.vs,canEdit=admHasPerm('CONFIG_EDIT');
+  /* 回显未到手前禁用控件（避免把服务端旧值覆盖到用户刚改的草稿上） */
+  const dis=(!canEdit||st.state!=='ok')?' disabled':'';
+  const curTerm=String(st.terminalId||'').toLowerCase();
+  const termOpts=`<option value="" ${!curTerm?'selected':''}>${esc(admK('adm.voice.terminal.follow'))}</option>`+
+    (DATA.terminals||[]).map(t=>`<option value="${esc(t.id)}" ${curTerm&&String(t.id).toLowerCase()===curTerm?'selected':''}>${esc(t.name)} · ${esc(t.code)}</option>`).join('');
+  const ro=canEdit?'':`<div class="adm-bar warn" id="voiceReadOnly"><span>${esc(admK('adm.settings.readonly'))}</span></div>`;
+  const msgCls=st.msgKind==='bad'?'bad':'ok';
+  return `<div id="storeView">`+
+    hd(esc(admK('adm.settings.title')),esc(admK('adm.voice.output')),
+      `<button class="btn primary" id="voiceSaveBtn" data-act="vs:save" ${(!canEdit||st.busy||st.state!=='ok')?'disabled':''}>${esc(admK('common.action.save'))}</button>`)+
+    ro+
+    `<div class="adm-panel"><div class="adm-panel-hd"><h2>${esc(admK('adm.voice.output'))}</h2></div><div class="adm-panel-bd">
+      <div class="grid2">
+        <div class="adm-field"><label for="voiceOutput">${esc(admK('adm.voice.output'))}</label>
+          <select class="adm-inp" id="voiceOutput" data-sel="vs:output"${dis}>
+            <option value="Screen" ${st.output!=='Master'?'selected':''}>${esc(admK('adm.voice.output.Screen'))}</option>
+            <option value="Master" ${st.output==='Master'?'selected':''}>${esc(admK('adm.voice.output.Master'))}</option>
+          </select></div>
+        <div class="adm-field"><label for="voiceTerminal">${esc(admK('adm.voice.terminal'))}</label>
+          <select class="adm-inp" id="voiceTerminal" data-sel="vs:terminal"${dis}>${termOpts}</select></div>
+      </div>
+      <div id="voiceMsg" class="adm-bar ${msgCls}"${st.msg?'':' hidden'}><span>${esc(st.msg||'')}</span></div>
+    </div></div></div>`;
 }
 /* ---------- 2. 档口管理（v2：7 个档口，反选三字段） ---------- */
 function viewStations(){
@@ -3959,6 +4038,56 @@ function act(a,ds,el){
       })();
       return;
     }
+    /* ---- 终端卡「本屏语音」开关：即时窄写 PUT /api/Admin/terminals/{uid}/Voice ---- */
+    case 'term:voiceEnable':{
+      if(!term||!admHasPerm('CONFIG_EDIT')||S.termVoiceSaving[term.id])return;
+      const next=!term.enableVoice;
+      S.termVoiceSaving[term.id]=true;render();
+      (async()=>{
+        try{
+          const res=await admSendJson('PUT','/api/Admin/terminals/'+encodeURIComponent(term.id)+'/Voice',
+            {EnableVoice:next});
+          const it=(res&&res.Item)||{};
+          term.enableVoice=it.EnableVoice!==false;
+          if(Number(it.CallRepeatCount)>=1&&Number(it.CallRepeatCount)<=5)term.callRepeat=Number(it.CallRepeatCount);
+          if(it.ConfigVersion!=null)term.cfgVer=it.ConfigVersion;
+          toast(admK('adm.settings.saved'),'ok');
+        }catch(err){
+          if(err&&err.SessionLost)return;          /* 401 AUTH_REQUIRED：已回登录页，不再弹失败 */
+          toast(admVoiceErrText(err),'bad');       /* Reason → 业务文案，不露原文；失败不改 term.enableVoice */
+        }finally{
+          delete S.termVoiceSaving[term.id];render();
+        }
+      })();
+      return;
+    }
+    /* ---- 门店设置 · 播报落点保存：PUT /api/Admin/StoreConfig/Voice ---- */
+    case 'vs:save':{
+      if(!admHasPerm('CONFIG_EDIT')||S.vs.busy)return;
+      const st=S.vs;
+      st.busy=true;st.msg='';st.msgKind='';render();
+      (async()=>{
+        try{
+          const res=await admSendJson('PUT','/api/Admin/StoreConfig/Voice',
+            {VoiceOutput:st.output==='Master'?'Master':'Screen',VoiceTerminalId:st.terminalId?st.terminalId:null});
+          const it=(res&&res.Item)||{};
+          st.output=it.VoiceOutput==='Master'?'Master':'Screen';
+          st.terminalId=it.VoiceTerminalId?String(it.VoiceTerminalId):'';
+          st.savedOutput=st.output;st.savedTerminalId=st.terminalId;
+          st.msg=admK('adm.settings.saved');st.msgKind='ok';
+          toast(admK('adm.settings.saved'),'ok');
+        }catch(err){
+          if(err&&err.SessionLost)return;
+          /* 保存失败：草稿回到最近一次成功回显值，提示业务文案（不露 ErrorCode/Reason 原文） */
+          st.output=st.savedOutput;st.terminalId=st.savedTerminalId;
+          st.msg=admVoiceErrText(err);st.msgKind='bad';
+          toast(st.msg,'bad');
+        }finally{
+          st.busy=false;if(S.view==='store')render();
+        }
+      })();
+      return;
+    }
     case 'term:enabled':
       if(!term)return;term.enabled=!term.enabled;
       toast(`「${term.name}」已${term.enabled?'启用':'停用'}`,term.enabled?'ok':'warn');render();return;
@@ -4385,6 +4514,33 @@ document.addEventListener('change',e=>{
     act(scope==='area'?'scope:area':'scope:table',{v:el.value},el);return;
   }
   if(pickArea){act('tbl:pickArea',{v:pickArea},el);return}
+  /* 门店设置 · 播报落点：下拉只是草稿，点「保存」才 PUT /api/Admin/StoreConfig/Voice */
+  if(sel==='vs:output'){S.vs.output=el.value==='Master'?'Master':'Screen';return}
+  if(sel==='vs:terminal'){S.vs.terminalId=el.value||'';return}
+  /* 终端卡「重复播报次数」下拉：即时窄写 PUT /api/Admin/terminals/{uid}/Voice（必带 EnableVoice 当前值） */
+  if(sel==='term:callRepeat'){
+    const t=termById(el.dataset.id);if(!t||!admHasPerm('CONFIG_EDIT'))return;
+    const next=Math.max(1,Math.min(5,parseInt(el.value,10)||1));
+    if(S.termVoiceSaving[t.id]||(Number(t.callRepeat)||1)===next){render();return}
+    S.termVoiceSaving[t.id]=true;render();
+    (async()=>{
+      try{
+        const res=await admSendJson('PUT','/api/Admin/terminals/'+encodeURIComponent(t.id)+'/Voice',
+          {EnableVoice:t.enableVoice!==false,CallRepeatCount:next});
+        const it=(res&&res.Item)||{};
+        t.enableVoice=it.EnableVoice!==false;
+        t.callRepeat=(Number(it.CallRepeatCount)>=1&&Number(it.CallRepeatCount)<=5)?Number(it.CallRepeatCount):next;
+        if(it.ConfigVersion!=null)t.cfgVer=it.ConfigVersion;
+        toast(admK('adm.settings.saved'),'ok');
+      }catch(err){
+        if(err&&err.SessionLost)return;
+        toast(admVoiceErrText(err),'bad');       /* 失败不改 t.callRepeat，重绘回到原值 */
+      }finally{
+        delete S.termVoiceSaving[t.id];render();
+      }
+    })();
+    return;
+  }
   if(sel==='term:role'){
     const t=termById(el.dataset.id);
     if(t){t.role=el.value;t.stages=[...(ROLE_DEFAULT_STAGES[t.role]||ALL_STAGES)];
@@ -4568,6 +4724,7 @@ function admOnAuthed(user,session){
   if(S.view==='crossday')admLoadCrossDay();
   if(S.view==='logs'&&admHasPerm(PERM_DIAG))admLoadLogs();
   if(S.view==='diag'&&admHasPerm(PERM_DIAG)){admLoadHealth();admLoadDbStatus();}
+  if(S.view==='store')admLoadVoiceSettings();
 }
 async function admGate(){
   S.authChecking=true;
@@ -4646,6 +4803,9 @@ function admMapTerminals(res){
     operate:!!t.EnableOperate,enabled:!!t.IsEnabled,winControls:!!t.EnableScreenWindowControls,
     /* 每卡行数（TerminalConfig.CardRows）：0 = 自动，1~4 = 固定行数 */
     cardRows:(Number(t.CardRows)>=1&&Number(t.CardRows)<=4)?Number(t.CardRows):0,
+    /* 本屏语音（voice-screen-playback §4.11）：EnableVoice / EnableCall 缺省 true，CallRepeatCount 1~5 缺省 1 */
+    enableVoice:t.EnableVoice!==false,enableCall:t.EnableCall!==false,
+    callRepeat:(Number(t.CallRepeatCount)>=1&&Number(t.CallRepeatCount)<=5)?Number(t.CallRepeatCount):1,
     /* 接口未下发：DeviceKey / 屏账号 / PIN */
     deviceKey:'',account:'',pin:'',
     /* 在线状态：只来自服务端 IsOnline（SignalR 连接存在即在线），渲染层照旧吃 t.online === true */

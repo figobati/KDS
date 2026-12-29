@@ -168,9 +168,9 @@ public sealed class SelfCheckGateTests
         Assert.Empty(report.Items);
         Assert.Equal("zh-CN", report.BaseLang);
         Assert.Equal(["zh-CN", "zh-TW", "en-US"], report.Langs);
-        Assert.Equal(1197, report.KeyCounts["zh-CN"]);
-        Assert.Equal(1197, report.KeyCounts["zh-TW"]);
-        Assert.Equal(1197, report.KeyCounts["en-US"]);
+        Assert.Equal(1209, report.KeyCounts["zh-CN"]);
+        Assert.Equal(1209, report.KeyCounts["zh-TW"]);
+        Assert.Equal(1209, report.KeyCounts["en-US"]);
     }
 
     [Fact]
@@ -186,9 +186,9 @@ public sealed class SelfCheckGateTests
             packs[lang] = parsed;
         }
 
-        // 三语键集一致（含新增 98 key 后共 1197）
+        // 三语键集一致（含新增 98 key 后共 1209）
         var baseKeys = packs["zh-CN"].Keys.ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(1197, baseKeys.Count);
+        Assert.Equal(1209, baseKeys.Count);
         foreach (var lang in Langs)
         {
             Assert.Equal(baseKeys.Count, packs[lang].Count);
