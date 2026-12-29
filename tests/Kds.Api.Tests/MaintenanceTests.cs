@@ -428,7 +428,7 @@ public sealed class MaintenanceTests
 
         var baseline = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
 
-        // 路由自检-卡4（设计 §8.3）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等（固定顺序）
+        // 路由自检-卡4+卡7（设计 §8.3 / §8.1）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等（固定 8 类顺序）
         Assert.Equal(
             HealthSelfCheckAggregator.CategoryOrder,
             baseline.Categories.Select(category => category.Category).ToArray());

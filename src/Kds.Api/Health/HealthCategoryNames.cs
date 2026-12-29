@@ -5,8 +5,7 @@ namespace Kds.Api.Health;
 /// </summary>
 /// <remarks>
 /// 类别名是端点 <c>GET /api/Admin/Health/SelfCheck</c>、诊断包 <c>health.json</c> 与前端健康页的稳定契约：
-/// **只增不改**。顺序由 <see cref="HealthSelfCheckAggregator.CategoryOrder"/> 固定（前 5 位本期已接，
-/// Routing / Printing / I18n 三类由后续卡接入，本卡只保留名称常量）。
+/// **只增不改**。顺序由 <see cref="HealthSelfCheckAggregator.CategoryOrder"/> 固定（8 类已全部接入）。
 /// </remarks>
 public static class HealthCategoryNames
 {

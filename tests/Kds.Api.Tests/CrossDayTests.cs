@@ -946,8 +946,8 @@ public sealed class CrossDayTests
 
         var health = await host.GetAsync<HealthSelfCheckResponse>("/api/Admin/Health/SelfCheck");
 
-        // 路由自检-卡4（设计 §8.3）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等
-        // （本卡仍 5 类：Voice/Archive/Logs/Database/CrossDay；卡7 接入 3 新类后常量只增、断言自动跟随）
+        // 路由自检-卡4+卡7（设计 §8.3 / §8.1）：类别清单 = HealthSelfCheckAggregator.CategoryOrder 全等
+        // （固定 8 类：Voice/Archive/Logs/Database/CrossDay/Routing/Printing/I18n）
         Assert.Equal(
             HealthSelfCheckAggregator.CategoryOrder,
             health.Categories.Select(category => category.Category).ToArray());
