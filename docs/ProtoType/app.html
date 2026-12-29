@@ -3147,6 +3147,16 @@ function watchFlow(){
 /* 跨日未完成（设计 §9.7）：红标 + 置顶 + 顶部提示条 */
 i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transparent;font-style:normal;border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px;line-height:18px;white-space:nowrap}
 .wk-crossbar{display:flex;align-items:center;gap:8px;padding:6px 12px;margin:0 0 6px;border:1px solid var(--st-timeout,#d33);border-radius:8px;background:rgba(221,51,51,.08);color:var(--st-timeout,#d33);font-weight:700;font-size:13px}
+/* 屏端语音播报（设计 voice-screen-playback.md §4.12）：
+   ① #voiceUnlock —— BS 终端自动播放被拦时的一次性解锁提示条（任意点击解锁，解锁后隐藏）；
+   ② #voiceMuted  —— EnableVoice=false 时的「本屏静音」小标记。两者都不随 renderBoard 重建。 */
+.kds-voice-unlock{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9998;
+  padding:10px 20px;border-radius:999px;cursor:pointer;user-select:none;
+  border:1px solid var(--brand);background:var(--brand);color:var(--on-brand);
+  font-size:var(--fs-md);font-weight:700;box-shadow:var(--shadow-drag)}
+.kds-voice-muted{position:fixed;right:10px;bottom:8px;z-index:9997;padding:2px 8px;border-radius:999px;
+  font-size:var(--fs-xs);line-height:18px;color:var(--text-3);border:1px solid var(--border);
+  background:var(--bg-surface-2);pointer-events:none}
 </style>
 <script>
 /* ============================================================================
@@ -3259,7 +3269,29 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
 
   /* ---------- 4.5 顶栏窗口控件：宿主存在 && 非 windowed && 本终端配置开启 三条件同时满足才显示 ---------- */
   var KDS_HOST = (window.__KDS_HOST__ && window.__KDS_HOST__.App === 'Kds.App') ? window.__KDS_HOST__ : null;
-  var uiConfig = { configVersion: 0, enableScreenWindowControls: false, cardRows: 0, enableOperate: false, soldOutMode: 'PosConfirm', supportsUnableToCook: true, supportsSoldOut: true };
+  var uiConfig = { configVersion: 0, enableScreenWindowControls: false, cardRows: 0, enableOperate: false, soldOutMode: 'PosConfirm', supportsUnableToCook: true, supportsSoldOut: true,
+    /* 语音播报相关（设计 §4.10）：EnableCall=本屏叫号按钮开关，EnableVoice=本屏作为播报落点是否出声，
+       CurrentLang=本屏当前语言（页面文案语言），CallRepeatCount=本屏作为播报落点的重复次数（仅展示/排查） */
+    enableCall: true, enableVoice: true, currentLang: null, callRepeatCount: 1 };
+
+  function normRepeatCount(v) {
+    var n = Math.floor(Number(v));
+    if (!isFinite(n)) { return 1; }
+    return Math.min(5, Math.max(1, n));
+  }
+
+  /* 服务端 CurrentLang（zh-CN / zh-TW / en-US …）→ 页面内部语言 key（zh / yue / en / de / ru / ar） */
+  function appLangFromCurrentLang(v) {
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    if (!s) { return null; }
+    if (s === 'yue' || s.indexOf('zh-tw') === 0 || s.indexOf('zh-hk') === 0 || s.indexOf('zh-hant') === 0) { return 'yue'; }
+    if (s.indexOf('zh') === 0) { return 'zh'; }
+    if (s.indexOf('en') === 0) { return 'en'; }
+    if (s.indexOf('de') === 0) { return 'de'; }
+    if (s.indexOf('ru') === 0) { return 'ru'; }
+    if (s.indexOf('ar') === 0) { return 'ar'; }
+    return null;
+  }
 
   /* 每卡行数（屏级配置 TerminalConfig.CardRows）：0 = 自动按卡片高度算；1~4 = 固定行数 */
   function normCardRows(v) {
@@ -3317,12 +3349,19 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
         enableOperate: body.EnableOperate === true,
         soldOutMode: body.SoldOutMode ? String(body.SoldOutMode) : 'PosConfirm',
         supportsUnableToCook: body.SupportsUnableToCook !== false,
-        supportsSoldOut: body.SupportsSoldOut !== false
+        supportsSoldOut: body.SupportsSoldOut !== false,
+        /* 语音播报（设计 §4.10）：旧服务端不下发时保留上一次值 */
+        enableCall: body.EnableCall != null ? body.EnableCall !== false : uiConfig.enableCall,
+        enableVoice: body.EnableVoice != null ? body.EnableVoice !== false : uiConfig.enableVoice,
+        currentLang: body.CurrentLang != null ? String(body.CurrentLang) : uiConfig.currentLang,
+        callRepeatCount: body.CallRepeatCount != null ? normRepeatCount(body.CallRepeatCount) : uiConfig.callRepeatCount
       };
       applyOpsConfig();
       applyWindowControls();
       /* 旧服务端不下发 CardRows 时保留本屏当前值（不回退成「自动」）；新服务端 int 恒在（0=自动） */
       if (body.CardRows != null) { applyCardRows(uiConfig.cardRows); }
+      applyConfigLanguage();
+      applyVoiceConfig();
     } catch (err) {
       /* 静默失败：保留上一次值（初始 false） */
     }
@@ -3346,6 +3385,27 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     }
   }
 
+  /* /Config.CurrentLang 是本屏页面文案语言（设计 §4.10）；变化时切页面语言并重绘 */
+  function applyConfigLanguage() {
+    var mapped = appLangFromCurrentLang(uiConfig.currentLang);
+    if (!mapped || mapped === S.set.lang) { return; }
+    S.set.lang = mapped;
+    applyLangCfg(mapped);
+    if (typeof render === 'function') { render(); }
+    updateVoiceChrome();
+  }
+
+  /* 消费 EnableCall / EnableVoice：EnableCall=false 隐藏叫号按钮；EnableVoice=false 显示「本屏静音」标记 */
+  function applyVoiceConfig() {
+    voice.muted = uiConfig.enableVoice === false;
+    updateVoiceChrome();
+    var hideCall = uiConfig.enableCall === false;
+    if (KDS_CALL.hidden !== hideCall) {
+      KDS_CALL.hidden = hideCall;
+      if (S.page === 'board') { renderBoard(); }
+    }
+  }
+
   /* Hub 推送 ConfigChanged：只认本终端的载荷（防串屏），字段 PascalCase。
      版本护栏：payload.ConfigVersion < 本屏已应用版本 → 滞后推送，忽略（防旧值盖新值）；>= 才应用 */
   function onConfigChanged(payload) {
@@ -3354,11 +3414,15 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     if (payload.ConfigVersion != null) { uiConfig.configVersion = Number(payload.ConfigVersion); }
     uiConfig.enableScreenWindowControls = !!payload.EnableScreenWindowControls;
     if (payload.CardRows != null) { uiConfig.cardRows = normCardRows(payload.CardRows); }
+    /* 语音播报（设计 §4.10）：ConfigChangedDto 尾部新增 EnableVoice/EnableCall/CallRepeatCount */
+    if (payload.EnableCall != null) { uiConfig.enableCall = payload.EnableCall !== false; }
+    if (payload.EnableVoice != null) { uiConfig.enableVoice = payload.EnableVoice !== false; }
+    if (payload.CallRepeatCount != null) { uiConfig.callRepeatCount = normRepeatCount(payload.CallRepeatCount); }
     applyWindowControls();
     if (payload.CardRows != null) { applyCardRows(uiConfig.cardRows); }
-    /* 配置刷新：解除 403 EnableCallDisabled 的本地隐藏（重新给叫号一次机会） */
-    if (KDS_CALL.hidden) { KDS_CALL.hidden = false; if (S.page === 'board') { renderBoard(); } }
-    /* 沽清 / 做不了 4 字段不在 ConfigChangedDto 里：重拉一次 /Config（失败静默） */
+    /* 配置刷新：解除 403 EnableCallDisabled 的本地隐藏（重新给叫号一次机会）；EnableCall=false 隐藏按钮 */
+    applyVoiceConfig();
+    /* 沽清 / 做不了 / CurrentLang 不在 ConfigChangedDto 里：重拉一次 /Config（失败静默） */
     loadUiConfig();
   }
 
@@ -3395,6 +3459,268 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
       rollback();
       return { ok: false, reason: String((err && err.message) || err) };
     }
+  }
+
+  /* ---------- 4.9 屏端语音播报播放器 VoicePlayer（设计 docs/Design/voice-screen-playback.md §4.12）----------
+     无 UI、纯逻辑：SignalR 推 VoicePlay → 拉音频（带 X-Kds-DeviceKey）→ <audio> 本地顺序播 RepeatCount 次 → POST Voice/Ack。
+     红线：
+       ① 断线重连不补播（重连回调不重放任何历史 VoicePlay）；
+       ② seenCallLogUids（FIFO 32）命中即忽略（不播不 Ack）；
+       ③ 单通道 FIFO 队列容量 4（正在播 + 排队合计 4）：满 → 立即 Ack Failed/PlayQueueFull 并丢弃；
+       ④ 串行不叠音；Ack 网络失败重试 1 次（间隔 1s），不阻塞下一条；
+       ⑤ BS 自动播放被拦（NotAllowedError）→ Ack Failed/AutoplayBlocked + 显示 #voiceUnlock 提示条；
+          用户任意点击 → 播 0 音量极短 blob 取得手势许可 → unlocked=true 隐藏条；被拦的那条不补播；
+       ⑥ localStorage 不存任何语音配置；不调 speechSynthesis。 */
+  var VOICE_SEEN_MAX = 32;
+  var VOICE_QUEUE_MAX = 4;
+  var VOICE_PACK_LANG = { zh: 'zh-CN', yue: 'zh-TW', en: 'en-US' };
+
+  var voice = {
+    queue: [],            /* 待播 FIFO（VoicePlayDto） */
+    playing: null,        /* 正在播的 CallLogUid；null = 空闲 */
+    pumping: false,
+    seen: [],             /* 已见 CallLogUid（小写）FIFO，容量 32 */
+    unlocked: true,       /* 乐观初始值；被 NotAllowedError 拒绝后置 false 并显示提示条 */
+    muted: false,
+    ackChain: Promise.resolve(),  /* Ack 串行链：保序 + 重试，但不阻塞下一条播放 */
+    packs: {},            /* /lang/*.json 三语语言包缓存（scr.voice.* 文案） */
+    packsLoading: null,
+    bar: null,            /* #voiceUnlock 提示条（body 级，不随 renderBoard 重建） */
+    mutedEl: null         /* #voiceMuted 小标记 */
+  };
+
+  function voiceSleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  function voiceEnsureChrome() {
+    if (voice.bar && document.body && document.body.contains(voice.bar)) { return; }
+    if (!document.body) { return; }
+    var bar = document.createElement('div');
+    bar.id = 'voiceUnlock';
+    bar.className = 'kds-voice-unlock';
+    bar.setAttribute('role', 'button');
+    bar.style.display = 'none';
+    document.body.appendChild(bar);
+    var mutedEl = document.createElement('span');
+    mutedEl.id = 'voiceMuted';
+    mutedEl.className = 'kds-voice-muted';
+    mutedEl.style.display = 'none';
+    document.body.appendChild(mutedEl);
+    voice.bar = bar;
+    voice.mutedEl = mutedEl;
+  }
+
+  /* 文案走三语语言包 docs/Design/lang → /lang/*.json（scr.voice.* key）；包未就绪时用 zh-CN 原文兜底 */
+  function voiceText(key) {
+    var code = VOICE_PACK_LANG[S.set.lang] || 'zh-CN';
+    var pack = voice.packs[code] || voice.packs['zh-CN'];
+    if (pack && typeof pack[key] === 'string' && pack[key]) { return pack[key]; }
+    return key === 'scr.voice.muted' ? '本屏静音' : '点击任意处开启语音播报';
+  }
+
+  function ensureVoicePacks() {
+    if (voice.packsLoading) { return voice.packsLoading; }
+    voice.packsLoading = Promise.all(['zh-CN', 'zh-TW', 'en-US'].map(function (code) {
+      return fetch(fullUrl('/lang/' + code + '.json'), { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) { if (data && typeof data === 'object') { voice.packs[code] = data; } })
+        .catch(function () { /* 语言包拉取失败：用中文兜底，不影响播放 */ });
+    })).then(function () { updateVoiceChrome(); });
+    return voice.packsLoading;
+  }
+
+  function updateVoiceChrome() {
+    voiceEnsureChrome();
+    if (!voice.bar || !voice.mutedEl) { return; }
+    var tip = voiceText('scr.voice.tapToEnable');
+    if (voice.bar.textContent !== tip) { voice.bar.textContent = tip; }
+    voice.bar.style.display = voice.unlocked ? 'none' : 'block';
+    var mutedText = voiceText('scr.voice.muted');
+    if (voice.mutedEl.textContent !== mutedText) { voice.mutedEl.textContent = mutedText; }
+    voice.muted = uiConfig.enableVoice === false;
+    voice.mutedEl.style.display = voice.muted ? 'inline-block' : 'none';
+  }
+
+  function markVoiceLocked() {
+    voice.unlocked = false;
+    updateVoiceChrome();
+  }
+
+  /* 8 kHz / 8-bit / 单声道 / 8 采样静音 WAV：仅用于解锁时取得手势许可（0 音量播放） */
+  function silentWavBlob() {
+    var dataLen = 8;
+    var buf = new ArrayBuffer(44 + dataLen);
+    var dv = new DataView(buf);
+    function wr(off, str) { for (var i = 0; i < str.length; i++) { dv.setUint8(off + i, str.charCodeAt(i)); } }
+    wr(0, 'RIFF'); dv.setUint32(4, 36 + dataLen, true); wr(8, 'WAVE');
+    wr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
+    wr(36, 'data'); dv.setUint32(40, dataLen, true);
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  /* BS 终端解锁：任意点击 → 播一段 0 音量极短 blob 取得手势许可 → unlocked=true 隐藏提示条 */
+  function onVoiceUnlockGesture() {
+    if (voice.unlocked) { return; }
+    var objectUrl = null;
+    try {
+      objectUrl = URL.createObjectURL(silentWavBlob());
+      var audio = new Audio(objectUrl);
+      audio.volume = 0;
+      var revoked = false;
+      var revoke = function () { if (revoked) { return; } revoked = true; try { URL.revokeObjectURL(objectUrl); } catch (e) {} };
+      var p = null;
+      try { p = audio.play(); } catch (err) { p = Promise.reject(err); }
+      Promise.resolve(p).then(function () {
+        voice.unlocked = true;
+        updateVoiceChrome();
+        revoke();
+      }, function () {
+        revoke();   /* 仍被拒：保持提示条，等下一次点击 */
+      });
+    } catch (err) {
+      if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) {} }
+    }
+  }
+
+  document.addEventListener('click', function () {
+    if (!voice.unlocked) { onVoiceUnlockGesture(); }
+  }, true);
+
+  /* POST Voice/Ack：网络失败重试 1 次（间隔 1s）后放弃（Master 侧超时兜底 ScreenAckTimeout）；不阻塞下一条播放 */
+  async function postVoiceAck(payload, attempt) {
+    var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+    if (KDS_API.deviceKey) { headers['X-Kds-DeviceKey'] = KDS_API.deviceKey; }
+    try {
+      var response = await fetch(fullUrl(terminalPath('/Voice/Ack')), {
+        method: 'POST', credentials: 'omit', cache: 'no-store', headers: headers, body: JSON.stringify(payload)
+      });
+      if (response.ok) { return; }
+      throw new Error('HTTP ' + response.status);
+    } catch (err) {
+      if (attempt >= 1) { return; }
+      await voiceSleep(1000);
+      return postVoiceAck(payload, attempt + 1);
+    }
+  }
+
+  function sendVoiceAck(dto, result, error) {
+    var payload = {
+      CallLogUid: String(dto.CallLogUid),
+      Result: result,
+      Error: error == null ? null : String(error)
+    };
+    /* 串行链保序：先后回执按播放完成顺序发出；重试等待不阻塞下一条播放 */
+    voice.ackChain = voice.ackChain.then(function () { return postVoiceAck(payload, 0); });
+  }
+
+  /* 播 1 次：等 ended；play() reject（NotAllowedError→AutoplayBlocked，其余→PlayError）或 error 事件 → PlayError */
+  function playVoiceOnce(audio) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      function cleanup() {
+        audio.removeEventListener('ended', onEnded);
+        audio.removeEventListener('error', onError);
+      }
+      function done(fn, value) { if (settled) { return; } settled = true; cleanup(); fn(value); }
+      function onEnded() { done(resolve); }
+      function onError() {
+        var e = new Error('PlayError');
+        e.name = 'PlayError';
+        done(reject, e);
+      }
+      audio.addEventListener('ended', onEnded);
+      audio.addEventListener('error', onError);
+      var p = null;
+      try { p = audio.play(); } catch (err) { done(reject, err); return; }
+      if (p && typeof p.then === 'function') {
+        p.then(function () { /* 等 ended 事件 */ }, function (err) { done(reject, err); });
+      }
+    });
+  }
+
+  /* 播放 1 条：拉音频 → blob → objectURL → <audio> 顺序播 RepeatCount 次；无论成败结束后 revokeObjectURL */
+  async function playVoiceItem(dto) {
+    var acked = false;
+    function ack(result, err) { if (acked) { return; } acked = true; sendVoiceAck(dto, result, err); }
+
+    var volume = Math.min(100, Math.max(0, Number(dto.Volume)));
+    if (!isFinite(volume)) { volume = 100; }
+    var repeat = normRepeatCount(dto.RepeatCount);
+    var headers = {};
+    if (KDS_API.deviceKey) { headers['X-Kds-DeviceKey'] = KDS_API.deviceKey; }
+
+    try {
+      var response = null;
+      try {
+        response = await fetch(fullUrl(dto.AudioUrl || ''), { headers: headers, cache: 'no-store' });
+      } catch (err) {
+        ack('Failed', 'AudioFetchFailed');
+        return;
+      }
+      if (response.status !== 200) {
+        ack('Failed', response.status === 404 ? 'AudioNotFound' : 'AudioFetchFailed');
+        return;
+      }
+
+      var blob = null;
+      try { blob = await response.blob(); } catch (err) { ack('Failed', 'AudioFetchFailed'); return; }
+
+      var objectUrl = null;
+      var audio = null;
+      try {
+        objectUrl = URL.createObjectURL(blob);
+        audio = new Audio(objectUrl);
+        audio.volume = volume / 100;
+        for (var i = 0; i < repeat; i++) {
+          if (i > 0) { try { audio.currentTime = 0; } catch (e) {} }
+          await playVoiceOnce(audio);
+        }
+        ack('Played', null);
+      } catch (err) {
+        if (err && err.name === 'NotAllowedError') {
+          markVoiceLocked();
+          ack('Failed', 'AutoplayBlocked');
+        } else {
+          ack('Failed', 'PlayError');
+        }
+      } finally {
+        if (audio) { try { audio.pause(); } catch (e) {} try { audio.removeAttribute('src'); } catch (e) {} }
+        if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) {} }
+      }
+    } catch (err) {
+      ack('Failed', 'PlayError');
+    }
+  }
+
+  /* 单通道 FIFO 消费：同一时刻只播一条（不叠音）；播完（含失败）再取下一条 */
+  function pumpVoiceQueue() {
+    if (voice.pumping || voice.playing != null || !voice.queue.length) { return; }
+    var dto = voice.queue.shift();
+    voice.pumping = true;
+    voice.playing = String(dto.CallLogUid);
+    playVoiceItem(dto).catch(function () { /* playVoiceItem 内部已兜底 Ack */ }).then(function () {
+      voice.playing = null;
+      voice.pumping = false;
+      pumpVoiceQueue();
+    });
+  }
+
+  /* Hub 方法 VoicePlay 处理器（设计 §4.7）：去重 → 队列容量判定 → 入队 */
+  function onVoicePlay(dto) {
+    if (!dto || !dto.CallLogUid) { return; }
+    var key = String(dto.CallLogUid).toLowerCase();
+    if (voice.seen.indexOf(key) >= 0) { return; }   /* 去重：命中忽略（不播不 Ack） */
+    voice.seen.push(key);
+    if (voice.seen.length > VOICE_SEEN_MAX) { voice.seen.shift(); }
+
+    /* 队列容量 4：正在播 + 等待合计已满 → 立即 Ack Failed/PlayQueueFull 并丢弃 */
+    var pending = (voice.playing != null ? 1 : 0) + voice.queue.length;
+    if (pending >= VOICE_QUEUE_MAX) {
+      sendVoiceAck(dto, 'Failed', 'PlayQueueFull');
+      return;
+    }
+    voice.queue.push(dto);
+    pumpVoiceQueue();
   }
 
   /* ---------- 5. 服务端行 → 原型行结构 ---------- */
@@ -4266,6 +4592,7 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     conn.on('LineCompleted', applyIncrement);      /* 划单 */
     conn.on('LineReverted', applyIncrement);       /* 撤销 */
     conn.on('ConfigChanged', onConfigChanged);     /* 终端配置变更（窗口按钮开关） */
+    conn.on('VoicePlay', onVoicePlay);             /* 语音播报（卡7，设计 §4.12）：重连不补播，见 onreconnected */
 
     conn.onreconnecting(function () { setHubState('wait'); });
     conn.onreconnected(function () {
@@ -4296,6 +4623,8 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
   paintSplash('正在拉取本屏菜品…', false);
   refresh({ first: true, force: true });
   loadUiConfig();
+  updateVoiceChrome();       /* 先挂 #voiceUnlock / #voiceMuted，语言包到了再刷新文案 */
+  ensureVoicePacks();
 
   setInterval(function () {
     if (document.hidden || busy) { return; }
@@ -4701,7 +5030,16 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
       Object.keys(KDS_CALL.cd).forEach(function (k) { cd[k] = KDS_CALL.cd[k]; });
       return { hidden: KDS_CALL.hidden, cd: cd, busy: Object.keys(KDS_CALL.busy) };
     },
-    chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls, cardRows: uiConfig.cardRows, enableOperate: uiConfig.enableOperate, soldOutMode: uiConfig.soldOutMode, supportsUnableToCook: uiConfig.supportsUnableToCook, supportsSoldOut: uiConfig.supportsSoldOut }, ops: KDS_OPS }; },
+    chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls, cardRows: uiConfig.cardRows, enableOperate: uiConfig.enableOperate, soldOutMode: uiConfig.soldOutMode, supportsUnableToCook: uiConfig.supportsUnableToCook, supportsSoldOut: uiConfig.supportsSoldOut, enableCall: uiConfig.enableCall, enableVoice: uiConfig.enableVoice, currentLang: uiConfig.currentLang, callRepeatCount: uiConfig.callRepeatCount }, ops: KDS_OPS }; },
+    voice: function () {
+      return {
+        queue: voice.queue.map(function (d) { return String(d.CallLogUid); }),
+        playing: voice.playing,
+        seen: voice.seen.slice(),
+        unlocked: voice.unlocked,
+        muted: uiConfig.enableVoice === false
+      };
+    },
     hub: function () { return { state: hub.state, error: hub.error, applied: hub.applied, lastAt: hub.lastAt }; }
   };
 })();
