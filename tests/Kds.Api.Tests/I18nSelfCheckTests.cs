@@ -36,7 +36,7 @@ public sealed class I18nSelfCheckTests
     // ── B60 真实三份包：0 Error 0 Warn，Items 空 ──────────────────────────────
 
     [Fact]
-    public void B60_Evaluate_real_packs_has_zero_errors_warnings_and_1209_keys()
+    public void B60_Evaluate_real_packs_has_zero_errors_warnings_and_1303_keys()
     {
         var catalog = new LanguagePackCatalog(RealLangDir());
         var report = I18nSelfCheckService.Evaluate(catalog, Now);
@@ -44,9 +44,9 @@ public sealed class I18nSelfCheckTests
         Assert.Equal(Now, report.CheckedAt);
         Assert.Equal("zh-CN", report.BaseLang);
         Assert.Equal(["zh-CN", "zh-TW", "en-US"], report.Langs);
-        Assert.Equal(1209, report.KeyCounts["zh-CN"]);
-        Assert.Equal(1209, report.KeyCounts["zh-TW"]);
-        Assert.Equal(1209, report.KeyCounts["en-US"]);
+        Assert.Equal(1303, report.KeyCounts["zh-CN"]);
+        Assert.Equal(1303, report.KeyCounts["zh-TW"]);
+        Assert.Equal(1303, report.KeyCounts["en-US"]);
         Assert.Equal(0, report.Summary.Errors);
         Assert.Equal(0, report.Summary.Warnings);
         Assert.Equal(0, report.Summary.Infos);
@@ -66,9 +66,9 @@ public sealed class I18nSelfCheckTests
         var item = payload.Item;
         Assert.Equal("zh-CN", item.BaseLang);
         Assert.Equal(["zh-CN", "zh-TW", "en-US"], item.Langs);
-        Assert.Equal(1209, item.KeyCounts["zh-CN"]);
-        Assert.Equal(1209, item.KeyCounts["zh-TW"]);
-        Assert.Equal(1209, item.KeyCounts["en-US"]);
+        Assert.Equal(1303, item.KeyCounts["zh-CN"]);
+        Assert.Equal(1303, item.KeyCounts["zh-TW"]);
+        Assert.Equal(1303, item.KeyCounts["en-US"]);
         Assert.Equal(0, item.Summary.Errors);
         Assert.Equal(0, item.Summary.Warnings);
         Assert.Equal(0, item.Summary.Infos);
@@ -214,7 +214,7 @@ public sealed class I18nSelfCheckTests
             Assert.Contains("en-US.json", item.Keys);
             Assert.Contains("解析失败", item.Message);
             Assert.Equal(0, report.KeyCounts["en-US"]);
-            // 不连环误报 1209 条 TARGET_MISSING
+            // 不连环误报 1303 条 TARGET_MISSING
             Assert.DoesNotContain(report.Items, i => i.Code == "I18N_TARGET_MISSING_KEY");
             Assert.True(report.Summary.Errors >= 1);
         });
@@ -258,7 +258,7 @@ public sealed class I18nSelfCheckTests
         });
     }
 
-    // ── B67 基准包坏：只报 1 条基准 parse fail，无 1209 条噪声，仍执行 #7 ──────
+    // ── B67 基准包坏：只报 1 条基准 parse fail，无 1303 条噪声，仍执行 #7 ──────
 
     [Fact]
     public void B67_Broken_base_pack_emits_single_parse_fail_and_no_target_noise()
@@ -464,8 +464,8 @@ public sealed class I18nSelfCheckTests
             Assert.Equal(removed.Take(20).ToArray(), item.Keys.ToArray());
             Assert.Contains("35", item.Message);
             Assert.Contains("…", item.Message);
-            Assert.Equal(1209 - 35, report.KeyCounts["en-US"]);
-            Assert.Equal(1209, report.KeyCounts["zh-CN"]);
+            Assert.Equal(1303 - 35, report.KeyCounts["en-US"]);
+            Assert.Equal(1303, report.KeyCounts["zh-CN"]);
         });
     }
 
