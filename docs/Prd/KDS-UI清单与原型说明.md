@@ -1031,6 +1031,8 @@
 │   本工序单独设置            ☐（关 = 继承 7 项统一设置）      │
 │ 操作    ☑允许划单  ☐允许补打   ☑允许叫号                    │
 │ 语音    ☑开启   TTS [本地 SAPI ▾]  音量 [80] 语速 [0]        │
+│ 打印    ☐允许本地打印  ☐允许本屏补打  优先级 [0]  在线 🟢    │
+│ 已绑本地打印机：XP-80C（空且开启本地打印时 ⚠ 未绑定）        │
 │ 语言    [简体中文 ▾]    分屏 [单栏 ▾]（V1.1）                │
 │                                                             │
 │ 屏账号  ⚠ 未创建   [为本屏创建账号]                          │
@@ -1045,6 +1047,7 @@
 | **显示桌台（v7.9）** | 控件规格与 picker 行为**复用作业屏「显示的桌台」**，另加 [不限桌台] / [全选筛选结果] 两个按钮；**空 = 不限桌台**（与档口相反）。完整规格：04 §3.11.1 / §3.11.2 |
 | **工序设置（v7.9）** | 复用作业屏「待切配 / 待制作 / 待传菜」三页签，每页一个配菜开关 + 一组 7 项合菜开关；页签只出现 `VisibleStages` 内工序。规格：04 §3.11.2 |
 | **窗口按钮开关（v7.14）** | 每张终端卡片页脚加一个「窗口按钮」开关（`EnableScreenWindowControls`，**屏级独立**，默认关 = kiosk 固定屏）；拨动即调 `PUT /api/Admin/terminals/{uid}/WindowControls` 保存（只改这一列，不触碰整块终端编辑）；成功用返回的 `Item` 回填开关与 `ConfigVersion`，失败回滚 + toast。仅对 `Kds.App` 作业屏壳生效（浏览器直开 `app.html` 不显示）；`--windowed` 调试模式恒不显示按钮（用热键 `Ctrl+Alt+Shift+M` / `Ctrl+Alt+Shift+X`）。规格见 `docs/Design/screen-window-controls-config.md` §3.8 |
+| **打印分区（v7.17 TerminalDirect）** | 编辑终端抽屉新增「打印」分区：允许本地打印 `EnablePrint` / 允许本屏补打 `EnableReprint` / 打印优先级 `PrintPriority`（0–100）→ 调窄写端点 `PUT /api/Admin/terminals/{uid}/Print`（只发这 3 个字段；同值幂等不递增版本）；`Reason` 映射业务文案（`EnablePrintRequired` / `PrintPriorityOutOfRange` 不露原文）；Viewer 只读；只读展示在线状态与「已绑本地打印机」（`Usb`/`Bluetooth` 且 `ExecutorTerminalId`=本终端），为空且 `EnablePrint=true` 时 ⚠「未绑定任何本地打印机」（对应自检 `EXECUTOR_WITHOUT_PRINTER`） |
 | **"未配账号"标记** | 直接暴露"这屏还登不进去"，避免实施遗漏（§13.11.10 动线） |
 | 一键建账号 | 预填账号 = 终端编码小写，只填密码/PIN |
 | 7 项合并条件 | 仅在**菜品模式 · 合并形态**生效；UI 需注明"桌台模式与拆成单份形态不读这些开关" |
@@ -1110,9 +1113,11 @@
 | 项 | 规格 |
 |------|------|
 | 列表列 | 名称 / 型号 / 连接（`网络:host:port`、`USB`、`蓝牙`）/ 执行终端 / **纸张 58 / 76 / 80mm** / **渲染模式 `Image` / `EscPos`** / 备打 / 在线状态（🟢在线 / 🔴离线，`IsOnline`）/ 待打数 `PendingCount` |
-| 新增 / 编辑（`CONFIG_EDIT`） | 名称、型号、连接方式（`Network` / `Usb` / `Bluetooth`）、IP + 端口（网络，缺省 9100）或执行终端（本地）、纸张宽度（58/76/80mm）、编码（恒 `GB18030`，只读）、渲染模式（`Image` / `EscPos`）、**备打打印机**（下拉，可选，禁自环 / 成环）、启用开关；校验失败在字段下按 `Reason` 提示（如纸张非法、备打成环） |
+| 新增 / 编辑（`CONFIG_EDIT`） | 名称、型号、连接方式（`Network` / `Usb` / `Bluetooth` 三值单选，缺省 `Network`；切换清空另一组字段）、IP + 端口（网络，缺省 9100；仅 `Network` 显示）或执行终端（`Usb`/`Bluetooth` 必填，下拉只列启用终端）、纸张宽度（58/76/80mm）、编码（恒 `GB18030`，只读）、渲染模式（`Image` / `EscPos`）、**备打打印机**（下拉，可选，禁自环 / 成环；**按 `ConnectionType` 过滤**——本地机只列本地机、网络机只列网络机，附提示「V1 备打需与主打印机同连接类型」）、启用开关；校验失败在字段下按 `Reason` 提示（如纸张非法、备打成环、`FallbackConnectionTypeMismatch`） |
+| 本地机字段（`Usb` / `Bluetooth`） | 名称标签改「**Windows 打印队列名**」+ 灰字提示「与『打印机和扫描仪』中的队列名完全一致（大小写不敏感）；测试页可验证」；执行终端必选下拉显示 `TerminalName（TerminalCode）` + 在线 🟢/🔴 + 若 `EnablePrint=false` 加 ⚠ 标记「未开启本地打印」（仍允许选，保存后自检 `PRINTER_NO_EXECUTOR` 提示）；`Network` 时执行终端置灰 + 提示「网络机由 Master 执行」 |
+| 在线状态（本地机） | `IsOnline` 对本地机只表示**执行终端在线**（SignalR），不代表 Windows 打印队列存在；列头提示「本地机的『在线』只表示执行终端在线，不代表打印机已装好」；端到端验证用【测试页】 |
 | 删除 | 被启用规则引用 / 被他机作备打引用 / 有 `Pending`·`Printing` 任务 → 提示「先停用或改绑引用方」；**不删打印记录** |
-| 测试页 | 网络机先 TCP 3s 探测，不通提示「连不上打印机」并给自检入口；通 → 生成测试任务（`Trigger=Test`，中文样张 `print.test.sample`）并立即出单；页面展示顶层 `Warnings`（如 `FontUnavailable:LiSu`）；测试页不写补打标识 |
+| 测试页 | 网络机先 TCP 3s 探测，不通提示「连不上打印机」并给自检入口；通 → 生成测试任务（`Trigger=Test`，中文样张 `print.test.sample`）并立即出单；页面展示顶层 `Warnings`（如 `FontUnavailable:LiSu`）；测试页不写补打标识。**本地机**：`Reachable=true` 只表示任务已入队，UI 立刻用返回的 `PrintJobId` 轮询 A10（500ms、上限 15s）：`Success` → ✅「测试页已出纸」+ 展示 `RenderMode`/`RenderModeSource`/`Warnings`；`Failed`/`DeadLetter` → ⚠ 展示 `ErrorCode` + `ErrorMessage` + 【去任务记录】/【去自检】；15s 仍 `Pending` → ⚠「执行终端未领取（终端离线 / 未开启本地打印 / 被清空队列）」+ 【去终端配置】/【去自检】；`Printing` 超 90s → 提示「打印超时，稍后查看任务记录」 |
 | 清空队列 | 二次确认（说明「只记时间点、不删记录，在途任务不受影响」）→ 返回受影响 `Pending` 条数并刷新上次清空时间 `QueueClearedAt` |
 | 渲染模式提示 | 打印机选 `EscPos` 但模板字体绑定非 `Builtin` / 双语 / 非 zh-CN → 任务会被裁决强制 `Image`，自检报 `RENDER_MODE_DOWNGRADED`；行内提示「实际按位图出单」 |
 
@@ -1156,11 +1161,12 @@
 
 | 项 | 规格 |
 |------|------|
-| 自检 13 项 | `PRINTER_UNREACHABLE`(高) / `PRINTER_NO_EXECUTOR`(高) / `RULE_WITHOUT_PRINTER`(高) / `RULE_WITHOUT_TEMPLATE`(高) / `TEMPLATE_RENDER_FAIL`(高) / `TEMPLATE_NODE_UNSUPPORTED`(高) / `FONT_MISSING`(高) / `FONT_LANG_UNSUPPORTED`(中) / `RENDER_MODE_DOWNGRADED`(中) / `ENCODING_MISMATCH`(中) / `QUEUE_BACKLOG`(中) / `DEAD_LETTER`(中) / `SECONDARY_LANG_MISSING`(低) |
+| 自检 14 项 | `PRINTER_UNREACHABLE`(高) / `PRINTER_NO_EXECUTOR`(高) / `RULE_WITHOUT_PRINTER`(高) / `RULE_WITHOUT_TEMPLATE`(高) / `TEMPLATE_RENDER_FAIL`(高) / `TEMPLATE_NODE_UNSUPPORTED`(高) / `FONT_MISSING`(高) / `FONT_LANG_UNSUPPORTED`(中) / `RENDER_MODE_DOWNGRADED`(中) / `ENCODING_MISMATCH`(中) / `QUEUE_BACKLOG`(中) / `DEAD_LETTER`(中) / `SECONDARY_LANG_MISSING`(低) / `EXECUTOR_WITHOUT_PRINTER`(低) |
+| 判定补充（v7.17） | `PRINTER_NO_EXECUTOR` 判据含执行终端 `EnablePrint=true`，文案按原因分「未指定 / 已停用 / 未开启本地打印 / 离线」；`EXECUTOR_WITHOUT_PRINTER`：终端 `IsEnabled && EnablePrint` 且无任何启用的 `Usb/Bluetooth` 打印机以它为执行终端（`Refs` 含 `Kind=Terminal`、`Uid` = 终端 `Uid`） |
 | 每项 | 级别 + 说明 + 【去修复】（跳对应 Tab / 配置页；`TEMPLATE_RENDER_FAIL` 用默认样例实跑渲染判定；`SECONDARY_LANG_MISSING` 统计近 24h 快照 `Warnings`） |
 | 实测口径 | 中文样张 / 加料折行 / 断网重试 / 补打不重复沿用现场验收（G2/G3 门禁） |
 
-> **原型说明**：`docs/Prd/prototype/v2/admin.html` 目前含登录 / 终端 / 档口 / 桌台 / 菜品 / 路由 / 账号 / 已完成 / 向导视图，**未建 B-12 打印配置 HTML 原型**（`KDS-原型确认清单.md` §6 将 B-12 列为 T2 低保真线框）。本小节即 B-12 的页面口径说明；HTML 原型视图另派卡。
+> **原型说明**：B-12 打印配置（打印机 Tab 本地机字段/提示/测试页轮询、终端管理抽屉「打印」分区、自检 14 项）已在 `docs/ProtoType/admin.html` 落地（v7.17，卡4）；`docs/Prd/prototype/v2/admin.html` 仍不含 B-12 视图。本小节即 B-12 的页面口径说明。
 
 ### 4.9 B-13 语音播报模板编辑
 
@@ -1242,7 +1248,7 @@
 │ ▾ 路由自检（10 项）  🔴1 🟡2                                          │
 │   🔴 STATION_NO_SCREEN   热菜制作2 档口没有绑定任何屏幕  [去修复]     │
 │   🟡 AUTO_CREATED_TABLE  存在 3 个自动创建桌台           [去补录]     │
-│ ▾ 打印自检（13 项）   🟡1                                              │
+│ ▾ 打印自检（14 项）   🟡1                                              │
 │   🟡 QUEUE_BACKLOG       队列积压 52                     [查看]      │
 │ ▸ 语言包自检（9 项） 全通过                                           │
 │ ▸ 数据库自检（4 项） 🔴1                                              │
@@ -1253,7 +1259,7 @@
 | 要点 | 说明 |
 |------|------|
 | 统一结果模型 | `Code` / `Level` / `Category` / `Detail`（§11.7.4 三类自检共用） |
-| 分组折叠 | 路由 10 / 打印 13 / 语言 9 / **数据库 4** |
+| 分组折叠 | 路由 10 / 打印 14 / 语言 9 / **数据库 4** |
 | 每项带【去修复】 | 直接跳到对应配置页并定位 |
 | 签收 | 导出 CSV/PDF，**门店签字留档**（现场门禁 G3） |
 

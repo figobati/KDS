@@ -24,7 +24,7 @@
 ### 13.1 技术栈与兼容性
 
 1. 后端 Master 服务：**.NET 10（LTS）** + **C# 14**；**部署形态 = Windows 服务宿主 + Kestrel 固定端口**（v7.12 定稿，§13.8.1），**Win 客户端（WPF 壳 + WebView2）要求 Win10 1809+**；
-2. **Win7 只能作为浏览器终端**（Edge 109 kiosk 访问 Master）——**.NET 10 已不支持 Win7，不可在 Win7 上部署 WPF 客户端**；
+2. **Win7 只能作为浏览器终端**（Edge 109 kiosk 访问 Master）——**.NET 10 已不支持 Win7，不可在 Win7 上部署 WPF 客户端**；**Win7 + Edge 109 不能本地打印**（USB/蓝牙本地打印只由 `Kds.App` 作业屏壳执行，要求 Win10 1809+），只能走网络机经 Master；
 3. 浏览器终端：Win7 上限 Edge 109；Win10+ 建议最新版 Edge/Chrome；
 4. 数据库：门店 **SQLite**（默认）或 **SQL Server 2016+**；**不支持 SQL Server 2000 / 2005 / 2008**（原因见 §8.3）；
 5. 数据访问：**EF Core 10 为主（写 + 迁移）+ Dapper 为辅（读 / 报表 / 批量）**，边界规则见 §8.4；
@@ -37,6 +37,7 @@
 3. 终端断网期间**只浏览不提交**，恢复后自动全量刷新；
 4. POS 断网不影响 KDS 已接收订单的制作与划单；
 5. **数据完整性承诺（广播模式前提）**：任一屏幕在**网络正常**的情况下，漏推窗口 ≤ `PollingIntervalSeconds`（默认 15s）；超过 `DataStaleSeconds`（90s）无权威数据必须显式提示用户，不允许静默展示过期数据。
+6. **打印离线口径**：终端离线时本地机（`Usb`/`Bluetooth`）任务滞留 Master `Pending`（V1 无终端本地队列，自检 `PRINTER_NO_EXECUTOR` / `QUEUE_BACKLOG` 告警），恢复后自动续打；网络机照常由 Master 直发，不受单个终端离线影响。
 
 ### 13.3 一致性与并发
 
@@ -662,7 +663,7 @@ IX_OrderDetail_Waiter              (BusinessDate, WaiterName)     -- 按服务�
 
 | 坑 | 现象 | 对策方向 |
 |----|------|----------|
-| **USB / 蓝牙打印机** | 服务跑在 Session 0，**没有用户交互会话**，USB / 蓝牙打印通道大概率不可用 | 与 **§16.3「路由按档口、执行按通道」**一致：网络机由服务出单，USB / 蓝牙**由指定终端执行**，不在服务里硬撑 |
+| **USB / 蓝牙打印机** | 服务跑在 Session 0，**没有用户交互会话**，USB / 蓝牙打印通道不可用（不在服务里硬撑） | 与 **§16.3「路由按档口、执行按通道」**一致：网络机由服务出单；USB / 蓝牙由 **`Kds.App` 作业屏壳（WPF+WebView2）内的打印执行器**出单（Windows 系统打印队列 RAW）；服务（Session 0）不参与；本地机需在终端 Windows 里装驱动 / 配对成打印队列，`PrinterName` = 队列名 |
 | **自动开浏览器** | 服务自己打不开浏览器（Session 0 无桌面） | 由**安装程序在用户会话**里 `ShellExecute` 打开 URL，不是服务行为 |
 | **端口与防火墙** | `:5000` 被占则服务起不来；防火墙默认拦入站 | 安装时检测端口 + 自动加入站放行规则 + 健康检查页回显实际监听地址 |
 
@@ -689,6 +690,8 @@ IX_OrderDetail_Waiter              (BusinessDate, WaiterName)     -- 按服务�
     ├── crash\      kds-crash-20261021.log      未处理异常 / 进程崩溃（保留更久）
     └── archive\                                 压缩后的历史日志（.zip）
 ```
+
+> **终端侧（`Kds.App` 本地打印执行器）**：日志写壳日志 `%LOCALAPPDATA%\Kds\App\logs\kds-shell-yyyyMMdd.log`（复用 `ShellLog`；不新开目录、不落 `%ProgramData%`；不记 Payload / DeviceKey / profile 全文）。
 
 **按天生成规则**
 

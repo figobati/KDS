@@ -220,17 +220,24 @@ WHERE   s.command LIKE '%BACKUP LOG%Kds%';
 
 **另测：品项可见性追溯** —— 随便挑 3 道典型菜，查"它显示在哪几块屏"，**结果与现场预期一致**。
 
-### 5.B　打印自检（7 项，§16.7）
+### 5.B　打印自检（14 项，§16.7）
 
 | 检查项 | 级别 | 通过标准 | ✔ |
 |--------|:----:|----------|:-:|
 | 🔴 `PRINTER_UNREACHABLE` 打印机不通 | 高 | 0（TCP 9100 可连） | ☐ |
-| 🔴 `PRINTER_NO_EXECUTOR` 本地机无执行终端/离线 | 高 | 0 | ☐ |
+| 🔴 `PRINTER_NO_EXECUTOR` 本地机无执行终端 / 终端停用 / 未开本地打印（`EnablePrint=false`）/ 离线 | 高 | 0 | ☐ |
 | 🔴 `RULE_WITHOUT_PRINTER` 开了打印但无打印机 | 高 | 0（否则静默不出单） | ☐ |
+| 🔴 `RULE_WITHOUT_TEMPLATE` 启用规则缺模板 | 高 | 0 | ☐ |
 | 🔴 `TEMPLATE_RENDER_FAIL` 模板渲染异常 | 高 | 0 | ☐ |
+| 🔴 `TEMPLATE_NODE_UNSUPPORTED` 模板含 V1 未实现节点（`Barcode` / `Qr`） | 高 | 0 | ☐ |
+| 🔴 `FONT_MISSING` 模板绑定字体本机缺失 | 高 | 0（否则运行期回退 Noto） | ☐ |
+| ⚪ `FONT_LANG_UNSUPPORTED` 绑定字族不覆盖语言（如 zh-TW 绑 SC 字体） | 中 | 0 | ☐ |
+| ⚪ `RENDER_MODE_DOWNGRADED` `EscPos` 打印机近 24h 有任务被强制 `Image` | 中 | 登记并接受（或改 `Image`） | ☐ |
 | ⚪ `ENCODING_MISMATCH` 中文进 UTF-8 模式 | 中 | 0 | ☐ |
 | ⚪ `QUEUE_BACKLOG` 队列积压 | 中 | < 50 | ☐ |
 | ⚪ `DEAD_LETTER` 终态失败任务 | 中 | 0 | ☐ |
+| ⚪ `SECONDARY_LANG_MISSING` 近 24h 快照含 `SecondaryMissing` | 低 | 0（否则副语言缺译） | ☐ |
+| ⚪ `EXECUTOR_WITHOUT_PRINTER` 屏幕已开启本地打印但未绑定任何启用的 `Usb/Bluetooth` 打印机 | 低 | 0 | ☐ |
 
 **必做实测**：
 
