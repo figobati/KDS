@@ -158,7 +158,8 @@ public sealed class VoiceTemplateAdminTests
         Assert.Equal(SeedCallZhCnBody, row.Body);
         Assert.Equal(1, row.Version);
         Assert.Null(row.PreviousBody);
-        Assert.Equal(0, await db.OperationLogs.CountAsync());
+        // 启动语言包自检固定落 1 行（Action=I18nSelfCheck；routing-selfcheck §7.3）；此处只数业务审计行
+        Assert.Equal(0, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     [Fact]
@@ -178,7 +179,8 @@ public sealed class VoiceTemplateAdminTests
         Assert.Equal("TemplateVariableNotAllowedInScene@0", error.Reason);
 
         await using var db = host.CreateDbContext();
-        Assert.Equal(0, await db.OperationLogs.CountAsync());
+        // 启动语言包自检固定落 1 行（Action=I18nSelfCheck；routing-selfcheck §7.3）；此处只数业务审计行
+        Assert.Equal(0, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     [Fact]
@@ -200,7 +202,8 @@ public sealed class VoiceTemplateAdminTests
         }
 
         await using var db = host.CreateDbContext();
-        Assert.Equal(0, await db.OperationLogs.CountAsync());
+        // 启动语言包自检固定落 1 行（Action=I18nSelfCheck；routing-selfcheck §7.3）；此处只数业务审计行
+        Assert.Equal(0, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     [Fact]
@@ -288,7 +291,8 @@ public sealed class VoiceTemplateAdminTests
         Assert.Equal(HttpStatusCode.BadRequest, badKindMatrix);
 
         await using var db = host.CreateDbContext();
-        Assert.Equal(0, await db.OperationLogs.CountAsync());
+        // 启动语言包自检固定落 1 行（Action=I18nSelfCheck；routing-selfcheck §7.3）；此处只数业务审计行
+        Assert.Equal(0, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     // ── B37 / B38 / B39 幂等 / 乐观锁 / 首次新建 ─────────────────────────────────────────────────────
@@ -317,7 +321,8 @@ public sealed class VoiceTemplateAdminTests
             Assert.Null(row.PreviousBody);
             Assert.Null(row.PreviousIsEnabled);
             Assert.Equal("SeedData", row.UpdatedBy);
-            Assert.Equal(0, await db.OperationLogs.CountAsync());
+            // 启动语言包自检固定落 1 行（Action=I18nSelfCheck；routing-selfcheck §7.3）；此处只数业务审计行
+            Assert.Equal(0, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
         }
 
         // 先做一次真实变更（Version 1 → 2），再重复提交同一内容 → Version 仍 2、审计仍 1 行、Previous* 不被二次覆盖
@@ -341,7 +346,7 @@ public sealed class VoiceTemplateAdminTests
         var afterRepeat = await verify.VoiceTemplates.AsNoTracking().SingleAsync(x => x.TemplateKind == "Call" && x.Lang == "zh-CN");
         Assert.Equal(2, afterRepeat.Version);
         Assert.Equal(SeedCallZhCnBody, afterRepeat.PreviousBody);
-        Assert.Equal(1, await verify.OperationLogs.CountAsync());
+        Assert.Equal(1, await verify.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     [Fact]
@@ -371,7 +376,7 @@ public sealed class VoiceTemplateAdminTests
             var row = await db.VoiceTemplates.AsNoTracking().SingleAsync(x => x.TemplateKind == "Call" && x.Lang == "zh-CN");
             Assert.Equal("第一版", row.Body);
             Assert.Equal(2, row.Version);
-            Assert.Equal(1, await db.OperationLogs.CountAsync());
+            Assert.Equal(1, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
         }
 
         // 无行 + ExpectedVersion=5（非 0/缺省/1）→ 同样按乐观锁冲突
@@ -433,7 +438,7 @@ public sealed class VoiceTemplateAdminTests
         Assert.Equal(row.CreatedAt, row.UpdatedAt);
 
         // 审计：1 行 OperationLog（§6.8 列格式）
-        var audit = await db.OperationLogs.AsNoTracking().SingleAsync();
+        var audit = await db.OperationLogs.AsNoTracking().SingleAsync(x => x.Action != "I18nSelfCheck");
         Assert.Equal("ConfigChange", audit.Action);
         Assert.Equal("admin", audit.OperatorName);
         Assert.Null(audit.TerminalId);
@@ -645,7 +650,7 @@ public sealed class VoiceTemplateAdminTests
             Assert.Equal(3, row.Version);
             Assert.Equal("自定义文案", row.PreviousBody);
             Assert.True(row.PreviousIsEnabled);
-            Assert.Equal(2, await db.OperationLogs.CountAsync());
+            Assert.Equal(2, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
             var audits = await db.OperationLogs.AsNoTracking().ToListAsync();
             var resetAudit = audits.Single(x => x.Remark!.Contains("\"ChangeType\":\"Reset\"", StringComparison.Ordinal));
             Assert.Contains("\"IsEnabled\":false", resetAudit.AfterState!);
@@ -668,7 +673,7 @@ public sealed class VoiceTemplateAdminTests
         Assert.Equal("Disabled", repeat.Source);
         await using (var db = host.CreateDbContext())
         {
-            Assert.Equal(2, await db.OperationLogs.CountAsync());
+            Assert.Equal(2, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
         }
 
         // 再启用：PUT IsEnabled=true → v4，Previous* 记录上一状态（Body=自定义文案, IsEnabled=false）
@@ -693,7 +698,7 @@ public sealed class VoiceTemplateAdminTests
             Assert.Equal("自定义文案", row.PreviousBody);
             Assert.False(row.PreviousIsEnabled);
             Assert.Equal(4, row.Version);
-            Assert.Equal(3, await db.OperationLogs.CountAsync());
+            Assert.Equal(3, await db.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
         }
 
         // L1 重新生效
@@ -707,7 +712,7 @@ public sealed class VoiceTemplateAdminTests
         Assert.Equal(string.Empty, noRowRaw);
         await using var verify = host.CreateDbContext();
         Assert.Equal(0, await verify.VoiceTemplates.CountAsync(x => x.TemplateKind == "SoldOut" && x.Lang == "en-US"));
-        Assert.Equal(3, await verify.OperationLogs.CountAsync());
+        Assert.Equal(3, await verify.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     // ── B43 / B44 Preview ───────────────────────────────────────────────────────────────────────────
@@ -1279,7 +1284,7 @@ public sealed class VoiceTemplateAdminTests
         }
 
         await using var verify = host.CreateDbContext();
-        Assert.Equal(0, await verify.OperationLogs.CountAsync());
+        Assert.Equal(0, await verify.OperationLogs.CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     // ── 工具 ─────────────────────────────────────────────────────────────────────────────────────────

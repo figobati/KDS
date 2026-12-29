@@ -10,6 +10,7 @@ using Kds.Api.CrossDay;
 using Kds.Api.Diagnostics;
 using Kds.Api.Endpoints;
 using Kds.Api.Hosting;
+using Kds.Api.I18n;
 using Kds.Api.Maintenance;
 using Kds.Api.Outbox;
 using Kds.Api.Printing;
@@ -21,6 +22,7 @@ using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
 using Kds.Core.Ports;
 using Kds.Infrastructure.Archive;
+using Kds.Infrastructure.I18n;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Printing;
 using Kds.Infrastructure.Voice;
@@ -112,6 +114,10 @@ public static class KdsApiHost
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<TimeProvider>(clock ?? TimeProvider.System);
+        // 语言包共享单例（设计 routing-selfcheck-and-dbsetup.md §7.2 / C12 / D11）：AdminReportService 与 I18nSelfCheckService 共用
+        builder.Services.AddSingleton(services => new LanguagePackCatalog(services.GetRequiredService<KdsApiOptions>().I18nPackDir));
+        builder.Services.AddSingleton<I18nSelfCheckCache>();
+        builder.Services.AddScoped<I18nSelfCheckService>();
         builder.Services.AddDbContext<KdsDbContext>(db => ConfigureProvider(db, options));
 
         // 开发期 CORS：浏览器里的作业屏 / 管理端页面可能不在 Master 同源（file:// 或另一端口）。
@@ -291,6 +297,7 @@ public static class KdsApiHost
         app.MapAdminOutboxEndpoints();
         app.MapAdminArchiveEndpoints();
         app.MapAdminDiagnosticsEndpoints();
+        app.MapI18nEndpoints();
         app.MapAuthEndpoints();
 
         // 打印自检（设计 routing-selfcheck-and-dbsetup.md §6.5）：Success(Item) 信封；只读、RequireAdminSession
@@ -361,6 +368,23 @@ public static class KdsApiHost
 
         // 整体加载后重置 Revision 环缓冲基线：早于此刻的 sinceRevision 一律让客户端全量（PRD 02 §2.10.4 ②）
         app.Services.GetRequiredService<RevisionJournal>().Reset(snapshot.Revision);
+
+        // 语言包自检启动钩子（设计 routing-selfcheck-and-dbsetup.md §7.3）：跑 1 次写 OperationLog(Action="I18nSelfCheck")；
+        // 只告警不阻塞启动——任何异常（含读文件 / 写库失败）只记日志，不阻止宿主继续启动
+        try
+        {
+            var i18nSelfCheck = scope.ServiceProvider.GetRequiredService<I18nSelfCheckService>();
+            var i18nReport = await i18nSelfCheck.RunAsync(recordLog: true, cancellationToken).ConfigureAwait(false);
+            app.Logger.LogInformation(
+                "语言包自检（启动）：Errors={Errors} Warnings={Warnings} Infos={Infos}",
+                i18nReport.Summary.Errors,
+                i18nReport.Summary.Warnings,
+                i18nReport.Summary.Infos);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            app.Logger.LogWarning(exception, "语言包自检启动执行失败（不影响启动）");
+        }
 
         return report;
     }

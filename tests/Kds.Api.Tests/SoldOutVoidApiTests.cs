@@ -207,7 +207,7 @@ public sealed class SoldOutVoidApiTests
         Assert.Null(detail.VoidReasonCode);
         Assert.Equal(1, detail.Version);
         Assert.Equal(0, await db.OutboxMessages.AsNoTracking().CountAsync());
-        Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync());
+        Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck"));
     }
 
     // ── B43：管理端报损缺省原因 → 0 Unspecified（C5）─────────────────────────────────────

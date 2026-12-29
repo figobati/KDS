@@ -355,7 +355,8 @@ public sealed class DiagnosticsApiTests
         Assert.Equal("2026-12-29", defaults.ToDate);
         Assert.Equal(1, defaults.Page);
         Assert.Equal(50, defaults.PageSize);
-        Assert.Equal(3, defaults.Total);
+        // 3 条业务日志 + 1 条启动语言包自检固定日志（Action=I18nSelfCheck；routing-selfcheck §7.3）
+        Assert.Equal(4, defaults.Total);
 
         // pageSize > 200 夹 200；分页
         var clamped = await host.GetAsync<AdminLogsResponse<AdminOperationLogDto>>(

@@ -93,6 +93,13 @@ public sealed class KdsApiOptions
     public string? SiteConfigPath { get; init; }
 
     /// <summary>
+    /// 语言包目录覆盖（<c>Kds:I18n:PackDir</c>，绝对路径或相对 exe 目录）；<see langword="null"/> / 空 = 按默认顺序探测
+    /// （<c>&lt;exe&gt;\lang</c> → 向上 8 层 <c>docs/Design/lang</c>；设计 <c>routing-selfcheck-and-dbsetup.md</c> §7.2）。
+    /// 测试用它把三份包指向临时目录制造缺 key / 占位符错位，不改仓库语言包。
+    /// </summary>
+    public string? I18nPackDir { get; init; }
+
+    /// <summary>
     /// 启动时是否写入演示订单（最小可协作用：让作业屏一启动就有菜品、划单/撤单能跑通）。
     /// <para>
     /// 配置装载时缺省随 profile 派生：Service=<c>false</c>，Console=<c>true</c>（可显式覆盖）。
@@ -225,6 +232,7 @@ public sealed class KdsApiOptions
             BackupPath = paths.BackupPath,
             ArchivePath = string.IsNullOrWhiteSpace(configuration["Kds:ArchivePath"]) ? null : configuration["Kds:ArchivePath"],
             SiteConfigPath = paths.SiteConfigPath,
+            I18nPackDir = string.IsNullOrWhiteSpace(configuration["Kds:I18n:PackDir"]) ? null : configuration["Kds:I18n:PackDir"],
             // 服务 profile 不预置演示订单；开发（Console）开箱有菜可划（可用站点/环境变量覆盖）
             SeedDemoOrders = ReadBool(configuration, "Kds:SeedDemoOrders", defaultValue: !isServiceProfile),
             ShutdownTimeoutSeconds = Math.Clamp(shutdownSeconds, 1, 120),

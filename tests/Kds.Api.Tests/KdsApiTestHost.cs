@@ -83,7 +83,8 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
         string? storeId = null,
         TimeProvider? clock = null,
         string? logsPath = null,
-        string? backupPath = null)
+        string? backupPath = null,
+        string? i18nPackDir = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "kds-api-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -107,6 +108,7 @@ internal sealed class KdsApiTestHost : IAsyncDisposable
             ContentRootPath = AppContext.BaseDirectory,
             LogsPath = logsPath,
             BackupPath = backupPath,
+            I18nPackDir = i18nPackDir,
         };
 
         var app = KdsApiHost.Build(options, clock: clock);
