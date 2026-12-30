@@ -217,7 +217,8 @@
 | `OrderReminded` | 催菜 / 加急告警 |
 | `OrderCancelled` | 订单取消 |
 | `HoldChanged` | 等叫 / 起菜状态变更（携带 `NotifyState` 序号，§2.16） |
-| `ConfigChanged` | 终端配置变更（带新 `ConfigVersion`，终端重载配置）。**v7.14 载荷**：`{ TerminalId, ConfigVersion, EnableScreenWindowControls }`；**只推该终端组** `terminal:{uid:N}`（不广播其它屏） |
+| `ConfigChanged` | 终端配置变更（带新 `ConfigVersion`，终端重载配置）。**v7.14 载荷**：`{ TerminalId, ConfigVersion, EnableScreenWindowControls }`；**v7.18** 叠加 `EnableVoice / EnableCall / CallRepeatCount / VoiceConflictPolicy`（见 §10.5.8）；**只推该终端组** `terminal:{uid:N}`（不广播其它屏） |
+| **`VoicePlay`** | **〔v7.18〕屏端语音播报**（voice-screen-playback + voice-playback-conflict-policy）：只推目标屏组 `terminal:{target:uid:N}`；载荷 `{ CallLogUid, Text, Lang, AudioUrl, ContentType, DurationMs, Volume, RepeatCount, ExpireAt, ConflictPolicy }`（PascalCase；`ConflictPolicy` = 目标屏 `VoiceConflictPolicy` 归一化值 `Queue` / `Preempt`，屏端判定依据；字段级契约见 §10.5.8）。**推送方法 11 → 12** |
 | `RevisionGap` | 检测到 `Revision` 跳变，终端应主动全量拉取 |
 
 > 推送内容已按屏幕配置**预筛选**（§2.10）：只推本屏 `VisibleStages` 内的工序、本屏档口的品项；菜品名 / 备注已按当前语言解析为单字符串（§9.16）。**卡片摘要（剩余/总/开台时刻）随既有推送与 `Poll` 的 `UpsertCards` 段下发**，不单设通道方法（重复推同一个变化没有收益）。
@@ -275,14 +276,14 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | POST | `/api/Terminal/Bind` | **终端首次绑定 / 重装重绑**：入参 `TerminalCode` + 管理员口令 → 返回 `TerminalId` + `DeviceKey`（终端本地保存，§5.1） |
-| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、**显示桌台范围 `TableIds`（v7.9，缺省/空 = 不限桌台）**、视图、联动、**每工序配菜/合菜开关**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`、**`EnableScreenWindowControls`（v7.14，屏级窗口按钮开关）**） |
+| GET | `/api/Terminal/{terminalId}/Config` | 拉终端配置（角色、**可见工序 `VisibleStages`**、绑定档口、**显示桌台范围 `TableIds`（v7.9，缺省/空 = 不限桌台）**、视图、联动、**每工序配菜/合菜开关**、语言包、超时阈值、`ConfigVersion`、`IsEnabled`、**`EnableScreenWindowControls`（v7.14）**、**`EnableCall` / `EnableVoice` / `CurrentLang` / `CallRepeatCount` / `VoiceOutput` / `VoiceTerminalId`（v7.18）+ `VoiceConflictPolicy`（v7.18 冲突策略，归一化值）**） |
 | GET | `/api/Terminal/{terminalId}/ActiveItems` | 拉当前本屏全量菜品（初始化 / 重连 / 轮询要求全量）：`?stages=Prep,Cook&include=cardSummary`（缺省 = 本屏 `VisibleStages` 全部）。返回**明细行 + `CardSummaries[]` + `Revision` + `ServerNow`** |
 | GET | `/api/Terminal/{terminalId}/Poll?sinceRevision={n}` | **本机轻量轮询**（§2.10.2）：无变化只返回 `RevChanged=false`；窗口内返回增量；窗口外返回 `RequiredFullSync=true` |
 | POST | `/api/Terminal/{terminalId}/Heartbeat` | 心跳：上报 `LastAppliedRevision` + `AppliedConfigVersion`；Master **只更新内存中的在线状态与已应用版本**（`LastHeartbeatAt` / `LastAppliedRevision` **不落库**，§5.1 / §9.2） |
 | POST | `/api/Terminal/{terminalId}/Action` | 操作提交（含离线补发，语义同 `ReportAction`）：`Action` 枚举见下文，含 `StageCompleteBatch` / `StageRedo` / `CallTable` |
 | GET | `/api/Terminal/{terminalId}/Completed` | **【新增 v7.5】已完成查表**：`?stage=&businessDate=&mine=&keyword=&page=&pageSize=`；返回终态条目（正常完成 / 退菜 / 跨日清理）+ 总数 + **服务端实时 `Undoable`**。走 **Dapper 读路径**，仅当前营业日 |
 | GET | `/api/Terminal/{terminalId}/Menu/SearchIndex` | **【新增 v7.5】拼音检索索引**：`?menuRevision=` 命中则 `304`；返回 `{ MenuRevision, Items:[{ ItemCode, Pinyin, Initials }] }`（~15 KB，会话级缓存，客户端本地匹配） |
-| POST | `/api/Terminal/{terminalId}/Call` | **【新增 v7.5】叫号提交**：`{ TableId, OrderId, TableNo }` → `{ CalledAt, RenderedText, CooldownSeconds }`；写 `CallLog` + TTS 广播（§3.5.3）。离线补发走 `Action=CallTable` |
+| POST | `/api/Terminal/{terminalId}/Call` | **【新增 v7.5】叫号提交**：`{ TableId, OrderId, TableNo }` → `{ CalledAt, RenderedText, CooldownSeconds }`；写 `CallLog` + **按播报落点派发**（v7.18：`Screen` 默认 = 推 `VoicePlay` 到目标屏 + 屏端拉音频/回执；`Master` = 本机播报；§3.5.3）。响应尾字段补 `VoiceOutput` / `PlayTerminalId`（见 §10.5.8）。离线补发走 `Action=CallTable` |
 | GET | `/api/Admin/Stations` | 档口列表 |
 | PUT | `/api/Admin/Stations/{stationId}` | 档口配置（反选规则、超时阈值；**v7.7 起档口无角色**） |
 | POST | `/api/Admin/Stations/{stationId}/MatchPreview` | **档口匹配可视化预览**（反向）：给定档口，列出它当前能接哪些品项 |
@@ -294,6 +295,8 @@
 | GET | `/api/Print/Jobs/{jobId}/Payload?terminalId=` | **【v7.16】执行端取已渲染字节流**（E2：按快照 + `RenderMode` 现场渲染，进程内 LRU 缓存；返回 `PayloadBase64` + `SuggestedChunkBytes` + `Warnings`） |
 | POST | `/api/Print/Jobs/{jobId}/Result` | 执行端回执（E3）：`Success` / `Failed` + 任务级 `ErrorCode` 白名单 + 耗时；对已 `Success` 幂等 |
 | POST | `/api/Terminal/{terminalId}/Print/Reprint` | **【v7.16】屏端补打**（E4：`deviceKey` 鉴权 + `EnableReprint=1`；`{ JobId, ReRender }`） |
+| GET | `/api/Terminal/{terminalId}/Voice/Audio/{callLogUid}` | **〔v7.18〕屏端拉取播报音频**（voice-screen-playback §4.8）：200 二进制 `audio/wav`（`Content-Type` / `Content-Length` / `Cache-Control: no-store`）；未命中/过期/跨屏 → 404 `VOICE_AUDIO_NOT_FOUND`；鉴权链与 `PUT …/CardRows` 同口径（`X-Kds-DeviceKey`，未配置放行） |
+| POST | `/api/Terminal/{terminalId}/Voice/Ack` | **〔v7.18〕屏端播报回执**（§4.9）：`{ CallLogUid, Result: "Played" \| "Failed", Error? }` → 200 `{ ErrorCode:"OK", Item:{ Accepted } }`；`Failed` 时 `Error` 落 `CallLog.ErrorMessage`（缺省 `PlayFailed`，新增码 `Preempted`）；无 pending/迟到/重复 → `Accepted=false` 不改终值 |
 | GET | `/api/Admin/Print/Printers` | 打印机列表与在线状态（A1：`IsOnline` / `PendingCount` / `QueueClearedAt`） |
 | POST / PUT / DELETE | `/api/Admin/Print/Printers` ／ `/api/Admin/Print/Printers/{uid}` | **【v7.16】打印机 CRUD**（A2：`CONFIG_EDIT`；`PaperWidth` 58/76/80、备打 `FallbackPrinterId`；删除引用检查 `409 PRINT_CONFIG_IN_USE`） |
 | POST | `/api/Admin/Print/Printers/{id}/Test` | **打印测试页 / 连通性自检**（A3：3s TCP 探测 + 测试任务 `Trigger=Test`；`{ Reachable, PrintJobId, RenderMode, RenderModeSource, Warnings }`） |
@@ -378,6 +381,11 @@
   "TableView_SortMode": "TableOrder",
   "EnableOperate": true,
   "EnableVoice": true,
+  "EnableCall": true,                    // v7.18：【叫号】按钮与 /Call 端点开关（false → 403 EnableCallDisabled）
+  "CallRepeatCount": 1,                  // v7.18：本屏作为播报落点的重复次数（1~5；实际值随 VoicePlay 下发）
+  "VoiceOutput": "Screen",               // v7.18：门店播报落点模式（Screen / Master；界面提示用）
+  "VoiceTerminalId": null,               // v7.18：指定播报屏 Uid（null = 跟随发起屏）
+  "VoiceConflictPolicy": "Queue",        // v7.18：本屏冲突策略归一化值（Queue / Preempt；回显/排查，屏端判定看 VoicePlay.ConflictPolicy）
   "EnableWorkflowState": true,
   "FlowMode": "Auto",                  // Auto（V1 唯一）/ Manual（设计保留，V2）
   "CurrentLang": "en-US",
@@ -579,6 +587,31 @@
 
 **A12 `GET /api/Admin/Print/SelfCheck`**：权限 `RequireAdminSession`；查询参数 `probe`（bool，缺省 `true`；`?probe=false` 跳过网络打印机 TCP 探测）。响应走 `Success(Item)` 信封 `{ ErrorCode:"OK", Item: { CheckedAt, DurationMs, Scale{ Printers, Rules, Templates, PendingJobs, DeadLetterJobs }, Summary{ Errors, Warnings, Infos, ByCode:[ { Code, Level, Count } ] }, Items:[ { Code, Level, Category:"Printing", Message, Refs:[ { Kind, Uid?, Name? } ], DetailTotal, Truncated } ] } }`：`Items` 为逐实例明细（每 `Code` 最多 50 条，超出置 `Truncated=true` 且 `DetailTotal` = 未截断总数），`Refs[].Kind` ∈ `Printer` / `Rule` / `Template` / `Job` / `Terminal`；`Summary.ByCode` 只列失败 Code。输出 12 号 §16.7 全部 **14 项**（`PRINTER_UNREACHABLE` / `PRINTER_NO_EXECUTOR`（判据含执行终端 `EnablePrint`）/ `RULE_WITHOUT_PRINTER` / `RULE_WITHOUT_TEMPLATE` / `TEMPLATE_RENDER_FAIL` / `TEMPLATE_NODE_UNSUPPORTED` / `FONT_MISSING` / `FONT_LANG_UNSUPPORTED` / `RENDER_MODE_DOWNGRADED` / `ENCODING_MISMATCH` / `QUEUE_BACKLOG` / `DEAD_LETTER` / `SECONDARY_LANG_MISSING` / `EXECUTOR_WITHOUT_PRINTER`）；`TEMPLATE_RENDER_FAIL` 用默认样例实跑渲染判定。
 
+#### 10.5.8 语音播报落点与冲突策略契约（v7.18，设计 `voice-screen-playback.md` + `voice-playback-conflict-policy.md`）
+
+**① Hub `VoicePlay`（Master → 目标屏组，PascalCase；只推 `terminal:{target:uid:N}`）**
+
+```jsonc
+{ "CallLogUid": "c0a1e2f3-…", "Text": "A05桌，菜品已好", "Lang": "zh-CN",
+  "AudioUrl": "/api/Terminal/3f0a…/Voice/Audio/c0a1e2f3-…", "ContentType": "audio/wav",
+  "DurationMs": 3183, "Volume": 100, "RepeatCount": 2,
+  "ExpireAt": "2026-12-29T12:01:00+08:00",
+  "ConflictPolicy": "Queue" }   // "Queue" | "Preempt"（目标屏 VoiceConflictPolicy 归一化值；缺省/未知屏端按 Queue）
+```
+
+**② `POST /api/Terminal/{terminalId}/Call` 响应尾 +2**：`VoiceOutput`（`Screen`/`Master`，缺省 `Master` 兼容旧行为）、`PlayTerminalId`（`Screen` 模式 = 目标屏 Uid，即使 `Skipped/VoiceDisabled` 也填；`Master`/无目标/冷却命中 = `null`）。`CallResponse` **不含** `ConflictPolicy`。
+
+**③ `GET …/Config` 尾 +7 / `ConfigChanged` 尾 +4**：见 §10.5 `Config` 返回示例；`ConfigChanged` 载荷 `{ TerminalId, ConfigVersion, EnableScreenWindowControls, CardRows, EnableVoice, EnableCall, CallRepeatCount, VoiceConflictPolicy }`（只推该终端组；`VoiceOutput`/`VoiceTerminalId` 为门店级，变更**不推** `ConfigChanged`、不递增 `ConfigVersion`）。
+
+**④ 终端端点**：`GET …/Voice/Audio/{callLogUid}`（二进制 WAV / 404 `VOICE_AUDIO_NOT_FOUND` / 401 `UNAUTHORIZED Reason=TerminalNotFound|DeviceKeyMismatch` / 403 `TERMINAL_DISABLED`）；`POST …/Voice/Ack`（`{ CallLogUid, Result: "Played"|"Failed", Error? }` → `{ ErrorCode:"OK", Item:{ Accepted } }`；`CallLogUid` 空 → `MissingCallLogUid`；`Result` 非法 → `InvalidAckResult`；`Error` >200 → `AckErrorTooLong`；`Failed` 缺省 `Error` = `PlayFailed`）。已终值行不被覆盖（`WHERE SpeakResult='Skipped' AND SkipReason IS NULL`）。
+
+**⑤ 管理端窄写（均 `CONFIG_EDIT` + `X-Kds-Request: 1`）**
+
+- `PUT /api/Admin/terminals/{uid}/Voice`：body `{ EnableVoice: bool（必填）, CallRepeatCount?: int（1..5）, VoiceConflictPolicy?: "Queue"|"Preempt" }`（三值一并带亦可；省略 `CallRepeatCount`/`VoiceConflictPolicy` = 不改）。校验顺序：① `EnableVoiceRequired` ② `CallRepeatCountOutOfRange` ③ `InvalidVoiceConflictPolicy`（v7.18）④ `TerminalNotFound:{uid}`；三值幂等（同值不写/不递增/不重载/不推）；变化写列 + `ConfigVersion+1` + 只推本屏 `ConfigChanged`；返回 `AdminWriteResponse<AdminTerminalDto>`（`Item` 尾部含 `EnableVoice / EnableCall / CallRepeatCount / VoiceConflictPolicy`）。整块 `PUT /api/Admin/terminals/{uid}` 不碰这些列。
+- `PUT /api/Admin/StoreConfig/Voice`：body `{ VoiceOutput: "Screen"|"Master"（必填）, VoiceTerminalId?: guid|null }` → `{ ErrorCode:"OK", Item:{ VoiceOutput, VoiceTerminalId } }`；`InvalidVoiceOutput` / `VoiceTerminalNotFound` / `StoreConfigNotFound`；同值幂等；变化**不推** `ConfigChanged`；不写 `OperationLog`。
+
+**⑥ `CallLog` 列级值域**：`SkipReason` +`VoiceTargetInvalid`；`ErrorMessage` +`ScreenOffline` / `ScreenPushFailed` / `ScreenAckTimeout` / `AudioTooLarge` / `AudioNotFound` / `AudioFetchFailed` / `AutoplayBlocked` / `PlayError` / `PlayQueueFull` / `PlayFailed` / **`Preempted`**（v7.18，被抢占/排队被清空，与 `SpeakResult='Failed'` 组合；`SpeakResult` 仍三值）。
+
 ### 10.6 错误码表
 
 | 错误码 | HTTP | 含义 | 处理建议 |
@@ -626,11 +659,13 @@
 | **`PRINT_JOB_STATE_INVALID`** | 409 | **〔v7.16〕任务状态不允许该操作**（`Reason`：`NotClaimedByTerminal` / `LeaseExpired` / `StatusNotPrintable`） | 重新 claim 或刷新状态；补打仅限终态任务（`Success/Failed/DeadLetter/Cancelled`） |
 | **`PRINT_CONFIG_IN_USE`** | 409 | **〔v7.16〕配置删除被引用**（`Reason`：`PrinterInUse:{ruleUid}` / `TemplateInUse:{ruleUid}` / `PrinterIsFallbackOf:{printerUid}` / `PrinterHasActiveJobs`） | 先停用 / 改绑引用方 |
 | **`PRINTER_UNREACHABLE`** | 409 | **〔v7.16〕测试页 / 连通性检查失败**（TCP 连接超时 / 拒绝） | 检查 IP / 端口 / 电源 / 网线；自检页复查 |
+| **`VOICE_AUDIO_NOT_FOUND`** | 404 | **〔v7.18〕播报音频不存在**（未知 / TTL 过期 / 被逐出 / 不属于本屏，跨屏同样 404 不泄露） | 不重试；屏端回执 `Failed/AudioNotFound`；重新叫号由 `/Call` 重新合成 |
 | `INTERNAL_ERROR` | 500 | 服务内部错误 | 可重试（幂等保证） |
 
 > **v7.16 补注（打印子系统，设计 `docs/Design/print-subsystem.md` §9.8）**：新增 4 个 HTTP 错误码（上表，只增不改）；`VALIDATION_FAILED`(400) 承载打印配置 / 模板全部保存期 `Reason`（打印机：`PrinterNameRequired` / `ConnectionTypeInvalid` / `PrinterHostRequired` / `PrinterHostInvalid` / `ExecutorTerminalMustBeNull` / `ExecutorTerminalRequired` / `TerminalNotFound:{uid}` / `PrinterPortInvalid` / `PaperWidthInvalid` / `RenderModeInvalid` / `EncodingNotSupported` / `FallbackPrinterInvalid` / `PrinterNotFound:{uid}` / `FallbackCycle` / **`FallbackConnectionTypeMismatch`**（v7.17 TerminalDirect，D15） / `StationNotFound:{uid}` / `BeforeInFuture`；终端打印窄写（`PUT /api/Admin/terminals/{uid}/Print`，v7.17）：`EnablePrintRequired` / **`PrintPriorityOutOfRange`**（0–100） / `TerminalNotFound:{uid}` / `ConstraintViolation:TerminalUid={uid}`；规则：`StageModeMismatch` / `TriggerNoneMustBeEmpty` / `TemplateRequired` / `TemplateNotFound:{uid}` / `PrinterRequired` / `PrinterNotFound:{uid}` / `RuleAlreadyExists` / `RuleAlreadyExistsSoftDeleted:{uid}` / `CopiesNotSupported`；模板：§16.5 校验 `Reason`；预览：`TemplateNotFoundForKind`）；`TERMINAL_NOT_ALLOWED`(403，`Reason=EnablePrintDisabled` / `EnableReprintDisabled`）；复用 `AUTH_REQUIRED` / `FORBIDDEN` / `PRINTER_UNREACHABLE`。
 > **任务级 `PrintJob.ErrorCode` 白名单（独立域，不是 HTTP 错误码）**：终端回执 `PRINTER_OFFLINE` / `PAPER_OUT` / `COVER_OPEN` / `BUSY` / `WRITE_TIMEOUT` / `IO_ERROR` / `UNKNOWN`（回执中白名单外的值**归一为 `UNKNOWN`**；`ErrorMessage` ≤500 字符截断）；系统内部 `LEASE_EXPIRED` / `QUEUE_CLEARED` / `SOURCE_REVOKED` / `PRINTER_UNAVAILABLE`。
 >
+> **v7.18 补注（语音播报落点 + 冲突策略，设计 `voice-screen-playback.md` §4.15 + `voice-playback-conflict-policy.md` §4.8）**：新增 1 个 HTTP 错误码 `VOICE_AUDIO_NOT_FOUND`(404)（上表，只增不改）；`VALIDATION_FAILED`(400) `Reason` 新增：`MissingCallLogUid` / `InvalidAckResult` / `AckErrorTooLong` / `EnableVoiceRequired` / `CallRepeatCountOutOfRange` / `InvalidVoiceOutput` / `VoiceTerminalNotFound` / `StoreConfigNotFound` / **`InvalidVoiceConflictPolicy`**（`PUT /api/Admin/terminals/{uid}/Voice` 的 `VoiceConflictPolicy` 非法）；`UNAUTHORIZED`(401) 复用 `TerminalNotFound` / `DeviceKeyMismatch`；`TERMINAL_DISABLED`(403) 复用；`TERMINAL_NOT_ALLOWED`(403) 复用 `EnableCallDisabled`。**不新增请求/出站事件 schema**（`VoicePlay` 是 SignalR 推送，不改 `docs/Prd/schema/`）。
 > **v7.15 补注（补推甄别）**：不新增错误码——归档单号重放与超龄订单均复用 `ORDER_NOT_FOUND`，差异只在 `Reason`（`OrderArchived` / `OrderTooOld`）；POS 侧对它置 `KdsOutbox.Status=4`（无需推送）并终止重试（`docs/POS-补推甄别契约.md` §5.4）。
 
 ### 10.7 并发与一致性要求（V1 必须实现）
@@ -684,6 +719,8 @@
 | POST | `/api/Admin/Terminals/{terminalId}/ResetDeviceKey` | B-08 | 重置设备密钥（换机 / 重装 / 疑似泄漏）→ 该终端所有屏会话立即失效 |
 | **PUT** | **`/api/Admin/Terminals/{terminalId}/WindowControls`** | **B-08** | **〔v7.14〕只改窗口按钮开关**（窄写端点，`TerminalConfig.EnableScreenWindowControls` 一列；不改终端其它字段）：body `{ EnableScreenWindowControls: bool }`（字段缺失 / null → 400 `VALIDATION_FAILED`，`Reason=EnableScreenWindowControlsRequired`）；终端不存在 / 已软删 → 400 `TerminalNotFound:{uid}`。**幂等**：同值重复 PUT 不写库、不递增、不重载、不推送；值变化时 `ConfigVersion + 1` → 重载投影 → **推 `ConfigChanged`（只推该终端组）**。成功返回 `AdminWriteResponse<AdminTerminalDto>`（Item 含新 `EnableScreenWindowControls` 与 `ConfigVersion`） |
 | **PUT** | **`/api/Admin/terminals/{uid}/Print`** | **B-08 / B-12** | **〔v7.17 TerminalDirect〕只改终端打印三列**（窄写端点：`EnablePrint` / `EnableReprint` / `PrintPriority`，不改终端其它字段）：body `{ EnablePrint, EnableReprint?, PrintPriority? }`——`EnablePrint` 必填（缺失 / null → 400 `VALIDATION_FAILED` `Reason=EnablePrintRequired`）；`PrintPriority` 越界（不在 0–100）→ 400 `Reason=PrintPriorityOutOfRange`；终端不存在 / 已软删 → 400 `TerminalNotFound:{uid}`；省略 `EnableReprint` / `PrintPriority` = 保持原值。**幂等**：同值重复 PUT 不写库、不递增 `ConfigVersion`、不重载投影、不推送；值变化才写 3 列 + `UpdatedAt`（秒级）+ `UpdatedBy` + `ConfigVersion + 1` → 重载投影 → 推 `ConfigChanged`（只推该终端组）；不写 `OperationLog`。成功返回 `AdminWriteResponse<AdminTerminalDto>`（Item 含 `EnablePrint` / `EnableReprint` / `PrintPriority` / `ConfigVersion`；`GET /api/Admin/terminals` 同样回填这 3 列） |
+| **PUT** | **`/api/Admin/terminals/{uid}/Voice`** | **B-08** | **〔v7.18〕只改该屏语音相关列**（窄写端点：`EnableVoice` / `CallRepeatCount` / `VoiceConflictPolicy`）：body `{ EnableVoice（必填）, CallRepeatCount?, VoiceConflictPolicy? }`——省略可选字段 = 保持原值；校验顺序 `EnableVoiceRequired` → `CallRepeatCountOutOfRange`(1..5) → `InvalidVoiceConflictPolicy`（`Queue`\|`Preempt`，去空白忽略大小写）→ `TerminalNotFound:{uid}`（400 `VALIDATION_FAILED`）。**三值幂等**（同值不写库 / 不递增 / 不重载 / 不推）；变化写列 + `UpdatedAt`（秒级）+ `UpdatedBy` + `ConfigVersion + 1` → 重载投影 → 推 `ConfigChanged`（只推该终端组，载荷含新 `VoiceConflictPolicy`）；不写 `OperationLog`。成功返回 `AdminWriteResponse<AdminTerminalDto>`（Item 尾部含 `EnableVoice / EnableCall / CallRepeatCount / VoiceConflictPolicy / ConfigVersion`） |
+| **PUT** | **`/api/Admin/StoreConfig/Voice`** | **B-08 / B-23** | **〔v7.18〕只改门店级播报落点两列**（窄写端点：`StoreConfig.VoiceOutput` / `VoiceTerminalId`）：body `{ VoiceOutput: "Screen"\|"Master"（必填；否则 `InvalidVoiceOutput`）, VoiceTerminalId?: guid\|null }`（非空必须是存在且未软删终端，否则 `VoiceTerminalNotFound`；无 `StoreConfig` 行 → `StoreConfigNotFound`）；同值幂等；变化更新两列并重载投影，**不推 `ConfigChanged`、不递增终端 `ConfigVersion`**；不写 `OperationLog`。成功返回 `AdminWriteResponse<AdminStoreVoiceDto>`（`Item` = `{ VoiceOutput, VoiceTerminalId }`） |
 
 > **管理端会话 / CSRF 口径（权限门禁切片）**：
 > - Cookie 名 `Kds.AdminSession`：`Set-Cookie: ***; Path=/; HttpOnly; SameSite=Lax`（**不设 Max-Age/Expires**，浏览器关闭即失效，对齐 §13.11.1「每次浏览器新开需登录」）；登出同名同属性 + `Max-Age=0`。
@@ -763,9 +800,9 @@
 | 方法 | 路径 | 说明 |
 |:---|:---|:---|
 | PUT | `/api/Terminal/{terminalId}/Config` | ⚠️ **v7.7 停用**：9 项显示偏好改为终端本地保存，白名单**清空**，任何字段提交一律 `FORBIDDEN_FIELD`（端点号段保留，V2 若重引入"屏上可写回字段"再启用）。以下为 v7.5 原文（历史）：**屏端设置页保存**（A-12 / A-13，§17.6）。**字段白名单**（v7.5，06 §5.1.1）：`DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` / `Theme` / `DisplayStyle` / `TableCardDishNameLines` / `ShowGiftBadge`。**除 `Theme` 外**的显示偏好必须在 body 带 `AdminPin`（服务端校验，缺失/错误 → `UNAUTHORIZED`）；**`Theme` 单独提交时不需 PIN**（顶栏随时切）。白名单外字段 → `FORBIDDEN_FIELD`（403，**报错不静默忽略**）。保存后写 `TerminalConfig`（**不落本机**）并 `ConfigVersion + 1` |
-| GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声" |
+| GET | `/api/Admin/CallLogs?businessDate=&tableId=` | 叫号记录（`CallLog`：桌号/渲染文本/播报结果/冷却判定），用于排查"没叫出声"。**v7.18**：展示建议把 `SpeakResult=Failed + ErrorMessage=Preempted` 标为「被抢占」（非故障、不计失败率）；另显示 `PlayTerminalId` / `ErrorMessage` 以区分屏离线 / 回执超时 / 被抢占 |
 
-> **计数（v7.17 TerminalDirect 更新，以本表为准）**：§10.5 **63 行**（其中 3 行为 `GET / PUT` 合并、v7.16 新增的 5 行为多方法合并行（`POST/PUT/DELETE Printers`、`GET/POST Rules`、`PUT/DELETE Rules/{uid}`、`GET/POST Templates`、`GET/PUT/DELETE Templates/{uid}`）→ **73 条方法**）+ §10.8 **44 行**（无合并 → 44 条方法；v7.17 在 43 行基础上 +1 = 新增 `PUT /api/Admin/terminals/{uid}/Print`）= **REST 107 个端点 / 117 条方法**（v7.16 新增 10 行 / 17 条方法：E2 Payload、E4 屏端补打、A2 打印机 CRUD、A4 ClearQueue、A5 规则 CRUD、A6 模板 CRUD、A7 Fonts、A10 详情）；Hub 推送方法 **11 个**（§10.5，v7.5 新增 `LineReverted` / `BatchReverted`；v7.14 的 `ConfigChanged` 载荷扩展不新增方法）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（"46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 的 "89 端点 / 92 方法" / v7.9 的 "94 端点 / 97 方法" / v7.14 的 "95 端点 / 98 方法" / v7.16 前的 "96 端点 / 99 方法"；v7.17 前为 "106 端点 / 116 方法"）。
+> **计数（v7.18 语音播报 + 冲突策略更新，以本表为准）**：§10.5 **65 行**（其中 3 行为 `GET / PUT` 合并、5 行为多方法合并行（打印 5 行，v7.16）→ **75 条方法**；v7.18 +2 行：`GET …/Voice/Audio/{callLogUid}`、`POST …/Voice/Ack`） + §10.8 **46 行**（无合并 → 46 条方法；v7.17 44 行 + v7.18 +2：`PUT /api/Admin/terminals/{uid}/Voice`、`PUT /api/Admin/StoreConfig/Voice`）= **REST 111 个端点 / 121 条方法**；Hub 推送方法 **12 个**（§10.5，v7.18 新增 `VoicePlay`；v7.5 `LineReverted` / `BatchReverted`；v7.14 `ConfigChanged` 载荷扩展不新增方法）。README 与 13 号文件的接口口径以此为准，勿再沿用旧值（v7.17 前为 "107 端点 / 117 方法 / 11 Hub"；更早的 "46 个" / "85 端点 / 88 方法 / 9 Hub" / v7.5 "89 端点 / 92 方法" / v7.9 "94 端点 / 97 方法" / v7.14 "95 端点 / 98 方法" / v7.16 前 "96 端点 / 99 方法" / v7.17 前 "106 端点 / 116 方法"）。
 
 ---
 

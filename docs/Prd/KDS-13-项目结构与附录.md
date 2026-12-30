@@ -41,7 +41,7 @@ Kds.sln
 | 目录 | `src/Kds.App/Printing/`（执行器 + `winspool.drv` P/Invoke，**无新 NuGet**）：`PrintExecutorOptions`、`PrintApiContracts`、`PrintApiClient`、`PrintErrorMapper`、`IPrinterQueueTransport`、`WinSpoolPrinterQueue`、`PrintExecutorLoop`；`src/Kds.App/App.xaml.cs` 的 `RunScreen` 在窗口显示后且 `terminalId` 非空时启动执行器，退出时取消 CTS 并最多等 2s |
 | 运行形态 | 仅 `Kds.App --mode screen` 作业屏壳内进程内后台循环（`max=1`、空闲 1500ms、不续租、单笔预算 `min(90s, max(15s, LeaseUntil−ServerNow−15s))`）；不新增 Windows 服务、不引用 `Kds.Api`/`Kds.Printing` |
 | 测试 | `tests/Kds.App.Tests/Printing/`（`FakePrintApiHandler` / `FakePrinterQueueTransport` / `FakeClock`，不依赖真实打印机）：执行器循环 T1–T15、错误码映射、租约预算、API 契约、spooler 分块 |
-| 计数口径（v7.17） | 表 **29** 不变 / 索引 **77** 不变 / `PrinterConfig` **21 列** 不变 / DDL 与 EF 迁移 **0** 改动；REST 端点 **+1**（`PUT /api/Admin/terminals/{uid}/Print` → 08 §10.8 43 行变 **44 行**，REST **106→107 端点 / 116→117 方法**）；自检 **13 → 14 项**；语言包三语各 **1303** 条（卡4 +94） |
+| 计数口径（v7.17） | 表 **29** 不变 / 索引 **77** 不变 / `PrinterConfig` **21 列** 不变 / DDL 与 EF 迁移 **0** 改动；REST 端点 **+1**（`PUT /api/Admin/terminals/{uid}/Print` → 08 §10.8 43 行变 **44 行**，REST **106→107 端点 / 116→117 方法**）；自检 **13 → 14 项**；语言包三语各 **1303** 条（卡4 +94；**v7.18 语音冲突策略再 +4 → 1307**） |
 
 **测试框架（v6.95 定案）**：
 

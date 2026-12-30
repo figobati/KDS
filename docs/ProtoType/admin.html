@@ -719,7 +719,8 @@ const MERGE_GLOBAL={diffOrder:true,diffFlavor:true,dineTake:true,combo:true,time
 function defaultMerge(){const o={};ALL_STAGES.forEach(st=>o[st]={topping:false,custom:false,rules:{...MERGE_GLOBAL}});return o}
 /* v2 数据里只有综合屏带 merge；工序屏编辑抽屉也要能用，统一补一份默认配置 */
 DATA.terminals.forEach(t=>{if(!t.merge)t.merge=defaultMerge();if(!Array.isArray(t.tableIds))t.tableIds=[];if(!Array.isArray(t.tableAreaIds))t.tableAreaIds=[];
-  if(t.enableVoice===undefined)t.enableVoice=true;if(!(Number(t.callRepeat)>=1&&Number(t.callRepeat)<=5))t.callRepeat=1});
+  if(t.enableVoice===undefined)t.enableVoice=true;if(!(Number(t.callRepeat)>=1&&Number(t.callRepeat)<=5))t.callRepeat=1;
+  if(t.conflictPolicy!=='Preempt')t.conflictPolicy='Queue'});
 
 /* ---------- 屏显示范围：区域（厅面）∪ 桌台（v7.11） ----------
    区域标识 = DiningTable.AreaName 文本（V1 无区域表、无 Uid，07 §9.7）。
@@ -866,12 +867,18 @@ function drawerTerm(){
     <div class="drawer-sec"><span class="sec-lbl">类型</span>
       <div class="scope-row"><span class="chip on">${t.type==='Composite'?'综合屏':'工序屏'}</span>
         <span class="note" style="margin-top:0">由主机分配，不可修改</span></div></div>
-    <div class="drawer-sec"><span class="sec-lbl">${esc(admK('adm.term.voiceEnable'))} / ${esc(admK('adm.term.callRepeat'))}</span>
+    <div class="drawer-sec"><span class="sec-lbl">${esc(admK('adm.term.voiceEnable'))} / ${esc(admK('adm.term.callRepeat'))} / ${esc(admK('adm.voice.conflict'))}</span>
       <div class="scope-row">${sw(t.enableVoice!==false,'term:voiceEnable',`data-id="${t.id}"`+(S.termVoiceSaving[t.id]||!admHasPerm('CONFIG_EDIT')?' disabled':''))}<span>${esc(admK('adm.term.voiceEnable'))}</span>
         <span class="lbl">${esc(admK('adm.term.callRepeat'))}</span>
         <select class="adm-inp" data-sel="term:callRepeat" data-id="${t.id}" aria-label="${esc(admK('adm.term.callRepeat'))}"
           style="width:60px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termVoiceSaving[t.id]||!admHasPerm('CONFIG_EDIT')?' disabled':''}>
           ${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(t.callRepeat||1)===n?'selected':''}>${n}</option>`).join('')}
+        </select>
+        <span class="lbl">${esc(admK('adm.voice.conflict'))}</span>
+        <select class="adm-inp" data-sel="term:conflictPolicy" data-id="${t.id}" aria-label="${esc(admK('adm.voice.conflict'))}"
+          style="width:116px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termVoiceSaving[t.id]||!admHasPerm('CONFIG_EDIT')?' disabled':''}>
+          <option value="Queue" ${t.conflictPolicy!=='Preempt'?'selected':''}>${esc(admK('adm.voice.conflict.Queue'))}</option>
+          <option value="Preempt" ${t.conflictPolicy==='Preempt'?'selected':''}>${esc(admK('adm.voice.conflict.Preempt'))}</option>
         </select></div></div>
     ${termPrintSecHTML(t)}
     ${roleGrid(t,t.stages||[])}
@@ -1318,6 +1325,14 @@ function viewTerminals(){
             </select>
           </div>
           <div class="adm-term-cfg-g">
+            <span class="lbl">${esc(admK('adm.voice.conflict'))}</span>
+            <select class="adm-inp" data-sel="term:conflictPolicy" data-id="${t.id}" aria-label="${esc(admK('adm.voice.conflict'))}"
+              style="width:116px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${voiceDis}>
+              <option value="Queue" ${t.conflictPolicy!=='Preempt'?'selected':''}>${esc(admK('adm.voice.conflict.Queue'))}</option>
+              <option value="Preempt" ${t.conflictPolicy==='Preempt'?'selected':''}>${esc(admK('adm.voice.conflict.Preempt'))}</option>
+            </select>
+          </div>
+          <div class="adm-term-cfg-g">
             <span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
           </div>
         </div>
@@ -1335,6 +1350,7 @@ function admVoiceErrText(err){
   if(base==='InvalidVoiceOutput')return admK('adm.voice.err.invalidOutput');
   if(base==='VoiceTerminalNotFound')return admK('adm.voice.err.terminalNotFound');
   if(base==='EnableVoiceRequired')return admK('adm.voice.err.enableVoiceRequired');
+  if(base==='InvalidVoiceConflictPolicy')return admK('adm.voice.err.invalidConflictPolicy');
   return admTx('操作未完成，请稍后重试');
 }
 async function admLoadVoiceSettings(){
@@ -4629,6 +4645,34 @@ document.addEventListener('change',e=>{
     })();
     return;
   }
+  /* 终端卡「播报冲突策略」下拉：即时窄写 PUT /api/Admin/terminals/{uid}/Voice（三值一并带，EnableVoice 必填） */
+  if(sel==='term:conflictPolicy'){
+    const t=termById(el.dataset.id);if(!t||!admHasPerm('CONFIG_EDIT'))return;
+    const cur=t.conflictPolicy==='Preempt'?'Preempt':'Queue';
+    const next=el.value==='Preempt'?'Preempt':'Queue';
+    if(S.termVoiceSaving[t.id]||cur===next){render();return}
+    S.termVoiceSaving[t.id]=true;render();
+    (async()=>{
+      try{
+        const res=await admSendJson('PUT','/api/Admin/terminals/'+encodeURIComponent(t.id)+'/Voice',
+          {EnableVoice:t.enableVoice!==false,
+           CallRepeatCount:(Number(t.callRepeat)>=1&&Number(t.callRepeat)<=5)?Number(t.callRepeat):1,
+           VoiceConflictPolicy:next});
+        const it=(res&&res.Item)||{};
+        t.enableVoice=it.EnableVoice!==false;
+        if(Number(it.CallRepeatCount)>=1&&Number(it.CallRepeatCount)<=5)t.callRepeat=Number(it.CallRepeatCount);
+        t.conflictPolicy=String(it.VoiceConflictPolicy||'').trim().toLowerCase()==='preempt'?'Preempt':'Queue';
+        if(it.ConfigVersion!=null)t.cfgVer=it.ConfigVersion;
+        toast(admK('adm.settings.saved'),'ok');
+      }catch(err){
+        if(err&&err.SessionLost)return;
+        toast(admVoiceErrText(err),'bad');       /* 失败不改 t.conflictPolicy，重绘回到原值 */
+      }finally{
+        delete S.termVoiceSaving[t.id];render();
+      }
+    })();
+    return;
+  }
   if(sel==='term:role'){
     const t=termById(el.dataset.id);
     if(t){t.role=el.value;t.stages=[...(ROLE_DEFAULT_STAGES[t.role]||ALL_STAGES)];
@@ -4894,6 +4938,8 @@ function admMapTerminals(res){
     /* 本屏语音（voice-screen-playback §4.11）：EnableVoice / EnableCall 缺省 true，CallRepeatCount 1~5 缺省 1 */
     enableVoice:t.EnableVoice!==false,enableCall:t.EnableCall!==false,
     callRepeat:(Number(t.CallRepeatCount)>=1&&Number(t.CallRepeatCount)<=5)?Number(t.CallRepeatCount):1,
+    /* 本屏播报冲突策略（voice-playback-conflict-policy §4.8）：VoiceConflictPolicy 归一化 Queue / Preempt，缺省 Queue */
+    conflictPolicy:(String(t.VoiceConflictPolicy||'').trim().toLowerCase()==='preempt')?'Preempt':'Queue',
     /* 本地打印三列（terminal-direct-printing §5.3）：AdminTerminalDto 尾 +3（默认 false/false/0） */
     enablePrint:t.EnablePrint===true,enableReprint:t.EnableReprint===true,
     printPriority:(Number(t.PrintPriority)>=0&&Number(t.PrintPriority)<=100)?Number(t.PrintPriority):0,

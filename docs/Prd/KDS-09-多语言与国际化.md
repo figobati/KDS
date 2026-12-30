@@ -58,13 +58,13 @@ POS 推 LocalizedText {"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken"}
 |----|------|
 | 存储 | 程序内嵌资源文件（`Resources/Lang/{lang}.json`），可选门店级覆盖（`ScreenLangPack` 表，§9.15） |
 | 语言代码 | 标准 BCP-47：`zh-CN`、`zh-TW`、`en-US`、`ja-JP`（**V1 交付 `zh-CN` + `en-US` + `zh-TW`**；`ja-JP` / `ko-KR` 为 V1.1 评估） |
-| Key 命名 | 点分小驼峰：`scr.card.newOrder`、`common.action.complete`、`error.versionConflict.title`；**命名空间 13 个**（`common`/`status`/`view`/`scr`/`adm`/`cfg.store`/`cfg.terminal`/`error`/`void.reason`/`print`/`health`/`tts`/`wizard`），V1 冻结清单见 `docs/Design/2026-10-24-语言包key清单.md`（基线 **763 条**，zh-CN 基准 100%；CR-001 新增 `common.qty.withGift` / `scr.merge.summaryWithGift` 2 key；**v7.13 增补 4 条撤销错误码文案 `error.undoDisabled.title/.hint` + `error.undoNotOwnAction.title/.hint`**；**v7.16 新增 19 条 `print.*`（§16.5 打印模板静态文本，无 `print.print.` 双段，占位符命名式 `{name}`）→ v7.16 冻结清单 786 条；**v7.17 核账：卡4 落地后语言包三语实测各 1303 条**（含既有管理端 `adm.*` 等未列入冻结清单的 key）**）。**`print.*` 命名空间承载打印模板静态文本**（§16.5 方案 C：模板语言无关，静态文本走语言包 key，加语言只加语言包 json；`print.*` 新增 19 条见 §11.8） |
+| Key 命名 | 点分小驼峰：`scr.card.newOrder`、`common.action.complete`、`error.versionConflict.title`；**命名空间 13 个**（`common`/`status`/`view`/`scr`/`adm`/`cfg.store`/`cfg.terminal`/`error`/`void.reason`/`print`/`health`/`tts`/`wizard`），V1 冻结清单见 `docs/Design/2026-10-24-语言包key清单.md`（基线 **763 条**，zh-CN 基准 100%；CR-001 新增 `common.qty.withGift` / `scr.merge.summaryWithGift` 2 key；**v7.13 增补 4 条撤销错误码文案 `error.undoDisabled.title/.hint` + `error.undoNotOwnAction.title/.hint`**；**v7.16 新增 19 条 `print.*`（§16.5 打印模板静态文本，无 `print.print.` 双段，占位符命名式 `{name}`）→ v7.16 冻结清单 786 条；**v7.17 核账：卡4 落地后语言包三语实测各 1303 条**（含既有管理端 `adm.*` 等未列入冻结清单的 key）；**v7.18 语音冲突策略新增 4 条 `adm.voice.*`（见 §11.2）→ 语言包三语实测各 1307 条**）。**`print.*` 命名空间承载打印模板静态文本**（§16.5 方案 C：模板语言无关，静态文本走语言包 key，加语言只加语言包 json；`print.*` 新增 19 条见 §11.8） |
 | 占位符 | **只用命名式** `{name}` / `{n}` / `{qty}` / `{duration}`；禁止位置式 `{0}`（§11.7 检查器仍兼容旧词条） |
 | 复数 | **不做 ICU 复数变形**，用不变短单位（`{qty} pcs` / `{n} min`）；确需单复数时用 `.one` / `.other` 成对 key |
 | 默认语言 | `StoreConfig.DefaultLang`（默认 `zh-CN`） |
 | 回退链 | `屏幕语言 → 门店默认语言 → zh-CN → key 原文`（key 原文兜底便于发现漏翻） |
 | 缺 key 处理 | 生产环境展示回退值并上报统计；开发环境界面标红提示 |
-| **V1 三语交付状态** | `zh-CN` **verified**（**1303** 条 = 卡4 落地后实测；冻结清单口径 786 = 763 基线 + v7.13 增补 4 条撤销错误码文案 + **v7.16 打印 19 条 `print.*`**，另有管理端 `adm.*` 等既有 key，SSOT）/ `en-US` **verified**（**1303** 条，占位符 100% 对齐；**CR-001 新增 2 key 英文文案待母语复核**；v7.13 新增 4 条 + v7.16 新增 19 条英文文案待复核）/ `zh-TW` **draft**（**1303** 条，机转初稿 + 术语校正，待繁体母语复核，流程见 §11.6；含 v7.16 19 条 `print.*` 繁体初稿）。三份文件在 `docs/Design/lang/`，可直接作 `Resources/Lang/{lang}.json` 初稿。**`ja-JP` / `ko-KR` 不在 V1 范围（V1.1 评估），故不做 6 语并行维护**
+| **V1 三语交付状态** | `zh-CN` **verified**（**1307** 条 = v7.18 卡4 落地后实测；冻结清单口径 786 = 763 基线 + v7.13 增补 4 条撤销错误码文案 + **v7.16 打印 19 条 `print.*`**，另有管理端 `adm.*` 等既有 key，SSOT）/ `en-US` **verified**（**1307** 条，占位符 100% 对齐；**CR-001 新增 2 key 英文文案待母语复核**；v7.13 新增 4 条 + v7.16 新增 19 条 + v7.18 新增 4 条英文文案待复核）/ `zh-TW` **draft**（**1307** 条，机转初稿 + 术语校正，待繁体母语复核，流程见 §11.6；含 v7.16 19 条 `print.*` 与 v7.18 4 条 `adm.voice.*` 繁体初稿）。三份文件在 `docs/Design/lang/`，可直接作 `Resources/Lang/{lang}.json` 初稿。**`ja-JP` / `ko-KR` 不在 V1 范围（V1.1 评估），故不做 6 语并行维护** |
 
 ### 11.2 业务数据多语言
 
@@ -77,6 +77,36 @@ POS 推 LocalizedText {"zh-CN":"宫保鸡丁","en-US":"Kung Pao Chicken"}
 | 打印 | 用任务生成时的**内容快照**（§16.6）+ 模板 `LangMode` / `PrimaryLang` / `SecondaryLang` 解析：**主语言 = `PrimaryLang`（空 ⇒ `StoreConfig.MainLang`）**，`Dual` 时副语言显式必填并按 `DualLayout`（`SecondLine` / `Parenthesis`）排版；快照冻结全部已有语言键，`ReRender=false` 补打逐字一致（v7.16） |
 | 历史归档 | 保留下单时快照文本，不因语言切换或改名而变 |
 | 回执 POS | 只回传 `PosOrderNo` / `LineNo`，**不带名称**（避免语言差异影响匹配） |
+
+**v7.18 补 `voice-screen-playback.md` §9 第 6 条原清单：屏端播报 + 落点配置 12 条 key（三语已落，设计 `voice-screen-playback.md` §4.15）**
+
+| Key | zh-CN | zh-TW | en-US | 用途 |
+|---|---|---|---|---|
+| `scr.voice.tapToEnable` | `点击任意处开启语音播报` | `點擊任意處開啟語音播報` | `Tap anywhere to enable voice announcements` | BS 终端解锁提示条 |
+| `scr.voice.muted` | `本屏静音` | `本屏靜音` | `This screen is muted` | 屏端静音标记 |
+| `adm.term.voiceEnable` | `本屏语音播报` | `本屏語音播報` | `Voice announcements on this screen` | B-08 终端卡/抽屉开关 |
+| `adm.term.callRepeat` | `重复播报次数` | `重複播報次數` | `Repeat count` | 同上（1~5） |
+| `adm.voice.output` | `播报落点` | `播報落點` | `Announcement output` | 门店设置页 |
+| `adm.voice.output.Screen` | `作业屏本地播放` | `作業屏本地播放` | `Play on workstation screen` | 下拉项（默认） |
+| `adm.voice.output.Master` | `主机音箱播报` | `主機音箱播報` | `Play on host speakers` | 下拉项（兼容） |
+| `adm.voice.terminal` | `指定播报屏` | `指定播報屏` | `Preferred announcement screen` | 门店设置页 |
+| `adm.voice.terminal.follow` | `跟随发起屏` | `跟隨發起屏` | `Follow triggering screen` | 下拉项（= null） |
+| `adm.voice.err.invalidOutput` | `播报落点取值非法` | `播報落點取值非法` | `Invalid announcement output` | `InvalidVoiceOutput` 提示 |
+| `adm.voice.err.terminalNotFound` | `指定的播报屏不存在` | `指定的播報屏不存在` | `The selected announcement screen does not exist` | `VoiceTerminalNotFound` 提示 |
+| `adm.voice.err.enableVoiceRequired` | `请指定本屏语音开关` | `請指定本屏語音開關` | `Please specify the screen's voice setting` | `EnableVoiceRequired` |
+
+> 以上 12 条已存在于 `docs/Design/lang/{zh-CN,zh-TW,en-US}.json`（含在 1303 基线内，本轮零改动）；此处补 PRD 记账。
+
+**v7.18 新增管理端语言包 key（4 条，三语同步；设计 `voice-playback-conflict-policy.md` §4.8）**
+
+| Key | zh-CN | zh-TW | en-US | 用途 |
+|---|---|---|---|---|
+| `adm.voice.conflict` | `播报冲突策略` | `播報衝突策略` | `Playback conflict policy` | 终端卡/编辑抽屉下拉标签（+ aria-label） |
+| `adm.voice.conflict.Queue` | `排队播放` | `排隊播放` | `Queue playback` | 下拉项（默认） |
+| `adm.voice.conflict.Preempt` | `抢占打断` | `搶佔打斷` | `Preempt playback` | 下拉项 |
+| `adm.voice.err.invalidConflictPolicy` | `冲突策略取值非法` | `衝突策略取值非法` | `Invalid playback conflict policy` | `InvalidVoiceConflictPolicy` 的 Reason → 业务文案映射 |
+
+> 三语各 **+4**（1303 → **1307**），`docs/Design/lang/{zh-CN,zh-TW,en-US}.json` 已落；G1 门禁计数同步 1307（`I18nSelfCheckTests` / `SelfCheckGateTests` / `LanguagePackCatalogTests`）。
 
 ### 11.3 语言切换
 
@@ -316,7 +346,7 @@ foreach (var ov in ScreenLangPackOverrides)              // 门店覆盖
 
 | 档位 | 何时跑 | 跑什么 | 数据来源 | 失败处理 |
 |:----:|--------|--------|----------|----------|
-| **G1 构建门禁** | 每次构建 / PR | ① **语言包自检**（严格：三语 key 计数 1303 一致、占位符集合一致）<br>② **打印模板渲染自检**（v7.16 扩：3 种子模板 × 58/76/80mm × 单/双语（`SecondLine` / `Parenthesis`）× 随包默认字体，实跑 `LayoutEngine` + `BitmapRenderer`，要求 0 异常 / 0 告警 / 非空白页且页宽 = 384/480/576；用例 `PrintSeedRenderGateTests`，`tests/Kds.Printing.Tests`）<br>③ **契约用例集**（§9.0：幂等 / 乱序 / 必填 / 拼桌 / 联台 / 换桌 / 退菜 / 部分划单） | 仓库内资源 + 样例数据 + 随包 Noto 字体 | **构建失败，退出码非 0** |
+| **G1 构建门禁** | 每次构建 / PR | ① **语言包自检**（严格：三语 key 计数 1307 一致、占位符集合一致）<br>② **打印模板渲染自检**（v7.16 扩：3 种子模板 × 58/76/80mm × 单/双语（`SecondLine` / `Parenthesis`）× 随包默认字体，实跑 `LayoutEngine` + `BitmapRenderer`，要求 0 异常 / 0 告警 / 非空白页且页宽 = 384/480/576；用例 `PrintSeedRenderGateTests`，`tests/Kds.Printing.Tests`）<br>③ **契约用例集**（§9.0：幂等 / 乱序 / 必填 / 拼桌 / 联台 / 换桌 / 退菜 / 部分划单） | 仓库内资源 + 样例数据 + 随包 Noto 字体 | **构建失败，退出码非 0** |
 | **G2 发布门禁** | 打发布包前 | ① 语言包 ② 打印模板<br>③ **路由自检**（用**参考门店快照**） | 仓库内 `ConfigSnapshot.reference.json` | **阻断发布** |
 | **G3 现场门禁** | 上门安装完成、正式营业前 | **三项全跑 + 打印连通性 + 档口绑屏核对** | **该门店真实配置** | **Error 必须为 0**；Warn 需登记并签收 |
 

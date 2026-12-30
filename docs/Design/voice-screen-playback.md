@@ -74,7 +74,7 @@
 | **D8** | `TtsProvider/TtsVolume/TtsRate` 粒度 | **仍整店一套（`StoreConfig`），不做终端覆盖**；`TtsVolume` 在 `Screen` 模式传给屏端当播放器音量（`audio.volume = clamp(Volume,0,100)/100`）；`TtsRate` 给 Master 合成（SAPI `Rate`）。**SAPI 的 `Volume` 不影响 `SetOutputToWaveStream` 字节，不要试图把音量混进音频** | 不做屏级音量覆盖：现场音量通常一次性统一调；加列/加 UI 的收益小于复杂度（列为 §12 Q6，后续可 add）；不把音量做进合成：SAPI5 的 `Volume` 只作用于输出设备，对 wave 流无效（实现者最容易踩的坑之一，写死在此） |
 | **D9** | 回执与终值 | 屏端播完（`RepeatCount` 次都完成）→ `POST …/Voice/Ack {CallLogUid, Result:"Played"}` → 条件 UPDATE `Success`；失败 → `Result:"Failed", Error:"<码>"` → `Failed` + `ErrorMessage`；Master 侧 `VoiceAckTracker` 超时（公式见 §4.9）→ `Failed` + `ScreenAckTimeout`；推送前 `presence.IsOnline=false` → 立即 `Failed` + `ScreenOffline` | 不等回执、推送即记 `Success`：账上「成功」而现场没响，排查骂人；不设「Pending」枚举值（PRD 枚举只增不改，且 `Skipped+SkipReason NULL` 已是「待播」标记）；不做重试补播（重时会喊错时点） |
 | **D10** | 合成/选声/语言 | 沿用 `LocalSapiTtsProvider.SelectVoice`（精确 `Culture == Lang` → 语言前缀 `zh-*`/`en-*` → 都没有抛 `TtsVoiceUnavailable:{lang}`）；`Console` 不可合成 → `NoTts`；`Screen` 模式还要求 provider 实现 `ITtsSynthesizer`，否则 `NoTts` | 不降级到「别的语言音色念」：英文店念中文音色更糟；不回退到浏览器 `speechSynthesis`：见 D1 |
-| **D11** | 屏端串行与去重 | 屏端 `VoicePlayer`：**单通道 FIFO 队列（容量 4）**顺序播（不叠音）；已见 `CallLogUid` 集合（最近 32 条）去重；队列满 → 立即 `Ack Failed/PlayQueueFull`（不排队爆内存） | 不并发播：两桌同时叫号会叠音听不清；不去重：重连/重推会播两遍（虽单播点也可能因 SignalR 重发收到重复） |
+| **D11** | 屏端串行与去重 | 屏端 `VoicePlayer`：**单通道串行、不叠音**；**按每条 `VoicePlay` 自带的 `ConflictPolicy` 分两策略**（v7.18，详见 `docs/Design/voice-playback-conflict-policy.md` D3–D7）：`Queue`（默认，= 原 **FIFO 队列容量 4**，队列满 → 立即 `Ack Failed/PlayQueueFull`）/ `Preempt`（抢占：停当前（含循环中、含 `fetch` 在途）→ 清排队 → 被中断/被清空的各条 `Ack Failed/Preempted` → 立即起播新条；**无容量上限、不产生 `PlayQueueFull`**，见 R14）；已见 `CallLogUid` 集合（最近 32 条）去重（**重推不抢占自己**）；策略缺省/无法识别 → 按 `Queue` | 不并发播：两桌同时叫号会叠音听不清；不去重：重连/重推会播两遍（虽单播点也可能因 SignalR 重发收到重复）；不做双策略则「最新一条必胜」的需求无法满足（见 conflict-policy C4/D6） |
 | **D12** | 自动播放策略（浏览器静音策略） | WPF 壳：`ScreenWindow` 的 `CoreWebView2EnvironmentOptions` 加 `AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required"`；BS 终端：屏端显示一次性提示条「点击任意处开启语音播报」，任意点击解锁；`play()` 被拒 → `Ack Failed/AutoplayBlocked` + 显示提示条，**不补播** | 不给页面加「静音小播音图标」伪装：kiosk 屏无人点；不做「服务端绕过」：浏览器策略只能在壳参数或用户手势处解决；不靠 `muted` 自动播放再取消静音（Chromium 允许 `muted` autoplay，但解除静音仍需手势，不可靠） |
 | **D13** | 屏端在线口径 | `TerminalPresenceService.IsOnline(terminalId)`（SignalR 连接数 > 0）——与 `GET /api/Admin/terminals` 的 `IsOnline`、`PrintSelfCheckService` 同一口径 | 不用 Heartbeat 判定：heartbeat 不是同一套数据；不新设「播报在线」心跳：多一个口径就多一处漂移 |
 | **D14** | 试播 `Preview(Speak=true)` | **保持 Master 本机出声**（管理员在配置页点试播，主机动声）；`Screen` 模式只影响叫号播报 | 不把试播也推到某块屏：试播是「听模板念得对不对」的管理员动作，推到传菜屏会吓到现场；试播在目标屏出声的方案列为 §12 Q5，本 V1 不做 |
@@ -383,14 +383,16 @@ AckTimeoutSeconds = min(120, max(Kds:Voice:ScreenAckTimeoutSeconds(默认 15),
   "DurationMs": 3183,
   "Volume": 100,                                              // 0~100（= StoreConfig.TtsVolume，夹紧后下发）
   "RepeatCount": 2,                                           // 1~5（= 目标屏 CallRepeatCount，夹紧后下发）
-  "ExpireAt": "2026-12-29T12:01:00+08:00"                     // Master 时钟；过期后拉取 404
+  "ExpireAt": "2026-12-29T12:01:00+08:00",                    // Master 时钟；过期后拉取 404
+  "ConflictPolicy": "Queue"                                   // v7.18 新增：本屏冲突策略 "Queue" | "Preempt"（= 目标屏 VoiceConflictPolicy 归一化值；缺省/其它值屏端按 Queue；设计 voice-playback-conflict-policy §4.3）
 }
 ```
 
 ```csharp
 public sealed record VoicePlayDto(
     Guid CallLogUid, string Text, string Lang, string AudioUrl, string ContentType,
-    int DurationMs, int Volume, int RepeatCount, DateTimeOffset ExpireAt);
+    int DurationMs, int Volume, int RepeatCount, DateTimeOffset ExpireAt,
+    string ConflictPolicy = "Queue");   // v7.18 新增：Queue | Preempt（屏端判定依据；见 voice-playback-conflict-policy §4.3）
 ```
 
 - 屏端**可忽略 `ExpireAt` 直接拉取**（以拉取 404 为准）；`AudioUrl` 为站内绝对路径（页面与 Master 同源）。
@@ -431,7 +433,7 @@ public sealed record VoicePlayDto(
 
 ### 4.10 屏配置端点 `GET /api/Terminal/{terminalId}/Config` 与 `ConfigChanged`（全部尾部追加）
 
-`TerminalConfigResponse` 尾部加 6 个可选参数（默认值 = 现状语义，既有构造调用不破）：
+`TerminalConfigResponse` 尾部加 **7 个**可选参数（默认值 = 现状语义，既有构造调用不破；第 7 个 `VoiceConflictPolicy` 为 v7.18 新增，见 `voice-playback-conflict-policy.md` §4.4）：
 
 ```csharp
 public sealed record TerminalConfigResponse(
@@ -443,15 +445,17 @@ public sealed record TerminalConfigResponse(
     string CurrentLang = "zh-CN",      // 新增：本屏当前语言（页面文案语言）
     int CallRepeatCount = 1,           // 新增：本屏作为播报落点的重复次数（仅展示/排查；实际值随 VoicePlay 下发）
     string VoiceOutput = "Screen",     // 新增：门店播报落点模式（界面提示用；页面不据此决定播不播）
-    Guid? VoiceTerminalId = null);     // 新增：指定播报屏（= 本屏 Uid 或 null 时表示「本屏可能是落点」，仅供提示）
+    Guid? VoiceTerminalId = null,      // 新增：指定播报屏（= 本屏 Uid 或 null 时表示「本屏可能是落点」，仅供提示）
+    string VoiceConflictPolicy = "Queue"); // v7.18 新增：本屏冲突策略归一化值（Queue / Preempt；回显/排查，屏端不作播放判定）
 ```
 
-`ConfigChangedDto` 尾部加 3 个可选参数（`AdminCommandService.PushConfigChangedAsync` 一并传）：
+`ConfigChangedDto` 尾部加 **4 个**可选参数（`AdminCommandService.PushConfigChangedAsync` 一并传；第 4 个 `VoiceConflictPolicy` 为 v7.18 新增）：
 
 ```csharp
 public sealed record ConfigChangedDto(
     Guid TerminalId, int ConfigVersion, bool EnableScreenWindowControls, int CardRows,
-    bool EnableVoice = true, bool EnableCall = true, int CallRepeatCount = 1);
+    bool EnableVoice = true, bool EnableCall = true, int CallRepeatCount = 1,
+    string VoiceConflictPolicy = "Queue");   // v7.18 新增（屏级列，变化推本屏）
 ```
 
 - 读路径不变：`GET …/Config` 走 `MasterSnapshot`（0 查库）。
@@ -459,19 +463,21 @@ public sealed record ConfigChangedDto(
 
 ### 4.11 管理端端点（2 个窄写，均 `.RequireAdminPermission(AdminPermission.ConfigEdit)`）
 
-**① `PUT /api/Admin/terminals/{uid:guid}/Voice`** —— 只改该屏「本屏语音」相关列（`EnableVoice` 必有、`CallRepeatCount` 可选），对齐 `WindowControls`/`CardRows` 先例（值变化才写库 + `ConfigVersion+1` → `ReloadProjectionAsync` → 只推该终端 `ConfigChanged`；同值幂等不写/不推）。
+**① `PUT /api/Admin/terminals/{uid:guid}/Voice`** —— 只改该屏「本屏语音」相关列（`EnableVoice` 必有、`CallRepeatCount` 可选、v7.18 + `VoiceConflictPolicy` 可选），对齐 `WindowControls`/`CardRows` 先例（值变化才写库 + `ConfigVersion+1` → `ReloadProjectionAsync` → 只推该终端 `ConfigChanged`；同值幂等不写/不推）。
 
 ```jsonc
 // 请求
-{ "EnableVoice": true,        // 必填；null/缺失 → 400 VALIDATION_FAILED Reason=EnableVoiceRequired
-  "CallRepeatCount": 2 }      // 可选；缺省/null = 不改；给值必须 1..5，否则 400 Reason=CallRepeatCountOutOfRange
+{ "EnableVoice": true,          // 必填；null/缺失 → 400 VALIDATION_FAILED Reason=EnableVoiceRequired
+  "CallRepeatCount": 2,         // 可选；缺省/null = 不改；给值必须 1..5，否则 400 Reason=CallRepeatCountOutOfRange
+  "VoiceConflictPolicy": "Preempt" } // v7.18 可选；缺省/null = 不改；给值必须 Queue|Preempt（去空白/忽略大小写），否则 400 Reason=InvalidVoiceConflictPolicy（见 voice-playback-conflict-policy §4.5）
 
 // 200 OK（AdminWriteResponse<AdminTerminalDto>，与 WindowControls 同形：Item 为刷新后的终端条目）
 { "ErrorCode": "OK", "Item": { "Uid": "3f0a…", "TerminalCode": "EXP-01", "…": "…",
-  "EnableVoice": true, "EnableCall": true, "CallRepeatCount": 2 } }
+  "EnableVoice": true, "EnableCall": true, "CallRepeatCount": 2, "VoiceConflictPolicy": "Preempt" } }
 ```
 
-- `AdminTerminalDto` 尾部加 3 个可选参数：`bool EnableVoice = true, bool EnableCall = true, int CallRepeatCount = 1`（`AdminQueryService.GetTerminals` 从快照填；0 查库）。
+- `AdminTerminalDto` 尾部加 **4 个**可选参数：`bool EnableVoice = true, bool EnableCall = true, int CallRepeatCount = 1, string VoiceConflictPolicy = "Queue"`（v7.18 +1；`AdminQueryService.GetTerminals` 从快照填；0 查库）。
+- 校验顺序（v7.18 写死）：① `EnableVoiceRequired` ② `CallRepeatCountOutOfRange` ③ **`InvalidVoiceConflictPolicy`**（新增 Reason）④ `TerminalNotFound:{uid}`；三值幂等比较（同值不写/不递增/不重载/不推送）；变化写列 + `ConfigVersion + 1` + `UpdatedAt`/`UpdatedBy` → `ReloadProjectionAsync` → 只推本终端 `ConfigChanged` → 返回刷新后的 `AdminTerminalDto`；不写 `OperationLog`。
 - `PUT /api/Admin/terminals/{uid}`（整块覆盖）**不改请求字段、不碰这三列**（`UpdateTerminalAsync` 只写既有列）。
 - 未知/软删终端 → 400 `VALIDATION_FAILED` `Reason=TerminalNotFound:{uid}`（与 WindowControls 同口径）。
 
@@ -499,8 +505,8 @@ public sealed record ConfigChangedDto(
 | 项 | 规格 |
 |---|---|
 | 订阅 | SignalR 连接（既有 `/hub/KdsHub?terminalId=&lang=&deviceKey=`）注册 `VoicePlay` 处理器；**断线重连后不补播**（不在重连回调里重放任何历史 `VoicePlay`） |
-| 去重 | `seenCallLogUids`（FIFO 集合，容量 32）：命中 → 忽略（不播、不 Ack） |
-| 排队 | 单通道 FIFO 队列（容量 4）；入队前若队列满 → 立即 `POST Voice/Ack {CallLogUid, Result:"Failed", Error:"PlayQueueFull"}` 并丢弃该条 |
+| 去重 | `seenCallLogUids`（FIFO 集合，容量 32）：命中 → 忽略（不播、不 Ack）；**重推同一条不得抢占自己**（v7.18，`seen` 判定在最前，先于策略分派） |
+| 排队 / 抢占 | **按每条 `VoicePlay` 自带的 `ConflictPolicy` 分派**（v7.18，详见 `voice-playback-conflict-policy.md` §4.6）：`Queue`（默认，含缺省/无法识别）= 单通道 FIFO 队列（容量 4），入队前若队列满 → 立即 `POST Voice/Ack {CallLogUid, Result:"Failed", Error:"PlayQueueFull"}` 并丢弃该条；`Preempt` = 停当前（含第 N 次循环中 / `fetch` 在途；`Ack Failed/Preempted`）→ 清空排队（逐条 `Ack Failed/Preempted`）→ 立即起播新条（**无容量判定、不产生 `PlayQueueFull`**） |
 | 播放 1 条 | ① `fetch(AudioUrl, { headers: deviceKey ? { "X-Kds-DeviceKey": deviceKey } : {} })`；非 200 → `Ack Failed`（404=`AudioNotFound`，其它=`AudioFetchFailed`）并继续下一条；② `blob = await res.blob()` → `objectUrl = URL.createObjectURL(blob)` → `audio = new Audio(objectUrl); audio.volume = clamp(Volume,0,100)/100;`；③ 顺序播 `RepeatCount` 次（`ended` 再设 `currentTime=0` 重播；`RepeatCount` 次都完成才算成功）；④ 全成功 → `Ack Played`；`audio.onerror`/`play()` reject → `Ack Failed`（`NotAllowedError`→`AutoplayBlocked`，其余→`PlayError`）；⑤ 结束后 `URL.revokeObjectURL` |
 | 串行 | 同一时刻只播一条（队列消费单并发）→ 不叠音 |
 | 解锁（BS 终端） | 页面初始化：尝试 `play()` 任一静音短声/或在第一次 `VoicePlay` 被 `NotAllowedError` 拒绝时 → `unlocked=false` → 显示底部提示条 `scr.voice.tapToEnable`（点击任意处）；用户任意点击 → 播一段 0 音量/极短 blob 以取得手势许可 → `unlocked=true` → 隐藏条。**被 `AutoplayBlocked` 拒绝的那一条不重播**（不补播） |
@@ -552,11 +558,11 @@ public sealed record VoiceSelfCheckResult(
 |---|:--:|---|---|
 | `VOICE_AUDIO_NOT_FOUND` | 404 | 音频不存在 / 已过期（TTL 60 s）/ 被逐出 / 不属于本屏 | 屏端回执 `Failed/AudioNotFound`；不重试 |
 
-**复用的既有码 + 新 `Reason`**：`VALIDATION_FAILED`(400) `Reason` 新增：`MissingCallLogUid`、`InvalidAckResult`、`AckErrorTooLong`、`EnableVoiceRequired`、`CallRepeatCountOutOfRange`、`InvalidVoiceOutput`、`VoiceTerminalNotFound`、`StoreConfigNotFound`；`UNAUTHORIZED`(401) 复用 `TerminalNotFound`/`DeviceKeyMismatch`；`TERMINAL_DISABLED`(403) 复用。
+**复用的既有码 + 新 `Reason`**：`VALIDATION_FAILED`(400) `Reason` 新增：`MissingCallLogUid`、`InvalidAckResult`、`AckErrorTooLong`、`EnableVoiceRequired`、`CallRepeatCountOutOfRange`、`InvalidVoiceOutput`、`VoiceTerminalNotFound`、`StoreConfigNotFound`、**`InvalidVoiceConflictPolicy`**（v7.18，`PUT /api/Admin/terminals/{uid}/Voice` 的 `VoiceConflictPolicy` 非法）；`UNAUTHORIZED`(401) 复用 `TerminalNotFound`/`DeviceKeyMismatch`；`TERMINAL_DISABLED`(403) 复用。
 
 **`CallLog.SkipReason` 值域（列级）**：`QuietHours` / `VoiceDisabled` / `TemplateEmpty` / `NoTts` / **`VoiceTargetInvalid`**（新）；`NULL`（且 `Skipped`）= 待播。
 
-**`CallLog.ErrorMessage` 值域（列级，截断 200）**：既有 `TtsVoiceUnavailable:{lang}` / `Timeout` / `ProviderReturnedFalse` / `PlatformNotSupported` / 异常首行；**新增** `ScreenOffline` / `ScreenPushFailed` / `ScreenAckTimeout` / `AudioTooLarge` / `AudioNotFound` / `AudioFetchFailed` / `AutoplayBlocked` / `PlayError` / `PlayQueueFull` / `PlayFailed`。
+**`CallLog.ErrorMessage` 值域（列级，截断 200）**：既有 `TtsVoiceUnavailable:{lang}` / `Timeout` / `ProviderReturnedFalse` / `PlatformNotSupported` / 异常首行；**新增** `ScreenOffline` / `ScreenPushFailed` / `ScreenAckTimeout` / `AudioTooLarge` / `AudioNotFound` / `AudioFetchFailed` / `AutoplayBlocked` / `PlayError` / `PlayQueueFull` / `PlayFailed` / **`Preempted`**（v7.18：屏端在播被抢占 / 排队被清空，与 `Failed` 组合；`SpeakResult` 值域仍三值不变，见 `voice-playback-conflict-policy.md` C2/D4）。
 
 **语言包 key（三语同步，由语言包卡核账；zh-CN 基准值）**
 
@@ -574,6 +580,10 @@ public sealed record VoiceSelfCheckResult(
 | `adm.voice.err.invalidOutput` | `播报落点取值非法` | `InvalidVoiceOutput` 提示 |
 | `adm.voice.err.terminalNotFound` | `指定的播报屏不存在` | `VoiceTerminalNotFound` 提示 |
 | `adm.voice.err.enableVoiceRequired` | `请指定本屏语音开关` | `EnableVoiceRequired` |
+| `adm.voice.conflict` | `播报冲突策略` | v7.18：终端卡/抽屉下拉标签（+ aria-label，见 `voice-playback-conflict-policy.md` §4.8） |
+| `adm.voice.conflict.Queue` | `排队播放` | v7.18：下拉项（默认） |
+| `adm.voice.conflict.Preempt` | `抢占打断` | v7.18：下拉项 |
+| `adm.voice.err.invalidConflictPolicy` | `冲突策略取值非法` | v7.18：`InvalidVoiceConflictPolicy` 的 Reason → 业务文案映射 |
 
 **主机级配置（`Kds:Voice` 节，`appsettings.json` 追加；不加列）**
 
@@ -637,10 +647,17 @@ public sealed record VoiceSelfCheckResult(
 | **R4** | **自动叫号与手动共用冷却与锁**（不变）：自动叫号 30 s 内手动点 → `CALL_COOLDOWN`；自动叫号同一卡「全部到达」恰 1 行 | `CallService.TryAutoAllExpoAsync`（不变） |
 | **R5** | **同一次叫号只派发一次**：`CallService` 入队 1 次；`VoiceDispatchService` 对该 job 只推 1 次 `VoicePlay`（不重试、不重推）；Master 重启不补播 | §4.6 |
 | **R6** | **屏端去重**：`seenCallLogUids`（32）命中即忽略（重连重推/重复投递不二次播、不二次 Ack） | §4.12 |
-| **R7** | **屏端串行（不叠音）**：单通道 FIFO 队列（容量 4），同时只播一条；队列满 → 新条 `Ack Failed/PlayQueueFull` 并丢弃（不无限排队） | §4.12 |
+| **R7** | **屏端串行（不叠音）**：单通道串行，同时只播一条。**v7.18 按消息 `ConflictPolicy` 分双策略**（见 `voice-playback-conflict-policy.md` D3/D6）：`Queue`（默认）= 原 FIFO 队列容量 4，满 → 新条 `Ack Failed/PlayQueueFull` 并丢弃；`Preempt` = 停当前（含循环中 / `fetch` 在途）+ 清空排队（逐条 `Ack Failed/Preempted`）→ 立即起播新条，**无容量上限、不产生 `PlayQueueFull`** | §4.12 / §6 R11–R14 |
 | **R8** | **回执幂等**：同一 `CallLogUid` 的首次 `Accepted` 生效（条件 UPDATE `WHERE SpeakResult='Skipped' AND SkipReason IS NULL`），后续/迟到 `Accepted=false` 不改终值；`VoiceAckTracker` 到期扫描只对未终值行生效 | §4.9 / §4.6 |
 | **R9** | **重复次数语义**：`CallRepeatCount` = **同一屏同一音频重复 N 次**（1~5），**不是 N 块屏各播一次** | §4.5 C3 |
 | **R10** | **不补播**：`ScreenOffline`（推送时不在线）、错过推送、`ScreenAckTimeout`、`AutoplayBlocked`、过期音频（404）一律**不重放不补播**（迟到喊错时点比不喊更糟；与 voice-call §5.4 崩溃语义统一） | §4.6 / §4.9 / §4.12 |
+| **R11** | **抢占判定只看新消息 `ConflictPolicy`**（v7.18）：`Preempt` 才停当前 + 清排队；缺省 / `Queue` / 无法识别一律走既有队列路径（不回溯当前配置） | `voice-playback-conflict-policy.md` §4.6.3 / D7 |
+| **R12** | **被抢必回执**（v7.18）：每条在播被中断、排队被清空的 `CallLogUid` 必须发 `Ack Failed/Preempted`（`acked` 一次性保证下恰一次）；不得静默丢弃、不得落到 `ScreenAckTimeout` | 同上 §4.6.1 / I4 |
+| **R13** | **抢占不绕既有防线**（v7.18）：`seenCallLogUids` 去重在最前（重推不抢自己）；冷却/桌锁/静音/`EnableVoice`/`VoiceTargetInvalid`/离线判定全在 Master 端、抢占不改；抢占不重播不续播、不写新 `CallLog` 行、不动冷却 | 同上 §4.6 / I5 |
+| **R14** | **`Preempt` 无容量上限**（v7.18）：`Preempt` 消息清空队列后必然起播，永不 `PlayQueueFull`；容量 4 / `PlayQueueFull` 仅 `Queue` 模式 | 同上 §4.6.3 / D6 |
+| **R15** | **同一条至多一次 Ack**（v7.18）：屏端 `acked` 一次性标志；抢占与自然完成/失败互斥（谁先 `voiceAckOnce` 谁生效）；Master 端 `TryComplete` 只接受第一份，迟到一律 `Accepted=false` 不改终值（沿用 R8） | 同上 §4.6.1 / §4.9 |
+| **R16** | **配置变更不回溯**（v7.18）：已收到的消息按到达时 `ConflictPolicy` 处理完毕；策略切换只对之后到达的消息生效；不因 `ConfigChanged` 清队列/停播 | 同上 D13 / B24 |
+| **R17** | **不叠音不变**（v7.18）：抢占期间也不得两条同时出声（先 `pause` 再起播新条；同一 task 同步停 + 异步起播） | 同上 §4.6 / I2 |
 
 **为什么不选「同屏组只播一次」/「按桌只播一次」**：二者都是「多播点」问题的补丁——「同屏组」要新增播报组概念 + 组内选主（主屏离线谁接管？配置漂移？），「按桌认领」要跨屏租约/抢答（竞态 + 分布式锁，V1 单 Master 前提外的复杂度）。单播点从根上把重复消灭在「谁播」这一层，实现只需 1 个可空列 + 一行派生公式。
 
@@ -688,6 +705,24 @@ public sealed record VoiceSelfCheckResult(
 | **B36** | 音频/Ack 端点鉴权 | 屏配了 `DeviceKey`，请求缺/错 `X-Kds-DeviceKey` | 401 `UNAUTHORIZED` `Reason=DeviceKeyMismatch`（不返回字节）；未配 `DeviceKey` 的屏放行（与 `PUT CardRows` 同口径） | 非法 | §4.8 / §4.9 |
 | **B37** | Ack 字段非法 | `Result="ok"` / `CallLogUid` 空 / `Error` 长 201 | 400 `VALIDATION_FAILED` `Reason` = `InvalidAckResult` / `MissingCallLogUid` / `AckErrorTooLong`；不写库 | 非法 | §4.9 |
 | **B38** | `StoreConfig.VoiceOutput` 脏值（手改库） | `VoiceOutput="Screen "` / `"screen"` / `"both"` | 去空白后忽略大小写归一化 `Screen`/`Master`；`both` → 按 `Screen` 跑 + 自检 `Error: VOICE_OUTPUT_INVALID` | 合法（容错） | §4.1 / §4.14 |
+
+**冲突策略组（v7.18，全量 B1–B42 见 `docs/Design/voice-playback-conflict-policy.md` §7，此处摘录必测项）**：
+
+| # | 场景 | 期望输出 | 落点 |
+|:-:|---|---|---|
+| CR-B1 | 默认（未改配置）：`A(Queue)` 在播 + `B(Queue)` + `C(Queue)` | 与现状逐字一致：FIFO 顺序播、容量 4 有效、无 `Preempted` | conflict-policy B1 |
+| CR-B2 ★ | 抢占打断：`A` 在播（`Repeat=1`），`B(Preempt)` 到达 | `A` 立即 `pause`+`currentTime=0`、`Ack(A,Failed,Preempted)`；`B` 起播并 `Played`；`CallLog(A)=Failed/Preempted`、`CallLog(B)=Success` | conflict-policy B2 |
+| CR-B4 ★ | 抢占清排队（`A` 在播、`Q1`/`Q2` 排队） | `A`/`Q1`/`Q2` 各 `Ack Failed/Preempted`（FIFO 顺序）；仅 `B` 起播 | conflict-policy B4 |
+| CR-B6 ★ | `Preempt` 连发 6 条 | 前 5 条 `Preempted`、最后 1 条 `Played`；**0 条 `PlayQueueFull`** | conflict-policy B6 |
+| CR-B7 ★ | `fetch` 阶段被抢 | 只发 `Ack(A,Failed,Preempted)`（不得 `AudioFetchFailed`/`PlayError`） | conflict-policy B7 |
+| CR-B10 ★ | 重推同 `CallLogUid`（`Preempt`） | `seen` 命中 → 忽略，不抢占自己、不二次 Ack | conflict-policy B10 |
+| CR-B14 | `VoiceOutput=Master` 且某屏 `Preempt` | 忽略策略（恒 `Queue`）；不推 `VoicePlay`；主机动声串行 | conflict-policy B14 |
+| CR-B16 | `PUT …/terminals/{uid}/Voice {"EnableVoice":true,"VoiceConflictPolicy":"Both"}` | 400 `VALIDATION_FAILED` `Reason=InvalidVoiceConflictPolicy`；库/快照/`ConfigVersion` 不变 | conflict-policy B16 |
+| CR-B19/B20 ★ | 三值同值再 PUT / 仅改 `Queue→Preempt` | 同值：不写库/不递增/不推；变化：写 1 列 + `ConfigVersion+1` + 只推本屏 `ConfigChanged`，下一条 `/Call` 的 `VoicePlay` 即带 `"Preempt"` | conflict-policy B19/B20 |
+| CR-B21 | 整块 `PUT /api/Admin/terminals/{uid}` | `VoiceConflictPolicy` 保持原值（不被重置 `Queue`） | conflict-policy B21 |
+| CR-B22/B23 | `/Config` 回显、`VoicePlay` 载荷形态 | `VoiceConflictPolicy`（归一化）/ `ConflictPolicy`（PascalCase）尾字段；`CallResponse` 无该字段 | conflict-policy B22/B23 |
+| CR-B24 | `Queue` 模式在播+排队中切 `Preempt` | 已到达的按原样播完（不因 `ConfigChanged` 清队列）；仅之后到达的 `VoicePlay` 按新策略 | conflict-policy B24 |
+| CR-B32/B33 | 旧屏 + 新 Master / 新屏 + 旧 Master | 旧屏忽略未知字段（降级排队）；缺字段/空 → `Queue` | conflict-policy B32/B33 |
 
 ---
 
@@ -756,6 +791,9 @@ public sealed record VoiceSelfCheckResult(
 | 10 | `docs/Prd/prototype/v2/app.html`、`docs/Prd/prototype/v2/admin.html` | app：`VoicePlayer`（SignalR `VoicePlay` 订阅 → fetch 音频 → `<audio>` → Ack）+ 解锁提示条；admin：B-08 终端卡片「本屏语音 / 重复次数」开关 → `PUT /api/Admin/terminals/{uid}/Voice`；门店设置「播报落点 / 指定播报屏」→ `PUT /api/Admin/StoreConfig/Voice` |
 | 11 | `docs/Design/lang/{zh-CN,zh-TW,en-US}.json` | §4.15 的 12 个 key（三语同步 + 占位符一致） |
 | 12 | `docs/Prd/KDS-UI清单与原型说明.md`、`docs/Prd/KDS-13-项目结构与附录.md`、`docs/Prd/KDS-README-文档索引.md` | 若含接口/界面/口径计数或「播报在 Master」字样，按 08 / 本方案同步（低优先，PM 定） |
+| 13 | `docs/Design/voice-playback-conflict-policy.md`（v7.18 同批） | 本表 2/4/5/6/7/9/12 的 PRD 条目与冲突策略方案增量**同批合并写入**，不要写成两遍互相覆盖：`KDS-04 §3.5.3`、`KDS-07 §9.1/§9.2/§9.15c`、`KDS-08 §10.5/§10.6/§10.8`、`KDS-09 §11.1/§11.2`、`KDS-10 §13`、`KDS-00` v7.18、`README`/`UI清单`/`语言包key清单`、`KDS-13` 计数 |
+
+> **落地状态（v7.18，卡 t_bcd3d75c）**：本表第 2/4/5/6/7/9/11/12/13 条（PRD 04/07/08/09/10 + 00 + README/UI清单/key清单 + 本文件 §4.7/§4.10/§4.11/§4.12/§4.15/§6/§7/§13 + `voice-call.md`）与 `voice-playback-conflict-policy.md` §9 增量**已同批写入**（计数：REST 111 端点 / 121 方法、Hub 12、语言包三语各 1307）。第 1/3/8/10 条（`voice-call.md` D1/C6 改写已完成于前轮实现卡；`KDS-06` 架构描述未在本批范围；两份 DDL 与 `app.html`/`admin.html` 原型已由实现卡落地，其中 `docs/Prd/prototype/v2/` 为旧版 v7.5 静态原型、非运行时托管源，未同步）。
 
 ---
 
@@ -813,3 +851,4 @@ public sealed record VoiceSelfCheckResult(
 | 日期 | 变更 |
 |---|---|
 | 2026-12-29 | 初版（卡 t_b5843e35）：方案 B（Master 合成 WAV + 屏端 `<audio>` 播放）定稿 + A/B 对比表 + `ITtsSynthesizer` 契约 + `VoicePlay`/音频拉取/回执三件套 + 单播点防重复 + 配置语义表（`StoreConfig` +2 列 / `CallLog` +1 列 / `EnableVoice`·`CallRepeatCount` 双模式语义）+ 38 条边界用例 + PRD/设计文档变更清单 + 8 条未决 |
+| 2026-12-30 | v7.18（卡 t_bcd3d75c 文档联动）：D11 改双策略（`Queue` 默认 FIFO 容量 4 / `Preempt` 抢占无容量）；§4.7 `VoicePlayDto` 尾 +`ConflictPolicy`；§4.10 `TerminalConfigResponse` 6→7、`ConfigChangedDto` 3→4；§4.11 写端点 +可选 `VoiceConflictPolicy`（`InvalidVoiceConflictPolicy`）+ `AdminTerminalDto` +1；§4.12 队列行按消息策略分派 + 重推不抢占自己；§4.15 `ErrorMessage` +`Preempted`、语言包 +4 key；§6 R7 改写 + R11–R17；§7 摘录冲突策略必测组；§9 补落地状态；详见 `docs/Design/voice-playback-conflict-policy.md` |

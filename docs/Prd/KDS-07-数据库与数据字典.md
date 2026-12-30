@@ -545,6 +545,8 @@ Kds.Infrastructure/
 | **`CallCooldownSeconds`** | int | 否 | 30 | **同桌叫号冷却**（秒），防连点刷屏（门店级） |
 | **`CallQuietHours`** | nvarchar(50) | 是 | — | **静音时段**，如 `14:00-17:00`；静音时仍记 `CallLog`，只是不播报 |
 | **`CallAutoOnAllExpo`** | bit | 否 | 0 | **整桌全部进入 `Expo` 时自动叫号**（§3.5.2，默认关，防误报） |
+| **`VoiceOutput`**（v7.18，voice-screen-playback） | nvarchar(16) | 否 | `Screen` | **播报落点模式**（门店级）：`Screen`（作业屏本地播放，默认）/ `Master`（Master 本机音箱一次播报，兼容旧行为）；脏值读取归一化 `Screen` + 自检 `Error: VOICE_OUTPUT_INVALID`；由 `PUT /api/Admin/StoreConfig/Voice` 窄写（变更不推 `ConfigChanged`） |
+| **`VoiceTerminalId`**（v7.18，voice-screen-playback） | Guid? | 是 | `NULL` | **指定播报屏** `TerminalConfig.Uid`；`NULL` = 跟随发起屏；仅 `VoiceOutput=Screen` 生效（`Master` 模式下即使有值也忽略）；指向不存在/停用/静音屏不拒绝写入，自检给 `Warn` |
 | `OrderRetentionDays` | int | 否 | 90 | **主库明细保留天数**（L1，§13.6.5）；到期后**移入历史库**（非删除） |
 | `OrderHeaderRetentionDays` | int | 否 | 365 | 主库订单头保留天数（L2） |
 | `AutoCleanupEnabled` | bit | 否 | 1 | **归档/清理任务总开关**（0 = 门店自行处理） |
@@ -625,7 +627,7 @@ Kds.Infrastructure/
 | **`ShowCompleted`** | bit | 否 | 1 | 是否显示已划明细 |
 | **`ConfirmWholeTable`** | bit | 否 | **1** | 整桌划是否弹框提示 |
 | **`HoldFireCountdown`** | bit | 否 | 0 | 等叫桌台**叫起计时**（等叫期间是否继续累计） |
-| **`CallRepeatCount`** | int | 否 | 1 | 叫号**重复播报次数**（1~5） |
+| **`CallRepeatCount`** | int | 否 | 1 | 叫号**重复播报次数**（1~5，夹紧）。`Screen` 模式 = 本屏作为播报落点时的重复次数（取目标屏）；`Master` 模式 = 本屏发起的叫号重复次数（旧义）。**v7.18 口径确认：维持 1~5 不变**（不按场景 / 按叫号 / `0=不播`；详见 `voice-playback-conflict-policy.md` §3.5） |
 | **`SndNewOrder`** | bit | 否 | 1 | 新订单提示音 |
 | **`SndFire`** | bit | 否 | 1 | 起菜提示音 |
 | **`SndRemind`** | bit | 否 | 1 | 催菜提示音 |
@@ -652,8 +654,9 @@ Kds.Infrastructure/
 | **`Merge_Topping_Cook`** | bit | 否 | **0** | **待制作**：同上。默认 0：主菜与配菜常不同锅（04 §3.8） |
 | **`Merge_Topping_Expo`** | bit | 否 | **1** | **待传菜**：同上。默认 1：传菜口核对"这一份是否齐"（04 §3.8） |
 | **`MergeRuleByStageJson`** | nvarchar(MAX) | 是 | — | **每工序合菜设置覆盖**（v7.5）：`{"Prep":{"Merge_DiffOrder":true,…},"Cook":{…},"Expo":{…}}`，键集与 7 项 `Merge_*` 同名。**空 = 三工序统一用本表 7 项 `Merge_*`**；非空 = 该工序用覆盖值。服务端据此为**每个工序各算一份 `MergeKey`**（`{Prep,Cook,Expo}`），只算 `VisibleStages` 内的工序 |
-| `EnableVoice` | bit | 否 | 1 | 是否开启语音播报（综合屏默认 false） |
-| `EnableCall` | bit | 否 | 1 | 是否显示【叫号】按钮（§3.5.2；无 TTS 时仍可作视觉提示） |
+| `EnableVoice` | bit | 否 | 1 | 本屏语音开关：`Screen` 模式 = **本屏作为播报落点是否出声**（本屏静音开关，自动叫号看目标屏）；`Master` 模式 = 本屏发起的叫号是否出声（旧义，自动叫号不看任何屏）。`EnableVoice=false` 的落点记 `Skipped/VoiceDisabled` 不推送（`voice-screen-playback.md` C2/D7） |
+| `EnableCall` | bit | 否 | 1 | 是否显示【叫号】按钮（§3.5.2；无 TTS 时仍可作视觉提示）与 `/Call` 端点开关（`false` → 403 `EnableCallDisabled`） |
+| **`VoiceConflictPolicy`**（v7.18，voice-playback-conflict-policy） | nvarchar(16) | 否 | `Queue` | **本屏作为播报落点时的冲突策略**：`Queue`（排队播放，默认 = 现状 FIFO 容量 4）/ `Preempt`（抢占打断：停当前 + 清排队 + 被抢记 `Failed/Preempted`）；去空白忽略大小写归一化（脏值按 `Queue` 跑 + 自检 `Warn: VOICE_CONFLICT_POLICY_INVALID`）；仅 `VoiceOutput=Screen` 生效（`Master` 模式忽略、恒 `Queue`）；由 `PUT /api/Admin/terminals/{uid}/Voice` 窄写，变化写列 + `ConfigVersion+1` + 推本屏 `ConfigChanged`（详见 `voice-playback-conflict-policy.md` §4.1/§4.5） |
 | **`EnableScreenWindowControls`** | bit | 否 | **0** | **该屏顶栏是否显示「最小化 / 关闭」窗口按钮**（**屏级独立**：后厨固定屏保持 0，前台/传菜屏可按需置 1；默认 0 = kiosk 固定屏）。仅对 `Kds.App` 作业屏壳生效（浏览器直接打开 `app.html` 不显示）；`--windowed` 调试模式恒不显示（用快捷键）。改动递增 `ConfigVersion` 并推 `ConfigChanged` |
 | `CurrentLang` | nvarchar(16) | 否 | `zh-CN` | 当前语言（单屏独立） |
 | `PageSize` | int | 否 | 12 | 卡片分页大小 |
@@ -1288,14 +1291,16 @@ StationIndex（单例，配置变更时重建）：
 | `TableId` | Guid | 是 | — | 桌台关联（`OrderTableRel.TableId`） |
 | `TableCodeSnapshot` | nvarchar(64) | 是 | — | 桌号快照 |
 | **`TerminalId`** | Guid | 是 | — | 发起叫号的屏幕 |
+| `PlayTerminalId`（v7.18，voice-screen-playback） | Guid | 是 | — | 播报落点屏 `TerminalConfig.Uid`（`Screen` 模式 = 目标屏，即使被 `Skipped` 也填；`Master` 模式 / 无效目标 / 未播 = `NULL`） |
 | `OperatorName` | nvarchar(64) | 是 | — | 操作人（如有登录） |
 | **`TriggerSource`** | Enum | 否 | `Manual` | `Manual`（点【叫号】）/ `AutoAllExpo`（整桌齐自动，`CallAutoOnAllExpo`） |
 | **`RenderedText`** | nvarchar(500) | 是 | — | **渲染后的播报文本**（含变量已替换，便于排查"喊了什么"） |
 | `TemplateKind` | Enum | 是 | — | 使用的模板场景（`Call` / `AllDone`） |
-| `Lang` | nvarchar(16) | 是 | — | 播报语言（取屏幕 `CurrentLang`） |
+| `Lang` | nvarchar(16) | 是 | — | 播报语言：**手动 = 发起屏 `CurrentLang`；自动 = `StoreConfig.DefaultLang`**（目标屏 `CurrentLang` 不影响播报语言） |
 | `TtsProvider` | nvarchar(32) | 是 | — | 实际使用的 TTS 实现 |
-| **`SpeakResult`** | Enum | 否 | `Skipped` | `Success` / `Failed` / `Skipped`（静音时段 / 无 TTS / 空模板） |
-| `ErrorMessage` | nvarchar(200) | 是 | — | 失败原因 |
+| **`SpeakResult`** | Enum | 否 | `Skipped` | `Success`（目标屏回执已播完 / Master 模式播完）/ `Failed` / `Skipped`（静音时段 / 无 TTS / 空模板 / 目标无效 等；终值仍三值域，不加第四值） |
+| `SkipReason` | nvarchar(32) | 是 | — | 跳过原因（仅 `Skipped` 时）：`QuietHours` / `VoiceDisabled` / `TemplateEmpty` / `NoTts` / **`VoiceTargetInvalid`**（v7.18）；`NULL`（且 `Skipped`）= 待播 |
+| `ErrorMessage` | nvarchar(200) | 是 | — | 失败原因（列级值域，截断 200）：既有 + 屏侧/派发侧码 `ScreenOffline` / `ScreenPushFailed` / `ScreenAckTimeout` / `AudioTooLarge` / `AudioNotFound` / `AudioFetchFailed` / `AutoplayBlocked` / `PlayError` / `PlayQueueFull` / `PlayFailed` + **`Preempted`**（v7.18：被抢占 / 排队被清空，与 `Failed` 组合；管理端展示标「被抢占」不计故障） |
 | **`BusinessDate`** | date | 否 | — | 营业日（报表口径） |
 | `CreatedAt` | datetimeoffset | 否 | — | 叫号时间 |
 
@@ -1808,7 +1813,7 @@ StationIndex（单例，配置变更时重建）：
 
 > **v7.7：本附录的「纯本地」有两个落点，别混**——① **Master 库内字段**（默认，绝大多数纯本地字段都属于这一类：不上云，但仍在 `TerminalConfig` / `Station` / `StoreConfig` 表里，门店内一致）；② **终端本地（`localStorage` / 本机文件）**——**仅 9 项显示偏好**（9A.5），**连 Master 都不存**，换屏 / 清缓存即恢复默认。看到"纯本地"先问一句"Master 库里有这一列吗"：有 → 落点①；没有 → 落点②。
 
-### 9A.2 `StoreConfig` 门店级（79 个业务字段 + 5 个审计列，逐条）
+### 9A.2 `StoreConfig` 门店级（81 个业务字段 + 5 个审计列，逐条）
 
 | 字段 | 类别 | 同步时机 | 为什么归这一类 |
 |---|---|---|---|
@@ -1847,6 +1852,8 @@ StationIndex（单例，配置变更时重建）：
 | `CallCooldownSeconds` | 共享 | 实时双向 | 防连点刷屏，与出餐繁忙度相关 |
 | `CallQuietHours` | 共享 | 实时双向 | 静音时段跟楼面作息绑定 |
 | `CallAutoOnAllExpo` | 共享 | 实时双向 | 自动叫号是门店对误报的容忍度选择 |
+| `VoiceOutput`（v7.18） | 共享 | 实时双向 | 播报落点模式（作业屏本地播放 / 主机音箱）是整店口径，总部排障要一眼看到「这家店现在是屏播还是主机播」 |
+| `VoiceTerminalId`（v7.18） | 纯本地 | — | 存的是本店 `TerminalConfig.Uid`（本店主键、跨店不可解释），与 `StationIds` 同判据；哪块屏是播报落点属本店物理拓扑 |
 | `OrderRetentionDays` | 纯本地 | — | 本地磁盘与主库体积策略；云端只消费已上报数据，不依赖本地保留期 |
 | `OrderHeaderRetentionDays` | 纯本地 | — | 同上（订单头层） |
 | `AutoCleanupEnabled` | 纯本地 | — | 归档/清理任务只作用本机库 |
@@ -1893,9 +1900,9 @@ StationIndex（单例，配置变更时重建）：
 | `RevisionHistorySize` | 纯本地 | — | Master 内存层面的变更集窗口 |
 | `CreatedAt` / `CreatedBy` / `UpdatedAt` / `UpdatedBy` / `IsDeleted` | 纯本地 | — | 本地审计与软删标记；云端有自己的审计列，同步审计列只会互相覆盖 |
 
-> **本表小结**：**80 行覆盖 84 列**（79 业务 + 5 审计合并 1 行）。云端权威 **18 个**，全部落在四类：门店身份（2）、账务/权限红线（2）、安全基线（9）、合规与云端凭据（5：`HqUploadScope` / `HqEndpoint` / `HqStoreToken` / `HqApiVersion` / `HqInsecureTransportAllowed`）。**其余凡涉及"本机资源、本店拓扑、作业习惯"的一律不下云。**
+> **本表小结**：**82 行覆盖 86 列**（81 业务 + 5 审计合并 1 行；v7.18 增 `VoiceOutput` / `VoiceTerminalId` 2 行）。云端权威 **18 个**，全部落在四类：门店身份（2）、账务/权限红线（2）、安全基线（9）、合规与云端凭据（5：`HqUploadScope` / `HqEndpoint` / `HqStoreToken` / `HqApiVersion` / `HqInsecureTransportAllowed`）。**其余凡涉及"本机资源、本店拓扑、作业习惯"的一律不下云。**
 
-### 9A.3 `TerminalConfig` 屏幕级（60 个业务字段 + 5 个审计列，逐条）
+### 9A.3 `TerminalConfig` 屏幕级（61 个业务字段 + 5 个审计列，逐条）
 
 > **先给结论**：**本表 0 个云端权威字段**。一屏一份的配置天然因店、因屏、因硬件而异，任何"云端强制值"都会在换屏/新店时变成错值。连锁若真想统一显示风格，正确做法是云端下发**屏幕预设模板**（一次套用，套用后仍是门店自己的值），而不是把字段设成云端权威——模板机制属 V2 可选，本期不设计。
 >
@@ -1906,6 +1913,8 @@ StationIndex（单例，配置变更时重建）：
 > **v7.11：新增 `TableAreaIds`（屏绑区域（厅面）范围），业务字段 58 → 59**——它是 `TableIds` 的**区域级并列项**（并集生效，两列都空才是不限），归属判据与 `TableIds` 相同（纯本地）。
 >
 > **v7.14：新增 `EnableScreenWindowControls`（屏级窗口按钮开关），业务字段 59 → 60**——默认 0 = 所有存量/新建屏保持 kiosk 固定屏；按屏独立打开后仅该屏顶栏显示「最小化 / 关闭」按钮。归**共享**（按需快照）：远程协助要能知道"这块屏为什么有 / 没有窗口按钮"。
+>
+> **v7.18：新增 `VoiceConflictPolicy`（播报冲突策略），业务字段 60 → 61**——`Queue`（默认）/ `Preempt`，本屏作为播报落点时的并发播报策略；归**共享**（按需快照）：排障「为什么这条被抢断了」要能读到该屏策略值。
 
 | 字段 | 类别 | 同步时机 | 为什么归这一类 |
 |---|---|---|---|
@@ -1963,6 +1972,7 @@ StationIndex（单例，配置变更时重建）：
 | `MergeRuleByStageJson` | 共享 | 按需快照 | 每工序合菜覆盖是业务口径最强的一块；云端可看、可协助，但不该远程强推 |
 | `EnableVoice` | 共享 | 按需快照 | 本屏语音开关（引擎在 `StoreConfig`） |
 | `EnableCall` | 共享 | 按需快照 | 【叫号】按钮（无 TTS 也可作视觉提示） |
+| **`VoiceConflictPolicy`**（v7.18） | 共享 | 按需快照 | 本屏作为播报落点时的冲突策略（`Queue` / `Preempt`）；排障「为什么这条被抢占」要能读到该屏策略 |
 | **`EnableScreenWindowControls`**（v7.14） | 共享 | 按需快照 | 该屏顶栏是否显示「最小化 / 关闭」窗口按钮（屏级独立，默认关 = kiosk 固定屏）；远程协助要能核对"这块屏为何有 / 无窗口按钮" |
 | `CurrentLang` | 共享 | 按需快照 | 单屏语言，总部要按语言备包与排版（文本膨胀） |
 | `PageSize` | 纯本地 | — | 分页大小与这块屏的分辨率/尺寸强绑定 |
@@ -1971,7 +1981,7 @@ StationIndex（单例，配置变更时重建）：
 | `ConfigVersion` | 纯本地 | — | 本店↔本屏的握手版本；与云端门店级配置版本是**两个不同计数器**，混用会让"该重推哪一份"变成猜 |
 | `CreatedAt` / `CreatedBy` / `UpdatedAt` / `UpdatedBy` / `IsDeleted` | 纯本地 | — | 本地审计与软删，仅在本地生效 |
 
-> **本表小结**：**61 行 / 65 列**（60 业务 + 5 审计合并 1 行）。云端权威 **0 个**；共享 **40 个**；纯本地 **21 行**（20 业务列 + 审计 5 列合并 1 行）。**v7.7 起本表不再含显示偏好 9 项**——那 9 项移入 9A.5，落点是**终端本地（`localStorage`）**，不在任何数据库表里。**v7.9 新增的 `TableIds` 与 v7.11 新增的 `TableAreaIds` 均归纯本地**（与 `StationIds` 同一判据），故共享数不变、纯本地区 +2；**v7.14 新增 `EnableScreenWindowControls` 归共享**（共享 39 → 40）。
+> **本表小结**：**62 行 / 66 列**（61 业务 + 5 审计合并 1 行）。云端权威 **0 个**；共享 **41 个**；纯本地 **21 行**（20 业务列 + 审计 5 列合并 1 行）。**v7.7 起本表不再含显示偏好 9 项**——那 9 项移入 9A.5，落点是**终端本地（`localStorage`）**，不在任何数据库表里。**v7.9 新增的 `TableIds` 与 v7.11 新增的 `TableAreaIds` 均归纯本地**（与 `StationIds` 同一判据），故共享数不变、纯本地区 +2；**v7.14 新增 `EnableScreenWindowControls` 归共享**（共享 39 → 40）；**v7.18 新增 `VoiceConflictPolicy` 归共享**（共享 40 → 41）。
 
 ### 9A.4 `Station` 档口级（10 个业务字段 + 5 个审计列，逐条）
 
@@ -2048,8 +2058,8 @@ StationIndex（单例，配置变更时重建）：
 
 | 表 | DDL 列数 | 本附录行数 | 覆盖口径 |
 |---|:-:|:-:|---|
-| `StoreConfig` | 84（79 业务 + 5 审计） | **80**（79 业务逐条 + 审计合并 1 行） | 全覆盖，零遗漏 |
-| `TerminalConfig` | **65 列**（07 口径 60 业务 + 5 审计） | **61**（60 业务逐条 + 审计合并 1 行） | 按 v7.14 口径全覆盖。**v7.13 起 DDL 实测 64 列 = 目标 64 列**（补 `VisibleStages` / `TableIds` / `TableAreaIds` / `Merge_Topping_Prep·Cook·Expo` / `MergeRuleByStageJson` 共 7 列；删 v7.7 已下放终端本地的 `DisplayStyle` / `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` 共 6 列）；**v7.14 加 `EnableScreenWindowControls` 1 列 → 65 列**（迁移 `AddEnableScreenWindowControls`，不动其他表 / 索引） |
+| `StoreConfig` | 86（81 业务 + 5 审计） | **82**（81 业务逐条 + 审计合并 1 行） | 全覆盖，零遗漏；v7.18 加 `VoiceOutput` / `VoiceTerminalId` 2 列（voice-screen-playback） |
+| `TerminalConfig` | **66 列**（07 口径 61 业务 + 5 审计） | **62**（61 业务逐条 + 审计合并 1 行） | 按 v7.18 口径全覆盖。**v7.13 起 DDL 实测 64 列 = 目标 64 列**（补 `VisibleStages` / `TableIds` / `TableAreaIds` / `Merge_Topping_Prep·Cook·Expo` / `MergeRuleByStageJson` 共 7 列；删 v7.7 已下放终端本地的 `DisplayStyle` / `DishColumns` / `DishRows` / `OrderColumns` / `OrderRows` / `FontScale` 共 6 列）；**v7.14 加 `EnableScreenWindowControls` 1 列 → 65 列**；**v7.18 加 `VoiceConflictPolicy` 1 列 → 66 列**（迁移 `AddVoiceConflictPolicy`，不动其他表 / 索引） |
 | `Station` | 15（07 口径 10 业务 + 5 审计；**v7.13 起 DDL 实测 15 列 = 目标 15 列**，`Role` 列与 `IX_Station_Role` 已删） | **11 + 1**（10 业务 + 审计 1 行 + 废弃字段 1 行） | 全覆盖，含 1 行"不进表"说明 |
 | 显示偏好 9 项 | —（**v7.7 起不在任何表**，终端本地 `localStorage`） | 9（9A.5 单列一遍） | 与 9A.3 移出的 9 项一致；**不入库，故不进 DDL 对账** |
 | 不入库运行时状态 | —（不在 DDL） | 6（9A.6） | 全部纯本地 |
@@ -2059,6 +2069,8 @@ StationIndex（单例，配置变更时重建）：
 | `PrintJob` | **31 列** | **30**（29 单列行 + 审计合并 1 行；本表无 `CreatedBy`/`UpdatedBy`） | 全覆盖；v7.16 加 8 列（§9.20） |
 
 > **对账方法**：`grep -c '^| `' 本附录` + 表头行数` 应等于上表"本附录行数"；任何新增配置字段（含 v7.x 后续卡）**必须同步本附录**，否则云端同步会出现"未分类字段"。这条约束写进 06 §5.3.5 方案 A 的单测（07 附录 ↔ `ConfigFieldScope` 常量表一一对应）。
+>
+> **v7.18 对账结论（语音播报落点 + 冲突策略文档联动，卡 t_bcd3d75c）**：`StoreConfig` +2 列（`VoiceOutput` `nvarchar(16) NOT NULL DEFAULT 'Screen'` / `VoiceTerminalId` `uniqueidentifier NULL`，来自 `voice-screen-playback`）、`CallLog` +1 列（`PlayTerminalId` `uniqueidentifier NULL`）、`TerminalConfig` +1 列（`VoiceConflictPolicy` `nvarchar(16) NOT NULL DEFAULT 'Queue'`，来自 `voice-playback-conflict-policy`）；**表数 29 不变 / 索引 77 不变**；配置面入库业务字段 = `StoreConfig` 81 + `TerminalConfig` 61 + `Station` 10 = **152 列**（另 9 项显示偏好仍在终端本地）；DDL 两份均为终态（新库段 + 升级段），EF 迁移 `AddVoicePlaybackColumns` / `AddVoiceConflictPolicy` 只 `AddColumn`。
 >
 > **v7.16 对账结论（打印子系统文档联动，设计 `docs/Design/print-subsystem.md` §12 + D5）**：`PrinterConfig` +2 列（`FallbackPrinterId` / `QueueClearedAt`，**21 列**）、`PrintRule` +2 列（`PrimaryLang` / `SecondaryLang`，**16 列**；设计 D5 模板语言无关，语言在绑定层选）、`PrintTemplate` 删 `Lang` / `BodyHtml` 更名 `BodyJson` / +3 列（`FontBindingsJson` / `LangMode` / `DualLayout`，**17 列**；不带语言列）、`PrintJob` +8 列（`SourceJobId` / `LastPrinterId` / `ErrorCode` / `ElapsedMs` / `RenderModeSource` / `TableId` / `TableCodeSnapshot` / `ItemNameSnapshot`，**31 列**）；`PrintRule.Stage` 值域扩 `*`；**表数 29 不变**（无新表）；**索引 72 → 75**（`IX_PrintTemplate_Kind` 去 `Lang` 重建净 0 + 新建 3：`UX_PrintTemplate_Default`（过滤唯一）/ `IX_PrintJob_Source` / `IX_PrintJob_Status`）；两份 DDL 新库段即终态、尾部附 `KDS-UPGRADE-SCRIPT-BEGIN/END` 存量库升级脚本（EF 迁移 `PrintSubsystemDataLayer`）；`PrintJob` 清理策略改 **60 天**（`Success`/`Cancelled`；`Failed`/`DeadLetter` 不自动删，Q3）；配置面计数不变（打印 4 表不在 `StoreConfig`/`TerminalConfig`/`Station` 配置面口径内）。
 >

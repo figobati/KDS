@@ -140,9 +140,10 @@ services.AddScoped<VoiceTemplateAdminService>();                // Kds.Api/Servi
 | `CallQuietHours` | `StoreConfig`（已建） | `NULL` | `HH:mm-HH:mm` 逗号多段，§5.6 |
 | `CallAutoOnAllExpo` | `StoreConfig`（已建） | `0` | 自动叫号总开关（`AllDone`） |
 | `EnableCall` | `TerminalConfig`（已建） | `1` | 本屏【叫号】按钮与 `/Call` 端点开关 |
-| `EnableVoice` | `TerminalConfig`（已建） | `1` | **本屏发起的**叫号是否出声 |
+| `EnableVoice` | `TerminalConfig`（已建） | `1` | **本屏发起的**叫号是否出声（`Master` 模式旧义）；**`Screen` 模式语义改写见 `voice-screen-playback.md` C2 / D7**（本屏作为播报落点是否出声） |
 | `CurrentLang` | `TerminalConfig`（已建） | `zh-CN` | **播报语言也是它**（模板语言 + 变量值语言） |
-| `CallRepeatCount` | `TerminalConfig`（已建） | `1` | 本屏发起的叫号重复播报次数，夹紧 1~5 |
+| `CallRepeatCount` | `TerminalConfig`（已建） | `1` | 本屏发起的叫号重复播报次数，夹紧 1~5。**v7.18 口径确认：维持 1~5 不变**——不按场景分开、不按每次叫号指定、不引入 `0 = 不播`（关闭用 `EnableVoice=false`）；`Screen` 模式取目标屏、`Master` 模式取发起屏；抢占打断第 i 次循环即止不续播（详见 `docs/Design/voice-playback-conflict-policy.md` §3.5 / C8 / D11） |
+| `VoiceConflictPolicy`（v7.18） | `TerminalConfig`（v7.18 新增列） | `Queue` | 本屏作为播报落点时的冲突策略：`Queue` 排队（默认 = 现状）/ `Preempt` 抢占打断；仅 `VoiceOutput=Screen` 生效（`Master` 模式忽略、恒 `Queue`）；脏值读取归一化 `Queue` + 自检 `VOICE_CONFLICT_POLICY_INVALID`；屏端行为与判定口径见 `docs/Design/voice-playback-conflict-policy.md` §4.6 |
 | `Kds:Voice:SpeakTimeoutSeconds` | `appsettings.json`（新增节，主机级） | `10` | 单次播报超时；超时 → `Failed` + `ErrorMessage=Timeout` |
 | `Kds:Voice:QueueCapacity` | `appsettings.json` | `64` | 播报队列容量；满 → 丢弃新任务 + Warning（不阻塞端点） |
 | `Kds:Voice:OutputDevice` | `appsettings.json` | `null` | 仅透传给将来的 `Http`/自定义回调（D3） |
@@ -428,6 +429,7 @@ foreach job in reader.ReadAllAsync(stoppingToken):
 ```
 
 - **重复次数** = 发起屏 `TerminalConfig.CallRepeatCount`（夹紧 1~5）；任一第 i 次失败即停（不「失败还继续念」）；次数之间**无额外间隔**（SAPI `Speak` 本身返回即念完）。
+- **冲突策略（v7.18）**：`Queue`（默认）沿用本节单消费者串行；`Preempt`（抢占打断）见 `docs/Design/voice-playback-conflict-policy.md`（`VoiceJob`/`VoicePlayDto` 尾 +`ConflictPolicy`；`Master` 模式忽略策略、恒 `Queue`；抢占发生在屏端，Master 派发侧无逻辑变化）。
 - **状态机**：`Skipped+SkipReason NULL`（待播）→ `Success` / `Failed`；**不设 Pending 枚举值**（PRD 枚举只有三值，只增不改）。
 - **崩溃语义**：进程在回填前退出 → 该行永远停在「待播」（`Skipped` + `SkipReason NULL`）→ 管理端叫号记录按此可识别；**不补播**（重启不重放叫号：重放喊错时点比没喊更糟）。
 - **可测性**：`ITtsProvider` 由 DI 注入，测试用 `RecordingTtsProvider`（记录 `TtsRequest[]`、可返回 false/抛异常/延迟）验证「不阻塞、失败降级、重复次数、超时」。
@@ -807,7 +809,7 @@ ALTER TABLE CallLog       ADD SkipReason        nvarchar(32)  NULL;
 | 同桌冷却 | §5.5；`TableId` 维度（联台任一桌冷却不影响另一桌）；冷却命中不写行；所有 `TriggerSource/SpeakResult` 均计入 |
 | 并发竞态 | §5.5 带锁；两屏同毫秒同桌 → 恰 1 行；自动 + 手动同刻 → 恰 1 行 |
 | 空模板 / 缺译 | 空模板 → 视觉反馈照常、`CallLog.Skipped/TemplateEmpty`、`RenderedText=""`；发不出菜名（缺译且无快照）→ 变量为空串（**永不输出 `{DishNames}` 原文**） |
-| TTS 超时 / 失败 | API 不等 TTS；后台单次超时 `SpeakTimeoutSeconds`；失败 `Failed` + `ErrorMessage`；**不重试**（下一条语音等着，重试会叠音）；无业务影响 |
+| TTS 超时 / 失败 | API 不等 TTS；后台单次超时 `SpeakTimeoutSeconds`；失败 `Failed` + `ErrorMessage`；**不重试**（下一条语音等着，重试会叠音）；无业务影响。**抢占打断**（`Preempt`：停当前 + 清排队 + 回执 `Failed/Preempted`）见 `docs/Design/voice-playback-conflict-policy.md` |
 | 离线 | 店内有 Master 即可：`Console` 不出声但流程/记录完整；`LocalSapi` 完全离线出声（语音包装好）；Http/Custom 预留且断网会 `Failed`（不阻塞） |
 | 日切 | `BusinessDate` = `BusinessDateOf(now, StoreConfig.BusinessDayStartHour)`（与 `PosEventService/AdminOverviewService` 既有私有一致；建议落地时抽一个 `Kds.Core` 或 `Kds.Api` 内共享工具，不强制） |
 | 时区 | 静音时段与营业日都按 Master 本机本地时间（`now.ToLocalTime()`）；`CreatedAt` 存 `datetimeoffset`（秒级截断，与既有写库口径一致） |
@@ -967,3 +969,4 @@ TTS 失败不阻塞 / 不回滚 | §5.4：先 INSERT 后播；后台回填；异
 | 日期 | 变更 |
 |---|---|
 | 2026-12-26 | 初版（卡 t_3dfc198f）：ITtsProvider 契约 + System.Speech 选型与中文语音包口径 + 渲染器/校验器/5 级回退 + 手动/自动叫号链路 + 带锁冷却 + 静音 + 模板 CRUD/试播/审计/回滚 + 3 列 DDL 增量 + 编辑页契约 + 50 条边界用例 + 10 条未决 |
+| 2026-12-30 | v7.18（卡 t_bcd3d75c 文档联动）：§3.4 `CallRepeatCount` 行补「口径确认 1~5 维持不变」（`voice-playback-conflict-policy.md` §3.5）+ 新增 `VoiceConflictPolicy` 行（`TerminalConfig` 屏级，默认 `Queue`，`Screen` 生效 / `Master` 忽略）；§5.4 与 §9 补「抢占见 `voice-playback-conflict-policy.md`」 |
