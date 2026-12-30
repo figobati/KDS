@@ -459,6 +459,80 @@ public sealed class VoiceDispatchServiceTests
         Assert.Equal(new TtsRequest("A05桌，菜品已好", "zh-CN", 100, 0, null, uid), request);
     }
 
+    // ── T5：BuildVoicePlayDto 带 ConflictPolicy（设计 voice-playback-conflict-policy §4.3 / §10.1 T5）──
+
+    [Fact]
+    public void T5_BuildVoicePlayDto_PreemptJob_CarriesPreemptPolicy_AndMissingDefaultsToQueue()
+    {
+        var uid = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var entry = new VoiceAudioEntry(
+            uid,
+            target,
+            [0x52, 0x49, 0x46, 0x46],
+            "audio/wav",
+            3183,
+            VoiceTestData.Now,
+            VoiceTestData.Now.AddSeconds(60));
+
+        // Preempt → dto Preempt（尾字段）
+        var preempt = VoiceDispatchService.BuildVoicePlayDto(
+            VoiceTestData.ScreenJob(uid, target, repeatCount: 2) with { ConflictPolicy = "Preempt" },
+            target,
+            entry);
+        Assert.Equal("Preempt", preempt.ConflictPolicy);
+        Assert.Equal(2, preempt.RepeatCount);
+
+        // 缺省（不传）→ Queue
+        var defaulted = VoiceDispatchService.BuildVoicePlayDto(
+            VoiceTestData.ScreenJob(uid, target, repeatCount: 2),
+            target,
+            entry);
+        Assert.Equal("Queue", defaulted.ConflictPolicy);
+
+        // 脏值归一化：大小写/空白 → Preempt；无法识别 → Queue
+        Assert.Equal(
+            "Preempt",
+            VoiceDispatchService.BuildVoicePlayDto(
+                VoiceTestData.ScreenJob(uid, target) with { ConflictPolicy = " preempt " },
+                target,
+                entry).ConflictPolicy);
+        Assert.Equal(
+            "Queue",
+            VoiceDispatchService.BuildVoicePlayDto(
+                VoiceTestData.ScreenJob(uid, target) with { ConflictPolicy = "Interrupt" },
+                target,
+                entry).ConflictPolicy);
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1, 1)]
+    [InlineData(5, 5)]
+    [InlineData(9, 5)]
+    [InlineData(-3, 1)]
+    public void T5_BuildVoicePlayDto_RepeatCountClamp_IsUnaffectedByConflictPolicy(int repeatCount, int expectedRepeat)
+    {
+        var uid = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        var entry = new VoiceAudioEntry(
+            uid,
+            target,
+            [0x52, 0x49, 0x46, 0x46],
+            "audio/wav",
+            3183,
+            VoiceTestData.Now,
+            VoiceTestData.Now.AddSeconds(60));
+
+        var dto = VoiceDispatchService.BuildVoicePlayDto(
+            VoiceTestData.ScreenJob(uid, target, repeatCount: repeatCount) with { ConflictPolicy = "Preempt" },
+            target,
+            entry);
+
+        Assert.Equal(expectedRepeat, dto.RepeatCount);
+        Assert.Equal("Preempt", dto.ConflictPolicy);
+    }
+
     private static async Task<VoiceTestDb> CreateDbAsync()
     {
         var db = new VoiceTestDb();

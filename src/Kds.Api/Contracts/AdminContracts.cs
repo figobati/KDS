@@ -35,7 +35,8 @@ public sealed record AdminTerminalDto(
     int CallRepeatCount = 1,
     bool EnablePrint = false,
     bool EnableReprint = false,
-    int PrintPriority = 0);
+    int PrintPriority = 0,
+    string VoiceConflictPolicy = "Queue");
 
 /// <summary>档口条目（含反选规则三列，D1 口径）。</summary>
 public sealed record AdminStationDto(
@@ -146,6 +147,9 @@ public sealed class AdminTerminalVoiceRequest
 
     /// <summary>本屏作为播报落点的重复次数（可选，1..5；缺省 = 保持原值）。</summary>
     public int? CallRepeatCount { get; init; }
+
+    /// <summary>本屏播报冲突策略（可选；<c>Queue</c> | <c>Preempt</c>，去空白/忽略大小写；缺省 = 保持原值）。</summary>
+    public string? VoiceConflictPolicy { get; init; }
 }
 
 /// <summary>
