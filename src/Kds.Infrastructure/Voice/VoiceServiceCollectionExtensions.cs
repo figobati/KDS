@@ -31,6 +31,11 @@ public static class VoiceServiceCollectionExtensions
         services.AddSingleton<ITtsProvider>(provider => provider.GetRequiredService<LocalSapiTtsProvider>());
         // LocalSapi 同时实现 ITtsSynthesizer（设计 voice-screen-playback §4.2 S5）：合成端口与出声端口共用同一单例
         services.AddSingleton<ITtsSynthesizer>(provider => provider.GetRequiredService<LocalSapiTtsProvider>());
+        // 美团 TTS（语音-美团卡 t_ae0b8bc7）：只实现 ITtsSynthesizer（Screen 模式合成；Master 模式 NoTts）；
+        // 配置 Kds:Voice:Meituan + 环境变量 KDS_VOICE_MEITUAN_SECRET（D15：密钥不进 DB/日志/响应）
+        services.AddSingleton(MeituanTtsOptions.FromConfiguration(configuration));
+        services.AddSingleton<MeituanTtsProvider>();
+        services.AddSingleton<ITtsSynthesizer>(provider => provider.GetRequiredService<MeituanTtsProvider>());
         services.AddSingleton<TtsProviderRegistry>();
         services.AddSingleton<VoiceCallQueue>();
         services.AddSingleton<VoiceTemplateCache>();

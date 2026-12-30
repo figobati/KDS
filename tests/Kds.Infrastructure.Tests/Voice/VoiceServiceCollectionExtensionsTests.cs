@@ -29,10 +29,17 @@ public sealed class VoiceServiceCollectionExtensionsTests
         Assert.Contains(ttsProviders, item => item is ConsoleTtsProvider && item.Name == "Console");
         Assert.Contains(ttsProviders, item => item is LocalSapiTtsProvider && item.Name == "LocalSapi");
 
-        // 合成端口（voice-screen-playback §4.2 S5）：同一单例，Name 与 ITtsProvider.Name 逐字相等
-        var synthesizer = provider.GetRequiredService<ITtsSynthesizer>();
-        Assert.Same(provider.GetRequiredService<LocalSapiTtsProvider>(), synthesizer);
-        Assert.Equal("LocalSapi", synthesizer.Name);
+        // 合成端口（voice-screen-playback §4.2 S5 + 语音-美团卡 t_ae0b8bc7）：LocalSapi（同时是 ITtsProvider）与
+        // Meituan（仅 ITtsSynthesizer，Master 模式 NoTts）各一个单例
+        var synthesizers = provider.GetServices<ITtsSynthesizer>().ToArray();
+        Assert.Equal(2, synthesizers.Length);
+        var localSapi = provider.GetRequiredService<LocalSapiTtsProvider>();
+        var meituan = provider.GetRequiredService<MeituanTtsProvider>();
+        Assert.Same(localSapi, Assert.Single(synthesizers, item => item is LocalSapiTtsProvider));
+        Assert.Same(meituan, Assert.Single(synthesizers, item => item is MeituanTtsProvider));
+        Assert.Equal("LocalSapi", localSapi.Name);
+        Assert.Equal("Meituan", meituan.Name);
+        Assert.False(typeof(ITtsProvider).IsAssignableFrom(typeof(MeituanTtsProvider)));
 
         var registry = provider.GetRequiredService<TtsProviderRegistry>();
         Assert.IsType<ConsoleTtsProvider>(registry.Find("Console"));
@@ -40,6 +47,10 @@ public sealed class VoiceServiceCollectionExtensionsTests
         Assert.Null(registry.Find("Http"));
         Assert.False(registry.IsDispatchable("Console"));
         Assert.True(registry.IsDispatchable("LocalSapi"));
+        Assert.Same(localSapi, registry.FindSynthesizer("LocalSapi"));
+        Assert.Same(meituan, registry.FindSynthesizer("Meituan")); // 仅合成器实现 → Screen 模式可派发
+        Assert.Null(registry.Find("Meituan"));                     // Master 模式取不到出声实现 → NoTts
+        Assert.False(registry.IsDispatchable("Meituan"));
 
         var options = provider.GetRequiredService<VoiceOptions>();
         Assert.Equal(10, options.SpeakTimeoutSeconds);
@@ -76,6 +87,50 @@ public sealed class VoiceServiceCollectionExtensionsTests
         Assert.Equal(8, options.QueueCapacity);
         Assert.Equal("KitchenSpeaker", options.OutputDevice);
         Assert.Equal(8, provider.GetRequiredService<VoiceCallQueue>().Capacity);
+    }
+
+    [Fact]
+    public void AddKdsVoice_WithMeituanConfiguration_BindsMeituanOptions()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var configuration = new DictionaryConfiguration(new Dictionary<string, string?>
+        {
+            ["Kds:Voice:Meituan:DeveloperId"] = "100107",
+            ["Kds:Voice:Meituan:BusinessId"] = "31",
+            ["Kds:Voice:Meituan:VoiceName"] = "vivian",
+            ["Kds:Voice:Meituan:BaseUrl"] = "https://api-open-cater.meituan.com",
+            ["Kds:Voice:Meituan:TimeoutSeconds"] = "7",
+        });
+
+        services.AddKdsVoice(configuration);
+        using var provider = services.BuildServiceProvider();
+
+        var meituanOptions = provider.GetRequiredService<MeituanTtsOptions>();
+        Assert.Equal("100107", meituanOptions.DeveloperId);
+        Assert.Equal("31", meituanOptions.BusinessId);
+        Assert.Equal("vivian", meituanOptions.VoiceName);
+        Assert.Equal("https://api-open-cater.meituan.com", meituanOptions.BaseUrl);
+        Assert.Equal(7, meituanOptions.TimeoutSeconds);
+        Assert.Equal(TimeSpan.FromSeconds(7), provider.GetRequiredService<MeituanTtsProvider>().Timeout);
+    }
+
+    [Fact]
+    public void AddKdsVoice_WithoutConfiguration_RegistersMeituanWithDebugDefaults()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        services.AddKdsVoice();
+        using var provider = services.BuildServiceProvider();
+
+        var meituanOptions = provider.GetRequiredService<MeituanTtsOptions>();
+        Assert.Equal("105309", meituanOptions.DeveloperId);
+        Assert.Equal("29", meituanOptions.BusinessId);
+        Assert.Equal("meifanyu", meituanOptions.VoiceName);
+        Assert.Equal("https://api-open-cater.meituan.com", meituanOptions.BaseUrl);
+        Assert.Equal(10, meituanOptions.TimeoutSeconds);
+        Assert.Equal(TimeSpan.FromSeconds(10), provider.GetRequiredService<MeituanTtsProvider>().Timeout);
     }
 
     [Fact]

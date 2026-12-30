@@ -419,7 +419,8 @@ internal sealed class VoiceDispatcherHost : IAsyncDisposable
         IEnumerable<ITtsProvider>? providers = null,
         TimeProvider? clock = null,
         IVoiceScreenPresence? presence = null,
-        IVoicePlayPublisher? publisher = null)
+        IVoicePlayPublisher? publisher = null,
+        TtsProviderRegistry? registry = null)
     {
         options ??= new VoiceOptions();
         var resolvedClock = clock ?? TimeProvider.System;
@@ -433,12 +434,21 @@ internal sealed class VoiceDispatcherHost : IAsyncDisposable
         }
 
         services.AddSingleton(options);
-        services.AddSingleton<TtsProviderRegistry>();
+        if (registry is null)
+        {
+            services.AddSingleton<TtsProviderRegistry>();
+        }
+        else
+        {
+            // 显式注入注册表（如仅合成器实现 Meituan：不经 ITtsProvider）
+            services.AddSingleton(registry);
+        }
+
         services.AddSingleton<VoiceCallQueue>();
         var serviceProvider = services.BuildServiceProvider();
         return new VoiceDispatcherHost(
             serviceProvider,
-            serviceProvider.GetRequiredService<TtsProviderRegistry>(),
+            registry ?? serviceProvider.GetRequiredService<TtsProviderRegistry>(),
             serviceProvider.GetRequiredService<VoiceCallQueue>(),
             options,
             log,
@@ -511,5 +521,98 @@ internal sealed class DictionaryConfiguration : IConfiguration, IConfigurationSe
             .Where(pair => pair.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .ToDictionary(pair => pair.Key[prefix.Length..], pair => pair.Value, StringComparer.OrdinalIgnoreCase);
         return new DictionaryConfiguration(children);
+    }
+}
+
+/// <summary>捕获到的一次 HTTP 请求（方法 / 完整 URL / Content-Type 头原文 / 请求体原文）。</summary>
+internal sealed record CapturedHttpRequest(string Method, string Url, string? ContentType, string? Body);
+
+/// <summary>假 HTTP 消息处理器（美团 TTS 单测用）：记录每次请求并按次数返回响应或抛异常。</summary>
+internal sealed class StubHttpMessageHandler : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> _handler;
+    private readonly List<CapturedHttpRequest> _requests = [];
+    private readonly object _gate = new();
+    private int _callCount;
+
+    public StubHttpMessageHandler(Func<HttpRequestMessage, int, CancellationToken, Task<HttpResponseMessage>> handler)
+    {
+        _handler = handler ?? throw new ArgumentNullException(nameof(handler));
+    }
+
+    /// <summary>按调用序号（1 起）决定响应的便捷构造。</summary>
+    public static StubHttpMessageHandler FromResponder(Func<int, HttpResponseMessage> responder)
+        => new((_, index, _) => Task.FromResult(responder(index)));
+
+    public int CallCount => Volatile.Read(ref _callCount);
+
+    public IReadOnlyList<CapturedHttpRequest> Requests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _requests.ToArray();
+            }
+        }
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = request.Content is null
+            ? null
+            : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var index = Interlocked.Increment(ref _callCount);
+        lock (_gate)
+        {
+            _requests.Add(new CapturedHttpRequest(
+                request.Method.Method,
+                request.RequestUri?.ToString() ?? string.Empty,
+                request.Content?.Headers.ContentType?.ToString(),
+                body));
+        }
+
+        return await _handler(request, index, cancellationToken).ConfigureAwait(false);
+    }
+}
+
+/// <summary>只实现 <see cref="ITtsSynthesizer"/> 的假提供者（模拟 Meituan：无 ITtsProvider 出声能力）。</summary>
+internal sealed class SynthesizerOnlyTts : ITtsSynthesizer
+{
+    private readonly Func<TtsRequest, CancellationToken, Task<TtsAudio>> _handler;
+    private readonly List<TtsRequest> _requests = [];
+    private readonly object _gate = new();
+    private int _synthCount;
+
+    public SynthesizerOnlyTts(string name = "Meituan", Func<TtsRequest, CancellationToken, Task<TtsAudio>>? handler = null)
+    {
+        Name = name;
+        _handler = handler ?? ((_, _) => Task.FromResult(RecordingTtsSynthesizer.DefaultAudio()));
+    }
+
+    public string Name { get; }
+
+    public int SynthCount => Volatile.Read(ref _synthCount);
+
+    public IReadOnlyList<TtsRequest> Requests
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _requests.ToArray();
+            }
+        }
+    }
+
+    public Task<TtsAudio> SynthesizeAsync(TtsRequest req, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _synthCount);
+        lock (_gate)
+        {
+            _requests.Add(req);
+        }
+
+        return _handler(req, ct);
     }
 }

@@ -234,6 +234,38 @@ public sealed class VoiceSelfCheckPlaybackTests
         Assert.Equal(TtsProviderRegistry.NoneProvider, result.EffectiveProvider);
     }
 
+    // ── 仅合成器实现（Meituan）：Screen 生效；Master 模式 NoTts（语音-美团卡 t_ae0b8bc7）────────────────────
+
+    [Fact]
+    public async Task Meituan_synthesizer_only_is_effective_in_Screen_mode_and_none_in_Master_mode_without_warnings()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Meituan");
+        var registry = new TtsProviderRegistry([new RecordingTtsProvider("Console")], [new SynthesizerOnlyTts("Meituan")]);
+
+        // Screen（默认）：EffectiveProvider = Meituan，既不是未注册也不是未实现合成器
+        await using (var context = db.CreateContext())
+        {
+            var result = await CreateService(context, registry, ZhAndEnVoices).CheckAsync();
+            Assert.Equal("Meituan", result.ActiveProvider);
+            Assert.Equal("Meituan", result.EffectiveProvider);
+            Assert.Equal("Screen", result.VoiceOutput);
+            Assert.DoesNotContain(result.Items, i => i.Code.StartsWith("TTS_PROVIDER_NOT_IMPLEMENTED:", StringComparison.Ordinal));
+            Assert.DoesNotContain(result.Items, i => i.Code.StartsWith("VOICE_SYNTH_NOT_SUPPORTED:", StringComparison.Ordinal));
+        }
+
+        // Master：Meituan 不实现 ITtsProvider → EffectiveProvider = None（Master 模式会 NoTts），但不算未注册
+        await UpdateStoreAsync(db, store => store.VoiceOutput = "Master");
+        await using (var context = db.CreateContext())
+        {
+            var result = await CreateService(context, registry, ZhAndEnVoices).CheckAsync();
+            Assert.Equal("Meituan", result.ActiveProvider);
+            Assert.Equal("Master", result.VoiceOutput);
+            Assert.Equal(TtsProviderRegistry.NoneProvider, result.EffectiveProvider);
+            Assert.DoesNotContain(result.Items, i => i.Code.StartsWith("TTS_PROVIDER_NOT_IMPLEMENTED:", StringComparison.Ordinal));
+        }
+    }
+
     // ── 夹具 ───────────────────────────────────────────────────────────────────────────────────────
 
     private static TtsProviderRegistry CreateSynthesizerRegistry(params string[] names)

@@ -23,7 +23,7 @@ using Kds.Workflow.Display;
 /// <param name="UndoRequireSameOperator">是否只允许撤自己的操作。</param>
 /// <param name="UndoPrintVoidSlip">撤销是否打作废单。</param>
 /// <param name="DefaultLang">门店默认语言（自动叫号播报语言 / 模板回退第二级，设计 voice-call §4.5 / §9）。</param>
-/// <param name="TtsProvider">TTS 提供者名（<c>Console</c>/<c>LocalSapi</c>/预留 <c>Http</c>/<c>CustomWebhook</c>；默认 <c>Console</c>）。</param>
+/// <param name="TtsProvider">TTS 提供者名（<c>Console</c>/<c>LocalSapi</c>/<c>Meituan</c>（仅 Screen 模式合成；Master 模式 NoTts）/预留 <c>Http</c>/<c>CustomWebhook</c>；默认 <c>Console</c>）。</param>
 /// <param name="TtsVolume">TTS 音量 0~100（默认 100）。</param>
 /// <param name="TtsRate">TTS 语速 -10~10（默认 0）。</param>
 /// <param name="CallCooldownSeconds">同桌冷却秒数（<c>0</c> = 不冷却；负值按 0；默认 30）。</param>
