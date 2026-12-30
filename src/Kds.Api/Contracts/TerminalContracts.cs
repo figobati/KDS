@@ -37,7 +37,8 @@ public sealed record TerminalConfigResponse(
     string CurrentLang = "zh-CN",
     int CallRepeatCount = 1,
     string VoiceOutput = "Screen",
-    Guid? VoiceTerminalId = null);
+    Guid? VoiceTerminalId = null,
+    string VoiceConflictPolicy = "Queue");
 
 /// <summary><c>PUT /api/Terminal/{terminalId}/CardRows</c> 请求：作业屏写本屏「每卡行数」，只改这一列。</summary>
 /// <remarks>

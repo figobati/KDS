@@ -73,7 +73,8 @@ public sealed record ConfigChangedDto(
     int CardRows,
     bool EnableVoice = true,
     bool EnableCall = true,
-    int CallRepeatCount = 1);
+    int CallRepeatCount = 1,
+    string VoiceConflictPolicy = "Queue");
 
 /// <summary>线上 JSON 口径的静态序列化选项（落 <c>OutboxMessage.Payload</c> 等不经 MVC 管道的载荷用）。</summary>
 /// <remarks>PRD §1.5 / 06 §10：**JSON 强制 PascalCase**，枚举走 PascalCase 文本，不缩进。</remarks>

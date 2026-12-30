@@ -14,6 +14,7 @@ namespace Kds.Infrastructure.Voice;
 /// <param name="ProviderName">线上名（<c>TtsProviderRegistry</c> 按 OrdinalIgnoreCase 查找）。</param>
 /// <param name="Output">播报落点模式：<c>"Screen"</c>（作业屏本地播放）/ <c>"Master"</c>（Master 本机音箱，缺省 = 旧行为；设计 voice-screen-playback §4.6）。</param>
 /// <param name="TargetTerminalId"><c>Screen</c> 模式必填 = 目标屏 <c>Uid</c>；<c>Master</c> 模式 <see langword="null"/>。</param>
+/// <param name="ConflictPolicy">播报冲突策略：<c>"Queue"</c>（排队，缺省 = 现状）/ <c>"Preempt"</c>（抢占打断）；<c>Screen</c> 模式 = 目标屏 <c>VoiceConflictPolicy</c>（归一化值），<c>Master</c> 模式恒 <c>"Queue"</c>（设计 voice-playback-conflict-policy §4.3）。</param>
 public sealed record VoiceJob(
     Guid CallLogUid,
     string Text,
@@ -24,4 +25,5 @@ public sealed record VoiceJob(
     int RepeatCount,
     string ProviderName,
     string Output = "Master",
-    Guid? TargetTerminalId = null);
+    Guid? TargetTerminalId = null,
+    string ConflictPolicy = "Queue");
