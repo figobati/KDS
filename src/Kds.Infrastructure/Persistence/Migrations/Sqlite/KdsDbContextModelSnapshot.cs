@@ -3196,6 +3196,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("VoiceConflictPolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Queue");
+
                     b.HasKey("Uid");
 
                     b.HasIndex(new[] { "StoreId", "TerminalCode" }, "UX_TerminalConfig_Code")

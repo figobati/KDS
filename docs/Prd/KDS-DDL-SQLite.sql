@@ -191,6 +191,7 @@ CREATE TABLE TerminalConfig (
     -- 语音与叫号
     EnableVoice                     INTEGER NOT NULL DEFAULT 1,
     EnableCall                      INTEGER NOT NULL DEFAULT 1,
+    VoiceConflictPolicy             TEXT    NOT NULL DEFAULT 'Queue', -- 播报冲突策略：Queue（FIFO 排队）/ Preempt（抢占打断）；voice-playback-conflict-policy §4.1
     -- 窗口控制（屏级独立；默认关 = kiosk 固定屏）
     EnableScreenWindowControls      INTEGER NOT NULL DEFAULT 0,
     -- 身份与版本
@@ -1084,5 +1085,8 @@ CREATE INDEX IX_EventLog_Time ON EventLog (ReceivedAt);
 ALTER TABLE StoreConfig ADD COLUMN VoiceOutput     TEXT NOT NULL DEFAULT 'Screen';
 ALTER TABLE StoreConfig ADD COLUMN VoiceTerminalId TEXT;
 ALTER TABLE CallLog     ADD COLUMN PlayTerminalId  TEXT;
+
+-- 语音冲突策略（voice-playback-conflict-policy §4.1；+1 列，索引/表数不变）
+ALTER TABLE TerminalConfig ADD COLUMN VoiceConflictPolicy TEXT NOT NULL DEFAULT 'Queue';
 
 -- <<< KDS-UPGRADE-SCRIPT-END
