@@ -66,6 +66,9 @@ public sealed record TerminalIncrementDto(
 /// <param name="EnableVoice">本屏作为播报落点是否出声（<c>Screen</c> 模式本屏静音开关）。</param>
 /// <param name="EnableCall">本屏【叫号】按钮开关。</param>
 /// <param name="CallRepeatCount">本屏作为播报落点的重复次数（1~5）。</param>
+/// <param name="VoiceConflictPolicy">本屏作为播报落点的冲突策略（<c>Queue</c> / <c>Preempt</c>）。</param>
+/// <param name="TableView_SortMode">桌台模式排序（已归一 5 值之一）。</param>
+/// <param name="ItemView_SortMode">菜品模式（合并形态）排序（已归一 6 值之一；旧别名 <c>TableFirst</c> 归一为 <c>TableOrder</c>）。</param>
 public sealed record ConfigChangedDto(
     Guid TerminalId,
     int ConfigVersion,
@@ -75,7 +78,8 @@ public sealed record ConfigChangedDto(
     bool EnableCall = true,
     int CallRepeatCount = 1,
     string VoiceConflictPolicy = "Queue",
-    string TableView_SortMode = "TableOrder");
+    string TableView_SortMode = "TableOrder",
+    string ItemView_SortMode = "TableOrder");
 
 /// <summary>线上 JSON 口径的静态序列化选项（落 <c>OutboxMessage.Payload</c> 等不经 MVC 管道的载荷用）。</summary>
 /// <remarks>PRD §1.5 / 06 §10：**JSON 强制 PascalCase**，枚举走 PascalCase 文本，不缩进。</remarks>

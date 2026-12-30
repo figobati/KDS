@@ -177,7 +177,10 @@ public sealed class TerminalSortModeTests
         var (aUid, aConfigVersion) = await ResolveTerminalAsync(host, PrepScreenCode);
         using var screen = host.CreateAnonymousClient();
 
-        var (screenStatus, _) = await PutScreenJsonAsync(screen, aUid, """{"TableView_SortMode":"WaitDuration"}""");
+        var (screenStatus, _) = await PutScreenJsonAsync(
+            screen,
+            aUid,
+            """{"TableView_SortMode":"WaitDuration","ItemView_SortMode":"DishName"}""");
         Assert.Equal(HttpStatusCode.OK, screenStatus);
 
         using var content = new StringContent(
@@ -199,6 +202,7 @@ public sealed class TerminalSortModeTests
 
         var config = await host.GetAsync<TerminalConfigResponse>($"/api/Terminal/{aUid}/Config");
         Assert.Equal("WaitDuration", config.TableView_SortMode);
+        Assert.Equal("DishName", config.ItemView_SortMode);
         Assert.Equal(aConfigVersion + 2, config.ConfigVersion);
     }
 
