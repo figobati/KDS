@@ -5,6 +5,9 @@
    间距分组（面板之间 22px、面板内 16px）、主动作实底 / 次动作描边 / 弱动作 ghost。
    ========================================================================== */
 
+/* hidden 属性优先：.adm-bar 等 flex 容器的 display 不许盖掉 [hidden]（否则隐藏提示条变成空绿 / 空黄条） */
+[hidden]{display:none!important}
+
 /* 固定外壳（100vh 应用框架）：顶栏 + 侧栏不滚，只有 .adm-canvas 内容区自己滚 */
 .adm{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;overflow:hidden}
 
@@ -38,10 +41,19 @@
 .adm-nav-item .c.bad{border-color:var(--st-timeout);color:var(--st-timeout)}
 .adm-nav-item.is-shortcut{height:31px;color:var(--text-3);font-weight:600}
 .adm-nav-item .arrow{margin-inline-start:auto;font-size:var(--fs-xs);color:var(--text-3)}
+/* 计数角标：侧栏「路由总表」与页头「路由自检」按钮共用（同尺寸 / 同色 / 居中，圆角胶囊） */
+.adm-badge{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;flex:none;
+  border:1px solid var(--st-timeout);border-radius:999px;background:var(--tint-timeout);color:var(--st-timeout);
+  font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 
 /* 内容画布 */
 .adm-canvas{flex:1;min-width:0;height:100%;overflow-y:auto;overscroll-behavior:contain;
   padding:28px 32px 56px;background:var(--bg-page)}
+/* 侧栏 / 内容区滚动条收细（只改观感，不动滚动容器几何） */
+.adm-side,.adm-canvas{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+.adm-side::-webkit-scrollbar,.adm-canvas::-webkit-scrollbar{width:8px;height:8px}
+.adm-side::-webkit-scrollbar-thumb,.adm-canvas::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:999px}
+.adm-side::-webkit-scrollbar-track,.adm-canvas::-webkit-scrollbar-track{background:transparent}
 .adm-wrap{max-width:1240px;margin:0 auto}
 
 /* 页头（第 1 级标题） */
@@ -53,9 +65,10 @@
 
 /* 数据概览条 */
 .adm-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}
-.adm-stat{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px}
+.adm-stat{display:flex;flex-direction:column;justify-content:center;gap:2px;background:var(--bg-surface);
+  border:1px solid var(--border);border-radius:var(--r);padding:10px 14px}
 .adm-stat .k{font-size:var(--fs-xs);color:var(--text-2);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.adm-stat .v{font-family:var(--mono);font-size:var(--fs-2xl);font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+.adm-stat .v{font-family:var(--mono);font-size:var(--fs-xl);font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
 .adm-stat .v.late{color:var(--st-timeout)}.adm-stat .v.warn{color:var(--st-warn)}.adm-stat .v.ok{color:var(--st-done)}
 
 /* 面板（第 2 级标题） */
@@ -117,8 +130,10 @@
 .adm-term-ft{display:flex;flex-direction:column;gap:10px;padding-block:10px 12px;padding-inline:14px;border-top:1px solid var(--row-line)}
 .adm-term-acts{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .adm-term-cfg{display:flex;flex-wrap:wrap;gap:8px 12px}
-.adm-term-cfg-g{display:flex;align-items:center;gap:8px;flex:1 1 calc(50% - 6px);min-width:max-content}
+.adm-term-cfg-g{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1 1 calc(50% - 6px);min-width:max-content}
 .adm-term-cfg-g > .adm-sw,.adm-term-cfg-g > select{flex:none}
+/* 终端卡三个下拉统一 96×28、同基线；标签在左、控件在右，右缘对齐所在列 */
+.adm-term-cfg-g > select.adm-inp{width:96px;height:28px;padding:0 6px;font-size:var(--fs-xs)}
 .adm-term-ft .lbl{font-size:var(--fs-xs);color:var(--text-2);font-weight:700;white-space:nowrap;flex:none}
 .adm-term-ft .mono{white-space:nowrap;flex:none}
 
@@ -447,12 +462,15 @@
 .ov-kpi .k{font-size:var(--fs-xs);font-weight:700;letter-spacing:.06em;color:var(--text-2);text-transform:uppercase}
 .ov-kpi .v{font-family:var(--mono);font-size:var(--fs-2xl);font-weight:800;margin-top:4px;
   font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap}
+/* 概览页 KPI 对比行恒定单行：不折行、超宽省略（完整文案在 title 里）；报表页 6 列卡仍按原样可折行 */
 .ov-kpi .s{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline;margin-top:6px;min-height:16px;
   font-size:var(--fs-sm);color:var(--text-2)}
+.ov-kpis-ov .ov-kpi .s{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ov-kpi .s b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700}
 .ov-kpi .s b.up{color:var(--st-timeout)}
 .ov-kpi .s b.down{color:var(--st-done)}
 .ov-kpi .s b.flat{color:var(--text-2)}
+.ov-kpi .v .amt{font-family:var(--mono);font-size:var(--fs-sm);font-weight:700;color:var(--text-2);margin-inline-start:5px}
 .ov-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:22px}
 .ov-grid .adm-panel{margin-bottom:0}
 .ov-chart{display:block;width:100%;height:auto;overflow:visible}
@@ -477,6 +495,7 @@
   min-width:34px;text-align:end;font-variant-numeric:tabular-nums}
 .ov-alert.has .cnt{color:var(--st-warn)}
 .ov-empty{padding:22px 12px;text-align:center;color:var(--text-2);font-size:var(--fs-md)}
+.ov-empty-hint{margin-top:4px;font-size:var(--fs-sm);color:var(--text-3)}
 @media (max-width:1080px){
   .ov-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ov-grid{grid-template-columns:1fr}
