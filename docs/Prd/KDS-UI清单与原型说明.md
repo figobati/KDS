@@ -468,7 +468,7 @@
 | | `CardSize` | 枚举 **S / M / L**（内边距与菜名行数，与 `FontScale` 独立） | **S** | `TerminalConfig`（⚠） |
 | | `DishSortMode` | 枚举 **`OrderSeq` 下单顺序 / `ItemTypeSeq` 品项类型顺序**（§17.1） | **`OrderSeq`** | `TerminalConfig`（⚠） |
 | **菜品卡** | `DisplayStyle` | 单选：**菜品汇总 / 单品显示 / 单品拆分 / 菜品合并（不同做法口味不合并）** | `DishSummary` | **本机**；⚠ **V1 只存值不驱动视图**——视图仍由 `ActiveView`（`TableMode` / `DishMode`）决定，两者关系留 V2 |
-| | `TableCardDishNameLines` | 单选：**单行省略 / 两行截断** | 单行 | **本机** |
+| | `TableCardDishNameLines` | 单选：**自动（默认，最多两行）/ 单行省略** | 自动 | **本机**（旧值 `1`/`2` 升级后归一自动） |
 | | `ShowGiftBadge` | 开关（0 只隐藏徽标，不改 `GiftQty` 与账务） | 开 | **本机** |
 | **界面语言** | `CurrentLang` | 6 语言（09 §11.2） | `zh-CN` | `TerminalConfig`，**不落本机**（06 §5.1.1）；切换递增 `ConfigVersion` → `ConfigChanged` 重拉（09 §11.3）⚠ 见未决 Q2 |
 | **通知提醒** | `SndNewOrder` / `SndFire` / `SndRemind` / `SndBumpSuccess` / `SndCall` | 各 开/关 | 全开 | `TerminalConfig`（07 标「纯本地」= 不上云，仍在库）⚠ |

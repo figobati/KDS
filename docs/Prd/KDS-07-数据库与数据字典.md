@@ -2019,7 +2019,7 @@ StationIndex（单例，配置变更时重建）：
 | `FontScale` | 终端本地 | `M` | 字号三级：`S` 24px / `M` 28px / `L` **32px 上限**；**不开放任意像素值、不设超大档**——菜名 ≤32px、桌号 ≤40px 为硬上限（安全下限，不进"偏好"范畴） |
 | `Theme` | 终端本地 | `B` | `A` 夜航（深）/ `B` 晨光（浅）；顶栏常驻切换、无 PIN、即时生效；只换配色令牌，不改布局与任何业务判定 |
 | `DisplayStyle` | 终端本地 | `DishSummary` | `DishSummary` / `SingleShow` / `SingleSplit` / `MergedKeepTaste`；⚠️ V1 只存值不驱动视图（视图由 `ActiveView` 决定），两者关系留 V2 |
-| `TableCardDishNameLines` | 终端本地 | `1` | 桌台卡菜名行数：`1` 单行省略 / `2` 两行截断；菜品模式小卡恒最多两行 |
+| `TableCardDishNameLines` | 终端本地 | 自动 | 桌台卡菜名行数：自动（默认，放得下一行就一行、放不下折第二行，最多两行）/ 单行省略；旧本地值 `1`/`2` 升级后归一为自动；菜品模式小卡恒最多两行 |
 | `ShowGiftBadge` | 终端本地 | `1` | 是否显示赠菜徽标；`0` 只隐藏徽标，**不改变 `GiftQty` 与账务口径** |
 
 > **三条硬约束（写死）**：
