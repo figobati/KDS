@@ -75,11 +75,11 @@ test.describe('E 作业屏跨日菜品（t_5cb1cbe3）', () => {
 
       await openBoard(page);
 
-      // 顶部提示条：跨日未完成 · 跨日 1 道
+      // 顶部提示条（t_be5dfdc3 文案去重）：跨日未完成 · 1 道（中文只保留一个「跨日」）
       const crossBar = page.locator('#wkCrossBar');
       await expect(crossBar).toBeVisible();
-      await expect(crossBar).toContainText('跨日未完成');
-      await expect(crossBar).toContainText('跨日 1 道');
+      await expect(crossBar).toHaveText('跨日未完成 · 1 道');
+      await expect(crossBar).not.toContainText('跨日未完成 跨日');
 
       // 版面（t_9af04ecf）：提示条是卡片区顶部的矮横条，不是键盘与卡片区之间的窄竖柱
       const cardsEl = page.locator('#cards');

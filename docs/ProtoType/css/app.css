@@ -38,8 +38,10 @@
 .wk-win-btn.wk-close-btn:hover{color:#fff;background:var(--st-timeout);border-color:var(--st-timeout)}
 .wk-pager{flex:none;display:flex;align-items:center;justify-content:center;gap:18px;height:64px;
   border-top:1px solid var(--border);margin-top:10px;padding-top:8px}
-.wk-pager .pg-btn{height:44px;min-width:132px;padding:0 20px;border:1px solid var(--border-strong);border-radius:var(--r);
+.wk-pager .pg-btn{height:44px;min-width:132px;padding:0 20px;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:1px solid var(--border-strong);border-radius:var(--r);
   background:var(--bg-surface);color:var(--text);font-size:var(--fs-base);font-weight:700;cursor:pointer;touch-action:manipulation}
+.wk-pager .pg-btn svg{width:16px;height:16px;display:block}
 .wk-pager .pg-btn:hover:not(:disabled){border-color:var(--brand);color:var(--brand-ink)}
 .wk-pager .pg-btn:disabled{opacity:.35;cursor:default}
 .wk-pager .pg-btn:active:not(:disabled){background:var(--brand-tint)}
@@ -121,7 +123,8 @@
 }
 .wk-rail-item:hover{background:var(--ctl-bg);color:var(--text)}
 .wk-rail-item.on{background:var(--brand-tint);color:var(--brand-ink);box-shadow:inset 2px 0 0 var(--brand)}
-.wk-rail-item .n{font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;color:var(--text-3);width:16px}
+.wk-rail-item .n{flex:none;display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;color:var(--text-3);width:16px}
+.wk-rail-item .n svg{width:16px;height:16px;display:block}
 .wk-rail-item.on .n{color:var(--brand-ink)}
 .wk-rail-item .c{margin-inline-start:auto;font-family:var(--mono);font-size:var(--fs-xs);font-weight:700;
   min-width:20px;text-align:center;padding:1px 5px;border:1px solid var(--border);border-radius:var(--r)}
@@ -136,7 +139,8 @@
 .wk-qchip{flex:none;height:27px;padding:0 10px;border:1px solid var(--brand);border-radius:var(--r);
   background:var(--brand-tint);color:var(--brand-ink);font-size:var(--fs-sm);font-weight:700;
   white-space:nowrap;cursor:pointer;touch-action:manipulation}
-.wk-qchip b{margin-inline-start:6px;font-size:var(--fs-sm)}
+.wk-qchip b{margin-inline-start:6px;display:inline-flex;align-items:center;vertical-align:middle;font-size:var(--fs-sm)}
+.wk-qchip b svg{width:12px;height:12px;display:block}
 
 /* 左侧固定键盘占位：单列大键，按可用高度均分，触控目标远大于旧 3 列小键。
    左右留白对称且收窄：.wk-flow 内边距 16px 就是键盘起始留白（键盘 margin-inline-start:0），
@@ -164,7 +168,8 @@
 .wk-kbft{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .wk-kbft button{height:44px;border:1px solid var(--border-strong);border-radius:var(--r);
   background:var(--ctl-bg);color:var(--text-2);font-size:var(--fs-md);font-weight:700;touch-action:manipulation}
-.wk-kbft .wk-kbdel{font-family:var(--mono);font-size:var(--fs-lg)}
+.wk-kbft .wk-kbdel{font-family:var(--mono);font-size:var(--fs-lg);display:inline-flex;align-items:center;justify-content:center}
+.wk-kbft .wk-kbdel svg{width:20px;height:20px;display:block}
 .wk-kbft button:hover{color:var(--brand-ink);border-color:var(--brand)}
 
 /* 菜品行高固定：只跟视口走，不随卡片高度被压缩（避免文字被压扁重叠） */
@@ -267,8 +272,10 @@
 .wk-detail-ft .btn{flex:1}
 /* 右栏翻页条：与中部卡片区同一套触摸规格，44px 高按钮，无滚动条 */
 .wk-detail-pg{flex:none;height:52px;border-top:1px solid var(--row-line);display:flex;align-items:center;gap:8px;padding:0 12px}
-.wk-detail-pg .dp-btn{width:56px;height:44px;border:1px solid var(--border-strong);border-radius:var(--r);
+.wk-detail-pg .dp-btn{width:56px;height:44px;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--border-strong);border-radius:var(--r);
   background:var(--bg-surface);color:var(--text);font-size:22px;line-height:1;cursor:pointer;touch-action:manipulation}
+.wk-detail-pg .dp-btn svg{width:16px;height:16px;display:block}
 .wk-detail-pg .dp-btn:hover:not(:disabled){border-color:var(--brand);color:var(--brand-ink)}
 .wk-detail-pg .dp-btn:disabled{opacity:.3;cursor:default}
 .wk-detail-pg .dp-info{flex:1;text-align:center;font-family:var(--mono);font-size:var(--fs-md);font-weight:800;
@@ -386,8 +393,9 @@
   font-size:var(--fs-sm);color:var(--text-2)}
 .np-hd b{font-family:var(--mono);font-size:var(--fs-lg);color:var(--text);margin-inline-start:auto}
 .np-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:14px}
-.np-grid button{height:56px;border:1px solid var(--border-strong);border-radius:var(--r);
+.np-grid button{height:56px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border-strong);border-radius:var(--r);
   background:var(--bg-surface);color:var(--text);font-size:var(--fs-xl);font-weight:700;cursor:pointer}
+.np-grid button svg{width:20px;height:20px;display:block}
 .np-grid button:hover{background:var(--ctl-bg-hover)}
 .np-grid button:active{background:var(--brand-tint);border-color:var(--brand)}
 /* 小屏：品牌栏收成横条，工作区上下堆叠 */
@@ -1108,9 +1116,11 @@ html[data-contrast="hi"] .wk-card.v2card .wk-row.done{opacity:.62}
 .mrd-sel-q{flex:none;font-size:var(--fs-sm);font-weight:800;color:var(--brand-ink)}
 .mrd-sel-q b{font-family:var(--mono);font-size:var(--fs-lg);margin-inline-end:2px}
 .mrd-sel-q i{font-style:normal;font-size:var(--fs-xs)}
-.mrd-sel-x{flex:none;width:28px;height:28px;border:1px solid var(--border);border-radius:50%;
+.mrd-sel-x{flex:none;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--border);border-radius:50%;
   background:var(--bg-surface);color:var(--text-2);font-size:13px;line-height:1;
   cursor:pointer;touch-action:manipulation}
+.mrd-sel-x svg{width:13px;height:13px;display:block}
 .mrd-sel-x:hover{color:var(--st-timeout);border-color:var(--st-timeout)}
 /* 排序：默认桌台号，可切等待时长 */
 .mrd-sort{flex:none;display:flex;align-items:center;gap:6px;padding:7px 14px;border-bottom:1px solid var(--border)}
@@ -1172,7 +1182,8 @@ html[data-contrast="hi"] .wk-card.v2card .wk-row.done{opacity:.62}
 .mrd-kick:active{transform:scale(.97)}
 .mrd-nav{flex:none;width:26px;display:none;flex-direction:column;border-inline-start:1px solid var(--row-line)}
 .mrd-nav.on{display:flex}
-.mrd-arrow{flex:1;border:0;background:var(--bg-surface-2);color:var(--text-2);font-size:11px;cursor:pointer}
+.mrd-arrow{flex:1;display:inline-flex;align-items:center;justify-content:center;border:0;background:var(--bg-surface-2);color:var(--text-2);font-size:11px;cursor:pointer}
+.mrd-arrow svg{width:12px;height:12px;display:block}
 .mrd-arrow + .mrd-arrow{border-top:1px solid var(--row-line)}
 .mrd-arrow:hover:not(:disabled){color:var(--brand-ink);background:var(--brand-tint)}
 .mrd-arrow:disabled{opacity:.28;cursor:default}
@@ -1246,7 +1257,8 @@ html[data-contrast="hi"] .wk-card.v2card .wk-row.done{opacity:.62}
 .wk-bumpmenu>button:hover{background:var(--ctl-bg)}
 .wk-bumpmenu>button.on{background:var(--brand-tint);color:var(--brand-ink)}
 .wk-bumpmenu>button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
-.wk-bumpmenu-chk{flex:none;width:16px;text-align:center;font-weight:800;color:var(--brand-ink)}
+.wk-bumpmenu-chk{flex:none;width:16px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:var(--brand-ink)}
+.wk-bumpmenu-chk svg{width:13px;height:13px;display:block}
 .wk-bumpmenu-t{flex:1;min-width:0}
 /* 部分划数量弹窗 */
 .kds-part-card{width:min(420px,96vw)}
@@ -1260,7 +1272,8 @@ html[data-contrast="hi"] .wk-card.v2card .wk-row.done{opacity:.62}
   color:var(--text);font-family:var(--mono);font-size:24px;font-weight:800;cursor:pointer;touch-action:manipulation}
 .kds-part-key:active{background:var(--brand-tint);border-color:var(--brand)}
 .kds-part-key.wide{grid-column:span 2}
-.kds-part-key.del{font-size:20px}
+.kds-part-key.del{font-size:20px;display:inline-flex;align-items:center;justify-content:center}
+.kds-part-key.del svg{width:22px;height:22px;display:block}
 .kds-part-ft{flex:none;display:flex;gap:8px;padding:10px 16px;border-top:1px solid var(--border);background:var(--bg-surface-2)}
 .kds-part-btn{flex:1;height:46px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-surface);
   color:var(--text);font-size:var(--fs-md);font-weight:800;cursor:pointer;touch-action:manipulation}
