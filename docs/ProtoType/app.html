@@ -493,13 +493,13 @@ function mergeKeyOf(x){
   if(!MERGE_CFG.hold)      k+='#'+(x.tone==='hold'?1:0);
   return k;
 }
-/* 明细行的工序标记 [制]/[切]/[传]（§3.2.5）：热菜·烧腊 = 制作、凉菜·面点 = 切配、
-   汤水·饮品 = 传菜。合并卡只剩菜名，三档工序的信息必须由右栏逐条交代清楚。 */
-const STAGE_BY_ST={st_hot:'cook',st_cold:'prep',st_dim:'prep',st_roast:'cook',st_drink:'expo'};
-const STAGE_FIX={d_soup:'expo',d_coke:'expo',d_soursoup:'expo',d_beer:'expo'};
-const STAGE_TAG={prep:'切',cook:'制',expo:'传'};
-const STAGE_FULL={prep:'切配',cook:'制作',expo:'传菜'};
-const lineStage=l=>STAGE_FIX[l.d]||STAGE_BY_ST[l.st]||'cook';
+/* 明细行的工序小徽标 [切]/[制]/[传]/[完]（§3.2.5）：只在完成子视图（已切配 / 已制作 / 已传菜）
+   出现 —— 那一页的行 Stage 不唯一（可能已推进到下游），标该行「当前实际所在工序」。
+   待处理视角同页签同行同工序，由工序页签表达，行上不重复标。 */
+const STAGE_TAG={prep:'切',cook:'制',expo:'传',done:'完'};
+const STAGE_FULL={prep:'切配',cook:'制作',expo:'传菜',done:'完成'};
+/* 行「当前实际所在工序」（row.Stage → {key,short}）：跨数据接入层取；不认识 / 无 Stage → null */
+const rowStageView=r=>(window.KDS_CLIENT&&typeof window.KDS_CLIENT.rowStage==='function')?window.KDS_CLIENT.rowStage(r):null;
 /* 行身份 = 桌号 + 原单下标。不带工序 —— 勾选只对「当前这一屏要划的行」成立，
    换工序后整组作废（由 dropMergePick 兜底清） */
 const lineId=l=>l.tb+'#'+l.idx;
@@ -1466,9 +1466,11 @@ function dropMergePick(){
   S.pick=S.pick.filter(id=>keep.has(id));
   if(!S.pick.length&&n)S.cf=false;
 }
-/* 一条明细：○勾选 / 桌号 + 阶段 + 份数 / 菜名 + 等待 / 行尾【划菜】 */
+/* 一条明细：○勾选 / 桌号 + 工序小徽标 + 份数 / 菜名 + 等待 / 行尾【划菜】
+   工序小徽标只在完成子视图出现（标该行当前实际所在工序）；待处理视角由工序页签表达，行上不标。 */
 function mergeRowHTML(l){
-  const id=lineId(l),on=S.pick.indexOf(id)>=0,stg=lineStage(l);
+  const id=lineId(l),on=S.pick.indexOf(id)>=0;
+  const stgv=completedView()?rowStageView(l.__kds):null,stg=stgv?stgv.key:'';
   const tone=l.tone==='timeout'||l.flag==='b_timeout'?'tone-late'
     :l.tone==='warn'?'tone-warn'
     :l.tone==='hold'||l.flag==='b_hold'?'tone-hold':'';
@@ -1477,7 +1479,7 @@ function mergeRowHTML(l){
     <span class="mrd-chk" aria-hidden="true"></span>
     <span class="mrd-main">
       <span class="mrd-l1"><b class="mrd-tb${l.type==='take'?' take':''}">${esc(l.tb)}</b>
-        <i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>
+        ${stgv?`<i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>`:''}
         <span class="mrd-q">×<b>${l.q}</b><i>份</i></span></span>
       <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${l.isCrossDay&&l.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:l.crossDayDays}))}</i>`:''}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
         <span class="mrd-w${l.tone==='timeout'?' late':''}">${esc(l.w)}</span></span>
@@ -3209,12 +3211,11 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
   };
   var API_RANK = { Prep: 1, Cook: 2, Expo: 3, Done: 4 };
 
-  /* ST / STAGE_BY_ST 是原型里「档口名 / 行级切·制·传」两张映射表（可变对象）。
-     接口不下发档口，直接用工序当分组维度：右栏小标仍是 切/制/传，分组标题变成 切配/制作/传菜。 */
+  /* ST 是原型里「档口名」映射表（可变对象）。接口不下发档口，直接用工序当分组维度：
+     右栏分组标题变成 切配/制作/传菜（行上的工序小徽标只在完成子视图按该行 Stage 标，见 mergeRowHTML）。 */
   Object.keys(STAGE_VIEW).forEach(function (label) {
     var view = STAGE_VIEW[label];
     ST[view.st] = view.short;
-    STAGE_BY_ST[view.st] = view.key;
   });
 
   /* ---------- 3. 状态 ---------- */
@@ -3237,6 +3238,15 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
   function stageLabel(apiStage) {
     var hit = Object.keys(STAGE_VIEW).filter(function (k) { return STAGE_VIEW[k].api === apiStage; })[0];
     return hit || apiStage || '';
+  }
+
+  /* 行「当前实际所在工序」：服务端 row.Stage → 工序口径 { key: prep/cook/expo/done, short: 切配/制作/传菜/完成 }。
+     完成子视图的行阶段不唯一 → 渲染层（mergeRowHTML 的 mrd-stg）按行标；Stage 不认识 / 无 Stage → null。 */
+  function rowStageOf(row) {
+    var st = row && row.Stage;
+    if (!st) { return null; }
+    var view = STAGE_VIEW[stageLabel(st)];
+    return view ? { key: view.key, short: view.short } : null;
   }
 
   function mmss(seconds) {
@@ -3760,9 +3770,11 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     return '';
   }
   function dishOf(row, view, pending) {
-    /* 做法行（tags）：首项写工序，满足「屏上看得见这道菜处在哪道工序」；
-       其余是 POS 下发的规格 / 口味 / 做法，原型把它们显示在菜名下方小字。 */
-    var tags = [view.short, row.Spec, row.Taste, row.Method].filter(function (x) { return !!x; });
+    /* 做法行（tags）：POS 下发的规格 / 口味 / 做法，原型把它们显示在菜名下方小字。
+       工序不放行上（同页签同行同工序，由工序页签表达）；只有完成子视图（pending=false）
+       的行 Stage 不唯一，才把该行「当前实际所在工序」的短名放首位。 */
+    var cur = STAGE_VIEW[stageLabel(row.Stage)];
+    var tags = (pending ? [] : [cur ? cur.short : '']).concat([row.Spec, row.Taste, row.Method]).filter(function (x) { return !!x; });
     /* 待处理行显示剩余份数（部分划单后真的会少）；已划行显示整行份数 */
     return {
       d: row.DishName,
@@ -5015,6 +5027,7 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     bump: bumpRows,
     bumpQty: bumpRowQty,
     isPending: function (row) { return isPending(row, stageView(S.stage)); },
+    rowStage: rowStageOf,
     partState: function () { return { open: KDS_PART.open, input: KDS_PART.input, busy: KDS_PART.busy, detailId: KDS_PART.row ? KDS_PART.row.DetailId : null }; },
     undo: undoOperations,
     poll: pollOnce,
