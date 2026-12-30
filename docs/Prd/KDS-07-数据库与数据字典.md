@@ -614,10 +614,10 @@ Kds.Infrastructure/
 | `DefaultView` | Enum | 否 | `BaseGroupView` | **首次启动默认模式**：`BaseGroupView`（桌台模式）/ `DishMode`（菜品模式）；旧 `MergeMode` / `SingleMode` 两值**已废止**，仅作**映射说明**（→ `DishMode` + 「拆成单份」开，§1.6 D9）；字段沿用，不新增列、不改值域 |
 | `LastActiveView` | Enum | 是 | — | **上次所在模式**（`TableMode` / `DishMode`；终端上报，便于运维排查与重启恢复参考；终端侧亦本地持久化） |
 | `ItemView_DetailMode` | Enum | 否 | `SinglePortion` | **菜品模式 · 合并形态**右侧明细策略：`SinglePortion` / `TableGroup` |
-| `ItemView_SortMode` | Enum | 否 | `TableFirst` | **菜品模式 · 合并形态**明细排序：`TableFirst`（桌台优先）/ `WaitDuration` |
-| `SingleView_SortMode` | Enum | 否 | `WaitDuration` | **菜品模式 · 拆成单份形态**排序：`WaitDuration`（等待时长倒序，默认）/ `TableOrder`（按桌台排序号） |
+| `ItemView_SortMode` | Enum | 否 | `TableOrder` | **菜品模式 · 合并形态**排序（合并卡顺序 + 右栏明细同一口径，v7.19）：值域 6 值 `TableOrder`（按桌台排序号，默认）/ `TableCode`（按桌台号）/ `TableName`（按桌台名）/ `Area`（按区域）/ `WaitDuration`（按等待时长倒序）/ `DishName`（按菜品名）；旧值 `TableFirst` 为别名，读端归一为 `TableOrder`（DDL 默认值不改） |
+| `SingleView_SortMode` | Enum | 否 | `WaitDuration` | **菜品模式 · 拆成单份形态**排序：`WaitDuration`（等待时长倒序，默认）/ `TableOrder`（按桌台排序号）；**本期不生效**（屏端不提供该视图排序控件，值域与列保留） |
 | `SingleView_HideCancelled` | bit | 否 | 0 | **菜品模式 · 拆成单份形态**是否隐藏退菜行（默认显示，置红删除线） |
-| `TableView_SortMode` | Enum | 否 | `TableOrder` | **桌台模式**排序（V2 订单模式同理）：`TableOrder`（按桌台排序号，默认）/ `WaitDuration` |
+| `TableView_SortMode` | Enum | 否 | `TableOrder` | **桌台模式**排序（V2 订单模式同理，v7.19）：5 值 `TableOrder`（按桌台排序号，默认）/ `TableCode`（按桌台号）/ `TableName`（按桌台名）/ `Area`（按区域）/ `WaitDuration`（按等待时长倒序）；未知值读端回落 `TableOrder` |
 | **`SearchBumpWholeTable`** | bit | 否 | **0** | 搜索框索引划单。**必为两步确认**：回车只定位选中该桌卡，再回车或点【划菜】才执行（§17.6）。一次输入绝不直接改数据 |
 | **`FixDishPosition`** | bit | 否 | 0 | **菜品位置是否固定**：1 = 新菜到达不重排（位置稳定，便于师傅形成肌肉记忆） |
 | ~~`OrderColumns`~~ | — | — | — | **v7.7 移出本表**：订单模式整屏列数（2~12）改存**终端本地**（附录 9A.5），不进 `TerminalConfig`、不下发、不上报 |
@@ -744,7 +744,7 @@ Kds.Infrastructure/
 | `QtyStepSnapshot` | decimal(18,3) | 否 | 1 | 下单时的数量步长快照（1 / 0.5 / 0.1），用于分份校验与份格展示 |
 | `Unit` | nvarchar(16) | 否 | `份` | **计量单位**（份 / 例 / 只 / 斤…），POS 可传；打印与屏幕均显示（§16.4.1 票样的"单位"列） |
 | `TableNo` | nvarchar(64) | 是 | — | 桌号**渲染快照**（由 `OrderTableRel.TableCodeSnapshot` 带下）；**不参与分组**，仅省一次 join |
-| `TableSortOrder` | int | 是 | — | 桌台排序号快照（由 `OrderTableRel.SortOrderSnapshot` 带下），用于稳定排序 |
+| `TableSortOrder` | int | 是 | — | 桌台排序号快照（由 `OrderTableRel.SortOrderSnapshot` 带下），用于稳定排序；`DetailRowDto` 下发时优先取 `DiningTable.SortOrder`（无桌台主数据回落本快照，外卖 / 无桌台 = null 排最后），见 KDS-04 §3.1.1 |
 | `IsGift` | bit | 否 | 0 | 是否赠菜（**派生位**：`IsGift ≡ GiftQty > 0`，服务端落库时重算，不采信 POS 传入值；仅旧兼容路径参考 POS 的 `IsGift`） |
 | `GiftQty` | decimal(18,3) | 否 | 0 | **赠菜份数**（该行 `Qty` 份中有几份是赠菜，`0 ≤ GiftQty ≤ Qty`；下单/改单时刻快照，不随退菜/划单递减，§4.3） |
 | `IsComboItem` | bit | 否 | 0 | **是否套餐内子项**（合并条件④ `Merge_ComboAndNormal` 用，§2.12） |
