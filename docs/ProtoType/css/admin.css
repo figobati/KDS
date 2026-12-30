@@ -108,8 +108,19 @@
 .chip{display:inline-flex;align-items:center;height:25px;padding:0 9px;border:1px solid var(--border-strong);border-radius:var(--r);
   background:transparent;color:var(--text-2);font-size:var(--fs-sm);font-weight:600}
 .chip.on{border-color:var(--brand);color:var(--brand-ink);background:var(--brand-tint)}
-.adm-term-ft{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--row-line)}
-.adm-term-ft .lbl{font-size:var(--fs-xs);color:var(--text-2);font-weight:700}
+/* 终端卡底部：操作区一行（详情在行首 / 编辑在行尾）+ 配置区两列成对
+   · 每组「label + 控件」是一个不拆的对，label nowrap（禁止逐字竖排），控件 flex:none（不压缩/不截断）；
+   · 组：flex:1 1 calc(50% - 6px) 让两列等分铺满（同卡内列对齐、跨卡同一位置对齐）；
+     min-width:max-content 让长语言标签（en "Voice announcements on this screen"）装不进半列时
+     整组独占一行，不压缩、不溢出卡片；
+   · 全部用逻辑属性 / flex 顺序，RTL（ar）自动镜像。 */
+.adm-term-ft{display:flex;flex-direction:column;gap:10px;padding-block:10px 12px;padding-inline:14px;border-top:1px solid var(--row-line)}
+.adm-term-acts{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.adm-term-cfg{display:flex;flex-wrap:wrap;gap:8px 12px}
+.adm-term-cfg-g{display:flex;align-items:center;gap:8px;flex:1 1 calc(50% - 6px);min-width:max-content}
+.adm-term-cfg-g > .adm-sw,.adm-term-cfg-g > select{flex:none}
+.adm-term-ft .lbl{font-size:var(--fs-xs);color:var(--text-2);font-weight:700;white-space:nowrap;flex:none}
+.adm-term-ft .mono{white-space:nowrap;flex:none}
 
 /* 自检条 */
 .adm-checks{display:flex;flex-direction:column}
