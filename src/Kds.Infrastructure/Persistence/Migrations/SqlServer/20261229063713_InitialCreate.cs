@@ -738,6 +738,7 @@ namespace Kds.Infrastructure.Persistence.Migrations.SqlServer
                     PaneLayout = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false, defaultValue: "Single"),
                     EnableVoice = table.Column<bool>(type: "bit", nullable: false, defaultValue: true),
                     EnableCall = table.Column<bool>(type: "bit", nullable: false, defaultValue: true),
+                    VoiceConflictPolicy = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false, defaultValue: "Queue"),
                     EnableScreenWindowControls = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
                     DeviceKey = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
                     AppliedConfigVersion = table.Column<int>(type: "int", nullable: false, defaultValue: 0),

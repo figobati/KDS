@@ -121,6 +121,7 @@ public sealed record StoreState(
 /// <param name="EnablePrint">本屏是否允许执行本地打印（<c>PUT /api/Admin/terminals/{uid}/Print</c> 窄写，设计 terminal-direct-printing §5.3）。</param>
 /// <param name="EnableReprint">本屏是否允许补打（同上窄写）。</param>
 /// <param name="PrintPriority">本屏本地打印优先级（0..100，同上窄写）。</param>
+/// <param name="VoiceConflictPolicy">本屏作为播报落点的冲突策略（已归一化：<c>Queue</c>（默认，FIFO 排队）/ <c>Preempt</c>（抢占打断）；设计 voice-playback-conflict-policy §4.2 / §4.3）。</param>
 public sealed record TerminalState(
     Guid Uid,
     string TerminalCode,
@@ -147,7 +148,8 @@ public sealed record TerminalState(
     string PaneLayout = "Single",
     bool EnablePrint = false,
     bool EnableReprint = false,
-    int PrintPriority = 0)
+    int PrintPriority = 0,
+    string VoiceConflictPolicy = "Queue")
 {
     /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
     public ScreenScope Screen => new(Uid, Type, VisibleStages, StationIds, TableIds, TableAreaIds);
