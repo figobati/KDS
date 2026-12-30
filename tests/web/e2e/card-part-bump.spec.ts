@@ -88,11 +88,13 @@ test.describe('桌台卡片 份数区数字键盘 + 称重菜整行划（t_0e3e2
     const card = tableCard(page, 'p901');
     const row = card.locator('.wk-row', { hasText: DISH.kungpao.DishName });
     await expect(row).toHaveCount(1);
-    // 多份行：份数区带独立入口 + 下拉箭头；未开始显示 ×2 进度徽标
+    // 多份行：份数区带独立入口 + 下拉箭头；未开始不再重复一个 ×N 进度徽标
+    // （份数区已有「2 份」，进度徽标只在部分完成后显示 1/2；t_b2997c95 角标减负）
     const qty = row.locator('.wk-qty');
     await expect(qty).toHaveAttribute('data-act', 'tqty');
     await expect(qty.locator('.wk-qchev')).toBeVisible();
-    await expect(row.locator('.wk-qprog')).toHaveText('×2');
+    await expect(row.locator('.wk-qprog'), '未开始不显示 ×N').toHaveCount(0);
+    await expect(row).not.toContainText('×2');
 
     // 点份数区 → 数字键盘弹窗（部分划），默认预填剩余全部 2
     await qty.click();
@@ -174,7 +176,7 @@ test.describe('桌台卡片 份数区数字键盘 + 称重菜整行划（t_0e3e2
     await expect(modal).toHaveCount(0);
     expect(calls).toHaveLength(0);
     await expect(row).toHaveCount(1);
-    await expect(row.locator('.wk-qprog')).toHaveText('×2');
+    await expect(row.locator('.wk-qprog'), '未开始不显示 ×N（进度徽标只在部分完成后出现）').toHaveCount(0);
   });
 
   test('C4 单份行：无下拉箭头、无份数区入口；点行即划完（Qty=1）', async ({ page, request }) => {
