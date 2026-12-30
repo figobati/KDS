@@ -195,9 +195,15 @@ export async function findDetailId(
 }
 
 /** 打开作业屏并等首批数据落地（`.kds-boot` 占位消失 = 首次 /ActiveItems 已应用）。
- *  stage 固定工序页签（缺省由 pickBusiestStage 自动挑「待处理行最多」的工序，跨用例会被推进后的行带偏）。 */
-export async function openBoard(page: Page, stage?: string): Promise<void> {
-  await page.goto(stage ? `/app.html?stage=${encodeURIComponent(stage)}` : '/app.html');
+ *  第二参：工序页签（缺省由 pickBusiestStage 自动挑「待处理行最多」的工序，跨用例会被推进后的行带偏）；
+ *  以 `/` 开头时视为完整 URL（如 `/app.html?poll=600000`）。 */
+export async function openBoard(page: Page, stageOrUrl?: string): Promise<void> {
+  const url = !stageOrUrl
+    ? '/app.html'
+    : stageOrUrl.startsWith('/')
+      ? stageOrUrl
+      : `/app.html?stage=${encodeURIComponent(stageOrUrl)}`;
+  await page.goto(url);
   await expect(page.locator('.wk-top')).toBeVisible();
   await expect(page.locator('.kds-boot')).toHaveCount(0, { timeout: 30_000 });
   await expect(page.locator('.wk-kbdock .wk-q')).toBeVisible();
