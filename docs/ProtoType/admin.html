@@ -312,6 +312,8 @@ const ADM_I18N_EXTRA={
   '较上周期':{yue:'較上週期',en:'vs prev. period',de:'ggü. Vorperiode',ru:'к прошлому периоду',ar:'مقابل الفترة السابقة'},
   '数据不足，暂无对比':{yue:'資料不足，暫無對比',en:'Not enough data to compare',de:'Zu wenige Daten für Vergleich',ru:'Недостаточно данных для сравнения',ar:'بيانات غير كافية للمقارنة'},
   '暂无数据':{yue:'暫無資料',en:'No data',de:'Keine Daten',ru:'Нет данных',ar:'لا توجد بيانات'},
+  '当前范围内没有档口出品记录':{yue:'目前範圍內沒有檔口出品記錄',en:'No station output in this period',de:'In diesem Zeitraum keine Ausgabe an Stationen',ru:'За этот период выдачи по станциям нет',ar:'لا توجد مخرجات للمحطات في هذه الفترة'},
+  '当前范围内没有出品记录':{yue:'目前範圍內沒有出品記錄',en:'No output recorded in this period',de:'In diesem Zeitraum keine Ausgabe erfasst',ru:'За этот период выдачи не зафиксировано',ar:'لم يتم تسجيل أي مخرجات في هذه الفترة'},
   '分':{yue:'分',en:'min',de:'Min',ru:'мин',ar:'د'},
   '刷新':{yue:'重新整理',en:'Refresh',de:'Aktualisieren',ru:'Обновить',ar:'تحديث'},
   '概览数据加载失败':{yue:'概覽資料載入失敗',en:'Failed to load overview',de:'Übersicht konnte nicht geladen werden',ru:'Не удалось загрузить обзор',ar:'فشل تحميل النظرة العامة'},
@@ -1072,7 +1074,7 @@ function overlayHTML(){
 
 /* ---------- 通用片段 ---------- */
 function hd(title,sub,acts){
-  return `<div class="adm-hd"><div><h1>${title}</h1><div class="sub">${sub}</div></div>
+  return `<div class="adm-hd"><div><h1>${title}</h1>${sub?`<div class="sub">${sub}</div>`:''}</div>
     <div class="acts">${acts||''}</div></div>`;
 }
 function statBar(){
@@ -1130,12 +1132,12 @@ const OV_ALERTS=[['CrossDayOpen','跨日未完成'],['SoldOutPending','沽清待
 function ovQty(v){const n=Number(v)||0;return Number.isInteger(n)?String(n):String(Math.round(n*100)/100)}
 function ovPct(v){return (Math.round((Number(v)||0)*1000)/10).toFixed(1)+'%'}
 function ovClock(iso){
-  const d=new Date(iso);if(isNaN(d.getTime()))return '--:--:--';
+  const d=new Date(iso);if(isNaN(d.getTime()))return '—';
   const p=n=>String(n).padStart(2,'0');
   return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
 }
 function ovDur(sec){
-  if(sec==null)return '--';
+  if(sec==null)return '—';
   const s=Math.round(Number(sec)||0),m=Math.floor(s/60);
   return `<span>${m}</span> <span>分</span>`;
 }
@@ -1153,18 +1155,33 @@ function ovCompareLine(d,key,unit){
   return `<span>${prefix}</span> <b class="${cls}">${arrow} ${amount}</b>`;
 }
 function ovKpiCard(label,value,sub){
-  return `<div class="ov-kpi"><div class="k">${esc(label)}</div><div class="v">${value}</div><div class="s">${sub||''}</div></div>`;
+  /* 对比行恒定单行；完整文案放 title（省略号时可悬停查看） */
+  const tip=sub?String(sub).replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim():'';
+  return `<div class="ov-kpi"><div class="k">${esc(label)}</div><div class="v">${value}</div><div class="s"${tip?` title="${esc(tip)}"`:''}>${sub||''}</div></div>`;
 }
 function ovTrend(points){
   const pts=Array.isArray(points)?points:[];
   const hasAny=pts.some(p=>Number(p.ProducedQty)>0)||pts.some(p=>p.AvgProducedSeconds!=null);
-  if(!hasAny)return `<div class="ov-empty"><span>暂无数据</span></div>`;
+  if(!hasAny)return `<div class="ov-empty"><span>暂无数据</span><div class="ov-empty-hint">当前范围内没有出品记录</div></div>`;
   const W=640,H=210,L=34,R=14,T=18,B=28,n=Math.max(pts.length,1);
   const max=Math.max(1,...pts.map(p=>Number(p.ProducedQty)||0));
+  /* Y 轴等距 nice ticks：步长取整齐数字（≤4 → 1，≤8 → 2，其余取 1/2/2.5/3/4/5/6/8/10×10^k 中 ≥ max/4 的最小值），
+     顶 = 步长的整数倍向上包住 max → 刻度间距相等，不再出现 0,2,5,7,9 这种不等距排布 */
+  const pickStep=()=>{
+    if(max<=4)return 1;
+    if(max<=8)return 2;
+    const raw=max/4,pow=Math.pow(10,Math.floor(Math.log10(raw)));
+    let c=[1,2,2.5,3,4,5,6,8,10].find(x=>x*pow>=raw-1e-9)||10;
+    if(!Number.isInteger(c*pow)&&c*pow<10)c=3;
+    return c*pow;
+  };
+  const step=pickStep(),top=Math.max(step,Math.ceil(max/step)*step);
   const x=i=>L+(W-L-R)*(n<=1?0.5:i/(n-1));
-  const y=v=>T+(H-T-B)*(1-(Number(v)||0)/max);
-  const grid=[0,.25,.5,.75,1].map(f=>{
-    const yy=T+(H-T-B)*f,val=Math.round(max*(1-f));
+  const y=v=>T+(H-T-B)*(1-(Number(v)||0)/top);
+  const ticks=[];for(let v=top;v>1e-9;v-=step)ticks.push(Math.round(v*100)/100);
+  ticks.push(0);
+  const grid=ticks.map((val,i)=>{
+    const yy=T+(H-T-B)*(ticks.length<=1?1:i/(ticks.length-1));
     return `<line class="grid" x1="${L}" y1="${yy.toFixed(1)}" x2="${W-R}" y2="${yy.toFixed(1)}"/><text x="${L-6}" y="${(yy+4).toFixed(1)}" text-anchor="end">${val}</text>`;
   }).join('');
   const line=pts.map((p,i)=>`${x(i).toFixed(1)},${y(p.ProducedQty).toFixed(1)}`).join(' ');
@@ -1174,7 +1191,7 @@ function ovTrend(points){
     <polyline class="line" points="${line}"/>${dots}${labels}</svg>`;
 }
 function ovStations(rows){
-  if(!Array.isArray(rows)||!rows.length)return `<div class="ov-empty"><span>暂无数据</span></div>`;
+  if(!Array.isArray(rows)||!rows.length)return `<div class="ov-empty"><span>暂无数据</span><div class="ov-empty-hint">当前范围内没有档口出品记录</div></div>`;
   return `<div class="ov-bars">${rows.map(r=>{
     const pct=Math.max(0,Math.min(100,Number(r.LoadPercent)||0));
     return `<div class="ov-bar-row">
@@ -1206,15 +1223,16 @@ function viewOverview(){
   const errBar=ov.state==='error'
     ?`<div class="adm-bar bad"><span><span>刷新失败</span>：${esc(ov.error)}</span><span class="sp"></span><button class="btn sm" data-act="ov:reload">刷新</button></div>`:'';
   const has=!!d.HasData;
-  const kpis=`<div class="ov-kpis">
+  /* KPI 统一两行：主数字一行（金额 / 单位以小号附在数字后），对比一行恒单行不折行 */
+  const kpis=`<div class="ov-kpis ov-kpis-ov">
     ${ovKpiCard('待制作',ovQty(d.PendingCount),'')}
-    ${ovKpiCard('平均出品',has&&d.AvgProducedSeconds!=null?ovDur(d.AvgProducedSeconds):'--',ovCompareLine(d,'AvgProducedSeconds','time'))}
-    ${ovKpiCard('超时数',has?ovQty(d.TimeoutCount):'--',
+    ${ovKpiCard('平均出品',has&&d.AvgProducedSeconds!=null?ovDur(d.AvgProducedSeconds):'—',ovCompareLine(d,'AvgProducedSeconds','time'))}
+    ${ovKpiCard('超时数',has?ovQty(d.TimeoutCount):'—',
       (has?`<span>${ovPct(d.TimeoutRate)}</span> `:'')+ovCompareLine(d,'TimeoutCount','rate'))}
-    ${ovKpiCard('退单数',has?ovQty(d.CancelledCount):'--',
+    ${ovKpiCard('退单数',has?ovQty(d.CancelledCount):'—',
       (has?`<span>${ovPct(d.CancelledRate)}</span> `:'')+ovCompareLine(d,'CancelledCount','rate'))}
-    ${ovKpiCard('报损数',has?ovQty(d.VoidCount):'--',
-      (has?`<span>${ovPct(d.VoidRate)}</span> · <span class="mono">¥${Number(d.VoidAmount||0).toFixed(2)}</span> `:'')+ovCompareLine(d,'VoidCount','rate'))}
+    ${ovKpiCard('报损数',has?`${ovQty(d.VoidCount)}<span class="amt">¥${Number(d.VoidAmount||0).toFixed(2)}</span>`:'—',
+      (has?`<span>${ovPct(d.VoidRate)}</span> `:'')+ovCompareLine(d,'VoidCount','rate'))}
   </div>`;
   const panels=`<div class="ov-grid">
     <div class="adm-panel"><div class="adm-panel-hd"><h2>出品趋势</h2><span class="hint">最近7日</span></div>
@@ -1278,7 +1296,7 @@ function termDetail(t){
 function viewTerminals(){
   const canEdit=admHasPerm('CONFIG_EDIT');
   return hd('终端管理','一块屏一条记录。<b>卡片头只展示屏名 / 编码 / 在线与启用状态</b>，角色、档口、桌台范围等细节默认收起，点「详情」展开、点「编辑」改配置；终端编码由主机分配，屏上不能自己改。',
-    `<button class="btn" data-act="nav" data-v="routing">路由自检 <span class="tag late">${badCount()}</span></button>
+    `<button class="btn" data-act="nav" data-v="routing">路由自检 <span class="adm-badge">${badCount()}</span></button>
      <button class="btn primary" data-act="term:new">+ 新建屏</button>`)+
   statBar()+
   `<div class="adm-terms">`+DATA.terminals.map(t=>{
@@ -1304,8 +1322,7 @@ function viewTerminals(){
         <div class="adm-term-cfg">
           <div class="adm-term-cfg-g">
             <span class="lbl">每卡行数</span>
-            <select class="adm-inp" data-sel="term:cardRows" data-id="${t.id}" aria-label="每卡行数"
-              style="width:78px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termCardSaving[t.id]?' disabled':''}>
+            <select class="adm-inp" data-sel="term:cardRows" data-id="${t.id}" aria-label="每卡行数"${S.termCardSaving[t.id]?' disabled':''}>
               ${ADM_CARD_ROWS_LABELS.map((n,i)=>`<option value="${i}" ${(t.cardRows||0)===i?'selected':''}>${n}</option>`).join('')}
             </select>
           </div>
@@ -1319,15 +1336,13 @@ function viewTerminals(){
           </div>
           <div class="adm-term-cfg-g">
             <span class="lbl">${esc(admK('adm.term.callRepeat'))}</span>
-            <select class="adm-inp" data-sel="term:callRepeat" data-id="${t.id}" aria-label="${esc(admK('adm.term.callRepeat'))}"
-              style="width:60px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${voiceDis}>
+            <select class="adm-inp" data-sel="term:callRepeat" data-id="${t.id}" aria-label="${esc(admK('adm.term.callRepeat'))}"${voiceDis}>
               ${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(t.callRepeat||1)===n?'selected':''}>${n}</option>`).join('')}
             </select>
           </div>
           <div class="adm-term-cfg-g">
             <span class="lbl">${esc(admK('adm.voice.conflict'))}</span>
-            <select class="adm-inp" data-sel="term:conflictPolicy" data-id="${t.id}" aria-label="${esc(admK('adm.voice.conflict'))}"
-              style="width:116px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${voiceDis}>
+            <select class="adm-inp" data-sel="term:conflictPolicy" data-id="${t.id}" aria-label="${esc(admK('adm.voice.conflict'))}"${voiceDis}>
               <option value="Queue" ${t.conflictPolicy!=='Preempt'?'selected':''}>${esc(admK('adm.voice.conflict.Queue'))}</option>
               <option value="Preempt" ${t.conflictPolicy==='Preempt'?'selected':''}>${esc(admK('adm.voice.conflict.Preempt'))}</option>
             </select>
@@ -1380,10 +1395,10 @@ function viewStore(){
   const ro=canEdit?'':`<div class="adm-bar warn" id="voiceReadOnly"><span>${esc(admK('adm.settings.readonly'))}</span></div>`;
   const msgCls=st.msgKind==='bad'?'bad':'ok';
   return `<div id="storeView">`+
-    hd(esc(admK('adm.settings.title')),esc(admK('adm.voice.output')),
+    hd(esc(admK('adm.settings.title')),'',
       `<button class="btn primary" id="voiceSaveBtn" data-act="vs:save" ${(!canEdit||st.busy||st.state!=='ok')?'disabled':''}>${esc(admK('common.action.save'))}</button>`)+
     ro+
-    `<div class="adm-panel"><div class="adm-panel-hd"><h2>${esc(admK('adm.voice.output'))}</h2></div><div class="adm-panel-bd">
+    `<div class="adm-panel"><div class="adm-panel-bd">
       <div class="grid2">
         <div class="adm-field"><label for="voiceOutput">${esc(admK('adm.voice.output'))}</label>
           <select class="adm-inp" id="voiceOutput" data-sel="vs:output"${dis}>
@@ -1509,11 +1524,11 @@ function viewDishes(){
   if(S.dish.tab==='flow'){
     pane=`<div class="cat-editor"><div class="cat-editor-hd"><strong>${esc(cat.name)} · 默认工序路径（可点改）</strong></div>
       <div class="adm-chips">${ALL_STAGES.map(s=>`<button class="chip ${cat.stages.includes(s)?'on':''}" data-act="dish:catStage" data-v="${s}">${STAGE[s]}</button>`).join('')}</div>
-      ${cat.stages.length?'':'<div class="note">工序路径未由接口下发（<span class="mono">GET /api/Admin/dishes</span> 只含品项档案字段），本节只展示服务端的类别归属与品项档案；工序路径编辑等后续卡。</div>'}
+      ${cat.stages.length?'':'<div class="note">本节只展示类别归属与品项档案。</div>'}
       ${customAll.length?`<div class="adm-bar warn"><span>${customAll.length} 个品项有单品覆盖，不跟随类别默认</span></div>`:''}</div>
       <div class="dish-list">${list.map(it=>`<div class="dish-row">
         <div class="dish-name"><b>${esc(it.name)}</b>${it.code?`<span class="tag mono">${esc(it.code)}</span>`:''}
-          ${it.stages.length?(it.stagesCustom?'<span class="tag warn">单品覆盖</span>':'<span class="tag">继承类别</span>'):'<span class="tag" title="接口未下发工序路径">阶段未下发</span>'}</div>
+          ${it.stages.length?(it.stagesCustom?'<span class="tag warn">单品覆盖</span>':'<span class="tag">继承类别</span>'):'<span class="tag" title="暂无工序路径">阶段未下发</span>'}</div>
         <div class="dish-path">${stageText(it.stages)}${dishMeta(it)}</div>
         <div class="adm-chips">${ALL_STAGES.map(s=>`<button class="chip ${it.stages.includes(s)?'on':''}" data-act="dish:stage" data-id="${it.id}" data-v="${s}">${STAGE[s]}</button>`).join('')}</div>
         ${it.stagesCustom?`<button class="btn sm ghost" data-act="dish:recover" data-id="${it.id}">恢复继承</button>`:'<span></span>'}
@@ -1523,7 +1538,7 @@ function viewDishes(){
     pane=`<div class="cat-editor"><div class="cat-editor-hd"><strong>${esc(cat.name)} · 类别超时</strong></div>
       <div class="scope-row"><input class="adm-inp" type="number" min="1" value="${cat.timeout||''}" placeholder="继承门店 20" data-num="catTimeout">
         <span class="unit">分钟</span><span class="muted">预警 ${cat.timeout?warnMin(cat.timeout):warnMin(Math.round(DATA.store.timeout/60))} 分钟（${ratio}%）</span></div>
-      <div class="note">留空继承门店默认 ${Math.round(DATA.store.timeout/60)} 分钟${liveSource()?' · 类别默认超时接口未下发（只有单品 TotalTimeoutSeconds）':''}</div></div>
+      <div class="note">留空继承门店默认 ${Math.round(DATA.store.timeout/60)} 分钟</div></div>
       <div class="dish-list">${list.map(it=>{const eff=effTimeout(it);
         return `<div class="dish-row"><div class="dish-name"><b>${esc(it.name)}</b>
           ${eff.src==='custom'?'<span class="tag warn">单品超时</span>':eff.src==='cat'?`<span class="tag">继承类别 ${eff.m}</span>`:`<span class="tag">继承门店 ${eff.m}</span>`}</div>
@@ -3856,7 +3871,7 @@ function render(){
         <div class="adm-grp-hd">${esc(g.grp)}</div>
         ${g.items.map(n=>`<button class="adm-nav-item ${!n.shortcut&&S.view===n.id?'on':''}${n.shortcut?' is-shortcut':''}"
           data-act="nav" data-v="${n.id}"><span>${esc(navLabel(n))}</span>${
-          n.id==='routing'&&!n.shortcut?`<span class="c bad">${bad}</span>`:(n.shortcut?'<span class="arrow">↗</span>':'')}</button>`).join('')}
+          n.id==='routing'&&!n.shortcut?`<span class="adm-badge">${bad}</span>`:(n.shortcut?'<span class="arrow">↗</span>':'')}</button>`).join('')}
       </div>`).join('')}</nav>
       <main class="adm-canvas"><div class="adm-wrap">${S.mustChange?`<div class="adm-bar warn"><span>首次登录请尽快修改密码</span></div>`:''}${ADM_BANNER()}${(VIEWS[S.view]||viewOverview)()}</div></main>
     </div>
@@ -4990,20 +5005,27 @@ function admMapDishes(res){
   return {items,types};
 }
 
-/* ---------- 提示条：数据来源 / 失败原因 ---------- */
+/* ---------- 提示条：默认只留一句中性刷新提示；数据来源 / 计数 / 只读说明只在 ?debug=1 显示 ---------- */
 function ADM_BANNER(){
+  const dbg=new URLSearchParams(location.search).get('debug')==='1';
   if(ADM_SOURCE.state==='error'){
     return `<div class="adm-bar bad"><span>${ADM_SOURCE.loaded
-      ?`刷新失败：${esc(ADM_SOURCE.error)} —— 下方仍是 ${esc(ADM_SOURCE.at)} 拉到的数据`
-      :`连不上服务端 ${esc(ADM_SOURCE.base)}（${esc(ADM_SOURCE.error)}）。当前显示的是<b>原型示例数据</b>，只用来看布局 —— 请先启动 Kds.Api，再点「重试」。`}</span>
+      ?`刷新失败${dbg?`：${esc(ADM_SOURCE.error)} —— 下方仍是 ${esc(ADM_SOURCE.at)} 拉到的数据`:''}`
+      :`数据加载失败${dbg?`：连不上服务端 ${esc(ADM_SOURCE.base)}（${esc(ADM_SOURCE.error)}）`:'，请检查服务后重试'}`}</span>
       <span class="sp"></span><button class="btn sm" data-act="adm:reload">重试</button></div>`;
   }
   if(ADM_SOURCE.state==='loading'){
-    return `<div class="adm-bar"><span>正在从 <span class="mono">${esc(ADM_SOURCE.base)}</span> 拉取配置…</span></div>`;
+    return `<div class="adm-bar"><span>${dbg?`正在从 <span class="mono">${esc(ADM_SOURCE.base)}</span> 拉取配置…`:'正在加载…'}</span></div>`;
   }
   const c=ADM_SOURCE.counts;
-  return `<div class="adm-bar ok"><span>数据来源：<span class="mono">Kds.Api</span> 实时查询（<span class="mono">GET /api/Admin/*</span>）· 终端 ${c.terminals} · 档口 ${c.stations} · 桌台 ${c.tables} · 菜品 ${c.dishes} · ${esc(ADM_SOURCE.at)}</span>
-    <span class="sp"></span><span class="muted">只读展示：写入端点未实现；门店信息 / 账号 / 已完成记录暂无端点，仍是原型样例</span>
+  const detail=dbg
+    ?`数据来源：<span class="mono">Kds.Api</span> 实时查询（<span class="mono">GET /api/Admin/*</span>）· 终端 ${c.terminals} · 档口 ${c.stations} · 桌台 ${c.tables} · 菜品 ${c.dishes} · `
+    :'';
+  const note=dbg
+    ?`<span class="muted">只读展示：写入端点未实现；门店信息 / 账号 / 已完成记录暂无端点，仍是原型样例</span>`
+    :'';
+  return `<div class="adm-bar ok"><span>${detail}数据更新于 <b class="mono">${esc(ADM_SOURCE.at)}</b></span>
+    <span class="sp"></span>${note}
     <button class="btn sm ghost" data-act="adm:reload">刷新</button></div>`;
 }
 
