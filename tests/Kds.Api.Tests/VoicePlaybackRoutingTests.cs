@@ -582,6 +582,35 @@ public sealed class VoicePlaybackRoutingTests
         Assert.Equal("Master", master.Job!.Output);
     }
 
+    [Fact]
+    public async Task ResolveSkipReason_Meituan_synthesizer_only_routes_in_Screen_and_is_NoTts_in_Master()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var context = await ResolveContextAsync(host, DemoOrder1);
+        await UpdateStoreAsync(host, store =>
+        {
+            store.TtsProvider = "Meituan";
+            store.CallCooldownSeconds = 0;
+        });
+
+        // Screen（默认）：第 5 档只查 ITtsSynthesizer → Meituan 已注册合成器（仅合成，无 ITtsProvider）→ 待播入队
+        var screen = await CallAsync(host, ExpoId, new CallRequest(context.TableId, context.OrderId), At(9, 2, 0));
+        Assert.Null(screen.Row.SkipReason);
+        Assert.Equal("Meituan", screen.Row.TtsProvider);
+        Assert.Equal((Guid?)ExpoId, screen.Row.PlayTerminalId);
+        Assert.NotNull(screen.Job);
+        Assert.Equal("Meituan", screen.Job!.ProviderName);
+        Assert.Equal("Screen", screen.Job.Output);
+        Assert.Equal((Guid?)ExpoId, screen.Job.TargetTerminalId);
+
+        // Master：只看 ITtsProvider（Meituan 不实现）→ NoTts（providerColumn 记配置原值）
+        await UpdateStoreAsync(host, store => store.VoiceOutput = "Master");
+        var master = await CallAsync(host, ExpoId, new CallRequest(context.TableId, context.OrderId), At(9, 3, 0));
+        Assert.Equal("NoTts", master.Row.SkipReason);
+        Assert.Equal("Meituan", master.Row.TtsProvider);
+        Assert.Null(master.Job);
+    }
+
     // ── /Call 响应契约：VoiceOutput / PlayTerminalId（含冷却命中）────────────────────────────────────
 
     [Fact]

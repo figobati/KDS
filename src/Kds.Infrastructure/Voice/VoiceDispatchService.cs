@@ -319,9 +319,10 @@ public sealed class VoiceDispatchService : BackgroundService
 
     private async Task ProcessScreenJobAsync(VoiceJob job, CancellationToken stoppingToken)
     {
-        // S1：提供者必须是已注册且实现 ITtsSynthesizer 的实现（防御分支；§4.5 第 5 档已判 Skipped/NoTts）
-        var provider = _registry.Find(job.ProviderName);
-        if (provider is not ITtsSynthesizer synthesizer)
+        // S1：提供者必须是已注册且实现 ITtsSynthesizer 的实现（防御分支；§4.5 第 5 档已判 Skipped/NoTts）；
+        // 语音-美团卡：合成器索引含仅合成实现（Meituan，不实现 ITtsProvider）
+        var synthesizer = _registry.FindSynthesizer(job.ProviderName);
+        if (synthesizer is null)
         {
             await WriteBackAsync(job, ok: false, VoiceErrorMessages.NoTts, stoppingToken).ConfigureAwait(false);
             return;

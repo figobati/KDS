@@ -168,10 +168,16 @@ public sealed class VoiceSelfCheckService
             }
         }
 
-        // EffectiveProvider：注册了且会出声才算生效；Console 只记日志 → None；未注册 → Warn
+        // 播报落点（设计 voice-screen-playback §4.14）：VoiceOutput 已归一化（脏值按 Screen 跑）
+        var voiceOutput = VoiceOutputModes.Normalize(store?.VoiceOutput);
+
+        // EffectiveProvider：按落点模式判定实际会出声的实现——
+        // Screen 模式要 ITtsSynthesizer（Console 只记日志 / 仅出声实现 → None）；Master 模式要 ITtsProvider 可派发实现
+        // （Meituan 等仅合成实现 → None = Master 模式 NoTts）；两路都没注册 → Warn TTS_PROVIDER_NOT_IMPLEMENTED
         string effectiveProvider;
         var found = _registry.Find(activeProvider);
-        if (found is null)
+        var synthesizer = _registry.FindSynthesizer(activeProvider);
+        if (found is null && synthesizer is null)
         {
             effectiveProvider = TtsProviderRegistry.NoneProvider;
             items.Add(new VoiceSelfCheckItem(
@@ -179,13 +185,15 @@ public sealed class VoiceSelfCheckService
                 VoiceErrorMessages.SelfCheckProviderNotImplementedPrefix + activeProvider,
                 $"TtsProvider={activeProvider} 没有已注册实现：叫号按 Skipped/NoTts 处理（Http/CustomWebhook 为预留）"));
         }
-        else if (_registry.IsDispatchable(activeProvider))
+        else if (voiceOutput == VoiceOutputModes.Screen)
         {
-            effectiveProvider = found.Name;
+            effectiveProvider = synthesizer?.Name ?? TtsProviderRegistry.NoneProvider;
         }
         else
         {
-            effectiveProvider = TtsProviderRegistry.NoneProvider;
+            effectiveProvider = found is not null && _registry.IsDispatchable(activeProvider)
+                ? found.Name
+                : TtsProviderRegistry.NoneProvider;
         }
 
         if (!quietHoursValid)
@@ -204,9 +212,7 @@ public sealed class VoiceSelfCheckService
                 "CallCooldownSeconds=0：同桌不冷却，连点 / 离线重放可能重复播报"));
         }
 
-        // 播报落点（设计 voice-screen-playback §4.14）：VoiceOutput 已归一化（脏值按 Screen 跑）；
-        // 生效落点 = Screen 模式取 VoiceTerminalId，Master 模式恒 null（VoiceTerminalId 被忽略）
-        var voiceOutput = VoiceOutputModes.Normalize(store?.VoiceOutput);
+        // 生效落点 = Screen 模式取 VoiceTerminalId，Master 模式恒 null（VoiceTerminalId 被忽略；voiceOutput 见上）
         var voiceTerminalId = store?.VoiceTerminalId;
         var effectiveTargetTerminalId = voiceOutput == VoiceOutputModes.Master ? null : voiceTerminalId;
 
@@ -262,11 +268,12 @@ public sealed class VoiceSelfCheckService
             }
         }
 
-        // ⑥ Screen 模式要求已注册实现 ITtsSynthesizer（Console 已在既有规则里 EffectiveProvider=None，不重复告警）
+        // ⑥ Screen 模式要求已注册实现 ITtsSynthesizer（Console 已在既有规则里 EffectiveProvider=None，不重复告警；
+        // Meituan 等仅合成实现 synthesizer 非空 → 不告警）
         if (voiceOutput == VoiceOutputModes.Screen
             && found is not null
             && !string.Equals(found.Name, ConsoleTtsProvider.ProviderName, StringComparison.OrdinalIgnoreCase)
-            && found is not ITtsSynthesizer)
+            && synthesizer is null)
         {
             items.Add(new VoiceSelfCheckItem(
                 VoiceSelfCheckSeverities.Warn,

@@ -1,5 +1,6 @@
 namespace Kds.Infrastructure.Tests.Voice;
 
+using Kds.Core.Ports.Voice;
 using Kds.Infrastructure.Voice;
 using Xunit;
 
@@ -106,5 +107,101 @@ public sealed class TtsProviderRegistryTests
         Assert.Equal(TtsProviderRegistry.NoneProvider, registry.ResolveEffectiveProvider("CustomWebhook"));
         Assert.Equal(TtsProviderRegistry.NoneProvider, registry.ResolveEffectiveProvider("Unknown"));
         Assert.Equal(TtsProviderRegistry.NoneProvider, registry.ResolveEffectiveProvider(null));
+    }
+
+    // ── 合成器索引（语音-美团卡 t_ae0b8bc7）：Screen 模式只查 ITtsSynthesizer；Master 模式查 ITtsProvider ─────
+
+    [Fact]
+    public void SynthesizerOnlyProvider_IsIndexedForScreen_butNotDispatchableInMaster()
+    {
+        var console = new RecordingTtsProvider("Console");
+        var meituan = new SynthOnlyTts("Meituan");
+        var registry = new TtsProviderRegistry([console], [meituan]);
+
+        Assert.Same(meituan, registry.FindSynthesizer("Meituan"));
+        Assert.Same(meituan, registry.FindSynthesizer("meituan")); // 大小写不敏感
+        Assert.Equal(["Meituan"], registry.Synthesizers.Keys);
+        Assert.Null(registry.Find("Meituan")); // 不实现 ITtsProvider → Master 模式取不到出声实现
+        Assert.False(registry.IsDispatchable("Meituan"));
+        Assert.Equal(TtsProviderRegistry.NoneProvider, registry.ResolveEffectiveProvider("Meituan"));
+        Assert.Equal(["Console"], registry.Names); // Names 仍是 ITtsProvider 注册名
+    }
+
+    [Fact]
+    public void ProviderImplementingBothInterfaces_IsIndexedAsSynthesizer_EvenFromSingleArgumentConstructor()
+    {
+        var localSapi = new RecordingTtsSynthesizer("LocalSapi");
+        var registry = new TtsProviderRegistry([new RecordingTtsProvider("Console"), localSapi]);
+
+        Assert.Same(localSapi, registry.Find("LocalSapi"));
+        Assert.Same(localSapi, registry.FindSynthesizer("localsapi"));
+        Assert.Equal(["LocalSapi"], registry.Synthesizers.Keys);
+    }
+
+    [Fact]
+    public void SameInstancePassedAsProviderAndSynthesizer_IsNotTreatedAsDuplicate()
+    {
+        var localSapi = new RecordingTtsSynthesizer("LocalSapi");
+        var registry = new TtsProviderRegistry([localSapi], [localSapi]);
+
+        Assert.Same(localSapi, registry.FindSynthesizer("LocalSapi"));
+    }
+
+    [Fact]
+    public void DuplicateSynthesizerName_DifferentInstances_ThrowsArgumentException()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new TtsProviderRegistry(
+            [],
+            [new SynthOnlyTts("Meituan"), new SynthOnlyTts("meituan")]));
+
+        Assert.Contains("meituan", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BlankSynthesizerName_ThrowsArgumentException()
+    {
+        Assert.Throws<ArgumentException>(() => new TtsProviderRegistry([], [new SynthOnlyTts(" ")]));
+    }
+
+    [Fact]
+    public void NullSynthesizerElements_AreSkipped()
+    {
+        var meituan = new SynthOnlyTts("Meituan");
+        var registry = new TtsProviderRegistry([], [null!, meituan]);
+
+        Assert.Equal(["Meituan"], registry.Synthesizers.Keys);
+    }
+
+    [Fact]
+    public void FindSynthesizer_UnknownNullOrEmpty_ReturnsNull()
+    {
+        var registry = new TtsProviderRegistry([new RecordingTtsProvider("Console")], [new SynthOnlyTts("Meituan")]);
+
+        Assert.Null(registry.FindSynthesizer("Http"));
+        Assert.Null(registry.FindSynthesizer("Console"));
+        Assert.Null(registry.FindSynthesizer(null));
+        Assert.Null(registry.FindSynthesizer(string.Empty));
+        Assert.Null(registry.FindSynthesizer(" Meituan "));
+    }
+
+    [Fact]
+    public void ConsoleNamedSynthesizer_IsNeverIndexed_because_Console_never_synthesizes()
+    {
+        var registry = new TtsProviderRegistry(
+            [new RecordingTtsSynthesizer("Console")],
+            [new SynthOnlyTts("Console")]);
+
+        Assert.Null(registry.FindSynthesizer("Console"));
+        Assert.Null(registry.FindSynthesizer("console"));
+        Assert.Empty(registry.Synthesizers);
+        Assert.Equal(TtsProviderRegistry.NoneProvider, registry.ResolveEffectiveProvider("Console"));
+    }
+
+    private sealed class SynthOnlyTts(string name) : ITtsSynthesizer
+    {
+        public string Name { get; } = name;
+
+        public Task<TtsAudio> SynthesizeAsync(TtsRequest req, CancellationToken ct)
+            => Task.FromResult(new TtsAudio("audio/wav", [0x52, 0x49, 0x46, 0x46], 0, Name));
     }
 }

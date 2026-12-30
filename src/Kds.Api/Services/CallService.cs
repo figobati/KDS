@@ -767,11 +767,24 @@ public sealed class CallService(
             return SkipVoiceDisabled;
         }
 
-        // 5 TtsProvider 取不到可派发实现（Console / Http / CustomWebhook / 未识别）或 Screen 模式下不实现 ITtsSynthesizer → NoTts
+        // 5 第 5 档 NoTts：Screen 模式只查合成器 ITtsSynthesizer（含仅合成实现 Meituan；Console 无合成器）；
+        // Master 模式查出声实现 ITtsProvider（Console / Http / CustomWebhook / 未识别 / Meituan 仅合成 → NoTts）
+        if (output == VoiceOutputModes.Screen)
+        {
+            var synthesizer = registry.FindSynthesizer(store.TtsProvider);
+            if (synthesizer is null)
+            {
+                providerColumn = store.TtsProvider;
+                return SkipNoTts;
+            }
+
+            providerName = synthesizer.Name;
+            providerColumn = providerName;
+            return null;
+        }
+
         var provider = registry.Find(store.TtsProvider);
-        if (provider is null
-            || !registry.IsDispatchable(store.TtsProvider)
-            || (output == VoiceOutputModes.Screen && provider is not ITtsSynthesizer))
+        if (provider is null || !registry.IsDispatchable(store.TtsProvider))
         {
             providerColumn = store.TtsProvider;
             return SkipNoTts;
