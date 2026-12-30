@@ -13,14 +13,13 @@ using Xunit;
 
 /// <summary>
 /// <see cref="MeituanTtsProvider"/>（语音-美团 TTS 接入卡 t_ae0b8bc7）：
-/// 协议（POST 表单 + SHA1 签名 + URL 编码 biz）、成功（audio/wav）/ 失败（JSON 错误体）两条路径、
+/// 协议（POST 表单 + SHA1 签名 + 原文 biz：text 不得 URL 编码，编码会破签）、成功（audio/wav）/ 失败（JSON 错误体）两条路径、
 /// 网络/5xx 重试 1 次、可配超时、密钥不进日志/异常、只实现 <see cref="ITtsSynthesizer"/>。
 /// </summary>
 public sealed class MeituanTtsProviderTests
 {
     private const string GoldenSecret = "kds-test-secret";
     private const string TestText = "A05桌，菜品已好";
-    private const string EncodedTestText = "A05%E6%A1%8C%EF%BC%8C%E8%8F%9C%E5%93%81%E5%B7%B2%E5%A5%BD";
 
     // ── 类型/命名契约 ───────────────────────────────────────────────────────────────────────────────
 
@@ -50,21 +49,24 @@ public sealed class MeituanTtsProviderTests
             ["version"] = "2",
             ["developerId"] = "105309",
             ["businessId"] = "29",
-            ["biz"] = "{\"session_id\":\"0123456789abcdef0123456789abcdef\",\"text\":\"hello%20world\",\"voice_name\":\"meifanyu\"}",
+            ["biz"] = "{\"session_id\":\"0123456789abcdef0123456789abcdef\",\"text\":\"hello world\",\"voice_name\":\"meifanyu\"}",
         };
 
         // sha1("kds-test-secret" + "biz"+biz + "businessId29" + "charsetUTF-8" + "developerId105309" + "timestamp1700000000" + "version2")
-        Assert.Equal("bfc67b67d1ee3a7830729181675d108d214603be", MeituanTtsProvider.ComputeSign(GoldenSecret, parameters));
+        Assert.Equal("419984f202fb75d4074ea01c528555f3d8b609ea", MeituanTtsProvider.ComputeSign(GoldenSecret, parameters));
     }
 
     [Fact]
-    public void BuildBizJson_url_encodes_chinese_text_and_ComputeSign_matches_golden_vector()
+    public void BuildBizJson_keeps_chinese_text_verbatim_and_ComputeSign_matches_golden_vector()
     {
         var biz = MeituanTtsProvider.BuildBizJson("fedcba9876543210fedcba9876543210", TestText, MeituanTtsOptions.DefaultVoiceName);
 
+        // text 原文进 biz（不 URL 编码、不转 \uXXXX）：编码会改变 biz → 服务端按原始 biz 验签失败（实测 400100）
         Assert.Equal(
-            "{\"session_id\":\"fedcba9876543210fedcba9876543210\",\"text\":\"A05%E6%A1%8C%EF%BC%8C%E8%8F%9C%E5%93%81%E5%B7%B2%E5%A5%BD\",\"voice_name\":\"meifanyu\"}",
+            "{\"session_id\":\"fedcba9876543210fedcba9876543210\",\"text\":\"A05桌，菜品已好\",\"voice_name\":\"meifanyu\"}",
             biz);
+        Assert.DoesNotContain("%", biz);
+        Assert.DoesNotContain("\\u", biz);
 
         var parameters = new Dictionary<string, string>
         {
@@ -76,8 +78,8 @@ public sealed class MeituanTtsProviderTests
             ["biz"] = biz,
         };
 
-        // sha1("kds-test-secret" + "biz"+biz + "businessId29" + "charsetUTF-8" + "developerId105309" + "timestamp1798600000" + "version2")
-        Assert.Equal("93899641661035a29c2b399b44560deeeed4a7c3", MeituanTtsProvider.ComputeSign(GoldenSecret, parameters));
+        // sha1("kds-test-secret" + "biz"+biz + "businessId29" + "charsetUTF-8" + "developerId105309" + "timestamp1798600000" + "version2")（原文 biz，实算）
+        Assert.Equal("1d20c3df1fe7c4a5ab1a83151f90f44b8dcc8dfa", MeituanTtsProvider.ComputeSign(GoldenSecret, parameters));
     }
 
     [Fact]
@@ -123,14 +125,18 @@ public sealed class MeituanTtsProviderTests
     }
 
     [Fact]
-    public void BuildBizJson_is_compact_and_escapes_characters_that_break_form_bodies()
+    public void BuildBizJson_keeps_text_verbatim_without_url_encoding_and_is_compact()
     {
         var biz = MeituanTtsProvider.BuildBizJson("0123456789abcdef0123456789abcdef", "a&b=c+d 桌", "meifanyu");
 
         Assert.Equal(
-            "{\"session_id\":\"0123456789abcdef0123456789abcdef\",\"text\":\"a%26b%3Dc%2Bd%20%E6%A1%8C\",\"voice_name\":\"meifanyu\"}",
+            "{\"session_id\":\"0123456789abcdef0123456789abcdef\",\"text\":\"a&b=c+d 桌\",\"voice_name\":\"meifanyu\"}",
             biz);
-        Assert.DoesNotContain(" ", biz.Replace("%20", string.Empty));
+        Assert.DoesNotContain("%26", biz);
+        Assert.DoesNotContain("%E6", biz);
+        Assert.DoesNotContain("\\u", biz);
+        Assert.DoesNotContain(": ", biz);
+        Assert.DoesNotContain(", ", biz);
     }
 
     [Fact]
@@ -185,18 +191,23 @@ public sealed class MeituanTtsProviderTests
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         Assert.InRange(timestamp, now - 60, now + 60);
 
-        // biz：紧凑 JSON，text 已 URL 编码，session_id 每次新 32 位 hex，voice_name=voiceName 配置
+        // biz：紧凑 JSON，text 为原文（不 URL 编码，编码会破签），session_id 每次新 32 位 hex，voice_name=voiceName 配置
         using (var bizDoc = JsonDocument.Parse(map["biz"]))
         {
             var root = bizDoc.RootElement;
             var sessionId = root.GetProperty("session_id").GetString()!;
             Assert.Matches("^[0-9a-f]{32}$", sessionId);
-            Assert.Equal(EncodedTestText, root.GetProperty("text").GetString());
+            Assert.Equal(TestText, root.GetProperty("text").GetString());
             Assert.Equal("meifanyu", root.GetProperty("voice_name").GetString());
             Assert.Equal(
-                $"{{\"session_id\":\"{sessionId}\",\"text\":\"{EncodedTestText}\",\"voice_name\":\"meifanyu\"}}",
+                $"{{\"session_id\":\"{sessionId}\",\"text\":\"{TestText}\",\"voice_name\":\"meifanyu\"}}",
                 map["biz"]);
+            Assert.DoesNotContain("%E6", map["biz"]);
         }
+
+        // 表单体按 UTF-8 原样携带中文 biz（不编码），签名就是对该原始 biz 字符串算的
+        Assert.Contains("biz={\"session_id\":", request.Body);
+        Assert.Contains(TestText, request.Body);
 
         // sign 与收到的表单值重算一致（sha1 lower hex）
         var signParameters = map.Where(pair => pair.Key != "sign").ToDictionary(pair => pair.Key, pair => pair.Value);

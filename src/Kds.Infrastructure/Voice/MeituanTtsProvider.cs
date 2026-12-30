@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Kds.Core.Ports.Voice;
@@ -20,14 +21,16 @@ using Microsoft.Extensions.Logging;
 /// <para><b>协议</b>：
 /// <c>POST {BaseUrl}/speech/tts/v1/file</c>，<c>Content-Type: application/x-www-form-urlencoded</c>，
 /// 表单 <c>charset=UTF-8</c> / <c>timestamp=&lt;unix 秒&gt;</c> / <c>version=2</c> / <c>developerId</c> / <c>businessId</c> /
-/// <c>biz</c>（紧凑 JSON：<c>{"session_id":"&lt;32 位 hex guid&gt;","text":"&lt;URL 编码后的文本&gt;","voice_name":"..."}</c>）/
+/// <c>biz</c>（紧凑 JSON：<c>{"session_id":"&lt;32 位 hex guid&gt;","text":"&lt;播报原文，不做 URL 编码&gt;","voice_name":"..."}</c>）/
 /// <c>sign</c>（<c>lower(hex(SHA1(secret + 按 key 字典序拼接的非空 k+v)))</c>，<c>sign</c> 不参与；见 <see cref="ComputeSign"/>）。</para>
 /// <para><b>响应</b>：成功 → <c>Content-Type: audio/wav</c>，body 即 WAV 字节（时长按 <see cref="WavDuration"/> chunk 解析，缺则 0）；
 /// 失败 → <c>Content-Type: application/json</c>（JSON 错误体，抛 <see cref="InvalidOperationException"/>，消息
 /// <c>MeituanTtsError:{错误体首行}</c>，由派发层截断 200 记 <c>CallLog.ErrorMessage</c>）。</para>
 /// <para><b>健壮性（POS 没有、KDS 加）</b>：① <see cref="System.Net.Http.HttpClient.Timeout"/> 可配（<see cref="MeituanTtsOptions.TimeoutSeconds"/>，默认 10s）；
 /// ② 网络错误 / 5xx 重试 1 次（每次重试是重新签名的新请求：新 <c>session_id</c> / <c>timestamp</c>）；业务错误（JSON 错误体 / 4xx）不重试；
-/// ③ <c>text</c> 先 <see cref="Uri.EscapeDataString(string)"/> 再进 <c>biz</c> 再参与签名（POS 没编码）；
+/// ③ <c>text</c> <b>原样进 <c>biz</c> 并原样参与签名（不得 URL 编码，照 POS）</b>：美团服务端按收到的原始 <c>biz</c> 字符串验签，
+/// 把 <c>text</c> 编码会改变 biz → 验签失败（实测 <c>{"errcode":400100,"errMsg":"open platform uniauth failed"}</c>）；
+/// 中文原文直接进 JSON（<see cref="JavaScriptEncoder.UnsafeRelaxedJsonEscaping"/>，不转 <c>\uXXXX</c>），UTF-8 字节进表单 body；
 /// ④ <c>session_id</c> 每次新 <see cref="Guid.ToString("N")"/>。</para>
 /// <para><b>D15 密钥红线</b>：密钥只从 <see cref="MeituanTtsOptions.Secret"/>（环境变量 <c>KDS_VOICE_MEITUAN_SECRET</c>）读，
 /// <b>不写日志、不进异常消息、不进响应</b>；日志只记 <c>callLogUid / 字节数 / 时长 / 错误首行</c>。</para>
@@ -70,6 +73,15 @@ public sealed class MeituanTtsProvider : ITtsSynthesizer, IDisposable
     public const int MaxAttempts = 2;
 
     private static readonly string[] FormFieldOrder = ["charset", "timestamp", "version", "developerId", "businessId", "biz"];
+
+    /// <summary>
+    /// <c>biz</c> 序列化选项：中文等非 ASCII 原样输出（不转 <c>\uXXXX</c>），只转 JSON 必须转的引号 / 反斜杠 / 控制符；
+    /// 保证 <c>biz</c> 与服务端验签用的原始字符串一致（不是嵌 HTML，<see cref="JavaScriptEncoder.UnsafeRelaxedJsonEscaping"/> 适用）。
+    /// </summary>
+    private static readonly JsonSerializerOptions BizJsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private readonly HttpClient _http;
     private readonly ILogger<MeituanTtsProvider> _logger;
@@ -199,22 +211,23 @@ public sealed class MeituanTtsProvider : ITtsSynthesizer, IDisposable
 
     /// <summary>
     /// 构造 <c>biz</c> 紧凑 JSON：<c>{"session_id":"...","text":"...","voice_name":"..."}</c>。
-    /// 按卡面口径 <b><c>text</c> 先 <see cref="Uri.EscapeDataString(string)"/> 再进 JSON 再参与签名</b>（POS 未编码）。
+    /// <b><c>text</c> 原样进 JSON 并原样参与签名，<u>不得</u> URL 编码</b>：美团服务端拿原始 <c>biz</c> 字符串验签，
+    /// 编码会改变 biz → <c>{"errcode":400100,"errmsg":"open platform uniauth failed"}</c>（真机联调实测）；
+    /// 中文原文直出（不转 <c>\uXXXX</c>，见 <see cref="BizJsonOptions"/>），照 POS。
     /// </summary>
     /// <param name="sessionId">会话 id（每次新 <see cref="Guid.ToString("N")"/>）。</param>
-    /// <param name="text">播报原文。</param>
+    /// <param name="text">播报原文（不做 URL 编码）。</param>
     /// <param name="voiceName">音色名。</param>
-    /// <returns>紧凑 JSON（无空格）。</returns>
+    /// <returns>紧凑 JSON（无空格，中文原文）。</returns>
     internal static string BuildBizJson(string sessionId, string text, string voiceName)
-        => JsonSerializer.Serialize(new BizPayload(
-            sessionId,
-            Uri.EscapeDataString(text ?? string.Empty),
-            voiceName));
+        => JsonSerializer.Serialize(
+            new BizPayload(sessionId, text ?? string.Empty, voiceName),
+            BizJsonOptions);
 
     /// <summary>构造参与签名与表单的参数表（不含 <c>sign</c>）。</summary>
     /// <param name="developerId">developerId。</param>
     /// <param name="businessId">businessId。</param>
-    /// <param name="bizJson">已 URL 编码文本的 biz JSON。</param>
+    /// <param name="bizJson">biz JSON（<c>text</c> 为原文、未 URL 编码）。</param>
     /// <param name="timestamp">Unix 秒。</param>
     /// <returns>参数表（<c>charset/timestamp/version/developerId/businessId/biz</c>）。</returns>
     internal static IReadOnlyDictionary<string, string> BuildParameters(string developerId, string businessId, string bizJson, long timestamp)
