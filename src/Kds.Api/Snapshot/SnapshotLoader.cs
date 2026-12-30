@@ -248,7 +248,10 @@ public static class SnapshotLoader
                     && order.OrderStatus != OrderStatus.Archived
                     && order.OrderStatus != OrderStatus.AllCancelled
                     ? order.NoticeName
-                    : null);
+                    : null,
+                // 桌台排序号快照（PRD 04 §3.1.1 / 07 §9.4）：堂食取 DiningTable.SortOrder
+                // （桌台主数据缺失时回落 OrderDetail.TableSortOrder 快照），外卖单（TableId=Guid.Empty）恒 null 排最后。
+                TableSortOrder: detail.TableId == Guid.Empty ? null : (table?.SortOrder ?? detail.TableSortOrder));
         }
 
         return new MasterSnapshotData(
@@ -404,7 +407,11 @@ public static class SnapshotLoader
             terminal.EnableReprint,
             terminal.PrintPriority,
             // 语音冲突策略（设计 voice-playback-conflict-policy §4.3）：归一化填充，0 额外查询
-            VoiceConflictPolicies.Normalize(terminal.VoiceConflictPolicy));
+            VoiceConflictPolicies.Normalize(terminal.VoiceConflictPolicy),
+            // 桌台模式排序（PRD 04 §3.1.1）：只认表内合法值，其余回落 TableOrder
+            string.Equals(terminal.TableView_SortMode, "WaitDuration", StringComparison.OrdinalIgnoreCase)
+                ? "WaitDuration"
+                : "TableOrder");
     }
 
     /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>

@@ -281,6 +281,7 @@
 | GET | `/api/Terminal/{terminalId}/Poll?sinceRevision={n}` | **本机轻量轮询**（§2.10.2）：无变化只返回 `RevChanged=false`；窗口内返回增量；窗口外返回 `RequiredFullSync=true` |
 | POST | `/api/Terminal/{terminalId}/Heartbeat` | 心跳：上报 `LastAppliedRevision` + `AppliedConfigVersion`；Master **只更新内存中的在线状态与已应用版本**（`LastHeartbeatAt` / `LastAppliedRevision` **不落库**，§5.1 / §9.2） |
 | POST | `/api/Terminal/{terminalId}/Action` | 操作提交（含离线补发，语义同 `ReportAction`）：`Action` 枚举见下文，含 `StageCompleteBatch` / `StageRedo` / `CallTable` |
+| PUT | `/api/Terminal/{terminalId}/SortMode` | **〔v7.19〕屏端窄写本屏「桌台模式排序」**（只改 `TerminalConfig.TableView_SortMode` 一列；鉴权链与 `PUT …/CardRows` 同口径 `X-Kds-DeviceKey`，未配置放行）：body `{ TableView_SortMode: "TableOrder"\|"WaitDuration" }` → 200 `TerminalConfigResponse`；缺失/空白 → 400 `VALIDATION_FAILED` `Reason=SortModeRequired`，非法取值 → 400 `SortModeInvalid`；终端不存在 → 401 `UNAUTHORIZED` `TerminalNotFound`，停用 → 403 `TERMINAL_DISABLED`，`deviceKey` 不匹配 → 401 `DeviceKeyMismatch`；同值幂等；值变化写列 + `ConfigVersion + 1` → 重载投影 → 推 `ConfigChanged`（只推本终端组），不写 `OperationLog`（详见 §10.5.8 ③-bis） |
 | GET | `/api/Terminal/{terminalId}/Completed` | **【新增 v7.5】已完成查表**：`?stage=&businessDate=&mine=&keyword=&page=&pageSize=`；返回终态条目（正常完成 / 退菜 / 跨日清理）+ 总数 + **服务端实时 `Undoable`**。走 **Dapper 读路径**，仅当前营业日 |
 | GET | `/api/Terminal/{terminalId}/Menu/SearchIndex` | **【新增 v7.5】拼音检索索引**：`?menuRevision=` 命中则 `304`；返回 `{ MenuRevision, Items:[{ ItemCode, Pinyin, Initials }] }`（~15 KB，会话级缓存，客户端本地匹配） |
 | POST | `/api/Terminal/{terminalId}/Call` | **【新增 v7.5】叫号提交**：`{ TableId, OrderId, TableNo }` → `{ CalledAt, RenderedText, CooldownSeconds }`；写 `CallLog` + **按播报落点派发**（v7.18：`Screen` 默认 = 推 `VoicePlay` 到目标屏 + 屏端拉音频/回执；`Master` = 本机播报；§3.5.3）。响应尾字段补 `VoiceOutput` / `PlayTerminalId`（见 §10.5.8）。离线补发走 `Action=CallTable` |
@@ -378,7 +379,7 @@
               "Merge_ComboAndNormal": true, "Merge_Timeout": true, "Merge_Rush": true, "Merge_Hold": true }
   },
   "ItemView_DetailMode": "SinglePortion",
-  "TableView_SortMode": "TableOrder",
+  "TableView_SortMode": "TableOrder",   // v7.19：桌台模式排序（TableOrder 按桌台排序号（默认）/ WaitDuration 按等待时长倒序）；屏端可经 PUT …/SortMode 窄写
   "EnableOperate": true,
   "EnableVoice": true,
   "EnableCall": true,                    // v7.18：【叫号】按钮与 /Call 端点开关（false → 403 EnableCallDisabled）
@@ -432,6 +433,7 @@
 | **`LastBumpStage` / `LastBumpTerminalId` / `LastBumpOperator` / `LastBumpAt`** | — | 否 | 「只看本机完成」与 5 秒重划窗口所需（零查询，直接来自推送） | ✔ |
 | `Version` | int | 是 | 乐观锁 | |
 | `IsCrossDay` / `CrossDayDays` | bool / int | 是 | 跨日标记 | |
+| **`TableSortOrder`** | int? | 否 | **桌台排序号快照**（v7.19）：堂食 = `DiningTable.SortOrder`（无桌台主数据时回落 `OrderDetail.TableSortOrder` 快照）；外卖单（`TableId` 为空）/ 无桌台 = `null`；客户端排序按升序、`null` 排最后 | v7.19 |
 
 > **体积与取舍**：~40 字段 × 300 行 ≈ 120–150 KB/全量，只在启动 / 重连 / `Revision` 越窗时发生。若实测超 200 KB，优先砍 `CardKey`（客户端可拼）与 `StagePath`（可走配置映射），**不要砍 `WarnAt`/`TimeoutAt`**——砍了计数与颜色就只能靠推送维持。
 
@@ -601,7 +603,9 @@
 
 **② `POST /api/Terminal/{terminalId}/Call` 响应尾 +2**：`VoiceOutput`（`Screen`/`Master`，缺省 `Master` 兼容旧行为）、`PlayTerminalId`（`Screen` 模式 = 目标屏 Uid，即使 `Skipped/VoiceDisabled` 也填；`Master`/无目标/冷却命中 = `null`）。`CallResponse` **不含** `ConflictPolicy`。
 
-**③ `GET …/Config` 尾 +7 / `ConfigChanged` 尾 +4**：见 §10.5 `Config` 返回示例；`ConfigChanged` 载荷 `{ TerminalId, ConfigVersion, EnableScreenWindowControls, CardRows, EnableVoice, EnableCall, CallRepeatCount, VoiceConflictPolicy }`（只推该终端组；`VoiceOutput`/`VoiceTerminalId` 为门店级，变更**不推** `ConfigChanged`、不递增 `ConfigVersion`）。
+**③ `GET …/Config` 尾 +7 / `ConfigChanged` 尾 +4**：见 §10.5 `Config` 返回示例；`ConfigChanged` 载荷 `{ TerminalId, ConfigVersion, EnableScreenWindowControls, CardRows, EnableVoice, EnableCall, CallRepeatCount, VoiceConflictPolicy, TableView_SortMode }`（只推该终端组；`VoiceOutput`/`VoiceTerminalId` 为门店级，变更**不推** `ConfigChanged`、不递增 `ConfigVersion`；`TableView_SortMode` 为 v7.19 追加）。
+
+**③-bis 桌台模式排序（v7.19，排序补齐 t_cf8d030f）**：`GET …/Config` 与 `ConfigChanged` 尾 +`TableView_SortMode`（`TableOrder`（默认，按桌台排序号）/ `WaitDuration`（按等待时长倒序），归一化值）；新增屏端窄写端点 `PUT /api/Terminal/{terminalId}/SortMode`（见 §10.5 端点表）：body `{ TableView_SortMode: "TableOrder"|"WaitDuration" }`（去空白忽略大小写归一），返回 `TerminalConfigResponse`（与 `GET …/Config` 同形）；同值幂等；值变化写 `TerminalConfig.TableView_SortMode` 一列 + `ConfigVersion + 1` → 重载投影 → 推 `ConfigChanged`（只推本终端组），不写 `OperationLog`。`DetailRow` 尾 +`TableSortOrder`（int?，桌台排序号快照：堂食取 `DiningTable.SortOrder`，外卖单/无桌台 = `null` 排最后）。
 
 **④ 终端端点**：`GET …/Voice/Audio/{callLogUid}`（二进制 WAV / 404 `VOICE_AUDIO_NOT_FOUND` / 401 `UNAUTHORIZED Reason=TerminalNotFound|DeviceKeyMismatch` / 403 `TERMINAL_DISABLED`）；`POST …/Voice/Ack`（`{ CallLogUid, Result: "Played"|"Failed", Error? }` → `{ ErrorCode:"OK", Item:{ Accepted } }`；`CallLogUid` 空 → `MissingCallLogUid`；`Result` 非法 → `InvalidAckResult`；`Error` >200 → `AckErrorTooLong`；`Failed` 缺省 `Error` = `PlayFailed`）。已终值行不被覆盖（`WHERE SpeakResult='Skipped' AND SkipReason IS NULL`）。
 

@@ -6062,7 +6062,8 @@ public sealed class PosEventService(
             StageBeginTime: detail.StageBeginTime,
             StageCompleteTime: detail.StageCompleteTime,
             ItemNoticeName: detail.NoticeName,
-            OrderNoticeName: orderNoticeName);
+            OrderNoticeName: orderNoticeName,
+            TableSortOrder: detail.TableId == Guid.Empty ? null : (tableState?.SortOrder ?? detail.TableSortOrder));
     }
 
     private static List<PosTable> ParseTables(JsonElement tablesElement)
