@@ -131,7 +131,7 @@ npx ajv-cli compile -s schema/outbound.schema.json -r schema/common.schema.json
 - **每张实现卡先写测试案例，再改代码。** 卡面必须有「测试案例」段（列用例名 + 断言 + 运行命令）；coder 先落用例（红）→ 实现到绿 → 全量回归。
 - **每次改动必须跑全量测试项目，全绿才算完成：**
   - 后端：`dotnet test Kds.sln -c Release`（tests/ 下 6 个 xUnit 工程：Core / Api / Workflow / App / Printing / Infrastructure）
-  - 前端原型：`npm test --prefix tests/web`（Playwright + 本机 Edge，真 Kds.Api 实例 + app.html 交互）
+  - 前端原型：`npm test --prefix tests/web`（Playwright + 本机 Edge，真 Kds.Api 实例 + app.html 交互）；其 global-setup 会按「exe 是否旧于 src/」决定 `dotnet build src/Kds.Api -c Release` 写仓库 `bin/`，所以跑之前同样要先停 :5000，否则 MSB3026 锁文件假失败
   - 注意：测试必须用仓库默认输出目录（`bin/`）跑；`--artifacts-path` 会把输出移出仓库，按 `AppContext.BaseDirectory` 向上探测 `docs/ProtoType`/`schema`/语言包的测试会成片假失败。服务器占着 dll 文件锁时先停服务再构建（停前确认 :5000 是唯一监听者）。
 - 完成报告必须贴原始测试输出（各工程通过/失败数）；任何一项失败不得报 done。
 - 没有测试案例、或没有测试输出的实现卡，PM 不验收、直接打回。
