@@ -8,6 +8,7 @@ using Kds.Api.Contracts;
 using Kds.Api.Realtime;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Reference;
 using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
@@ -95,7 +96,7 @@ public sealed class AdminCommandService(
             CurrentLang = "zh-CN",
             PageSize = 20,
             ItemView_DetailMode = "SinglePortion",
-            ItemView_SortMode = "TableFirst",
+            ItemView_SortMode = "TableOrder",
             SingleView_SortMode = "WaitDuration",
             SingleView_HideCancelled = false,
             TableView_SortMode = "TableOrder",
@@ -574,18 +575,22 @@ public sealed class AdminCommandService(
     }
 
     /// <summary>
-    /// 窄写桌台模式排序（屏端入口 <c>PUT /api/Terminal/{terminalId}/SortMode</c>）：作业屏无管理端会话，
-    /// 凭终端 <c>deviceKey</c> 写本屏 <c>TerminalConfig.TableView_SortMode</c> 一列（鉴权链与 <c>CardRows</c> 同口径）。
+    /// 窄写排序方式（屏端入口 <c>PUT /api/Terminal/{terminalId}/SortMode</c>）：作业屏无管理端会话，
+    /// 凭终端 <c>deviceKey</c> 写本屏 <c>TerminalConfig.TableView_SortMode</c> / <c>ItemView_SortMode</c>
+    /// 两列（各自可选、至少带一个；鉴权链与 <c>CardRows</c> 同口径，设计 sort-modes §4.3）。
     /// </summary>
     /// <remarks>
-    /// 校验顺序：快照存在性（401 <c>UNAUTHORIZED</c> <c>TerminalNotFound</c>）→ 启用（403 <c>TERMINAL_DISABLED</c>）→
-    /// <c>deviceKey</c>（未配置放行；否则请求头 <c>X-Kds-DeviceKey</c> 必须 <see cref="StringComparison.Ordinal"/> 相等，
-    /// 缺失/空白/不等 → 401 <c>UNAUTHORIZED</c> <c>DeviceKeyMismatch</c>）→ body 必填（缺失/空白 → 400 <c>VALIDATION_FAILED</c> <c>SortModeRequired</c>）
-    /// → 取值合法（<c>TableOrder</c> / <c>WaitDuration</c>，去空白忽略大小写归一；其它 → 400 <c>SortModeInvalid</c>）→
-    /// 共享写路径（<c>UpdatedBy="Terminal"</c>，同值幂等）。成功返回刷新后快照的 <see cref="TerminalConfigResponse"/>。
+    /// 判定顺序（严格照此，不得调换）：快照存在性（401 <c>UNAUTHORIZED</c> <c>TerminalNotFound</c>）→
+    /// 启用（403 <c>TERMINAL_DISABLED</c>）→ <c>deviceKey</c>（未配置放行；否则请求头 <c>X-Kds-DeviceKey</c> 必须
+    /// <see cref="StringComparison.Ordinal"/> 相等，缺失/空白/不等 → 401 <c>UNAUTHORIZED</c> <c>DeviceKeyMismatch</c>）→
+    /// 两字段都缺失 / <see langword="null"/> / 空白（400 <c>VALIDATION_FAILED</c> <c>SortModeRequired</c>）→
+    /// TableView 取值非法（5 值内；空白 = 未提供）→ 400 <c>SortModeInvalid</c> →
+    /// ItemView 取值非法（6 值 + 旧别名 <c>TableFirst</c>；空白 = 未提供）→ 400 <c>SortModeInvalid</c>
+    /// （序 5/6 在写库前完成：任一非法则两列都不写、不递增、不重载、不推送）→
+    /// 共享写路径（<c>UpdatedBy="Terminal"</c>，幂等按归一侧比）。成功返回刷新后快照的 <see cref="TerminalConfigResponse"/>。
     /// </remarks>
     /// <param name="terminalId">终端 <c>Uid</c>（即本屏）。</param>
-    /// <param name="request">桌台模式排序（字段必填）。</param>
+    /// <param name="request">排序方式（两字段各自可选、至少带一个非空值）。</param>
     /// <param name="deviceKeyHeader">请求头 <c>X-Kds-DeviceKey</c> 原值（缺失 = <see langword="null"/>）。</param>
     /// <param name="now">Master 时钟当前时刻。</param>
     /// <param name="cancellationToken">取消令牌。</param>
@@ -618,17 +623,37 @@ public sealed class AdminCommandService(
             return FailConfig(ErrorCode.Unauthorized, "DeviceKeyMismatch");
         }
 
-        if (string.IsNullOrWhiteSpace(request.TableView_SortMode))
+        // 空白串视为未提供（不改该列）；两字段都未提供 → SortModeRequired
+        var hasTable = !string.IsNullOrWhiteSpace(request.TableView_SortMode);
+        var hasItem = !string.IsNullOrWhiteSpace(request.ItemView_SortMode);
+        if (!hasTable && !hasItem)
         {
             return FailConfig(ErrorCode.ValidationFailed, "SortModeRequired");
         }
 
-        if (!TryNormalizeTableViewSortMode(request.TableView_SortMode, out var sortMode))
+        string? tableMode = null;
+        if (hasTable)
         {
-            return FailConfig(ErrorCode.ValidationFailed, "SortModeInvalid");
+            if (!SortModes.TryNormalizeTableView(request.TableView_SortMode, out var normalizedTable))
+            {
+                return FailConfig(ErrorCode.ValidationFailed, "SortModeInvalid");
+            }
+
+            tableMode = normalizedTable;
         }
 
-        var outcome = await ApplyTerminalSortModeAsync(terminalId, sortMode, "Terminal", now, cancellationToken).ConfigureAwait(false);
+        string? itemMode = null;
+        if (hasItem)
+        {
+            if (!SortModes.TryNormalizeItemView(request.ItemView_SortMode, out var normalizedItem))
+            {
+                return FailConfig(ErrorCode.ValidationFailed, "SortModeInvalid");
+            }
+
+            itemMode = normalizedItem;
+        }
+
+        var outcome = await ApplyTerminalSortModeAsync(terminalId, tableMode, itemMode, "Terminal", now, cancellationToken).ConfigureAwait(false);
         return outcome switch
         {
             CardRowsApplyOutcome.NotFound => FailConfig(ErrorCode.Unauthorized, "TerminalNotFound"),
@@ -638,35 +663,15 @@ public sealed class AdminCommandService(
     }
 
     /// <summary>
-    /// 桌台模式排序归一（<c>TableOrder</c> / <c>WaitDuration</c>，去空白忽略大小写）；其它返回 <see langword="false"/>。
-    /// </summary>
-    private static bool TryNormalizeTableViewSortMode(string? raw, out string normalized)
-    {
-        var trimmed = raw?.Trim();
-        if (string.Equals(trimmed, "TableOrder", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = "TableOrder";
-            return true;
-        }
-
-        if (string.Equals(trimmed, "WaitDuration", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = "WaitDuration";
-            return true;
-        }
-
-        normalized = "TableOrder";
-        return false;
-    }
-
-    /// <summary>
-    /// 桌台模式排序共享写路径：值变化才写 <c>TableView_SortMode</c> 一列 + <c>ConfigVersion + 1</c> →
-    /// <see cref="ReloadProjectionAsync"/> → <see cref="PushConfigChangedAsync"/>（只推本终端组）；
-    /// 同值幂等（不写库 / 不递增 / 不重载 / 不推送）。不写 <c>OperationLog</c>（与 CardRows / WindowControls 窄写一致）。
+    /// 排序方式共享写路径（管理端 / 屏端唯一一份实现）：<paramref name="tableMode"/> / <paramref name="itemMode"/>
+    /// 为 <see langword="null"/> 表示该列不改。逐列与「归一侧的库值」比（库内旧串 <c>TableFirst</c> + 请求 <c>TableOrder</c> = 不变）：
+    /// 两列都不变 → 幂等（不写库 / 不递增 / 不重载 / 不推送）；任一列变化 → 只写变化列 + <c>ConfigVersion + 1</c> 一次 →
+    /// <see cref="ReloadProjectionAsync"/> → <see cref="PushConfigChangedAsync"/>（只推本终端组）；不写 <c>OperationLog</c>。
     /// </summary>
     private async Task<CardRowsApplyOutcome> ApplyTerminalSortModeAsync(
         Guid uid,
-        string sortMode,
+        string? tableMode,
+        string? itemMode,
         string updatedBy,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -679,12 +684,26 @@ public sealed class AdminCommandService(
             return CardRowsApplyOutcome.NotFound;
         }
 
-        if (string.Equals(entity.TableView_SortMode, sortMode, StringComparison.Ordinal))
+        // 幂等按「归一侧」比：库内旧串（TableFirst / 空白脏值 / 大小写差异）不因同义请求而被回写
+        var tableChanged = tableMode is not null
+            && !string.Equals(SortModes.NormalizeTableView(entity.TableView_SortMode), tableMode, StringComparison.Ordinal);
+        var itemChanged = itemMode is not null
+            && !string.Equals(SortModes.NormalizeItemView(entity.ItemView_SortMode), itemMode, StringComparison.Ordinal);
+        if (!tableChanged && !itemChanged)
         {
             return CardRowsApplyOutcome.Unchanged;
         }
 
-        entity.TableView_SortMode = sortMode;
+        if (tableChanged)
+        {
+            entity.TableView_SortMode = tableMode!;
+        }
+
+        if (itemChanged)
+        {
+            entity.ItemView_SortMode = itemMode!;
+        }
+
         entity.ConfigVersion += 1;
         entity.UpdatedAt = TruncateToSeconds(now);
         entity.UpdatedBy = updatedBy;
@@ -1481,7 +1500,8 @@ public sealed class AdminCommandService(
                         terminal.EnableCall,
                         terminal.CallRepeatCount,
                         terminal.VoiceConflictPolicy,
-                        terminal.TableViewSortMode),
+                        terminal.TableViewSortMode,
+                        terminal.ItemViewSortMode),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -1550,7 +1570,8 @@ public sealed class AdminCommandService(
             VoiceOutputModes.Normalize(store.VoiceOutput),
             store.VoiceTerminalId,
             terminal.VoiceConflictPolicy,
-            terminal.TableViewSortMode));
+            terminal.TableViewSortMode,
+            terminal.ItemViewSortMode));
     }
 
     private static ApiOutcome<TerminalConfigResponse> FailConfig(ErrorCode code, string? reason = null)
