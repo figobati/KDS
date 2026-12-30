@@ -21,7 +21,8 @@ using System.Text.Json.Serialization;
 /// <param name="CallRepeatCount">本屏作为播报落点的重复次数（<c>TerminalState.CallRepeatCount</c>，1~5）。</param>
 /// <param name="VoiceOutput">门店播报落点模式（<c>StoreState.VoiceOutput</c>，已归一化 <c>Screen</c>/<c>Master</c>）。</param>
 /// <param name="VoiceTerminalId">指定播报屏 <c>TerminalConfig.Uid</c>（<c>StoreState.VoiceTerminalId</c>；<see langword="null"/> = 跟随发起屏）。</param>
-/// <param name="TableView_SortMode">桌台模式排序（<c>TerminalConfig.TableView_SortMode</c>：<c>TableOrder</c>（默认，按桌台排序号）/ <c>WaitDuration</c>（按等待时长））。</param>
+/// <param name="TableView_SortMode">桌台模式排序（<c>TerminalConfig.TableView_SortMode</c>，值域 5 值：<c>TableOrder</c>（默认，按桌台排序号）/ <c>TableCode</c>（按桌台号）/ <c>TableName</c>（按桌台名）/ <c>Area</c>（按区域）/ <c>WaitDuration</c>（按等待时长）；读端已归一，未知值回落 <c>TableOrder</c>）。</param>
+/// <param name="ItemView_SortMode">菜品模式（合并形态）排序（<c>TerminalConfig.ItemView_SortMode</c>，值域 6 值：同 TableView 5 值 + <c>DishName</c>（按菜品名）；旧别名 <c>TableFirst</c> 读端归一为 <c>TableOrder</c>，未知值回落 <c>TableOrder</c>）。</param>
 public sealed record TerminalConfigResponse(
     string ErrorCode,
     Guid TerminalId,
@@ -40,18 +41,23 @@ public sealed record TerminalConfigResponse(
     string VoiceOutput = "Screen",
     Guid? VoiceTerminalId = null,
     string VoiceConflictPolicy = "Queue",
-    string TableView_SortMode = "TableOrder");
+    string TableView_SortMode = "TableOrder",
+    string ItemView_SortMode = "TableOrder");
 
-/// <summary><c>PUT /api/Terminal/{terminalId}/SortMode</c> 请求：作业屏写本屏「桌台模式排序」，只改这一列。</summary>
+/// <summary><c>PUT /api/Terminal/{terminalId}/SortMode</c> 请求：作业屏写本屏「桌台模式排序 / 菜品模式排序」，两字段各自可选、至少带一个非空值。</summary>
 /// <remarks>
-/// 取值：<c>TableOrder</c>（按桌台排序号，默认）/ <c>WaitDuration</c>（按等待时长倒序）。
-/// 字段缺失 / <see langword="null"/> → <c>VALIDATION_FAILED</c>（<c>SortModeRequired</c>）；
-/// 其它取值 → <c>VALIDATION_FAILED</c>（<c>SortModeInvalid</c>）。
+/// 取值：<c>TableView_SortMode</c> = <c>TableOrder</c>（默认）/ <c>TableCode</c> / <c>TableName</c> / <c>Area</c> / <c>WaitDuration</c>；
+/// <c>ItemView_SortMode</c> = 同 5 值 + <c>DishName</c> + 旧别名 <c>TableFirst</c>（归一为 <c>TableOrder</c>）。
+/// 两字段都缺失 / <see langword="null"/> / 空白 → <c>VALIDATION_FAILED</c>（<c>SortModeRequired</c>）；
+/// 任一字段取值非法 → <c>VALIDATION_FAILED</c>（<c>SortModeInvalid</c>）且两列都不写。
 /// </remarks>
 public sealed class TerminalSortModeRequest
 {
-    /// <summary>桌台模式排序（必填：<c>TableOrder</c> / <c>WaitDuration</c>）。</summary>
+    /// <summary>桌台模式排序（可选：<c>TableOrder</c> / <c>TableCode</c> / <c>TableName</c> / <c>Area</c> / <c>WaitDuration</c>；空白 = 未提供）。</summary>
     public string? TableView_SortMode { get; init; }
+
+    /// <summary>菜品模式（合并形态）排序（可选：同 TableView 5 值 + <c>DishName</c> + 旧别名 <c>TableFirst</c>；空白 = 未提供）。</summary>
+    public string? ItemView_SortMode { get; init; }
 }
 
 /// <summary><c>PUT /api/Terminal/{terminalId}/CardRows</c> 请求：作业屏写本屏「每卡行数」，只改这一列。</summary>

@@ -60,6 +60,7 @@ public sealed class TerminalConfigService(MasterSnapshot snapshot, IOptions<PosC
             VoiceOutputModes.Normalize(store.VoiceOutput),
             store.VoiceTerminalId,
             terminal.VoiceConflictPolicy,
-            terminal.TableViewSortMode));
+            terminal.TableViewSortMode,
+            terminal.ItemViewSortMode));
     }
 }

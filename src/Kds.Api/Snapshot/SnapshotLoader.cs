@@ -235,7 +235,9 @@ public static class SnapshotLoader
                 matched,
                 AreaName: relation?.AreaNameSnapshot ?? table?.AreaName,
                 TableNo: detail.TableNo ?? relation?.TableCodeSnapshot ?? table?.TableCode,
-                TableName: table?.TableName,
+                // 桌台名解析展示名（设计 sort-modes §5.1）：DiningTable.TableName 存的是本地化 JSON 原文，
+                // 必须与 TableState 投影 / PosEventService 实时推送同口径解析（主语言名），不得把 JSON 原文下发给屏端
+                TableName: table is null ? null : ResolveName(table.TableName ?? table.TableCode, store.MainLang),
                 OrderType: order?.OrderType ?? OrderType.DineIn,
                 OrderCreateTime: orderCreateTime,
                 SaleMode: dish?.SaleMode ?? SaleMode.ByPiece,
@@ -408,10 +410,10 @@ public static class SnapshotLoader
             terminal.PrintPriority,
             // 语音冲突策略（设计 voice-playback-conflict-policy §4.3）：归一化填充，0 额外查询
             VoiceConflictPolicies.Normalize(terminal.VoiceConflictPolicy),
-            // 桌台模式排序（PRD 04 §3.1.1）：只认表内合法值，其余回落 TableOrder
-            string.Equals(terminal.TableView_SortMode, "WaitDuration", StringComparison.OrdinalIgnoreCase)
-                ? "WaitDuration"
-                : "TableOrder");
+            // 桌台模式排序（PRD 04 §3.1.1 / 设计 sort-modes §4.2 读端归一）：只认 5 值，其余回落 TableOrder
+            SortModes.NormalizeTableView(terminal.TableView_SortMode),
+            // 菜品模式（合并形态）排序（设计 sort-modes §4.2 读端归一）：6 值 + 旧别名 TableFirst → TableOrder，其余回落 TableOrder
+            SortModes.NormalizeItemView(terminal.ItemView_SortMode));
     }
 
     /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>

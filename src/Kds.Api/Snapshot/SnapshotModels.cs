@@ -150,7 +150,8 @@ public sealed record TerminalState(
     bool EnableReprint = false,
     int PrintPriority = 0,
     string VoiceConflictPolicy = "Queue",
-    string TableViewSortMode = "TableOrder")
+    string TableViewSortMode = "TableOrder",
+    string ItemViewSortMode = "TableOrder")
 {
     /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
     public ScreenScope Screen => new(Uid, Type, VisibleStages, StationIds, TableIds, TableAreaIds);
