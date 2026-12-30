@@ -3471,24 +3471,30 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     }
   }
 
-  /* ---------- 4.9 屏端语音播报播放器 VoicePlayer（设计 docs/Design/voice-screen-playback.md §4.12）----------
+  /* ---------- 4.9 屏端语音播报播放器 VoicePlayer（设计 docs/Design/voice-screen-playback.md §4.12 +
+      voice-playback-conflict-policy.md §4.6）----------
      无 UI、纯逻辑：SignalR 推 VoicePlay → 拉音频（带 X-Kds-DeviceKey）→ <audio> 本地顺序播 RepeatCount 次 → POST Voice/Ack。
      红线：
        ① 断线重连不补播（重连回调不重放任何历史 VoicePlay）；
-       ② seenCallLogUids（FIFO 32）命中即忽略（不播不 Ack）；
-       ③ 单通道 FIFO 队列容量 4（正在播 + 排队合计 4）：满 → 立即 Ack Failed/PlayQueueFull 并丢弃；
+       ② seenCallLogUids（FIFO 32）命中即忽略（不播不 Ack）；去重最优先——重推同一条不得抢占自己；
+       ③ 单通道 FIFO 队列容量 4（正在播 + 排队合计 4）：满 → 立即 Ack Failed/PlayQueueFull 并丢弃（仅 Queue 模式）；
        ④ 串行不叠音；Ack 网络失败重试 1 次（间隔 1s），不阻塞下一条；
        ⑤ BS 自动播放被拦（NotAllowedError）→ Ack Failed/AutoplayBlocked + 显示 #voiceUnlock 提示条；
           用户任意点击 → 播 0 音量极短 blob 取得手势许可 → unlocked=true 隐藏条；被拦的那条不补播；
-       ⑥ localStorage 不存任何语音配置；不调 speechSynthesis。 */
+       ⑥ localStorage 不存任何语音配置；不调 speechSynthesis；
+       ⑦ 冲突策略 ConflictPolicy（§4.6）：Queue（默认/缺省/无法识别）= 既有 FIFO 队列；Preempt = 立即停当前
+          （Ack Failed/Preempted）+ 清排队（FIFO 各 Preempted）+ 立即起播本条（无容量判定，永不 PlayQueueFull）；
+          每条至多一次 Ack（item.acked）；抢占判定只看新到消息的策略，不回溯当前配置。 */
   var VOICE_SEEN_MAX = 32;
   var VOICE_QUEUE_MAX = 4;
   var VOICE_PACK_LANG = { zh: 'zh-CN', yue: 'zh-TW', en: 'en-US' };
 
   var voice = {
-    queue: [],            /* 待播 FIFO（VoicePlayDto） */
-    playing: null,        /* 正在播的 CallLogUid；null = 空闲 */
-    pumping: false,
+    queue: [],            /* 待播 FIFO（Queue 模式才可能有；元素 = VoicePlayDto） */
+    current: null,        /* 在播条目对象 {dto, acked, aborted, controller, audio, objectUrl, cancelPlay}；null = 空闲 */
+    playing: null,        /* 正在播的 CallLogUid；null = 空闲（探针沿用） */
+    pumping: false,       /* Queue 模式消费中（只由 pump 链清，抢占不碰） */
+    lastPolicy: null,     /* 最近一条 VoicePlay 归一化后的策略（探针用） */
     seen: [],             /* 已见 CallLogUid（小写）FIFO，容量 32 */
     unlocked: true,       /* 乐观初始值；被 NotAllowedError 拒绝后置 false 并显示提示条 */
     muted: false,
@@ -3623,13 +3629,57 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     voice.ackChain = voice.ackChain.then(function () { return postVoiceAck(payload, 0); });
   }
 
-  /* 播 1 次：等 ended；play() reject（NotAllowedError→AutoplayBlocked，其余→PlayError）或 error 事件 → PlayError */
-  function playVoiceOnce(audio) {
+  /* 策略归一化（与 Master 侧 VoiceConflictPolicies.Normalize 同口径）：仅 Preempt 生效，其余（缺省/空/脏值）一律 Queue */
+  function voiceNormalizePolicy(p) {
+    return String(p == null ? '' : p).trim().toLowerCase() === 'preempt' ? 'Preempt' : 'Queue';
+  }
+
+  /* 每条至多一次 Ack（I4）：抢占 / 自然完成 / 失败互斥，先到者胜 */
+  function voiceAckOnce(item, result, error) {
+    if (!item || item.acked) { return; }
+    item.acked = true;
+    sendVoiceAck(item.dto, result, error);
+  }
+
+  /* 抢占：停当前在播（全程同步，保证「立即停」），Ack 当前 Failed/Preempted，清 current/playing。
+     不碰 voice.pumping（pumping 只由 pump 链清，见 pumpVoiceQueue）。 */
+  function voiceStopCurrent() {
+    var item = voice.current;
+    if (!item) { return; }
+    item.aborted = true;
+    if (item.controller) { try { item.controller.abort(); } catch (e) {} }
+    if (item.audio) {
+      try { item.audio.pause(); } catch (e) {}
+      try { item.audio.currentTime = 0; } catch (e) {}
+    }
+    if (typeof item.cancelPlay === 'function') { try { item.cancelPlay(); } catch (e) {} }
+    voiceAckOnce(item, 'Failed', 'Preempted');
+    voice.current = null;
+    voice.playing = null;
+  }
+
+  /* 抢占：清空排队（FIFO 顺序逐条 Ack Failed/Preempted） */
+  function voiceDropQueueAsPreempted() {
+    var dropped = voice.queue.splice(0);
+    for (var i = 0; i < dropped.length; i++) { sendVoiceAck(dropped[i], 'Failed', 'Preempted'); }
+  }
+
+  /* 抢占哨兵：让 playVoiceOnce 立即 settle（audio.pause() 不触发 ended，不补此出口 promise 悬挂、pump 死锁） */
+  function voicePreemptedSentinel() {
+    var e = new Error('Preempted');
+    e.name = 'Preempted';
+    return e;
+  }
+
+  /* 播 1 次：等 ended / error / play() reject / item.cancelPlay（被抢占）四路 settle。
+    NotAllowedError → AutoplayBlocked，其余 → PlayError（错误码映射在 playVoiceItem）。 */
+  function playVoiceOnce(audio, item) {
     return new Promise(function (resolve, reject) {
       var settled = false;
       function cleanup() {
         audio.removeEventListener('ended', onEnded);
         audio.removeEventListener('error', onError);
+        if (item && item.cancelPlay === cancelPlay) { item.cancelPlay = null; }
       }
       function done(fn, value) { if (settled) { return; } settled = true; cleanup(); fn(value); }
       function onEnded() { done(resolve); }
@@ -3638,6 +3688,9 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
         e.name = 'PlayError';
         done(reject, e);
       }
+      function cancelPlay() { done(reject, voicePreemptedSentinel()); }
+      if (item) { item.cancelPlay = cancelPlay; }
+      if (item && item.aborted) { done(reject, voicePreemptedSentinel()); return; }
       audio.addEventListener('ended', onEnded);
       audio.addEventListener('error', onError);
       var p = null;
@@ -3648,11 +3701,11 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     });
   }
 
-  /* 播放 1 条：拉音频 → blob → objectURL → <audio> 顺序播 RepeatCount 次；无论成败结束后 revokeObjectURL */
-  async function playVoiceItem(dto) {
-    var acked = false;
-    function ack(result, err) { if (acked) { return; } acked = true; sendVoiceAck(dto, result, err); }
-
+  /* 播放 1 条条目 item（{dto, acked, aborted, controller, audio, objectUrl, cancelPlay}）：
+     fetch（带 AbortSignal）→ blob → objectURL → <audio> 顺序播 RepeatCount 次 → voiceAckOnce；
+     被抢占（item.aborted）后一律静默收尾：不补发任何 Ack（抢占处理器已发 Failed/Preempted）。 */
+  async function playVoiceItem(item) {
+    var dto = item.dto;
     var volume = Math.min(100, Math.max(0, Number(dto.Volume)));
     if (!isFinite(volume)) { volume = 100; }
     var repeat = normRepeatCount(dto.RepeatCount);
@@ -3662,18 +3715,27 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     try {
       var response = null;
       try {
-        response = await fetch(fullUrl(dto.AudioUrl || ''), { headers: headers, cache: 'no-store' });
+        var fetchOpts = { headers: headers, cache: 'no-store' };
+        if (item.controller && item.controller.signal) { fetchOpts.signal = item.controller.signal; }
+        response = await fetch(fullUrl(dto.AudioUrl || ''), fetchOpts);
       } catch (err) {
-        ack('Failed', 'AudioFetchFailed');
+        if (item.aborted) { return; }   /* 被抢占中止：AbortError 不是失败，抢占处理器已 Ack Preempted */
+        voiceAckOnce(item, 'Failed', 'AudioFetchFailed');
         return;
       }
+      if (item.aborted) { return; }
       if (response.status !== 200) {
-        ack('Failed', response.status === 404 ? 'AudioNotFound' : 'AudioFetchFailed');
+        voiceAckOnce(item, 'Failed', response.status === 404 ? 'AudioNotFound' : 'AudioFetchFailed');
         return;
       }
 
       var blob = null;
-      try { blob = await response.blob(); } catch (err) { ack('Failed', 'AudioFetchFailed'); return; }
+      try { blob = await response.blob(); } catch (err) {
+        if (item.aborted) { return; }
+        voiceAckOnce(item, 'Failed', 'AudioFetchFailed');
+        return;
+      }
+      if (item.aborted) { return; }
 
       var objectUrl = null;
       var audio = null;
@@ -3681,49 +3743,86 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
         objectUrl = URL.createObjectURL(blob);
         audio = new Audio(objectUrl);
         audio.volume = volume / 100;
+        item.audio = audio;
+        item.objectUrl = objectUrl;
         for (var i = 0; i < repeat; i++) {
+          if (item.aborted) { return; }   /* 每轮前判：循环中被抢不再续播下一轮 */
           if (i > 0) { try { audio.currentTime = 0; } catch (e) {} }
-          await playVoiceOnce(audio);
+          await playVoiceOnce(audio, item);
+          if (item.aborted) { return; }
         }
-        ack('Played', null);
+        voiceAckOnce(item, 'Played', null);
       } catch (err) {
+        if (item.aborted) { return; }   /* 哨兵 Preempted 不得误记 PlayError */
         if (err && err.name === 'NotAllowedError') {
           markVoiceLocked();
-          ack('Failed', 'AutoplayBlocked');
+          voiceAckOnce(item, 'Failed', 'AutoplayBlocked');
         } else {
-          ack('Failed', 'PlayError');
+          voiceAckOnce(item, 'Failed', 'PlayError');
         }
       } finally {
+        if (item.cancelPlay) { item.cancelPlay = null; }
         if (audio) { try { audio.pause(); } catch (e) {} try { audio.removeAttribute('src'); } catch (e) {} }
         if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) {} }
+        item.audio = null;
+        item.objectUrl = null;
       }
     } catch (err) {
-      ack('Failed', 'PlayError');
+      if (item.aborted) { return; }
+      voiceAckOnce(item, 'Failed', 'PlayError');
     }
   }
 
-  /* 单通道 FIFO 消费：同一时刻只播一条（不叠音）；播完（含失败）再取下一条 */
+  /* 起播 1 条：创建条目对象 → 挂 voice.current/playing → 播完做身份守卫（voice.current === item 才清，
+     抢占起播的新条不受旧条目收尾影响）→ 非 pump 链驱动时补一次消费。返回完成 Promise。 */
+  function voiceStartItem(dto) {
+    var item = {
+      dto: dto,
+      acked: false,        /* voiceAckOnce 一次性标志：每条至多一次 Ack */
+      aborted: false,      /* 被抢占标志 */
+      controller: (typeof AbortController === 'function') ? new AbortController() : null,
+      audio: null,         /* 起播后挂 <audio> 元素（供抢占 pause） */
+      objectUrl: null,
+      cancelPlay: null     /* playVoiceOnce 注册：调用即让当前等待的 promise 以 Preempted settle */
+    };
+    voice.current = item;
+    voice.playing = String(dto.CallLogUid);
+    return playVoiceItem(item).catch(function () { /* playVoiceItem 内部已兜底 Ack */ }).then(function () {
+      if (voice.current === item) { voice.current = null; voice.playing = null; }   /* 身份守卫（D12） */
+      if (!voice.pumping) { pumpVoiceQueue(); }   /* Queue 模式：非 pump 链驱动时补一次消费 */
+    });
+  }
+
+  /* Queue 模式单通道 FIFO 消费：同一时刻只播一条（不叠音）；播完（含失败/被抢）再取下一条。
+     voice.pumping 只由 pump 链清（抢占不碰它）。 */
   function pumpVoiceQueue() {
-    if (voice.pumping || voice.playing != null || !voice.queue.length) { return; }
+    if (voice.pumping || voice.current != null || !voice.queue.length) { return; }
     var dto = voice.queue.shift();
     voice.pumping = true;
-    voice.playing = String(dto.CallLogUid);
-    playVoiceItem(dto).catch(function () { /* playVoiceItem 内部已兜底 Ack */ }).then(function () {
-      voice.playing = null;
+    voiceStartItem(dto).then(function () {
       voice.pumping = false;
       pumpVoiceQueue();
     });
   }
 
-  /* Hub 方法 VoicePlay 处理器（设计 §4.7）：去重 → 队列容量判定 → 入队 */
+  /* Hub 方法 VoicePlay 处理器（设计 §4.6.3）：去重最优先 → 策略归一化 → Preempt 立即接管（无容量判定）→ 否则既有队列路径 */
   function onVoicePlay(dto) {
     if (!dto || !dto.CallLogUid) { return; }
     var key = String(dto.CallLogUid).toLowerCase();
-    if (voice.seen.indexOf(key) >= 0) { return; }   /* 去重：命中忽略（不播不 Ack） */
+    if (voice.seen.indexOf(key) >= 0) { return; }   /* 去重：命中忽略（不播不 Ack）；重推不得抢占自己 */
     voice.seen.push(key);
     if (voice.seen.length > VOICE_SEEN_MAX) { voice.seen.shift(); }
 
-    /* 队列容量 4：正在播 + 等待合计已满 → 立即 Ack Failed/PlayQueueFull 并丢弃 */
+    var policy = voiceNormalizePolicy(dto.ConflictPolicy);
+    voice.lastPolicy = policy;
+    if (policy === 'Preempt') {
+      voiceStopCurrent();            /* 停当前（若在播）→ Ack 当前 Failed/Preempted */
+      voiceDropQueueAsPreempted();   /* 清排队（若有）→ FIFO 逐条 Ack Failed/Preempted */
+      voiceStartItem(dto);           /* 立即起播；不做容量判定（Preempt 永不 PlayQueueFull） */
+      return;
+    }
+
+    /* Queue：队列容量 4（正在播 + 等待合计）→ 立即 Ack Failed/PlayQueueFull 并丢弃 */
     var pending = (voice.playing != null ? 1 : 0) + voice.queue.length;
     if (pending >= VOICE_QUEUE_MAX) {
       sendVoiceAck(dto, 'Failed', 'PlayQueueFull');
@@ -5050,7 +5149,9 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
         playing: voice.playing,
         seen: voice.seen.slice(),
         unlocked: voice.unlocked,
-        muted: uiConfig.enableVoice === false
+        muted: uiConfig.enableVoice === false,
+        lastPolicy: voice.lastPolicy,
+        currentPolicy: voice.current ? voice.current.dto.ConflictPolicy : null
       };
     },
     hub: function () { return { state: hub.state, error: hub.error, applied: hub.applied, lastAt: hub.lastAt }; }
