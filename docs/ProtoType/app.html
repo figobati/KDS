@@ -2352,8 +2352,8 @@ function renderBoardContent(shown,paged,pages){
   $('#root').innerHTML=`<div class="wk ${S.railCollapsed?'rail-collapsed':''} ${S.detailCollapsed?'no-detail':''} ${S.kbCollapsed?'no-kb':''} ${S.cardNarrow?'card-narrow':''} ${S.view==='merge'?'merge':''}" style="--cols:${S.cols};--rows:${S.rows}">${topbar(tools)}
     <nav class="wk-rail">${railHTML()}</nav>
     <main class="wk-flow">${S.kbCollapsed?'':kbdockHTML()}
-      ${crossDayTotal()>0?`<div class="wk-crossbar" id="wkCrossBar"><b>${esc(appTr('跨日未完成'))}</b><span>${esc(appTr('跨日 {n} 道',{n:crossDayTotal()}))}</span></div>`:''}
       <div class="wk-flow-main">
+        ${crossDayTotal()>0?`<div class="wk-crossbar" id="wkCrossBar"><b>${esc(appTr('跨日未完成'))}</b><span>${esc(appTr('跨日 {n} 道',{n:crossDayTotal()}))}</span></div>`:''}
         <div class="wk-cards" id="cards">${paged.rows.map(cardFor).join('')||emptyHTML()}</div>
         ${pagerHTML(pages,shown.length)}
       </div>
@@ -3148,7 +3148,11 @@ function watchFlow(){
 @media (prefers-reduced-motion:reduce){.wk-refresh-btn.busy svg{animation:none}}
 /* 跨日未完成（设计 §9.7）：红标 + 置顶 + 顶部提示条 */
 i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transparent;font-style:normal;border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px;line-height:18px;white-space:nowrap}
-.wk-crossbar{display:flex;align-items:center;gap:8px;padding:6px 12px;margin:0 0 6px;border:1px solid var(--st-timeout,#d33);border-radius:8px;background:rgba(221,51,51,.08);color:var(--st-timeout,#d33);font-weight:700;font-size:13px}
+/* 跨日未完成提示条：卡片区顶部的矮横条 —— 挂在 .wk-flow-main 首个子元素，横跨卡片区整宽；
+   flex:none 防被竖排压缩；不写死 left/right，RTL 由 flex 自动镜像 */
+.wk-crossbar{flex:none;display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;margin:0 0 6px;border:1px solid var(--st-timeout,#d33);border-radius:8px;background:rgba(221,51,51,.08);color:var(--st-timeout,#d33);font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden}
+.wk-crossbar b{flex:none}
+.wk-crossbar span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* 屏端语音播报（设计 voice-screen-playback.md §4.12）：
    ① #voiceUnlock —— BS 终端自动播放被拦时的一次性解锁提示条（任意点击解锁，解锁后隐藏）；
    ② #voiceMuted  —— EnableVoice=false 时的「本屏静音」小标记。两者都不随 renderBoard 重建。 */

@@ -1,7 +1,8 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from './helpers/fixtures';
 import { cancelOrderOnPos, dbRun, reloadBoardProjection } from './helpers/admin';
 import { DISH, TERMINAL_ID } from './helpers/ids';
-import { createOrder, openBoard, tableCard } from './helpers/pos';
+import { createOrder, openBoard, setSearch, tableCard } from './helpers/pos';
 
 /**
  * 归档 / 营业日 / 日志-卡12（t_5cb1cbe3）：作业屏（app.html）跨日菜品展示。
@@ -11,6 +12,29 @@ import { createOrder, openBoard, tableCard } from './helpers/pos';
  * 只占用 ka001 / ka002（大厅综合屏可见）；用例结束（含失败）走真接口 Order.Cancel 取消
  * 自己造的两张单（DB 与内存投影同步清零），不影响后续既有用例。
  */
+/** 提示条版面断言（t_9af04ecf）：卡片区顶部的矮横条——横跨卡片区整宽、一行高、在卡片区上方。 */
+async function expectCrossBarAboveCards(page: Page) {
+  const bar = page.locator('#wkCrossBar');
+  const grid = page.locator('#cards');
+  await expect(bar).toBeVisible();
+  // renderBoard 里 rAF 会再重绘一次 → 等版面收敛后再量
+  await expect
+    .poll(
+      async () => {
+        const b = await bar.boundingBox();
+        const g = await grid.boundingBox();
+        return b && g ? b.width / g.width : 0;
+      },
+      { message: '提示条应横跨卡片区（宽度 ≥ #cards 宽的 95%）' },
+    )
+    .toBeGreaterThanOrEqual(0.95);
+  const b = (await bar.boundingBox())!;
+  const g = (await grid.boundingBox())!;
+  expect(b.height, '提示条应是一行矮横条（高度 ≤ 48px）').toBeLessThanOrEqual(48);
+  expect(b.y, '提示条应在卡片区上方，而不是键盘与卡片区之间的窄竖列').toBeLessThan(g.y);
+  return { bar: b, grid: g };
+}
+
 test.describe('E 作业屏跨日菜品（t_5cb1cbe3）', () => {
   test('E1 跨日菜红标 + 卡内行置顶 + 桌台卡置顶 + 顶部提示条', async ({ page, request }) => {
     const normalDish = DISH.cauliflower.DishName;
@@ -57,6 +81,38 @@ test.describe('E 作业屏跨日菜品（t_5cb1cbe3）', () => {
       await expect(crossBar).toContainText('跨日未完成');
       await expect(crossBar).toContainText('跨日 1 道');
 
+      // 版面（t_9af04ecf）：提示条是卡片区顶部的矮横条，不是键盘与卡片区之间的窄竖柱
+      const cardsEl = page.locator('#cards');
+      // renderBoard 里 rAF 会再重绘一次 → 等版面收敛后再量
+      await expect
+        .poll(
+          async () => {
+            const b = await crossBar.boundingBox();
+            const g = await cardsEl.boundingBox();
+            return b && g ? b.width / g.width : 0;
+          },
+          { message: '提示条应横跨卡片区（宽度 ≥ #cards 宽的 95%）' },
+        )
+        .toBeGreaterThanOrEqual(0.95);
+      const barBox = (await crossBar.boundingBox())!;
+      const gridBox = (await cardsEl.boundingBox())!;
+      expect(barBox.height, '提示条应是一行矮横条（高度 ≤ 48px）').toBeLessThanOrEqual(48);
+      expect(barBox.y, '提示条应在卡片区上方，而不是左侧窄列').toBeLessThan(gridBox.y);
+      expect(Math.abs(barBox.x - gridBox.x), '提示条 x 应与卡片区对齐').toBeLessThanOrEqual(2);
+      // 不占横向宽度：同一帧内把提示条藏掉，卡片区宽度不应变化（旧版竖列一藏，卡片区立刻变宽）
+      const widthDelta = await page.evaluate(() => {
+        const bar = document.getElementById('wkCrossBar')!;
+        const grid = document.getElementById('cards')!;
+        const before = grid.getBoundingClientRect().width;
+        bar.style.display = 'none';
+        const after = grid.getBoundingClientRect().width;
+        bar.style.display = '';
+        return after - before;
+      });
+      expect(Math.abs(widthDelta), '提示条不应挤占卡片区宽度').toBeLessThanOrEqual(1);
+      // 键盘默认展开：提示条不挤占、不遮挡底座
+      await expect(page.locator('.wk-kbdock')).toBeVisible();
+
       // 桌台卡置顶：ka002（跨日）排在 ka001（普通）前面
       const cards = page.locator('#cards .wk-card.v2card');
       await expect(cards).toHaveCount(2);
@@ -96,6 +152,48 @@ test.describe('E 作业屏跨日菜品（t_5cb1cbe3）', () => {
       await expect(tableCard(page, 'ka001')).toBeVisible();
       await expect(page.locator('#wkCrossBar')).toHaveCount(0);
       await expect(tableCard(page, 'ka001').locator('.bdg-cross')).toHaveCount(0);
+    } finally {
+      if (posOrderNo) {
+        await cancelOrderOnPos(request, posOrderNo);
+      }
+    }
+  });
+
+  test('E3 键盘收起 / RTL 下顶部提示条仍是卡片区上方横条（t_9af04ecf）', async ({ page, request }) => {
+    let posOrderNo = '';
+    try {
+      const ka001 = await createOrder(request, 'ka001', [
+        { ItemCode: DISH.steambass.ItemCode, DishName: DISH.steambass.DishName, Qty: 1 },
+      ]);
+      posOrderNo = ka001.posOrderNo;
+      dbRun('UPDATE OrderDetail SET IsCrossDay = 1, CrossDayDays = 1 WHERE DetailId = ?', [
+        ka001.detailIds[0].toUpperCase(),
+      ]);
+      await reloadBoardProjection(request);
+
+      // RTL：经屏端设置把语言切到 ar（?lang=ar 深链会被 /Config.CurrentLang 覆盖回 zh）
+      await openBoard(page);
+      await page.locator('.wk-rail-item[data-v="settings"]').click();
+      await page.locator('[data-act="set:lang"][data-v="ar"]').click();
+      await page.locator('.setpg-back').click();
+      await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+      const rtl = await expectCrossBarAboveCards(page);
+      expect(
+        Math.abs(rtl.bar.x + rtl.bar.width - (rtl.grid.x + rtl.grid.width)),
+        'RTL 下提示条应与卡片区右缘对齐',
+      ).toBeLessThanOrEqual(2);
+
+      // 空态（筛不到桌台 → 卡片区只剩空态占位）下提示条仍在卡片区上方
+      await setSearch(page, 'zzz-no-such-table');
+      await expect(page.locator('#cards .empty')).toBeVisible();
+      await expectCrossBarAboveCards(page);
+      await setSearch(page, '');
+      await expect(page.locator('#cards .wk-card.v2card')).toHaveCount(1);
+
+      // 键盘收起（底座不在）：提示条仍横在卡片区上方
+      await page.locator('.wk-kb-toggle').click();
+      await expect(page.locator('.wk-kbdock')).toHaveCount(0);
+      await expectCrossBarAboveCards(page);
     } finally {
       if (posOrderNo) {
         await cancelOrderOnPos(request, posOrderNo);
