@@ -59,6 +59,7 @@ public sealed class TerminalConfigService(MasterSnapshot snapshot, IOptions<PosC
             terminal.CallRepeatCount,
             VoiceOutputModes.Normalize(store.VoiceOutput),
             store.VoiceTerminalId,
-            terminal.VoiceConflictPolicy));
+            terminal.VoiceConflictPolicy,
+            terminal.TableViewSortMode));
     }
 }

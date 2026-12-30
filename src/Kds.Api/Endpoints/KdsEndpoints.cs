@@ -89,6 +89,25 @@ public static class KdsEndpoints
                 return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
             });
 
+        // 屏端窄写本屏「桌台模式排序」（PRD 04 §3.1.1；鉴权链与 CardRows 同口径：X-Kds-DeviceKey，未配置放行）
+        app.MapPut(
+            "/api/Terminal/{terminalId:guid}/SortMode",
+            async (
+                Guid terminalId,
+                TerminalSortModeRequest request,
+                HttpRequest httpRequest,
+                AdminCommandService service,
+                TimeProvider clock,
+                CancellationToken cancellationToken) =>
+            {
+                var header = httpRequest.Headers["X-Kds-DeviceKey"];
+                var deviceKeyHeader = header.Count == 0 ? null : header.ToString();
+                var outcome = await service
+                    .UpdateTerminalSortModeFromScreenAsync(terminalId, request, deviceKeyHeader, clock.GetLocalNow(), cancellationToken)
+                    .ConfigureAwait(false);
+                return outcome.IsSuccess ? Success(outcome.Value!) : Failure(outcome.Error!);
+            });
+
         // 已完成视图（PRD 06 §181 ③ / 08 §10.5.5）：唯一允许的非热路径读，走 Dapper 分页查询
         app.MapGet(
             "/api/Terminal/{terminalId:guid}/Completed",

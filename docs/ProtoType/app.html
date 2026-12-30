@@ -482,13 +482,13 @@ const DISH_LINES = [];
    唯一的例外是「新菜」：POS 里 NewFlag 本来就是逐行下发的，原型数据只有单级，
    这里按行继承，并让卡上出现「新菜 N」标签，保证筛选与卡面看得见的还是同一件事。 */
 TABLES.forEach((tb,ti)=>tb.dishes.forEach((d,i)=>DISH_LINES.push({
-  tb:tb.no, idx:i, type:'dine', sort:ti+1,
+  tb:tb.no, idx:i, type:'dine', sort:ti+1, sortOrder:ti+1,
   d:d.d, q:d.q, w:d.w, tone:d.tone||'', tags:d.tags||[], flag:d.flag||'',
   spec:d.spec||'', st:d.st||stOf(d.d),
   flags:(tb.flags||[]).filter(f=>f==='b_new')
 })));
 TAKEOUT.forEach((tb,ti)=>tb.dishes.forEach((d,i)=>DISH_LINES.push({
-  tb:tb.no, idx:i, type:'take', sort:100+ti,
+  tb:tb.no, idx:i, type:'take', sort:100+ti, sortOrder:null,
   d:d.d, q:d.q, w:d.w, tone:d.tone||'', tags:d.tags||[], flag:d.flag||'',
   spec:d.spec||'', st:stOf(d.d), flags:[]
 })));
@@ -542,7 +542,7 @@ function dishCards(){
     let g=map.get(key);
     if(!g){g={key,d:l.d,spec:l.spec||'',st:l.st,qty:0,w:'00:00',tone:'',tags:new Map(),
       tables:new Set(),take:0,rush:0,urgent:0,gift:0,fresh:0,
-      timeout:false,warn:false,hold:false,crossDay:false,minSort:l.sort,lines:[]};map.set(key,g)}
+      timeout:false,warn:false,hold:false,crossDay:false,minSort:(l.sortOrder==null||l.sortOrder==='')?Infinity:Number(l.sortOrder),lines:[]};map.set(key,g)}
     if(l.isCrossDay)g.crossDay=true;
     g.lines.push(l);g.qty+=l.q;g.tables.add(l.tb);
     if(l.type==='take')g.take+=l.q;      /* 聚合标签按**份数**算，师傅关心的是还差几份 */
@@ -558,10 +558,13 @@ function dishCards(){
     if((l.flags||[]).includes('b_new'))g.fresh+=l.q;
     g.tone=worseTone(g.tone,l.tone);
     if(secOf(l.w)>secOf(g.w))g.w=l.w;
-    g.minSort=Math.min(g.minSort,l.sort);
+    /* 组内最小桌台排序号（PRD 04 §3.2.3）：null（外卖行）不参与取小，整组都无排序号则保持 Infinity 排最后 */
+    if(l.sortOrder!=null&&l.sortOrder!==''&&Number(l.sortOrder)<g.minSort)g.minSort=Number(l.sortOrder);
   });
-  /* 一级排序＝桌台排序号（§3.2.3），同桌台再按最长等待兜底 */
-  return [...map.values()].sort((a,b)=>(Number(!!b.crossDay)-Number(!!a.crossDay))||(a.minSort-b.minSort)||(secOf(b.w)-secOf(a.w)));
+  /* 一级排序＝组内最小 TableSortOrder（真实桌台排序号，不再是数组下标）→ 最长等待降序兜底；跨日卡恒置顶 */
+  return [...map.values()].sort((a,b)=>(Number(!!b.crossDay)-Number(!!a.crossDay))
+    ||cmpSortOrder(a.minSort,b.minSort)
+    ||(secOf(b.w)-secOf(a.w)));
 }
 
 /* 合菜卡原本没有等待时长（它是聚合视图，只给份数与桌数）。
@@ -579,6 +582,9 @@ const S = {page:'board',view:'table',scope:'station',rail:'all',status:'all',dty
   /* 右栏：pick 勾选的行 id（换卡 / 换工序即作废）、cf 全部划的二次确认、dsort 明细排序；
      tpick 是桌台模式右栏的勾选（DetailId 字符串），与菜品模式的 pick 互不复用 */
   pick:[], cf:false, dsort:'table', tpick:[],
+  /* 桌台模式卡片排序（PRD 04 §3.1.1，TerminalConfig.TableView_SortMode）：
+     'table' = 按桌台排序号（默认 TableOrder）/ 'wait' = 按等待时长（WaitDuration，等待倒序） */
+  tsort:'table',
   /* 桌台右栏分裂按钮当前动作：'pick' = 选中划 / 'whole' = 整桌划。
      只存内存（刷新回默认 pick）；切视图 / 换桌 / 换工序都不重置，保留用户选的动作 */
   tbump:'pick',
@@ -641,8 +647,30 @@ function source(){
   if(S.view==='single')return SINGLES.map(x=>({...x,st:D_ST[x.d]||'st_hot'}));
   if(S.view==='combo')return COMBOS;
   /* 桌台模式按业务键 (OrderId, TableId) 分组：外卖单（TableId=Guid.Empty）也是一条关联，
-     跟堂食桌台卡同池，由 S.dtype「订单类型」区分 */
-  return TABLES.concat(TAKEOUT).sort(function (a, b) { return (b.crossDay ? 1 : 0) - (a.crossDay ? 1 : 0); });
+     跟堂食桌台卡同池，由 S.dtype「订单类型」区分。
+     排序（PRD 04 §3.1.1）：
+       默认（S.tsort='table'）：跨日卡置顶 → TableSortOrder 升序（null 最后）→ 桌号字符串升序兜底；
+       按等待时长（S.tsort='wait'）：跨日置顶 → 卡内最长等待秒数倒序 → TableSortOrder 升序兜底。 */
+  return TABLES.concat(TAKEOUT).sort(function (a, b) {
+    var cd = (b.crossDay ? 1 : 0) - (a.crossDay ? 1 : 0);
+    if (cd) return cd;
+    if (S.tsort === 'wait') {
+      var wd = secOf(b.wait) - secOf(a.wait);
+      if (wd) return wd;
+    }
+    var so = cmpSortOrder(a.sortOrder, b.sortOrder);
+    if (so) return so;
+    return String(a.no).localeCompare(String(b.no));
+  });
+}
+/* 桌台排序号升序比较：null / 非数字（外卖单 / 无桌台）恒排最后 */
+function cmpSortOrder(a, b) {
+  var an = a == null || a === '' || !isFinite(Number(a));
+  var bn = b == null || b === '' || !isFinite(Number(b));
+  if (an && bn) return 0;
+  if (an) return 1;
+  if (bn) return -1;
+  return Number(a) - Number(b);
 }
 function filtered(){
   /* 菜品模式的筛选是**行级**的（状态 / 搜索先在行上筛，再归集；不按订单类型拆） */
@@ -1497,10 +1525,10 @@ async function submitPart(){
 function mergeLinesOf(key){
   if(!key)return [];
   const list=dishLines().filter(l=>mergeKeyOf(l)===key);
-  /* 默认桌台顺序；切「等待时长」按秒倒序（'100:00' 与 '25:00' 字符串比会排反） */
+  /* 默认按桌台排序号（TableSortOrder 升序，null 最后）；切「等待时长」按秒倒序（'100:00' 与 '25:00' 字符串比会排反） */
   list.sort((a,b)=>S.dsort==='wait'
-    ?(secOf(b.w)-secOf(a.w))||(a.sort-b.sort)
-    :(a.sort-b.sort)||(secOf(b.w)-secOf(a.w)));
+    ?(secOf(b.w)-secOf(a.w))||cmpSortOrder(a.sortOrder,b.sortOrder)
+    :cmpSortOrder(a.sortOrder,b.sortOrder)||(secOf(b.w)-secOf(a.w)));
   return list;
 }
 /* 指向「已经不存在的行」的勾选必须清掉：划掉 / 换筛选 / 划空之后还留着 id，
@@ -2420,7 +2448,16 @@ function renderBoardContent(shown,paged,pages){
      流程头整行（标题 / 条数 / KPI）已去掉，这枚 chip 因此挂到顶栏右侧、「管理端」左边。 */
   const qchip=S.kbCollapsed&&S.q
     ?`<button class="wk-qchip" data-act="qclear" title="清除搜索">搜索「${esc(S.q)}」<b>${kdsIcon('close')}</b></button>`:'';
-  const tools=`<div class="wk-tools">${qchip}
+  /* 桌台模式排序切换（PRD 04 §3.1.1，TerminalConfig.TableView_SortMode）：
+     与菜品右栏「按桌台号 / 按等待时长」同一套按钮视觉与六语文案，切了即时重排并写回本屏配置 */
+  const tsort=S.view==='table'
+    ?`<div class="wk-tsort" role="group" aria-label="排序">
+      <button type="button" class="mrd-sortb${S.tsort==='wait'?'':' on'}" data-act="tsort" data-v="table"
+        aria-pressed="${S.tsort!=='wait'}">按桌台号</button>
+      <button type="button" class="mrd-sortb${S.tsort==='wait'?' on':''}" data-act="tsort" data-v="wait"
+        aria-pressed="${S.tsort==='wait'}">按等待时长</button></div>`
+    :'';
+  const tools=`<div class="wk-tools">${tsort}${qchip}
     <button class="btn sm" type="button" data-act="openAdmin">管理端</button>
   </div>`;
   S.__rowEpochRendered=S.__rowEpoch;   /* 这一版 DOM 对应的行数/布局 epoch（syncCardRows 的溢出检查据此判断新鲜度） */
@@ -2781,6 +2818,21 @@ document.addEventListener('click',e=>{
   else if(a==='tbumpSet'){setTableBumpMode(v)}
   else if(a==='mkick'){clearMergeLines([v])}
   else if(a==='msort'){S.dsort=v==='wait'?'wait':'table';paintMerge()}
+  else if(a==='tsort'){
+    /* 桌台模式排序切换（跨日置顶 → TableSortOrder 升序 / 等待时长倒序）：即时重排，
+       并把选择写回本屏 TerminalConfig.TableView_SortMode（屏端窄写端点 PUT /api/Terminal/{id}/SortMode）；
+       写失败由 pushTableSortMode 回滚到服务端最后确认值并重绘，这里只 toast 告知 */
+    const mode=v==='wait'?'wait':'table';
+    if(S.tsort===mode)return;
+    S.tsort=mode;S.pg=1;renderBoard();
+    if(window.KDS_CLIENT&&typeof window.KDS_CLIENT.setTableSortMode==='function'){
+      try{
+        window.KDS_CLIENT.setTableSortMode(mode).then(function(r){
+          if(!r||!r.ok)showToast('保存失败：'+((r&&r.reason)||'未知原因'),null,2400,'bad');
+        });
+      }catch(e){ showToast('保存失败：'+String((e&&e.message)||e),null,2400,'bad'); }
+    }
+  }
   else if(a==='mselX'){selectDishCard(S.sel)}
   else if(a==='mpickClear'){if(S.pick.length)clearMergeLines(S.pick.slice())}
   else if(a==='mallClear'){S.cf=!S.cf;paintMerge()}
@@ -3365,6 +3417,8 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
   /* ---------- 4.5 顶栏窗口控件：宿主存在 && 非 windowed && 本终端配置开启 三条件同时满足才显示 ---------- */
   var KDS_HOST = (window.__KDS_HOST__ && window.__KDS_HOST__.App === 'Kds.App') ? window.__KDS_HOST__ : null;
   var uiConfig = { configVersion: 0, enableScreenWindowControls: false, cardRows: 0, enableOperate: false, soldOutMode: 'PosConfirm', supportsUnableToCook: true, supportsSoldOut: true,
+    /* 桌台模式排序（PRD 04 §3.1.1，TerminalConfig.TableView_SortMode）：'table' = 按桌台排序号 / 'wait' = 按等待时长 */
+    tableViewSortMode: 'table',
     /* 语音播报相关（设计 §4.10）：EnableCall=本屏叫号按钮开关，EnableVoice=本屏作为播报落点是否出声，
        CurrentLang=本屏当前语言（页面文案语言），CallRepeatCount=本屏作为播报落点的重复次数（仅展示/排查） */
     enableCall: true, enableVoice: true, currentLang: null, callRepeatCount: 1 };
@@ -3410,6 +3464,15 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     if (S.page === 'board') { renderBoard(); } else if (S.page === 'settings') { render(); }
   }
 
+  /* 桌台模式排序（TerminalConfig.TableView_SortMode）：服务端串 ↔ 本屏 S.tsort（'table' / 'wait'） */
+  function normTableSortMode(v) { return String(v == null ? '' : v).trim().toLowerCase() === 'waitduration' ? 'wait' : 'table'; }
+  function applyTableSortMode(mode) {
+    var m = mode === 'wait' ? 'wait' : 'table';
+    if (S.tsort === m) { return; }
+    S.tsort = m;
+    if (S.page === 'board') { S.pg = 1; renderBoard(); }
+  }
+
   function windowControlsAllowed(serverEnabled) {
     return !!(KDS_HOST && KDS_HOST.Windowed !== true && serverEnabled === true);
   }
@@ -3449,12 +3512,15 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
         enableCall: body.EnableCall != null ? body.EnableCall !== false : uiConfig.enableCall,
         enableVoice: body.EnableVoice != null ? body.EnableVoice !== false : uiConfig.enableVoice,
         currentLang: body.CurrentLang != null ? String(body.CurrentLang) : uiConfig.currentLang,
-        callRepeatCount: body.CallRepeatCount != null ? normRepeatCount(body.CallRepeatCount) : uiConfig.callRepeatCount
+        callRepeatCount: body.CallRepeatCount != null ? normRepeatCount(body.CallRepeatCount) : uiConfig.callRepeatCount,
+        tableViewSortMode: body.TableView_SortMode != null ? normTableSortMode(body.TableView_SortMode) : uiConfig.tableViewSortMode
       };
       applyOpsConfig();
       applyWindowControls();
       /* 旧服务端不下发 CardRows 时保留本屏当前值（不回退成「自动」）；新服务端 int 恒在（0=自动） */
       if (body.CardRows != null) { applyCardRows(uiConfig.cardRows); }
+      /* 刷新 / 重开按模式记忆：服务端 TableView_SortMode 落到本屏排序态（旧服务端不下发则保留本屏当前值） */
+      if (body.TableView_SortMode != null) { applyTableSortMode(uiConfig.tableViewSortMode); }
       applyConfigLanguage();
       applyVoiceConfig();
     } catch (err) {
@@ -3513,8 +3579,10 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     if (payload.EnableCall != null) { uiConfig.enableCall = payload.EnableCall !== false; }
     if (payload.EnableVoice != null) { uiConfig.enableVoice = payload.EnableVoice !== false; }
     if (payload.CallRepeatCount != null) { uiConfig.callRepeatCount = normRepeatCount(payload.CallRepeatCount); }
+    if (payload.TableView_SortMode != null) { uiConfig.tableViewSortMode = normTableSortMode(payload.TableView_SortMode); }
     applyWindowControls();
     if (payload.CardRows != null) { applyCardRows(uiConfig.cardRows); }
+    if (payload.TableView_SortMode != null) { applyTableSortMode(uiConfig.tableViewSortMode); }
     /* 配置刷新：解除 403 EnableCallDisabled 的本地隐藏（重新给叫号一次机会）；EnableCall=false 隐藏按钮 */
     applyVoiceConfig();
     /* 沽清 / 做不了 / CurrentLang 不在 ConfigChangedDto 里：重拉一次 /Config（失败静默） */
@@ -3545,6 +3613,40 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
         uiConfig.configVersion = Number(body.ConfigVersion);
         applyCardRows(uiConfig.cardRows);
         return { ok: true, cardRows: uiConfig.cardRows };
+      }
+      rollback();
+      var reason = (body && (body.Reason || body.ErrorMessage || body.ErrorCode)) || ('HTTP ' + response.status);
+      if (response.ok && body && body.ErrorCode === 'OK') { reason = 'TerminalIdMismatch'; }
+      return { ok: false, status: response.status, reason: reason };
+    } catch (err) {
+      rollback();
+      return { ok: false, reason: String((err && err.message) || err) };
+    }
+  }
+
+  /* 本屏切换桌台模式排序 → 写回 TerminalConfig.TableView_SortMode（屏端窄写端点 PUT /api/Terminal/{terminalId}/SortMode）。
+     口径同 pushCardRows：无管理端会话（credentials:'omit'），deviceKey 非空时带 X-Kds-DeviceKey；
+     成功以服务端回值为准并重绘，任何失败回滚到 uiConfig.tableViewSortMode（服务端最后确认值）并重绘。 */
+  async function pushTableSortMode(mode) {
+    var value = (mode === 'wait' || mode === 'WaitDuration') ? 'WaitDuration' : 'TableOrder';
+    function rollback() { applyTableSortMode(uiConfig.tableViewSortMode); }
+    try {
+      var headers = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
+      if (KDS_API.deviceKey) { headers['X-Kds-DeviceKey'] = KDS_API.deviceKey; }
+      var response = await fetch(fullUrl(terminalPath('/SortMode')), {
+        method: 'PUT',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: headers,
+        body: JSON.stringify({ TableView_SortMode: value })
+      });
+      var body = null;
+      try { body = await response.json(); } catch (e) { body = null; }
+      if (response.ok && body && body.ErrorCode === 'OK' && body.TerminalId === KDS_API.terminal) {
+        uiConfig.tableViewSortMode = normTableSortMode(body.TableView_SortMode);
+        uiConfig.configVersion = Number(body.ConfigVersion);
+        applyTableSortMode(uiConfig.tableViewSortMode);
+        return { ok: true, sortMode: uiConfig.tableViewSortMode };
       }
       rollback();
       var reason = (body && (body.Reason || body.ErrorMessage || body.ErrorCode)) || ('HTTP ' + response.status);
@@ -4023,6 +4125,8 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
 
       TABLES.push({
         no: no, orderType: take ? 'take' : 'dine', orderId: first.OrderId, tableId: first.TableId,
+        /* 桌台排序号快照（PRD 04 §3.1.1）：堂食来自 DiningTable.SortOrder，外卖单 null 排最后 */
+        sortOrder: first.TableSortOrder == null ? null : Number(first.TableSortOrder),
         ppl: 0, meals: [mealOfNow()], cnt: dishes.length, done: 0,
         wait: mmss(waitMax),
         tone: hasTimeout ? 'timeout' : (hasWarn ? 'warn' : ''),
@@ -4037,6 +4141,7 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
 
         DISH_LINES.push({
           tb: no, idx: index, type: take ? 'take' : 'dine', sort: tableIndex + 1,
+          sortOrder: row.TableSortOrder == null ? null : Number(row.TableSortOrder),
           d: dish.d, q: dish.q, w: dish.w, tone: dish.tone, tags: dish.tags, flag: dish.flag,
           spec: row.Spec || '', st: dish.st, flags: row.IsRush ? ['b_rush'] : [],
           isCrossDay: !!row.IsCrossDay, crossDayDays: Number(row.CrossDayDays) || 0,
@@ -5224,6 +5329,7 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     poll: pollOnce,
     connectHub: startHub,
     setCardRows: pushCardRows,
+    setTableSortMode: pushTableSortMode,
     unableToCook: function (payload) { return postOpsJson('/UnableToCook', payload); },
     soldOut: function (payload) { return postOpsJson('/SoldOut', payload); },
     soldOutCandidates: fetchSoldOutCandidates,
@@ -5234,7 +5340,7 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
       Object.keys(KDS_CALL.cd).forEach(function (k) { cd[k] = KDS_CALL.cd[k]; });
       return { hidden: KDS_CALL.hidden, cd: cd, busy: Object.keys(KDS_CALL.busy) };
     },
-    chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls, cardRows: uiConfig.cardRows, enableOperate: uiConfig.enableOperate, soldOutMode: uiConfig.soldOutMode, supportsUnableToCook: uiConfig.supportsUnableToCook, supportsSoldOut: uiConfig.supportsSoldOut, enableCall: uiConfig.enableCall, enableVoice: uiConfig.enableVoice, currentLang: uiConfig.currentLang, callRepeatCount: uiConfig.callRepeatCount }, ops: KDS_OPS }; },
+    chrome: function () { return { windowControls: !!(window.KDS_CHROME && window.KDS_CHROME.windowControls), host: KDS_HOST, uiConfig: { configVersion: uiConfig.configVersion, enableScreenWindowControls: uiConfig.enableScreenWindowControls, cardRows: uiConfig.cardRows, enableOperate: uiConfig.enableOperate, soldOutMode: uiConfig.soldOutMode, supportsUnableToCook: uiConfig.supportsUnableToCook, supportsSoldOut: uiConfig.supportsSoldOut, enableCall: uiConfig.enableCall, enableVoice: uiConfig.enableVoice, currentLang: uiConfig.currentLang, callRepeatCount: uiConfig.callRepeatCount, tableViewSortMode: uiConfig.tableViewSortMode }, ops: KDS_OPS }; },
     voice: function () {
       return {
         queue: voice.queue.map(function (d) { return String(d.CallLogUid); }),

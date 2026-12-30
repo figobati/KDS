@@ -291,6 +291,9 @@
    内容对齐 v2 补充层 —— 视图切换 / 键盘 / 登录 / 向导 / 设置
    ========================================================================== */
 .wk-tools{display:flex;align-items:center;gap:8px}
+/* 桌台模式排序切换（顶栏右侧）：与菜品右栏 .mrd-sortb 同一套按钮视觉，仅桌台视图出现 */
+.wk-tsort{display:flex;align-items:center;gap:4px}
+.wk-tsort .mrd-sortb{flex:none;height:28px;padding:0 8px;font-size:var(--fs-sm)}
 .wk-q{height:28px;padding:0 9px;border:1px solid var(--border-strong);border-radius:var(--r);
   background:var(--bg-surface);font-size:var(--fs-sm);width:150px}
 .wk-q:focus{outline:none;border-color:var(--brand)}

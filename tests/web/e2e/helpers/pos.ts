@@ -36,11 +36,13 @@ let orderSeq = 0;
 /** 用例用 DiningTable.Sync 自建的测试桌台（TableCode → TableId）；不动种子 6 张桌，避免 spec 间互相干扰。 */
 const syncedTables: Record<string, string> = {};
 
-/** 经 DiningTable.Sync 在「一楼大厅」建一张测试桌台（大厅综合屏可见）；返回 TableId。 */
+/** 经 DiningTable.Sync 在「一楼大厅」建一张测试桌台（大厅综合屏可见）；返回 TableId。
+ *  sortOrder = 桌台排序号（DiningTable.SortOrder，默认 90；排序用例可传 1/3/5 等）。 */
 export async function syncTable(
   request: APIRequestContext,
   tableCode: string,
   areaName = '一楼大厅',
+  sortOrder = 90,
 ): Promise<string> {
   const tableId = randomUUID();
   const now = isoWithOffset();
@@ -60,7 +62,7 @@ export async function syncTable(
           TableName: { 'zh-CN': `测试桌 ${tableCode}` },
           AreaName: areaName,
           SeatCount: 4,
-          SortOrder: 90,
+          SortOrder: sortOrder,
           IsEnabled: true,
         },
       ],

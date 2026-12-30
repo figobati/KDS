@@ -149,7 +149,8 @@ public sealed record TerminalState(
     bool EnablePrint = false,
     bool EnableReprint = false,
     int PrintPriority = 0,
-    string VoiceConflictPolicy = "Queue")
+    string VoiceConflictPolicy = "Queue",
+    string TableViewSortMode = "TableOrder")
 {
     /// <summary>屏的三维范围（工序 × 档口 × 桌台/区域）。</summary>
     public ScreenScope Screen => new(Uid, Type, VisibleStages, StationIds, TableIds, TableAreaIds);
@@ -260,7 +261,8 @@ public sealed record LineState(
     DateTimeOffset? StageBeginTime,
     DateTimeOffset? StageCompleteTime,
     string? ItemNoticeName = null,
-    string? OrderNoticeName = null)
+    string? OrderNoticeName = null,
+    int? TableSortOrder = null)
 {
     /// <summary>明细行主键。</summary>
     public Guid DetailId => Line.DetailId;
