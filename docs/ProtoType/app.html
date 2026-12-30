@@ -175,6 +175,11 @@ const APP_I18N_EXTRA={
   "重连中":{"yue":"重連中","en":"Reconnecting","de":"Verbindet neu","ru":"Переподключение","ar":"إعادة الاتصال"},
   "未连接":{"yue":"未連線","en":"Disconnected","de":"Nicht verbunden","ru":"Не подключено","ar":"غير متصل"},
   "{n} 行":{"yue":"{n} 行","en":"{n} rows","de":"{n} Zeilen","ru":"строк: {n}","ar":"{n} صف"},
+  /* ---- 作业屏 UI 精修批 2（t_6cdb8135）：底部分页文案「当前工序 N 条」+ 超 24h 时长「N 天」 ---- */
+  "当前工序 {n} 条 · 触摸滑动翻页":{"yue":"當前工序 {n} 條 · 觸摸滑動翻頁","en":"Current stage · {n} items · swipe to turn pages","de":"Aktuelle Stufe · {n} Einträge · zum Blättern wischen","ru":"Текущий этап · {n} записей · листайте свайпом","ar":"المرحلة الحالية · {n} عنصر · اسحب للتقليب"},
+  "当前工序 {n} 条 · 单页显示完整":{"yue":"當前工序 {n} 條 · 單頁顯示完整","en":"Current stage · {n} items · all on one page","de":"Aktuelle Stufe · {n} Einträge · alles auf einer Seite","ru":"Текущий этап · {n} записей · всё на одной странице","ar":"المرحلة الحالية · {n} عنصر · الكل في صفحة واحدة"},
+  "无需翻页":{"yue":"無需翻頁","en":"No paging needed","de":"Kein Blättern nötig","ru":"Листать не нужно","ar":"لا حاجة للتقليب"},
+  "{n} 天":{"yue":"{n} 天","en":"{n} days","de":"{n} Tage","ru":"{n} дн.","ar":"{n} يوم"},
 
 };
 Object.keys(APP_I18N_EXTRA).forEach(k=>{KDS_I18N[k]=APP_I18N_EXTRA[k]});
@@ -947,7 +952,21 @@ const KDS_PATHS={
 function kdsIcon(name,extra=''){
   return `<svg class="kds-icon${extra?' '+extra:''}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${KDS_PATHS[name]||''}</svg>`;
 }
-function mins(s){const p=String(s||'00:00').split(':').map(Number);return (p[0]||0)+'′'}
+/* 时长显示统一出口（t_6cdb8135）：入参是 'MM:SS'（MM 可 ≥ 1440，来自 mmss(WaitSeconds)）。
+   只决定「怎么显示」：不改 .w 原值，不动任何比较 / 排序（secOf() 仍按原串算秒）。
+   < 24h → `{分钟}′`（沿用批1口径）；≥ 24h → `{N} 天`（向下取整：14433 分钟 → 10 天，不足 1 天不进位）。 */
+const DUR_DAY_MIN=1440;
+function durMinOf(s){const m=parseInt(String(s||'00:00').split(':')[0],10);return isFinite(m)&&m>0?m:0}
+function mins(s){
+  const m=durMinOf(s);
+  if(m>=DUR_DAY_MIN)return appTr('{n} 天',{n:Math.floor(m/DUR_DAY_MIN)});
+  return m+'′';
+}
+/* ≥24h 的时长元素挂 title=原始分钟数（"14433 分钟"），方便排查；<24h 保持原样不挂 */
+function durTitle(s){
+  const m=durMinOf(s);
+  return m>=DUR_DAY_MIN?` title="${m} ${esc(appTr('分钟'))}"`:'';
+}
 /* v2 角标 = 圆角胶囊（浅底 + 同色字 + 同色边），见 v2 css .badge / .b-urge / .b-timeout。
    v3 早先做成了「色点 + 文字」，跟 v2 差得远 —— 现按 v2 的 .badge 重做，类名走 .bdg-* */
 function dishTags(d,tableUrge){
@@ -996,7 +1015,7 @@ function tableCard(t){
         <span class="wk-progress">${kdsIcon('dish')}${completedView()?`${marked}/${t.cnt}`:`${remain}/${t.cnt}`}</span>
         <span class="wk-ppl">${kdsIcon('people')}${t.ppl||'—'}</span>
       </span>
-      <span class="wait">${kdsIcon('clock')}${mins(t.wait)}</span>
+      <span class="wait"${durTitle(t.wait)}>${kdsIcon('clock')}${mins(t.wait)}</span>
     </div>
     <div class="wk-card-note">整单备注：${esc(note)}</div>
     ${t.notice?`<div class="wk-card-notice" title="${esc(t.notice)}"><b>通知</b><span>${esc(t.notice)}</span></div>`:''}
@@ -1024,7 +1043,7 @@ function tableCard(t){
         <span class="wk-nm"><span class="ln"><b>${name}</b>${prog?`<i class="wk-qprog part">${prog}</i>`:''}${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${soldOutBadgesHTML(d.__kds)}</span>
           ${sub?`<small>${esc(sub)}</small>`:''}
           ${d.notice?`<small class="wk-row-notice" title="${esc(d.notice)}">${esc(d.notice)}</small>`:''}</span>
-        <span class="wk-tm">${mins(d.w)}</span></div>`;
+        <span class="wk-tm"${durTitle(d.w)}>${mins(d.w)}</span></div>`;
     }).join('')}</div>
     <div class="wk-card-ft">
       ${pages>1?`<div class="wk-card-pgbar">
@@ -1067,7 +1086,7 @@ function mergeCard(g){
     <div class="m-name">${name}${g.lines&&g.lines[0]?soldOutBadgesHTML(g.lines[0].__kds):''}</div>
     ${tags.length?`<div class="m-tags">${tags.join('')}</div>`:''}
     <div class="m-foot"><span class="m-tbl"><b>${g.tables.size}</b><i>桌</i></span>
-      <span class="m-wait">${mins(g.w)}</span></div>
+      <span class="m-wait"${durTitle(g.w)}>${mins(g.w)}</span></div>
   </div>`;
 }
 /* 选中：只改选中态，不动数据（再点同一张＝取消选中） */
@@ -1123,7 +1142,7 @@ function singleCard(x){
       ${sub?`<div class="sway">${esc(sub)}</div>`:''}
       ${x.notice?`<div class="sway wk-row-notice" title="${esc(x.notice)}">${esc(x.notice)}</div>`:''}
     </div>
-    <div class="sft"><span class="swait">${esc(mins(x.w))}</span>
+    <div class="sft"><span class="swait"${durTitle(x.w)}>${esc(mins(x.w))}</span>
       <span class="sqty">${x.q}<i class="wk-unit">份</i></span></div>
   </div>`;
 }
@@ -1132,9 +1151,9 @@ function comboCard(x){
   return `<div class="wk-card combo ${x.tone==='timeout'?'tone-late':x.tone==='warn'?'tone-warn':x.tone==='hold'?'tone-hold':''}" data-act="sel" data-v="${esc(x.tb)}">
     <div class="wk-card-hd"><span class="st-badge">${ST[x.st]||x.st}</span>
       <span class="no">${esc(x.tb)}</span>${x.gift?'<span class="tag add gift-tag">赠</span>':''}${x.cross?'<span class="tag">跨日</span>':''}
-      <span class="wait">${esc(mins(x.w))}</span></div>
+      <span class="wait"${durTitle(x.w)}>${esc(mins(x.w))}</span></div>
     <div class="wk-card-bd"><div class="wk-dish"><span class="nm"><b>${esc(DISH[x.d]||x.d)}</b>${x.tags&&x.tags.length?`<small>${x.tags.map(t=>TAG[t]||t).join('·')}</small>`:''}${x.notice?`<small class="wk-row-notice" title="${esc(x.notice)}">${esc(x.notice)}</small>`:''}</span>
-      <span class="q">×${x.q}</span><span class="w">${esc(mins(x.w))}</span></div></div>
+      <span class="q">×${x.q}</span><span class="w"${durTitle(x.w)}>${esc(mins(x.w))}</span></div></div>
   </div>`;
 }
 function cardFor(x){
@@ -1180,20 +1199,20 @@ function detailHead(){
     if(!t)return '<div class="cap">当前桌台</div><div class="no">—</div>';
     return `<div class="cap">当前桌台</div><div class="no">${esc(t.no)}</div><div class="meta">${voiceMutedHTML()}
       <span class="tag">${t.meals.join(' / ')}</span><span class="tag">${t.cnt} 道</span>
-      <span class="tag ${t.tone==='timeout'?'late':t.tone==='warn'?'warn':''}">最长 ${esc(mins(t.wait))}</span></div>`;
+      <span class="tag ${t.tone==='timeout'?'late':t.tone==='warn'?'warn':''}"${durTitle(t.wait)}>最长 ${esc(mins(t.wait))}</span></div>`;
   }
   if(S.view==='merge'){
     const g=source().find(y=>y.key===S.sel)||source()[0];
     if(!g)return '<div class="cap">当前品项</div><div class="no">—</div>';
     return `<div class="cap">当前品项</div><div class="no">${esc(DISH[g.d]||g.d)}</div>
       <div class="meta">${voiceMutedHTML()}<span class="tag">${g.tables.size} 桌</span><span class="tag">×${g.qty}</span>
-      <span class="tag ${g.tone==='timeout'?'late':g.tone==='warn'?'warn':''}">${esc(mins(g.w))}</span></div>`;
+      <span class="tag ${g.tone==='timeout'?'late':g.tone==='warn'?'warn':''}"${durTitle(g.w)}>${esc(mins(g.w))}</span></div>`;
   }
   const x=source().find(y=>y.tb===S.sel)||source()[0];
   if(!x)return '<div class="cap">当前品项</div><div class="no">—</div>';
   return `<div class="cap">当前品项</div><div class="no">${esc(DISH[x.d]||x.d)}</div>
     <div class="meta">${voiceMutedHTML()}<span class="tag">${esc(x.tb||'')}</span><span class="tag">×${x.q}</span>
-    <span class="tag ${x.tone==='timeout'?'late':''}">${esc(mins(x.w||''))}</span></div>`;
+    <span class="tag ${x.tone==='timeout'?'late':''}"${durTitle(x.w||'')}>${esc(mins(x.w||''))}</span></div>`;
 }
 function detailActions(){
   if(S.view==='combo')return '';
@@ -1508,7 +1527,7 @@ function mergeRowHTML(l){
         ${stgv?`<i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>`:''}
         <span class="mrd-q">×<b>${l.q}</b><i>份</i></span></span>
       <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${l.isCrossDay&&l.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:l.crossDayDays}))}</i>`:''}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
-        <span class="mrd-w${l.tone==='timeout'?' late':''}">${esc(mins(l.w))}</span></span>
+        <span class="mrd-w${l.tone==='timeout'?' late':''}"${durTitle(l.w)}>${esc(mins(l.w))}</span></span>
     </span>
     <span class="mrd-acts">${utcBtnHTML(l.__kds)}<button type="button" class="mrd-kick" data-act="mkick" data-v="${esc(id)}"
       title="划单">划菜</button></span>
@@ -1657,10 +1676,10 @@ function detailHTML(){
       body+=`<div class="wk-drow tpickable${on?' pick':''}" data-act="tpick" data-v="${esc(id)}" role="checkbox" aria-checked="${on}" tabindex="0">
         <span class="mrd-chk wk-dchk" aria-hidden="true"></span>
         <div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
-        <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}">${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
+        <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}"${durTitle(r.w)}>${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
     }else{
       body+=`<div class="wk-drow"><div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
-        <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}">${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
+        <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}"${durTitle(r.w)}>${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
     }
     if(i===pg.rows.length-1)body+='</div>';
   });
@@ -1725,12 +1744,15 @@ function pageSlice(arr){
   return {rows:arr.slice(start,start+size),pages,start};
 }
 function pagerHTML(pages,total){
-  if(pages<=1)return `<div class="wk-pager"><span class="pg-info">共 ${total} 条 · 单页显示完整<small>无需翻页</small></span></div>`;
+  /* 底部文案口径（t_6cdb8135）：total = shown.length（当前工序筛选 / 搜索后的可见卡数），
+     与左侧 rail「全部单 N」（本屏全部活动单，statusCount 口径）不同源 —— 文案写明「当前工序」免得两边打架。
+     只改文案，不改计数逻辑。 */
+  if(pages<=1)return `<div class="wk-pager"><span class="pg-info">${esc(appTr('当前工序 {n} 条 · 单页显示完整',{n:total}))}<small>${esc(appTr('无需翻页'))}</small></span></div>`;
   const dots=pages<=12?Array.from({length:pages},(_,i)=>
     `<span class="pg-dot ${S.pg===i+1?'on':''}" data-act="pg" data-v="${i+1}" title="第 ${i+1} 页"></span>`).join(''):'';
   return `<div class="wk-pager">
     <button class="pg-btn" data-act="pgPrev" ${S.pg<=1?'disabled':''}>${kdsIcon('chevronLeft')}<span>上一页</span></button>
-    <div class="pg-info">${S.pg} / ${pages}<small>共 ${total} 条 · 触摸滑动翻页</small></div>
+    <div class="pg-info">${S.pg} / ${pages}<small>${esc(appTr('当前工序 {n} 条 · 触摸滑动翻页',{n:total}))}</small></div>
     <div class="pg-dots">${dots}</div>
     <button class="pg-btn" data-act="pgNext" ${S.pg>=pages?'disabled':''}><span>下一页</span>${kdsIcon('chevronRight')}</button>
   </div>`;
