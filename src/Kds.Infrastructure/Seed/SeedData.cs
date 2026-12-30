@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Unicode;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -470,6 +471,8 @@ public static class SeedData
                 EnableCall = true,
                 EnableVoice = true,
                 CallRepeatCount = 1,
+                // 语音冲突策略（设计 voice-playback-conflict-policy §4.1 ③）：显式赋默认，避免依赖哨兵/初始值差异
+                VoiceConflictPolicy = VoiceConflictPolicies.Queue,
                 EnableScreenWindowControls = false, // 默认关 = kiosk 固定屏（屏级独立开关）
                 CardRows = 0, // 每卡行数：0 = 自动（默认）/ 1~4 = 固定行数
                 PaneLayout = "Single", // V1 恒 Single（PRD §9.21）

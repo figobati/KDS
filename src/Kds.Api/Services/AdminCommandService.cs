@@ -134,6 +134,7 @@ public sealed class AdminCommandService(
             PaneLayout = "Single",
             EnableVoice = true,
             EnableCall = true,
+            VoiceConflictPolicy = VoiceConflictPolicies.Queue,
             EnableScreenWindowControls = false,
             AppliedConfigVersion = 0,
             ConfigVersion = 1,

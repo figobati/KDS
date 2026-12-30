@@ -81,6 +81,9 @@ public static class VoiceErrorMessages
     /// <summary>Screen 任务缺 <c>TargetTerminalId</c>（防御分支；正常被 §4.5 第 3 档 <c>Skipped/VoiceTargetInvalid</c> 挡住）。</summary>
     public const string ScreenTargetMissing = "ScreenTargetMissing";
 
+    /// <summary>屏端被抢占（在播被 Preempt 消息中断，或排队条目被清空；设计 voice-playback-conflict-policy §4.4）。</summary>
+    public const string Preempted = "Preempted";
+
     /// <summary><c>CallLog.ErrorMessage</c> 列宽上限（字符）。</summary>
     public const int MaxLength = 200;
 }

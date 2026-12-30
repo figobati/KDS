@@ -3202,6 +3202,13 @@ namespace Kds.Infrastructure.Persistence.Migrations.SqlServer
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("VoiceConflictPolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasDefaultValue("Queue");
+
                     b.HasKey("Uid");
 
                     b.HasIndex(new[] { "StoreId", "TerminalCode" }, "UX_TerminalConfig_Code")
