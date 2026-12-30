@@ -1222,7 +1222,7 @@ function viewOverview(){
 
 /* ---------- 1. 终端管理（每块屏一张卡：头部看清是谁 + 状态，细节默认收起） ----------
    卡片分层：头部（屏名 / 编码 / 在线 / 启用）→ 一行摘要（角色 · 档口 · 桌台范围）
-   → 可选详情（5 个分区）→ 底部（详情开关 / 配置版本 / 编辑）。
+   → 可选详情（5 个分区）→ 底部（操作区：详情 / 编辑；配置区：每卡行数 / 窗口按钮 / 本屏语音 / 重复次数 / 配置版本）。
    卡内的 chip 仍是真按钮，与「编辑」抽屉共用同一套事件。 */
 function termMeta(t){
   const bound=(t.stations||[]).length;
@@ -1289,25 +1289,38 @@ function viewTerminals(){
         <span>${esc(bound)}</span><span class="dot-sep">·</span><span>${esc(range)}</span></div>
       ${open?termDetail(t):''}
       <div class="adm-term-ft">
-        <button class="btn sm ghost" data-act="term:detail" data-id="${t.id}" aria-expanded="${open}">
-          ${open?'收起':'详情'} <span class="mono">${open?'−':'+'}</span></button>
-        <span class="sp"></span>
-        <span class="lbl">每卡行数</span>
-        <select class="adm-inp" data-sel="term:cardRows" data-id="${t.id}" aria-label="每卡行数"
-          style="width:78px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termCardSaving[t.id]?' disabled':''}>
-          ${ADM_CARD_ROWS_LABELS.map((n,i)=>`<option value="${i}" ${(t.cardRows||0)===i?'selected':''}>${n}</option>`).join('')}
-        </select>
-        <span class="lbl">窗口按钮</span>${sw(!!t.winControls,'term:winControls',
-          `data-id="${t.id}" title="${esc(ADM_WIN_TIP)}"`+(S.termWinSaving[t.id]?' disabled':''))}
-        <span class="lbl">${esc(admK('adm.term.voiceEnable'))}</span>${sw(t.enableVoice!==false,'term:voiceEnable',
-          `data-id="${t.id}"`+voiceDis)}
-        <span class="lbl">${esc(admK('adm.term.callRepeat'))}</span>
-        <select class="adm-inp" data-sel="term:callRepeat" data-id="${t.id}" aria-label="${esc(admK('adm.term.callRepeat'))}"
-          style="width:60px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${voiceDis}>
-          ${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(t.callRepeat||1)===n?'selected':''}>${n}</option>`).join('')}
-        </select>
-        <span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
-        <button class="btn sm" data-act="term:edit" data-id="${t.id}">编辑</button>
+        <div class="adm-term-acts">
+          <button class="btn sm ghost" data-act="term:detail" data-id="${t.id}" aria-expanded="${open}">
+            ${open?'收起':'详情'} <span class="mono">${open?'−':'+'}</span></button>
+          <button class="btn sm" data-act="term:edit" data-id="${t.id}">编辑</button>
+        </div>
+        <div class="adm-term-cfg">
+          <div class="adm-term-cfg-g">
+            <span class="lbl">每卡行数</span>
+            <select class="adm-inp" data-sel="term:cardRows" data-id="${t.id}" aria-label="每卡行数"
+              style="width:78px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${S.termCardSaving[t.id]?' disabled':''}>
+              ${ADM_CARD_ROWS_LABELS.map((n,i)=>`<option value="${i}" ${(t.cardRows||0)===i?'selected':''}>${n}</option>`).join('')}
+            </select>
+          </div>
+          <div class="adm-term-cfg-g">
+            <span class="lbl">窗口按钮</span>${sw(!!t.winControls,'term:winControls',
+              `data-id="${t.id}" title="${esc(ADM_WIN_TIP)}"`+(S.termWinSaving[t.id]?' disabled':''))}
+          </div>
+          <div class="adm-term-cfg-g">
+            <span class="lbl">${esc(admK('adm.term.voiceEnable'))}</span>${sw(t.enableVoice!==false,'term:voiceEnable',
+              `data-id="${t.id}"`+voiceDis)}
+          </div>
+          <div class="adm-term-cfg-g">
+            <span class="lbl">${esc(admK('adm.term.callRepeat'))}</span>
+            <select class="adm-inp" data-sel="term:callRepeat" data-id="${t.id}" aria-label="${esc(admK('adm.term.callRepeat'))}"
+              style="width:60px;height:28px;padding:0 4px;font-size:var(--fs-xs)"${voiceDis}>
+              ${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(t.callRepeat||1)===n?'selected':''}>${n}</option>`).join('')}
+            </select>
+          </div>
+          <div class="adm-term-cfg-g">
+            <span class="lbl">配置版本</span><span class="mono muted">v${t.cfgVer}.0</span>
+          </div>
+        </div>
       </div>
     </article>`;
   }).join('')+`</div>`;

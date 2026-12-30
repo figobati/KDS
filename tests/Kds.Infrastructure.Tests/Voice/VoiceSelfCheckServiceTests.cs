@@ -1,7 +1,10 @@
 namespace Kds.Infrastructure.Tests.Voice;
 
+using Kds.Core.Domain.Enums;
 using Kds.Core.Ports.Voice;
+using Kds.Infrastructure.Persistence.Entities;
 using Kds.Infrastructure.Voice;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -331,6 +334,139 @@ public sealed class VoiceSelfCheckServiceTests
         Assert.Equal("LocalSapi", result.EffectiveProvider);
         Assert.Equal(3, result.LangCoverage.Count);
         Assert.NotNull(result.InstalledVoices);
+    }
+
+    [Fact]
+    public async Task VoiceConflictPolicy_DirtyValue_WarnsOncePerTerminal_WithTerminalCodeAndRawValue()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console");
+        await AddTerminalAsync(db, "SCR-DIRTY-01", "Interrupt");
+
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        var item = Assert.Single(result.Items, x => x.Code == "VOICE_CONFLICT_POLICY_INVALID");
+        Assert.Equal(VoiceSelfCheckSeverities.Warn, item.Severity);
+        Assert.Contains("SCR-DIRTY-01", item.Message);
+        Assert.Contains("Interrupt", item.Message);
+    }
+
+    [Fact]
+    public async Task VoiceConflictPolicy_DirtyValuesOnMultipleTerminals_WarnPerTerminal()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console");
+        await AddTerminalAsync(db, "SCR-DIRTY-01", "Interrupt");
+        await AddTerminalAsync(db, "SCR-DIRTY-02", "Both");
+        await AddTerminalAsync(db, "SCR-OK-01", "Preempt");
+
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        var items = result.Items.Where(x => x.Code == "VOICE_CONFLICT_POLICY_INVALID").ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.All(items, x => Assert.Equal(VoiceSelfCheckSeverities.Warn, x.Severity));
+        Assert.Contains(items, x => x.Message.Contains("SCR-DIRTY-01") && x.Message.Contains("Interrupt"));
+        Assert.Contains(items, x => x.Message.Contains("SCR-DIRTY-02") && x.Message.Contains("Both"));
+        Assert.DoesNotContain(items, x => x.Message.Contains("SCR-OK-01"));
+    }
+
+    [Theory]
+    [InlineData("Queue")]
+    [InlineData("Preempt")]
+    [InlineData(" preempt ")]
+    [InlineData("queue")]
+    public async Task VoiceConflictPolicy_ValidValues_ProduceNoItems(string raw)
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console");
+        await AddTerminalAsync(db, "SCR-OK-01", raw);
+
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.DoesNotContain(result.Items, x => x.Code == "VOICE_CONFLICT_POLICY_INVALID");
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public async Task VoiceConflictPolicy_SoftDeletedTerminal_IsIgnored()
+    {
+        using var db = await CreateDbAsync();
+        await db.AddStoreConfigAsync("Console");
+        await AddTerminalAsync(db, "SCR-DELETED-01", "Interrupt", isDeleted: true);
+
+        await using var context = db.CreateContext();
+        var service = CreateService(context, CreateRegistry("Console", "LocalSapi"), ZhAndEnVoices);
+
+        var result = await service.CheckAsync();
+
+        Assert.DoesNotContain(result.Items, x => x.Code == "VOICE_CONFLICT_POLICY_INVALID");
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public void VoiceSelfCheckResult_FieldSet_IsUnchanged_ByConflictPolicySelfCheck()
+    {
+        // B40：自检新增 VOICE_CONFLICT_POLICY_INVALID 但 VoiceSelfCheckResult 字段集不变
+        var propertyNames = typeof(VoiceSelfCheckResult).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(
+            new[]
+            {
+                "ActiveProvider",
+                "CooldownSeconds",
+                "EffectiveProvider",
+                "EffectiveTargetTerminalId",
+                "InstalledVoices",
+                "Items",
+                "LangCoverage",
+                "QuietHoursValid",
+                "VoiceOutput",
+                "VoiceTerminalId",
+            },
+            propertyNames);
+    }
+
+    private static async Task AddTerminalAsync(VoiceTestDb db, string terminalCode, string voiceConflictPolicy, bool isDeleted = false)
+    {
+        await using var context = db.CreateContext();
+        context.TerminalConfigs.Add(new TerminalConfig
+        {
+            Uid = Guid.NewGuid(),
+            StoreId = "S-VOICE",
+            TerminalCode = terminalCode,
+            TerminalName = "测试屏" + terminalCode,
+            TerminalType = TerminalType.Station,
+            BaseGroupMode = "TableMode",
+            DefaultView = "BaseGroupView",
+            CurrentLang = "zh-CN",
+            PageSize = 20,
+            ItemView_DetailMode = "SinglePortion",
+            ItemView_SortMode = "TableFirst",
+            SingleView_SortMode = "WaitDuration",
+            TableView_SortMode = "TableOrder",
+            CardSize = "S",
+            DishSortMode = "OrderSeq",
+            PaneLayout = "Single",
+            EnableOperate = true,
+            IsEnabled = true,
+            EnableCall = true,
+            EnableVoice = true,
+            CallRepeatCount = 1,
+            ConfigVersion = 1,
+            VoiceConflictPolicy = voiceConflictPolicy,
+            CreatedAt = VoiceTestData.Now,
+            UpdatedAt = VoiceTestData.Now,
+            IsDeleted = isDeleted,
+        });
+        await context.SaveChangesAsync();
     }
 
     private static TtsProviderRegistry CreateRegistry(params string[] names)

@@ -402,7 +402,9 @@ public static class SnapshotLoader
             // 本地打印三列（设计 terminal-direct-printing §5.3）：管理端 DTO 回显用，窄写端点维护
             terminal.EnablePrint,
             terminal.EnableReprint,
-            terminal.PrintPriority);
+            terminal.PrintPriority,
+            // 语音冲突策略（设计 voice-playback-conflict-policy §4.3）：归一化填充，0 额外查询
+            VoiceConflictPolicies.Normalize(terminal.VoiceConflictPolicy));
     }
 
     /// <summary>档口 × 工序拓扑：某档口在某工序上是否有任何启用的屏承接（PRD 03 §2.5）。</summary>

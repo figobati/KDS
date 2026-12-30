@@ -165,6 +165,7 @@ CREATE TABLE TerminalConfig (
     PaneLayout                      nvarchar(16)     NOT NULL CONSTRAINT DF_TerminalConfig_Pl DEFAULT N'Single',
     EnableVoice                     bit              NOT NULL CONSTRAINT DF_TerminalConfig_Ev DEFAULT 1,
     EnableCall                      bit              NOT NULL CONSTRAINT DF_TerminalConfig_Ec DEFAULT 1,
+    VoiceConflictPolicy             nvarchar(16)     NOT NULL CONSTRAINT DF_TerminalConfig_Vcp DEFAULT N'Queue',
     EnableScreenWindowControls      bit              NOT NULL CONSTRAINT DF_TerminalConfig_Eswc DEFAULT 0,
     DeviceKey                       nvarchar(200)    NULL,
     AppliedConfigVersion            int              NOT NULL CONSTRAINT DF_TerminalConfig_Acv DEFAULT 0,
@@ -1029,5 +1030,8 @@ CREATE INDEX IX_EventLog_Time ON EventLog (ReceivedAt);
 ALTER TABLE StoreConfig ADD VoiceOutput     nvarchar(16)     NOT NULL CONSTRAINT DF_StoreConfig_Vo DEFAULT N'Screen';
 ALTER TABLE StoreConfig ADD VoiceTerminalId uniqueidentifier NULL;
 ALTER TABLE CallLog     ADD PlayTerminalId  uniqueidentifier NULL;
+
+-- 语音冲突策略（voice-playback-conflict-policy §4.1；+1 列，索引/表数不变）
+ALTER TABLE TerminalConfig ADD VoiceConflictPolicy nvarchar(16) NOT NULL CONSTRAINT DF_TerminalConfig_Vcp DEFAULT N'Queue';
 
 -- <<< KDS-UPGRADE-SCRIPT-END

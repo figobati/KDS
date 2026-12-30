@@ -281,6 +281,26 @@ public sealed class VoiceSelfCheckService
                 $"TtsProvider={activeProvider} 已注册但未实现 ITtsSynthesizer：Screen 模式叫号将 Skipped/NoTts"));
         }
 
+        // ⑦ 语音冲突策略（设计 voice-playback-conflict-policy §4.7）：1 次只读查询取所有未软删终端，
+        // 脏值（不在 {Queue, Preempt}）每终端 1 条 Warn（读取时已按 Queue 归一化；库内原值不改写）
+        var conflictPolicyTerminals = await _db.TerminalConfigs
+            .AsNoTracking()
+            .Where(x => !x.IsDeleted)
+            .Select(x => new { x.TerminalCode, x.VoiceConflictPolicy })
+            .OrderBy(x => x.TerminalCode)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var terminal in conflictPolicyTerminals)
+        {
+            if (!VoiceConflictPolicies.IsValid(terminal.VoiceConflictPolicy))
+            {
+                items.Add(new VoiceSelfCheckItem(
+                    VoiceSelfCheckSeverities.Warn,
+                    "VOICE_CONFLICT_POLICY_INVALID",
+                    $"终端 {terminal.TerminalCode} 的 VoiceConflictPolicy 取值非法（已按 Queue 运行）：{terminal.VoiceConflictPolicy}"));
+            }
+        }
+
         return new VoiceSelfCheckResult(
             activeProvider,
             effectiveProvider,
