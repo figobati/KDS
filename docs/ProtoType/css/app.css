@@ -291,9 +291,18 @@
    内容对齐 v2 补充层 —— 视图切换 / 键盘 / 登录 / 向导 / 设置
    ========================================================================== */
 .wk-tools{display:flex;align-items:center;gap:8px}
-/* 桌台模式排序切换（顶栏右侧）：与菜品右栏 .mrd-sortb 同一套按钮视觉，仅桌台视图出现 */
+/* 排序方式下拉（顶栏右侧，docs/Design/sort-modes.md §6.1 / §5.5 F16）：原生 select，无可见文字标签；
+   桌台视图 5 项 / 菜品（合并）视图 6 项，单菜 / 综合屏不渲染。风格照 .lg-lang-sel：高 28–30px、聚焦 --brand */
 .wk-tsort{display:flex;align-items:center;gap:4px}
-.wk-tsort .mrd-sortb{flex:none;height:28px;padding:0 8px;font-size:var(--fs-sm)}
+.wk-sort-sel{appearance:none;-webkit-appearance:none;height:29px;padding:0 24px 0 8px;
+  border:1px solid var(--border);border-radius:var(--r);background-color:var(--bg-surface);
+  color:var(--text);font-family:var(--font);font-size:var(--fs-sm);font-weight:600;line-height:27px;
+  cursor:pointer;touch-action:manipulation;background-repeat:no-repeat;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-2) 50%),
+    linear-gradient(135deg,var(--text-2) 50%,transparent 50%);
+  background-position:calc(100% - 14px) 12px,calc(100% - 9px) 12px;background-size:5px 5px,5px 5px}
+.wk-sort-sel:hover{border-color:var(--brand)}
+.wk-sort-sel:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-tint)}
 .wk-q{height:28px;padding:0 9px;border:1px solid var(--border-strong);border-radius:var(--r);
   background:var(--bg-surface);font-size:var(--fs-sm);width:150px}
 .wk-q:focus{outline:none;border-color:var(--brand)}
