@@ -474,6 +474,7 @@
 | **通知提醒** | `SndNewOrder` / `SndFire` / `SndRemind` / `SndBumpSuccess` / `SndCall` | 各 开/关 | 全开 | `TerminalConfig`（07 标「纯本地」= 不上云，仍在库）⚠ |
 | **叫号** | `EnableCall` | bit 开/关（无 TTS 时仍作视觉提示，§3.5.2） | 开 | `TerminalConfig`（⚠） |
 | | `CallRepeatCount` | int **1~5** | **1** | `TerminalConfig`（⚠） |
+| | `VoiceConflictPolicy`（v7.18） | `Queue` 排队播放 / `Preempt` 抢占打断 | `Queue` | `TerminalConfig`（⚠）；**仅在管理端 B-08 配置**（播报冲突策略，屏级静音/落点口径），本页不渲染 |
 
 **③ 显示与操作手感（同一页，防误划项偏安全默认）**
 
@@ -1048,6 +1049,7 @@
 | **工序设置（v7.9）** | 复用作业屏「待切配 / 待制作 / 待传菜」三页签，每页一个配菜开关 + 一组 7 项合菜开关；页签只出现 `VisibleStages` 内工序。规格：04 §3.11.2 |
 | **窗口按钮开关（v7.14）** | 每张终端卡片页脚加一个「窗口按钮」开关（`EnableScreenWindowControls`，**屏级独立**，默认关 = kiosk 固定屏）；拨动即调 `PUT /api/Admin/terminals/{uid}/WindowControls` 保存（只改这一列，不触碰整块终端编辑）；成功用返回的 `Item` 回填开关与 `ConfigVersion`，失败回滚 + toast。仅对 `Kds.App` 作业屏壳生效（浏览器直开 `app.html` 不显示）；`--windowed` 调试模式恒不显示按钮（用热键 `Ctrl+Alt+Shift+M` / `Ctrl+Alt+Shift+X`）。规格见 `docs/Design/screen-window-controls-config.md` §3.8 |
 | **打印分区（v7.17 TerminalDirect）** | 编辑终端抽屉新增「打印」分区：允许本地打印 `EnablePrint` / 允许本屏补打 `EnableReprint` / 打印优先级 `PrintPriority`（0–100）→ 调窄写端点 `PUT /api/Admin/terminals/{uid}/Print`（只发这 3 个字段；同值幂等不递增版本）；`Reason` 映射业务文案（`EnablePrintRequired` / `PrintPriorityOutOfRange` 不露原文）；Viewer 只读；只读展示在线状态与「已绑本地打印机」（`Usb`/`Bluetooth` 且 `ExecutorTerminalId`=本终端），为空且 `EnablePrint=true` 时 ⚠「未绑定任何本地打印机」（对应自检 `EXECUTOR_WITHOUT_PRINTER`） |
+| **播报冲突策略（v7.18）** | 终端卡 + 编辑抽屉「本屏语音播报 / 重复播报次数」分区追加第三项下拉 `<select class="adm-inp" data-sel="term:conflictPolicy" data-id="{uid}">`（选项 `Queue` 排队播放 / `Preempt` 抢占打断，`aria-label` = `adm.voice.conflict`；无 `CONFIG_EDIT` 或保存中 `disabled`）；渲染取 `t.conflictPolicy`（来自 `GET /api/Admin/terminals` 的 `VoiceConflictPolicy`，缺省 `Queue`）；`change` 即调窄写端点 `PUT /api/Admin/terminals/{uid}/Voice` **三值一并带** `{ EnableVoice: 当前值, CallRepeatCount: 当前值, VoiceConflictPolicy: 新值 }`（`EnableVoice` 必填）；成功回写 `t.conflictPolicy / enableVoice / callRepeat / cfgVer`，失败 toast `admVoiceErrText(err)`（`InvalidVoiceConflictPolicy` → `adm.voice.err.invalidConflictPolicy`）并回显原值；同值不发送；**门店设置页「播报落点」不动**。管理端「语音播报记录（`GET /api/Admin/CallLogs`）」展示建议把 `SpeakResult=Failed + ErrorMessage=Preempted` 标「被抢占」（非故障、不计失败率）。规格：`docs/Design/voice-playback-conflict-policy.md` §4.8 |
 | **"未配账号"标记** | 直接暴露"这屏还登不进去"，避免实施遗漏（§13.11.10 动线） |
 | 一键建账号 | 预填账号 = 终端编码小写，只填密码/PIN |
 | 7 项合并条件 | 仅在**菜品模式 · 合并形态**生效；UI 需注明"桌台模式与拆成单份形态不读这些开关" |

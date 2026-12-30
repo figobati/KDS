@@ -26,6 +26,7 @@
 1. 后端 Master 服务：**.NET 10（LTS）** + **C# 14**；**部署形态 = Windows 服务宿主 + Kestrel 固定端口**（v7.12 定稿，§13.8.1），**Win 客户端（WPF 壳 + WebView2）要求 Win10 1809+**；
 2. **Win7 只能作为浏览器终端**（Edge 109 kiosk 访问 Master）——**.NET 10 已不支持 Win7，不可在 Win7 上部署 WPF 客户端**；**Win7 + Edge 109 不能本地打印**（USB/蓝牙本地打印只由 `Kds.App` 作业屏壳执行，要求 Win10 1809+），只能走网络机经 Master；
 3. 浏览器终端：Win7 上限 Edge 109；Win10+ 建议最新版 Edge/Chrome；
+3a. **屏端语音播报运行要求（v7.18，voice-screen-playback + voice-playback-conflict-policy）**：屏端播报能力 = `<audio>` 播放 Master 合成的 WAV（`<audio>.pause()` / `currentTime = 0` 停播；不依赖本机语音包、不调 `speechSynthesis`）；**`Kds.App` 的 WebView2 壳放行 autoplay**（`--autoplay-policy=no-user-gesture-required`）；**BS 终端首次需用户手势解锁**（一次性提示条 `scr.voice.tapToEnable`；被 `AutoplayBlocked` 的那条不补播）；**抢占打断依赖 `<audio>.pause()/currentTime=0` 与 `AbortController`（WebView2 / Edge 109 均支持）**；推送能力补 Hub `VoicePlay`（只推目标屏组；载荷含 `ConflictPolicy` = `Queue` / `Preempt`，屏端判定依据；`Master` 模式忽略策略）；
 4. 数据库：门店 **SQLite**（默认）或 **SQL Server 2016+**；**不支持 SQL Server 2000 / 2005 / 2008**（原因见 §8.3）；
 5. 数据访问：**EF Core 10 为主（写 + 迁移）+ Dapper 为辅（读 / 报表 / 批量）**，边界规则见 §8.4；
 6. **不启用 `PublishAot` / 强裁剪**：EF Core 依赖反射与动态代理，AOT 兼容成本高；发布用框架依赖或自包含（`SelfContained`）即可。
@@ -33,7 +34,7 @@
 ### 13.2 网络与离线
 
 1. 局域网运行，支持**离线营业**，断网恢复自动重连；
-2. 实时推送 WebSocket + **本机轻量轮询兜底**（默认 15 秒 ± 抖动），三层防漏单策略见 §2.10；
+2. 实时推送 WebSocket + **本机轻量轮询兜底**（默认 15 秒 ± 抖动），三层防漏单策略见 §2.10；**语音播报走 SignalR 推送 `VoicePlay`（不走 `Poll` 补偿；错过推送 = `ScreenOffline` / `ScreenAckTimeout`，不补播）**；
 3. 终端断网期间**只浏览不提交**，恢复后自动全量刷新；
 4. POS 断网不影响 KDS 已接收订单的制作与划单；
 5. **数据完整性承诺（广播模式前提）**：任一屏幕在**网络正常**的情况下，漏推窗口 ≤ `PollingIntervalSeconds`（默认 15s）；超过 `DataStaleSeconds`（90s）无权威数据必须显式提示用户，不允许静默展示过期数据。

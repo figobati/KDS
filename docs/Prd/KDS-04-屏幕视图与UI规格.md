@@ -711,63 +711,34 @@
 > **为什么箭头只在"有可撤的菜"时出现**：箭头是一个②级入口，没有内容时它只是一个干扰；消失/出现本身就是"我刚划的菜还在可撤窗口内"的视觉信号。
 
 
-#### 3.5.3 叫号与 TTS（**预留接口，V1 可只做视觉提示**）
+#### 3.5.3 叫号与 TTS（v7.18：落点 = 目标作业屏本地播放 + 冲突策略可配）
 
 > **叫号是什么**：传菜口/综合屏发现某桌菜齐了或某道菜好了，**语音播报通知前厅/客人取餐或上菜**。它不是 KDS 的核心流程，但能显著减少传菜员来回跑。
 
-**交互链路**
+**交互链路（v7.18 落点口径，详见 `docs/Design/voice-screen-playback.md` §4.3–§4.5）**
 
 ```
 点本卡卡尾【叫号】
   ├─ 屏幕立即显示"已叫号 A05"（视觉反馈，必有）
-  ├─ 记录 CallLog（桌号、时间、操作屏、播报内容）
-  └─ 调用 TTS Provider 播报（若已配置，见下）
+  ├─ 写 CallLog（桌号 / 时间 / 操作屏 / 播报文本；SpeakResult=Skipped + SkipReason=NULL 待播）
+  └─ 按播报落点派发（StoreConfig.VoiceOutput，默认 Screen）：
+        Screen（默认）：目标屏 = VoiceTerminalId ?? 发起屏 → Master 合成 WAV → Hub VoicePlay 推目标屏 → 屏端 <audio> 本地播放 → 屏端 Ack 回执
+        Master（兼容）：Master 本机音箱一次播报（旧行为，见 docs/Design/voice-call.md §5.4）
 ```
 
-**TTS 抽象接口（预留，V1 定义契约即可）**
+**TTS 端口与实现**：接口 `ITtsProvider`（本机出声）/ `ITtsSynthesizer`（产出音频字节）与 `TtsRequest` / `TtsAudio` 见 `docs/Design/voice-call.md` §3.1 + `voice-screen-playback.md` §4.2；实现：`ConsoleTtsProvider`（默认，仅日志 → `Skipped/NoTts`）、`LocalSapiTtsProvider`（Windows SAPI 离线 / 同时实现两接口）、`HttpTtsProvider`（云端预留）。**`StoreConfig.CallTemplate` 已随 `voice-call.md` C1 废止**——播报文案改由 `VoiceTemplate` 表按场景 × 语言维护（§3.5.4）。
 
-```csharp
-public interface ITtsProvider
-{
-    string Name { get; }                       // Local / Baidu / Azure / Custom
-    Task<bool> SpeakAsync(TtsRequest req, CancellationToken ct);
-}
-
-public class TtsRequest
-{
-    public string Text { get; set; }           // 已按模板渲染好的播报文本
-    public string Lang { get; set; }           // BCP-47，取屏幕 CurrentLang（§11.1）
-    public int Volume { get; set; } = 100;     // 0~100
-    public int Rate { get; set; } = 0;         // -10~10
-    public string OutputDevice { get; set; }   // 可选：指定输出设备
-}
-```
-
-| 实现 | 说明 | V1 |
-|------|------|:--:|
-| `ConsoleTtsProvider` | 仅写日志/控制台（无声音） | ✅ **默认**，保证功能可跑通 |
-| `LocalSapiTtsProvider` | Windows SAPI（离线可用，中文需装语音包） | ✅ 可选 |
-| `HttpTtsProvider` | 调云端 TTS（百度/讯飞/Azure），需网络与密钥 | 🔶 预留 |
-| 门店自建 | 通过 HTTP 回调门店广播系统 | 🔶 预留 |
-
-**播报内容模板（可配，支持变量）**
-
-```json
-// StoreConfig.CallTemplate
-{ "zh-CN": "{TableNo}桌，菜品已好", "en-US": "Table {TableNo}, your dishes are ready" }
-```
-
-变量：`{TableNo}` / `{TableNos}`（联台）/ `{DishNames}`（本次涉及的菜名，可空）/ `{GuestCount}`。
+**播报内容模板（可配，支持变量）**：见 §3.5.4 `VoiceTemplate` 表；8 个变量白名单、5 级回退链与校验见 `docs/Design/voice-call.md` §4。
 
 | 规则 | 说明 |
 |------|------|
-| 多语言 | 播报语言取**该屏 `CurrentLang`**（§11.1），模板按语言取 |
+| 多语言 | 播报语言 = **触发语言**：手动取**发起屏** `CurrentLang`、自动取 `StoreConfig.DefaultLang`；目标屏 `CurrentLang` 不影响播报语言（`voice-call.md` D8） |
 | 防轰炸 | **同一桌 30 秒内重复叫号 → 忽略**（`CallCooldownSeconds`，默认 30），避免连点刷屏 |
 | 静音时段 | 可配 `CallQuietHours`（如 14:00-17:00 歇市不播报），仍记 `CallLog` |
-| 失败降级 | TTS 失败**不影响任何业务**，仅记 `Warning`，屏幕视觉反馈照常 |
-| 记录 | `CallLog`：桌号 / 时间 / 操作屏 / 操作人 / 播报文本 / 是否成功 |
-
-> **为什么 V1 只做到"预留"**：TTS 涉及语音包安装、音量、方言、门店广播系统对接，**很容易变成一个吞时间的坑**。把接口和模板定好，先用"视觉提示 + 日志"跑通流程，等门店确认要语音再实现具体 Provider。
+| 失败降级 | TTS 失败 / 屏离线 / 回执超时**不影响任何业务**，仅记 `Warning` / `CallLog.ErrorMessage`，屏幕视觉反馈照常；**不补播** |
+| 记录 | `CallLog`：桌号 / 时间 / 操作屏 / 操作人 / 播报文本 / 播报落点屏（`PlayTerminalId`）/ 结果（`SpeakResult` + `ErrorMessage`） |
+| 屏端播放 | 屏端 `app.html` 订阅 Hub `VoicePlay` → `GET /api/Terminal/{id}/Voice/Audio/{callLogUid}` 拉 WAV → `<audio>` 本地播放（`Volume` = `StoreConfig.TtsVolume`，`RepeatCount` = 目标屏 `CallRepeatCount`）→ `POST /api/Terminal/{id}/Voice/Ack`；**单通道串行不叠音**；BS 终端首次需用户手势解锁（提示条 `scr.voice.tapToEnable`；`Kds.App` 的 WebView2 壳放行 autoplay）；`EnableVoice=false` 的落点屏记 `Skipped/VoiceDisabled` 不推送 |
+| **播报冲突策略（v7.18）** | 屏级 `TerminalConfig.VoiceConflictPolicy`（默认 `Queue`）：`Queue` 排队播放（FIFO 容量 4，满则 `PlayQueueFull`，= 现状）/ `Preempt` 抢占打断（停当前 + 清排队，被抢记 `CallLog.SpeakResult=Failed + ErrorMessage=Preempted`，无容量上限）。判定看**每条 `VoicePlay` 自带的 `ConflictPolicy`**；`VoiceOutput=Master` 时忽略策略；配置变更只对之后到达的消息生效。详见 `docs/Design/voice-playback-conflict-policy.md` |
 
 #### 3.5.4 语音播报模板（**可编辑，管理端维护**）
 
