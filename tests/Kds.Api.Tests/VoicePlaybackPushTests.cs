@@ -46,7 +46,8 @@ public sealed class VoicePlaybackPushTests
             3183,
             88,
             2,
-            new DateTimeOffset(2026, 12, 29, 12, 1, 0, TimeSpan.FromHours(8)));
+            new DateTimeOffset(2026, 12, 29, 12, 1, 0, TimeSpan.FromHours(8)),
+            "Preempt");
 
         await publisher.PublishAsync(target.Uid, dto);
 
@@ -62,7 +63,7 @@ public sealed class VoicePlaybackPushTests
         // 载荷字段名 PascalCase 逐字（SignalR JSON PropertyNamingPolicy = null）
         var names = payload.EnumerateObject().Select(property => property.Name).ToArray();
         Assert.Equal(
-            ["CallLogUid", "Text", "Lang", "AudioUrl", "ContentType", "DurationMs", "Volume", "RepeatCount", "ExpireAt"],
+            ["CallLogUid", "Text", "Lang", "AudioUrl", "ContentType", "DurationMs", "Volume", "RepeatCount", "ExpireAt", "ConflictPolicy"],
             names);
         Assert.Equal(callLogUid.ToString(), payload.GetProperty("CallLogUid").GetString());
         Assert.Equal("A05桌，菜品已好", payload.GetProperty("Text").GetString());
@@ -73,6 +74,7 @@ public sealed class VoicePlaybackPushTests
         Assert.Equal(88, payload.GetProperty("Volume").GetInt32());
         Assert.Equal(2, payload.GetProperty("RepeatCount").GetInt32());
         Assert.Equal(dto.ExpireAt, payload.GetProperty("ExpireAt").GetDateTimeOffset());
+        Assert.Equal("Preempt", payload.GetProperty("ConflictPolicy").GetString());
 
         // 同组外屏 0 条（不广播其它屏）
         Assert.Null(await otherClient.WaitForInvocationAsync("VoicePlay", TimeSpan.FromMilliseconds(800)));

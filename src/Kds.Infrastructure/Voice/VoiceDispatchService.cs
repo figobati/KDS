@@ -1,6 +1,7 @@
 namespace Kds.Infrastructure.Voice;
 
 using Kds.Core.Ports.Voice;
+using Kds.Core.Voice;
 using Kds.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -239,7 +240,8 @@ public sealed class VoiceDispatchService : BackgroundService
             entry.DurationMs,
             Math.Clamp(job.Volume, 0, 100),
             Math.Clamp(job.RepeatCount, MinRepeatCount, MaxRepeatCount),
-            entry.ExpireAt);
+            entry.ExpireAt,
+            VoiceConflictPolicies.Normalize(job.ConflictPolicy));
 
     /// <summary>拉取音频的站内绝对路径（§4.7 / §4.8：<c>/api/Terminal/{terminalId}/Voice/Audio/{callLogUid}</c>）。</summary>
     /// <param name="terminalId">目标屏 Uid。</param>

@@ -37,7 +37,8 @@ public sealed class AdminQueryService(MasterSnapshot snapshot, TerminalPresenceS
                 terminal.CallRepeatCount,
                 terminal.EnablePrint,
                 terminal.EnableReprint,
-                terminal.PrintPriority));
+                terminal.PrintPriority,
+                terminal.VoiceConflictPolicy));
         }
 
         return new AdminListResponse<AdminTerminalDto>(ErrorCode.Ok.ToWireName(), items.Count, items);

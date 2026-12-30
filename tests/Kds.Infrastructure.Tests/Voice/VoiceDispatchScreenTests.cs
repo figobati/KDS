@@ -504,12 +504,41 @@ public sealed class VoiceDispatchScreenTests
         var names = document.RootElement.EnumerateObject().Select(property => property.Name).ToArray();
 
         Assert.Equal(
-            ["CallLogUid", "Text", "Lang", "AudioUrl", "ContentType", "DurationMs", "Volume", "RepeatCount", "ExpireAt"],
+            ["CallLogUid", "Text", "Lang", "AudioUrl", "ContentType", "DurationMs", "Volume", "RepeatCount", "ExpireAt", "ConflictPolicy"],
             names);
         Assert.Equal("audio/wav", document.RootElement.GetProperty("ContentType").GetString());
         Assert.Equal(3183, document.RootElement.GetProperty("DurationMs").GetInt32());
         Assert.Equal(100, document.RootElement.GetProperty("Volume").GetInt32());
         Assert.Equal(2, document.RootElement.GetProperty("RepeatCount").GetInt32());
+        Assert.Equal("Queue", document.RootElement.GetProperty("ConflictPolicy").GetString());
+    }
+
+    [Fact]
+    public async Task Screen_PreemptJob_PublishesVoicePlayDtoWithPreemptConflictPolicy()
+    {
+        using var db = await CreateDbAsync();
+        var synth = new RecordingTtsSynthesizer();
+        var presence = new FakeVoiceScreenPresence();
+        var publisher = new RecordingVoicePlayPublisher();
+        var target = Guid.NewGuid();
+        presence.SetOnline(target);
+        await using var host = VoiceDispatcherHost.Create(db, new VoiceOptions(), [synth], new MutableClock(VoiceTestData.Now), presence, publisher);
+        var uid = Guid.NewGuid();
+        await db.AddCallLogAsync(VoiceTestData.CallLog(uid));
+
+        // 缺省 Job（ConflictPolicy 未传 = Queue）→ dto Queue
+        await host.Service.ProcessJobAsync(VoiceTestData.ScreenJob(uid, target));
+        Assert.Equal("Queue", Assert.Single(publisher.Published).Dto.ConflictPolicy);
+
+        // Preempt Job → dto Preempt；其余字段不受影响
+        var preemptUid = Guid.NewGuid();
+        await db.AddCallLogAsync(VoiceTestData.CallLog(preemptUid));
+        await host.Service.ProcessJobAsync(
+            VoiceTestData.ScreenJob(preemptUid, target, repeatCount: 2, volume: 88) with { ConflictPolicy = "Preempt" });
+        var dto = publisher.Published[1].Dto;
+        Assert.Equal("Preempt", dto.ConflictPolicy);
+        Assert.Equal(2, dto.RepeatCount);
+        Assert.Equal(88, dto.Volume);
     }
 
     [Fact]

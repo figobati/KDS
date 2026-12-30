@@ -365,6 +365,54 @@ public sealed class VoicePlaybackEndpointsTests
     }
 
     [Fact]
+    public async Task T6_Ack_failed_preempted_writes_failed_preempted_and_late_or_terminal_acks_never_overwrite()
+    {
+        await using var host = await KdsApiTestHost.StartAsync();
+        var (targetUid, _) = await ResolveTerminalAsync(host, CookScreenCode);
+        var tracker = host.Services.GetRequiredService<VoiceAckTracker>();
+        using var screen = host.CreateAnonymousClient();
+
+        // B11：Ack {Result:Failed, Error:"Preempted"} → 行 Failed/Preempted，Accepted=true
+        var preemptedUid = Guid.NewGuid();
+        await SeedCallLogAsync(host, preemptedUid, targetUid);
+        tracker.Register(preemptedUid, targetUid, DateTimeOffset.UtcNow.AddSeconds(30));
+        var (status1, raw1) = await PostAckJsonAsync(
+            screen,
+            targetUid,
+            $$"""{"CallLogUid":"{{preemptedUid}}","Result":"Failed","Error":"Preempted"}""");
+        Assert.Equal(HttpStatusCode.OK, status1);
+        Assert.True(KdsApiTestHost.Parse<VoiceAckResponse>(raw1).Item.Accepted);
+        await AssertCallLogAsync(host, preemptedUid, VoiceSpeakResults.Failed, "Preempted");
+        Assert.Equal(0, tracker.Count);
+
+        // B13：Preempted 终值行不再被任何迟到 Ack 覆盖（Played / Failed / Failed+Preempted 都 Accepted=false）
+        foreach (var late in new[]
+                 {
+                     $$"""{"CallLogUid":"{{preemptedUid}}","Result":"Played"}""",
+                     $$"""{"CallLogUid":"{{preemptedUid}}","Result":"Failed","Error":"PlayError"}""",
+                     $$"""{"CallLogUid":"{{preemptedUid}}","Result":"Failed","Error":"Preempted"}""",
+                 })
+        {
+            var (lateStatus, lateRaw) = await PostAckJsonAsync(screen, targetUid, late);
+            Assert.Equal(HttpStatusCode.OK, lateStatus);
+            Assert.False(KdsApiTestHost.Parse<VoiceAckResponse>(lateRaw).Item.Accepted);
+            await AssertCallLogAsync(host, preemptedUid, VoiceSpeakResults.Failed, "Preempted");
+        }
+
+        // B12：Preempted 回执迟到（行已被 ScreenAckTimeout 判终值）→ Accepted=false 且不改终值
+        var timedOutUid = Guid.NewGuid();
+        await SeedCallLogAsync(host, timedOutUid, targetUid, VoiceSpeakResults.Failed, errorMessage: "ScreenAckTimeout");
+        tracker.Register(timedOutUid, targetUid, DateTimeOffset.UtcNow.AddSeconds(30));
+        var (status2, raw2) = await PostAckJsonAsync(
+            screen,
+            targetUid,
+            $$"""{"CallLogUid":"{{timedOutUid}}","Result":"Failed","Error":"Preempted"}""");
+        Assert.Equal(HttpStatusCode.OK, status2);
+        Assert.False(KdsApiTestHost.Parse<VoiceAckResponse>(raw2).Item.Accepted);
+        await AssertCallLogAsync(host, timedOutUid, VoiceSpeakResults.Failed, "ScreenAckTimeout");
+    }
+
+    [Fact]
     public async Task Ack_validation_failures_return_400_validation_failed_with_reason_and_no_side_effects()
     {
         await using var host = await KdsApiTestHost.StartAsync();

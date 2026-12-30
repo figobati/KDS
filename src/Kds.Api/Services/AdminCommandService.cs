@@ -302,13 +302,16 @@ public sealed class AdminCommandService(
     }
 
     /// <summary>
-    /// 窄写本屏语音（<c>PUT /api/Admin/terminals/{uid}/Voice</c>，设计 voice-screen-playback §4.11）：
-    /// 只碰 <c>EnableVoice</c> / <c>CallRepeatCount</c>，值变化才写库 + <c>ConfigVersion + 1</c> → 重载投影 →
+    /// 窄写本屏语音（<c>PUT /api/Admin/terminals/{uid}/Voice</c>，设计 voice-screen-playback §4.11 +
+    /// voice-playback-conflict-policy §4.5）：
+    /// 只碰 <c>EnableVoice</c> / <c>CallRepeatCount</c> / <c>VoiceConflictPolicy</c>，三值任一变化才写库 + <c>ConfigVersion + 1</c> → 重载投影 →
     /// 只推本终端 <c>ConfigChanged</c>；同值幂等（不写库 / 不递增 / 不重载 / 不推送）。
     /// </summary>
     /// <remarks>
-    /// 校验：<c>EnableVoice</c> 必填（否则 <c>EnableVoiceRequired</c>）；<c>CallRepeatCount</c> 可选 1..5
-    /// （否则 <c>CallRepeatCountOutOfRange</c>）；未知 / 软删终端 → <c>TerminalNotFound:{uid}</c>。不写 <c>OperationLog</c>。
+    /// 校验顺序写死：① <c>EnableVoice</c> 缺失 / <see langword="null"/> → <c>EnableVoiceRequired</c>；
+    /// ② <c>CallRepeatCount</c> 给值越界（<c>1..5</c>）→ <c>CallRepeatCountOutOfRange</c>；
+    /// ③ <c>VoiceConflictPolicy</c> 给值且 <see cref="VoiceConflictPolicies.IsValid"/> 为假 → <c>InvalidVoiceConflictPolicy</c>；
+    /// ④ 未知 / 软删终端 → <c>TerminalNotFound:{uid}</c>。不写 <c>OperationLog</c>。
     /// </remarks>
     /// <param name="uid">终端 <c>Uid</c>。</param>
     /// <param name="request">本屏语音开关 + 可选重复次数。</param>
@@ -332,6 +335,11 @@ public sealed class AdminCommandService(
             return Fail(ErrorCode.ValidationFailed, "CallRepeatCountOutOfRange");
         }
 
+        if (request.VoiceConflictPolicy is { } requestedPolicy && !VoiceConflictPolicies.IsValid(requestedPolicy))
+        {
+            return Fail(ErrorCode.ValidationFailed, "InvalidVoiceConflictPolicy");
+        }
+
         var entity = await db.TerminalConfigs
             .FirstOrDefaultAsync(x => x.Uid == uid && !x.IsDeleted, cancellationToken)
             .ConfigureAwait(false);
@@ -341,14 +349,18 @@ public sealed class AdminCommandService(
         }
 
         var repeatCount = request.CallRepeatCount ?? entity.CallRepeatCount;
-        if (entity.EnableVoice == enableVoice && entity.CallRepeatCount == repeatCount)
+        var conflictPolicy = request.VoiceConflictPolicy is null
+            ? entity.VoiceConflictPolicy
+            : VoiceConflictPolicies.Normalize(request.VoiceConflictPolicy);
+        if (entity.EnableVoice == enableVoice && entity.CallRepeatCount == repeatCount && entity.VoiceConflictPolicy == conflictPolicy)
         {
-            // 幂等：值未变化时不写库、不递增、不重载投影、不推送
+            // 幂等：三值未变化时不写库、不递增、不重载投影、不推送
             return OkTerminal(uid);
         }
 
         entity.EnableVoice = enableVoice;
         entity.CallRepeatCount = repeatCount;
+        entity.VoiceConflictPolicy = conflictPolicy;
         entity.ConfigVersion += 1;
         entity.UpdatedAt = TruncateToSeconds(now);
         entity.UpdatedBy = OperatorName;
@@ -1342,7 +1354,8 @@ public sealed class AdminCommandService(
                         terminal.CardRows,
                         terminal.EnableVoice,
                         terminal.EnableCall,
-                        terminal.CallRepeatCount),
+                        terminal.CallRepeatCount,
+                        terminal.VoiceConflictPolicy),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -1409,7 +1422,8 @@ public sealed class AdminCommandService(
             terminal.CurrentLang,
             terminal.CallRepeatCount,
             VoiceOutputModes.Normalize(store.VoiceOutput),
-            store.VoiceTerminalId));
+            store.VoiceTerminalId,
+            terminal.VoiceConflictPolicy));
     }
 
     private static ApiOutcome<TerminalConfigResponse> FailConfig(ErrorCode code, string? reason = null)

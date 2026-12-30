@@ -335,7 +335,8 @@ public sealed class CallService(
                 RepeatCount: ResolveRepeatCount(voiceTarget, terminal),
                 ProviderName: enqueueProvider,
                 Output: voiceTarget.Output,
-                TargetTerminalId: voiceTarget.Output == VoiceOutputModes.Master ? null : voiceTarget.TargetTerminalId);
+                TargetTerminalId: voiceTarget.Output == VoiceOutputModes.Master ? null : voiceTarget.TargetTerminalId,
+                ConflictPolicy: ResolveConflictPolicy(voiceTarget));
             if (!queue.TryEnqueue(job))
             {
                 logger.LogWarning(
@@ -581,7 +582,8 @@ public sealed class CallService(
                 RepeatCount: ResolveRepeatCount(voiceTarget, advancingScreen),
                 ProviderName: providerName,
                 Output: voiceTarget.Output,
-                TargetTerminalId: voiceTarget.Output == VoiceOutputModes.Master ? null : voiceTarget.TargetTerminalId);
+                TargetTerminalId: voiceTarget.Output == VoiceOutputModes.Master ? null : voiceTarget.TargetTerminalId,
+                ConflictPolicy: ResolveConflictPolicy(voiceTarget));
             enqueued = queue.TryEnqueue(job);
             if (!enqueued)
             {
@@ -654,6 +656,28 @@ public sealed class CallService(
         }
 
         return new VoiceTargetResolution(output, targetId, IsValid: true);
+    }
+
+    /// <summary>
+    /// 播报冲突策略（设计 <c>docs/Design/voice-playback-conflict-policy.md</c> §4.3，纯函数、0 查库）：
+    /// 非 <c>Screen</c>（<c>Master</c>）/ 落点无效 / 无目标屏 / 快照取不到该屏 → <c>Queue</c>；
+    /// 否则 <see cref="VoiceConflictPolicies.Normalize"/>（目标屏 <c>TerminalState.VoiceConflictPolicy</c>，已在投影归一化）。
+    /// </summary>
+    /// <param name="voiceTarget">落点判定结果。</param>
+    /// <returns>规范值 <c>Queue</c> 或 <c>Preempt</c>。</returns>
+    public string ResolveConflictPolicy(VoiceTargetResolution voiceTarget)
+    {
+        if (voiceTarget.Output != VoiceOutputModes.Screen || !voiceTarget.IsValid)
+        {
+            return VoiceConflictPolicies.Queue;
+        }
+
+        if (voiceTarget.TargetTerminalId is not { } targetId || !snapshot.TryGetTerminal(targetId, out var target))
+        {
+            return VoiceConflictPolicies.Queue;
+        }
+
+        return VoiceConflictPolicies.Normalize(target.VoiceConflictPolicy);
     }
 
     /// <summary>
