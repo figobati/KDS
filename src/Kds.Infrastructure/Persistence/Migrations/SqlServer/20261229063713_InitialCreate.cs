@@ -316,6 +316,7 @@ namespace Kds.Infrastructure.Persistence.Migrations.SqlServer
                     AfterState = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
                     Result = table.Column<string>(type: "nvarchar(16)", maxLength: 16, nullable: false, defaultValue: "Success"),
                     Remark = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    WarningCodes = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
                     BusinessDate = table.Column<DateOnly>(type: "date", nullable: true),
                     OccurredAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
                     CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)

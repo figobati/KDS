@@ -573,6 +573,12 @@ public sealed class PosEventService(
             .ConfigureAwait(false);
 
         var detailIds = builtDetails.Select(built => built.Detail.DetailId).ToList();
+        // 诊断码 DISH_ITEM_NOT_FOUND（设计 stage-no-station-degradation §4.5 写点 B）：该事件里存在 dish is null 的明细
+        // → 事件级去重落 OrderCreate 那笔 OperationLog.WarningCodes；不拒单、不进屏端（屏端只认 STAGE_NO_STATION）。
+        var createDishNotFoundDetails = builtDetails
+            .Where(built => built.Dish is null)
+            .Select(built => built.Detail)
+            .ToList();
         var response = new PosEventResponse(
             ErrorCode.Ok.ToWireName(),
             eventId,
@@ -628,6 +634,7 @@ public sealed class PosEventService(
             ClientEventId = eventId,
             AfterState = JsonSerializer.Serialize(response),
             Result = ResultSuccess,
+            WarningCodes = createDishNotFoundDetails.Count > 0 ? StageWarningCodes.DishItemNotFound : null,
             Remark = posOrderNo,
             BusinessDate = businessDate,
             OccurredAt = TruncateToSeconds(sourceTimestamp),
@@ -711,6 +718,17 @@ public sealed class PosEventService(
             posOrderNo,
             orderId,
             detailIds.Count);
+
+        foreach (var missing in createDishNotFoundDetails)
+        {
+            logger.LogWarning(
+                "{WarningCode} PosOrderNo={PosOrderNo} LineNo={LineNo} DishItemId={DishItemId} DishName={DishName}",
+                StageWarningCodes.DishItemNotFound,
+                posOrderNo,
+                missing.LineNo,
+                missing.DishItemId,
+                missing.DishName);
+        }
 
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
@@ -995,6 +1013,13 @@ public sealed class PosEventService(
         header.UpdatedAt = writtenAt;
         header.UpdatedBy = updatedBy;
 
+        // 诊断码 DISH_ITEM_NOT_FOUND（设计 stage-no-station-degradation §4.5 写点 B）：本事件新建的明细里存在 dish is null
+        // → 事件级去重落该笔 OperationLog.WarningCodes（Action=OrderUpdate；加菜新建行的留痕就是这一笔）。
+        var updateDishNotFoundDetails = pendingChanges
+            .Where(pending => pending.IsNew && pending.Dish is null)
+            .Select(pending => pending.Detail)
+            .ToList();
+
         var response = new PosEventResponse(
             ErrorCode.Ok.ToWireName(),
             eventId,
@@ -1050,6 +1075,7 @@ public sealed class PosEventService(
             ClientEventId = eventId,
             AfterState = JsonSerializer.Serialize(response),
             Result = ResultSuccess,
+            WarningCodes = updateDishNotFoundDetails.Count > 0 ? StageWarningCodes.DishItemNotFound : null,
             Remark = posOrderNo,
             BusinessDate = businessDate,
             OccurredAt = TruncateToSeconds(sourceTimestamp),
@@ -1142,6 +1168,17 @@ public sealed class PosEventService(
             posOrderNo,
             header.OrderId,
             affectedDetailIds.Count);
+
+        foreach (var missing in updateDishNotFoundDetails)
+        {
+            logger.LogWarning(
+                "{WarningCode} PosOrderNo={PosOrderNo} LineNo={LineNo} DishItemId={DishItemId} DishName={DishName}",
+                StageWarningCodes.DishItemNotFound,
+                posOrderNo,
+                missing.LineNo,
+                missing.DishItemId,
+                missing.DishName);
+        }
 
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
