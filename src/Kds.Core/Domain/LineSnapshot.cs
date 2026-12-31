@@ -36,7 +36,8 @@ public readonly record struct LineSnapshot(
     int TotalTimeoutSeconds,
     Guid? CurrentStationId,
     bool IsCrossDay = false,
-    int CrossDayDays = 0)
+    int CrossDayDays = 0,
+    int? ProducedSeconds = null)
 {
     /// <summary>剩余待制作份数（设计 §1.4：来自 <see cref="QtyMath.Remaining"/>，不落库）。</summary>
     public decimal RemainingQty => QtyMath.Remaining(Qty, CancelledQty, CompletedQty);

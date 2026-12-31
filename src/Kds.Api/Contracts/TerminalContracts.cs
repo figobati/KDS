@@ -138,7 +138,8 @@ public sealed record DetailRowDto(
     bool IsCrossDay = false,
     int CrossDayDays = 0,
     string? SaleMode = null,
-    int? TableSortOrder = null);
+    int? TableSortOrder = null,
+    bool IsWarn = false);
 
 /// <summary>卡片摘要（桌台模式带 <c>OrderId</c>/<c>TableId</c>；菜品模式带 <c>DishName</c>/<c>Stage</c>/<c>MergeKey</c>）。</summary>
 public sealed record CardSummaryDto(
