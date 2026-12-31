@@ -32,7 +32,7 @@ namespace Kds.Api.Contracts;
 /// <param name="VoidAmount">报损金额合计（依赖 POS 推送 <c>Amount</c>；缺失为 0）。</param>
 /// <param name="ProducedTrend">近 7 个营业日的出品趋势（止于 <see cref="ToDate"/>，无数据日补 0）。</param>
 /// <param name="StationLoad">所选日期各档口负荷百分比（<c>DailyDimStat.Dimension = Station</c>）。</param>
-/// <param name="Alerts">异常提醒（固定 5 项，count 为 0 表示正常）。</param>
+/// <param name="Alerts">异常提醒（固定 6 项，count 为 0 表示正常；第 6 项 <c>RoutingSelfCheckErrors</c> 读最近一次路由快照的 Error 条数）。</param>
 /// <param name="Comparison">对比口径（单日比前 7 日均值 / 区间比上一等长周期；分母取 <c>CompareDivisorMode</c>）。</param>
 /// <param name="UpdatedAt">数据更新时间（ISO 8601 带时区；前端显示 <c>数据更新于 HH:MM:SS</c>）。</param>
 public sealed record OverviewDto(
@@ -78,8 +78,9 @@ public sealed record StationLoadDto(
 
 /// <summary>异常提醒条目。</summary>
 /// <param name="Type">
-/// 类型（固定 5 种，只增不改）：<c>CrossDayOpen</c>（跨日未完成）/ <c>SoldOutPending</c>（沽清待确认）/
-/// <c>PrintBacklog</c>（打印积压）/ <c>ArchiveFailed</c>（归档失败）/ <c>OutboxDeadLetter</c>（Outbox 死信）。
+/// 类型（固定 6 种，只增不改）：<c>CrossDayOpen</c>（跨日未完成）/ <c>SoldOutPending</c>（沽清待确认）/
+/// <c>PrintBacklog</c>（打印积压）/ <c>ArchiveFailed</c>（归档失败）/ <c>OutboxDeadLetter</c>（Outbox 死信）/
+/// <c>RoutingSelfCheckErrors</c>（路由自检错误：最近一次路由快照 Findings 中 Level == Error 条数，未建快照为 0）。
 /// </param>
 /// <param name="Count">当前条数。</param>
 public sealed record OverviewAlertDto(

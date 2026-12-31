@@ -380,7 +380,7 @@ public sealed class SelfCheckGateTests
         {
             operationLogCountBefore = await db.OperationLogs
                 .AsNoTracking()
-                .CountAsync(row => row.Action != "I18nSelfCheck");
+                .CountAsync(row => row.Action != "I18nSelfCheck" && row.Action != "RoutingSelfCheck");
         }
 
         using var response = await host.Client.GetAsync("/api/Admin/Config/Snapshot/Export");
@@ -442,7 +442,7 @@ public sealed class SelfCheckGateTests
         {
             var operationLogCountAfter = await db.OperationLogs
                 .AsNoTracking()
-                .CountAsync(row => row.Action != "I18nSelfCheck");
+                .CountAsync(row => row.Action != "I18nSelfCheck" && row.Action != "RoutingSelfCheck");
             Assert.Equal(operationLogCountBefore, operationLogCountAfter);
         }
 

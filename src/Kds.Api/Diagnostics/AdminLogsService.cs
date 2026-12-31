@@ -42,7 +42,7 @@ public sealed class AdminLogsService
         "ItemSoldOut", "ItemSoldOutApprove", "ItemSoldOutExpire", "ItemSoldOutRelease", "ItemUnableToCook",
         "ItemVoid", "ItemVoidReason", "Maintenance", "MenuSync", "OrderCancel", "OrderCreate", "OrderHold",
         "OrderNotice", "OrderRelease", "OrderRemind", "OrderRush", "OrderSplit", "OrderUpdate", "Release",
-        "StaffSync", "StageComplete", "StageUndo", "StationSync",
+        "RoutingSelfCheck", "StaffSync", "StageComplete", "StageUndo", "StationSync",
     ];
 
     private static readonly string[] CanonicalResults = ["Success", "Rejected"];

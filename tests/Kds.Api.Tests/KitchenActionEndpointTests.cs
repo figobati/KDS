@@ -165,7 +165,7 @@ public sealed class KitchenActionEndpointTests
 
         await using var db = host.CreateDbContext();
         Assert.Equal(0, await db.OutboxMessages.AsNoTracking().CountAsync());
-        Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck"));
+        Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck" && x.Action != "RoutingSelfCheck"));
     }
 
     // ── B47：屏端做不了鉴权四态 ─────────────────────────────────────────────────────────────
@@ -391,7 +391,7 @@ public sealed class KitchenActionEndpointTests
 
         await using var db = host.CreateDbContext();
         Assert.Equal(0, await db.OutboxMessages.AsNoTracking().CountAsync());
-        Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck"));
+        Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck" && x.Action != "RoutingSelfCheck"));
     }
 
     // ── B21：能力位关闭沽清降级 → LocalOnly / Outbox 0 条（PosConfirm 与 KdsDirect 两模式）──
