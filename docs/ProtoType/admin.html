@@ -300,6 +300,7 @@ const ADM_I18N_EXTRA={
   '打印积压':{yue:'列印積壓',en:'Print backlog',de:'Druckstau',ru:'Очередь печати',ar:'تراكم الطباعة'},
   '归档失败':{yue:'歸檔失敗',en:'Archive failed',de:'Archiv fehlgeschlagen',ru:'Ошибка архивации',ar:'فشل الأرشفة'},
   'Outbox 死信':{yue:'Outbox 死信',en:'Outbox dead letters',de:'Outbox Dead-Letter',ru:'Письма Outbox в DLQ',ar:'رسائل Outbox الميتة'},
+  '路由自检错误':{yue:'路由自檢錯誤',en:'Routing self-check errors',de:'Routing-Selbstprüfungsfehler',ru:'Ошибки самопроверки маршрутизации',ar:'أخطاء الفحص الذاتي للتوجيه'},
   '数据更新于':{yue:'資料更新於',en:'Data updated at',de:'Daten aktualisiert um',ru:'Данные обновлены в',ar:'تحديث البيانات في'},
   '今天':{yue:'今天',en:'Today',de:'Heute',ru:'Сегодня',ar:'اليوم'},
   '今日':{yue:'今日',en:'Today',de:'Heute',ru:'Сегодня',ar:'اليوم'},
@@ -1128,7 +1129,7 @@ function stageChips(stages){return chips(stages.map(s=>STAGE[s]||s))}
    界面文案不出现「营业日 / 营业月」；后台按营业日筛选。 */
 const OV_RANGES=[['today','今天'],['5d','最近5日'],['7d','最近7日'],['30d','最近30日'],['3m','最近3月']];
 const OV_ALERTS=[['CrossDayOpen','跨日未完成'],['SoldOutPending','沽清待确认'],['PrintBacklog','打印积压'],
-  ['ArchiveFailed','归档失败'],['OutboxDeadLetter','Outbox 死信']];
+  ['ArchiveFailed','归档失败'],['OutboxDeadLetter','Outbox 死信'],['RoutingSelfCheckErrors','路由自检错误']];
 function ovQty(v){const n=Number(v)||0;return Number.isInteger(n)?String(n):String(Math.round(n*100)/100)}
 function ovPct(v){return (Math.round((Number(v)||0)*1000)/10).toFixed(1)+'%'}
 function ovClock(iso){

@@ -157,6 +157,14 @@ public static class KdsApiHost
         builder.Services.AddSingleton<RoutingCache>();
         builder.Services.AddScoped<RoutingSnapshotBuilder>();
         builder.Services.AddScoped<RoutingSelfCheckService>();
+        // 路由自检自动运行 + 留痕（设计 stage-no-station-degradation.md §3 D3 / §4.6）：
+        // 启动钩子在 InitializeAsync 跑（Remark="startup"）；配置投影重载后由后台服务 debounce 1.5s 合并跑（Remark="config"，RunRoutingSelfCheckWatch 控制）
+        builder.Services.AddSingleton<RoutingSelfCheckRunner>();
+        if (options.RunRoutingSelfCheckWatch)
+        {
+            builder.Services.AddSingleton<RoutingSelfCheckWatchService>();
+            builder.Services.AddHostedService(services => services.GetRequiredService<RoutingSelfCheckWatchService>());
+        }
         // 路由追溯 / 矩阵 / 导出（设计 §4 / §5；scoped：只读快照 + 在线态，不持 DbContext）
         builder.Services.AddScoped<RoutingQueryService>();
 
@@ -451,6 +459,26 @@ public static class KdsApiHost
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             app.Logger.LogWarning(exception, "语言包自检启动执行失败（不影响启动）");
+        }
+
+        // 路由自检启动钩子（设计 stage-no-station-degradation.md §3 D3 / §4.6 触发 1）：首次投影加载完成后异步跑 1 次，
+        // 写 OperationLog(Action="RoutingSelfCheck", Remark="startup")；异常只告警、绝不抛出、不阻塞启动
+        try
+        {
+            var routingRunner = app.Services.GetRequiredService<RoutingSelfCheckRunner>();
+            var routingReport = await routingRunner.RunAsync(RoutingSelfCheckRunner.RemarkStartup, cancellationToken).ConfigureAwait(false);
+            if (routingReport is not null)
+            {
+                app.Logger.LogInformation(
+                    "路由自检（启动）：Errors={Errors} Warnings={Warnings} Infos={Infos}",
+                    routingReport.Summary.Errors,
+                    routingReport.Summary.Warnings,
+                    routingReport.Summary.Infos);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            app.Logger.LogWarning(exception, "路由自检启动执行失败（不影响启动）");
         }
 
         return report;

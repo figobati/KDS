@@ -1328,8 +1328,10 @@ public sealed class RoutingSelfCheckTests
             await db.SaveChangesAsync();
         }
 
-        await ReloadSnapshotAsync(host);
+        await RoutingTestSupport.ReloadSnapshotAsync(host);
         var cache = host.Services.GetRequiredService<RoutingCache>();
+        // 启动钩子已自动跑过 1 次路由自检（stage-no-station-degradation §4.6）→ 以下重建计数以它为基线
+        var startupBuilds = cache.BuildCount;
 
         // 设计 §3.5 SLA（卡面/验收口径）：重建 < 1000ms 宽松阈值（2000 品项 × 50 档口 × 50 屏）、命中 ≤ 5ms、
         // 端点整体 ≤ 1s（含重建）。本机隔离实测重建 ~400ms。
@@ -1357,7 +1359,7 @@ public sealed class RoutingSelfCheckTests
         Assert.Equal(itemCount, snapshot.Model.Items.Count);
         Assert.Equal(stationCount, snapshot.Model.Stations.Count);
         Assert.Equal(screenCount, snapshot.Model.Screens.Count);
-        Assert.Equal(trials, cache.BuildCount);
+        Assert.Equal(startupBuilds + trials, cache.BuildCount);
         Assert.True(
             bestRebuildMs < RebuildSlaMs,
             $"路由缓存重建耗时（{trials} 次取最小）{bestRebuildMs:F1}ms，超出 {RebuildSlaMs}ms 阈值（2000 品项 × 50 档口 × 50 屏）");
@@ -1365,7 +1367,7 @@ public sealed class RoutingSelfCheckTests
 
         // 缓存命中 = 同步返回（无 await 让出）→ ≤ 5ms；取 10 次最小规避 GC/调度瞬时抖动
         Assert.Same(snapshot, await cache.GetAsync(CancellationToken.None));
-        Assert.Equal(trials, cache.BuildCount);
+        Assert.Equal(startupBuilds + trials, cache.BuildCount);
         var bestHitMs = double.MaxValue;
         for (var probe = 0; probe < 10; probe++)
         {
@@ -1376,7 +1378,7 @@ public sealed class RoutingSelfCheckTests
             bestHitMs = Math.Min(bestHitMs, hitWatch.Elapsed.TotalMilliseconds);
         }
 
-        Assert.Equal(trials, cache.BuildCount);
+        Assert.Equal(startupBuilds + trials, cache.BuildCount);
         Assert.True(bestHitMs < HitSlaMs, $"缓存命中耗时（10 次取最小）{bestHitMs:F2}ms，超出 {HitSlaMs}ms 阈值");
 
         // 端点全链路：先预热 HTTP 管道（首次访问端点 JIT 不计入 SLA）
