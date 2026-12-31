@@ -127,13 +127,13 @@ CREATE TABLE IF NOT EXISTS ArchiveMeta (
 );
 """;
 
-    /// <summary><c>OperationLog</c> 列序（28 列 = 主库 DDL 列序）。</summary>
+    /// <summary><c>OperationLog</c> 列序（29 列 = 主库 DDL 列序）。</summary>
     public static readonly IReadOnlyList<string> OperationLogColumns =
     [
         "Uid", "StoreId", "TerminalId", "OperatorName", "Action", "OrderId", "DetailId", "Stage", "FromStage", "ToStage",
         "FromStatus", "ToStatus", "Qty", "VersionAt", "IsUndoable", "RevertedAt", "RevertedBy", "BatchUid",
-        "RedoOfOperationUid", "RedoAt", "ClientEventId", "BeforeState", "AfterState", "Result", "Remark", "BusinessDate",
-        "OccurredAt", "CreatedAt",
+        "RedoOfOperationUid", "RedoAt", "ClientEventId", "BeforeState", "AfterState", "Result", "Remark", "WarningCodes",
+        "BusinessDate", "OccurredAt", "CreatedAt",
     ];
 
     /// <summary>封卷时建的 4 个索引（幂等 <c>IF NOT EXISTS</c>，设计 §3.2）。</summary>
@@ -406,6 +406,7 @@ CREATE TABLE IF NOT EXISTS OperationLog (
     AfterState                      TEXT,
     Result                          TEXT    NOT NULL DEFAULT 'Success',
     Remark                          TEXT,
+    WarningCodes                    TEXT,
     BusinessDate                    TEXT,
     OccurredAt                      TEXT    NOT NULL,
     CreatedAt                       TEXT    NOT NULL

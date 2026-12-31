@@ -49,12 +49,17 @@ public readonly record struct BatchLine(BatchItem Item, LineSnapshot Line, BumpC
 /// <param name="Success">该行是否成功（幂等命中不算成功写入）。</param>
 /// <param name="ErrorCode">失败错误码；成功为 <see langword="null"/>。</param>
 /// <param name="ErrorMessage">机器可读补充原因。</param>
+/// <param name="Warnings">
+/// 该行的运行期告警 / 降级码（设计 stage-no-station-degradation §4.4）：空数组 = 正常；
+/// 降级不算失败（<see cref="Success"/> 仍为 <see langword="true"/>、<see cref="ErrorCode"/> 仍为 <see langword="null"/>）。
+/// </param>
 public readonly record struct BatchItemResult(
     Guid DetailId,
     decimal Qty,
     bool Success,
     ErrorCode? ErrorCode,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    string[] Warnings);
 
 /// <summary>
 /// 批量划单结果（设计 §5.4）。

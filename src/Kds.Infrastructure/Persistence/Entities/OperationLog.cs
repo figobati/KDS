@@ -33,6 +33,8 @@ public sealed class OperationLog
     public string? AfterState { get; set; }
     public string Result { get; set; } = null!;
     public string? Remark { get; set; }
+    /// <summary>运行期告警 / 降级码（分号分隔、去重、稳定序；无 = NULL）。设计 stage-no-station-degradation §4.5。</summary>
+    public string? WarningCodes { get; set; }
     public DateOnly? BusinessDate { get; set; }
     public DateTimeOffset OccurredAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

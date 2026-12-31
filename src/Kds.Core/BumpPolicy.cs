@@ -106,7 +106,10 @@ public static class BumpPolicy
                 Qty: entry.Item.Qty,
                 Success: decision.IsAllowed,
                 ErrorCode: decision.IsAllowed ? null : decision.ErrorCode,
-                ErrorMessage: decision.Reason));
+                ErrorMessage: decision.Reason,
+                Warnings: decision.IsAllowed && decision.Plan is { } plan
+                    ? [.. plan.WarningCodes]
+                    : []));
         }
 
         return new BatchBumpResult
@@ -236,6 +239,7 @@ public static class BumpPolicy
         StageAdvanceTarget? target = null;
         WorkflowStage toStage;
         StageStatus toStatus;
+        IReadOnlyList<string> warningCodes = [];
 
         if (twoState)
         {
@@ -259,6 +263,14 @@ public static class BumpPolicy
             target = advance;
             toStage = StageProgression.ResolveStageAfterBump(advance);
             toStatus = advance.HasTarget ? StageStatus.Waiting : StageStatus.Completed;
+
+            // 有痕降级判据（设计 stage-no-station-degradation §3 D1，写死不许扩写）：
+            // 三态 ∧ 本笔整行划满（此处已是划满分支，RemainingQtyAfter == 0）∧ 命中档口集合为空。
+            // **不是** advance.Stage == null（那是 ROLE_NO_SCREEN 合法跳过，不得带码）。
+            if (context.EnableWorkflowState && context.MatchedStationIds.Count == 0)
+            {
+                warningCodes = [StageWarningCodes.StageNoStation];
+            }
         }
 
         var (producedAt, producedSeconds, isTimeout, timeoutSeconds) = ResolveProducedSnapshot(line, context, toStage);
@@ -278,6 +290,7 @@ public static class BumpPolicy
             IsTimeout = isTimeout,
             TimeoutSeconds = timeoutSeconds,
             SendsOrderDone = !twoState && toStage == WorkflowStage.Done,
+            WarningCodes = warningCodes,
         });
     }
 
