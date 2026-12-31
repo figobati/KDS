@@ -186,6 +186,12 @@ const APP_I18N_EXTRA={
   "当前工序 {n} 条 · 单页显示完整":{"yue":"當前工序 {n} 條 · 單頁顯示完整","en":"Current stage · {n} items · all on one page","de":"Aktuelle Stufe · {n} Einträge · alles auf einer Seite","ru":"Текущий этап · {n} записей · всё на одной странице","ar":"المرحلة الحالية · {n} عنصر · الكل في صفحة واحدة"},
   "无需翻页":{"yue":"無需翻頁","en":"No paging needed","de":"Kein Blättern nötig","ru":"Листать не нужно","ar":"لا حاجة للتقليب"},
   "{n} 天":{"yue":"{n} 天","en":"{n} days","de":"{n} Tage","ru":"{n} дн.","ar":"{n} يوم"},
+  /* ---- STAGE_NO_STATION 有痕降级（docs/Design/stage-no-station-degradation.md §3 D4 / §9.6）：3 条 key ----
+     角标「未配档口」/ 悬浮说明 / 划单后 toast；toast 模板里的 {name} 由 appTr 回填菜名。
+     拉丁语系不用顿号，RTL(ar) 不写 left/right 方向词。 */
+  "未配档口":{"yue":"未配檔口","en":"No station","de":"Keine Station","ru":"Нет станции","ar":"بلا محطة"},
+  "该品项未配置档口：划单将直接完成，不经过任何档口屏":{"yue":"該品項未配置檔口：劃單將直接完成，唔會經過任何檔口屏","en":"No station configured for this item: bumping completes it directly, bypassing every station screen","de":"Für diesen Artikel ist keine Station konfiguriert: Abhaken schließt die Position direkt ab, ohne Stationsbildschirm","ru":"Для этой позиции не настроена станция: отметка сразу завершит строку, минуя экраны станций","ar":"لم تُضبط محطة لهذا الصنف: التأشير يُنهي الصنف مباشرةً دون أي شاشة محطة"},
+  "『{name}』未配档口，已直接完成（未经过档口）· 可在【我的划单记录】撤销":{"yue":"『{name}』未配檔口，已直接完成（冇經過檔口）· 可喺【我的劃單記錄】撤銷","en":"\"{name}\" has no station — completed directly (no station involved) · Undo in [My bumps]","de":"„{name}“ hat keine Station – direkt abgeschlossen (ohne Station) · Rückgängig unter [Meine Vorgänge]","ru":"«{name}» без станции — строка завершена сразу (минуя станции) · Отмена в «Мои отметки»","ar":"«{name}» بلا محطة — أُنجز مباشرةً (دون محطة) · يمكن التراجع من 【سجل تأشيراتي】"},
 
 };
 Object.keys(APP_I18N_EXTRA).forEach(k=>{KDS_I18N[k]=APP_I18N_EXTRA[k]});
@@ -1257,7 +1263,7 @@ function tableCard(t){
       /* 对齐 v2 .drow：数量 + 单位（.rqty::after 的内容）+ 菜名与角标 + 做法第二行 + 时长 */
       return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${partial?'partial':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}${fixedRowStyle}>
         <span class="wk-qty"${qtyAct}>${d.q}<i class="wk-unit">${esc(d.u||'份')}</i>${canPart?'<span class="wk-qchev">'+kdsIcon('chevronDown')+'</span>':''}</span>
-        <span class="wk-nm"><span class="ln"><b>${name}</b>${prog?`<i class="wk-qprog part">${prog}</i>`:''}${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${soldOutBadgesHTML(d.__kds)}</span>
+        <span class="wk-nm"><span class="ln"><b>${name}</b>${prog?`<i class="wk-qprog part">${prog}</i>`:''}${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${noStationBadgeHTML(rowHasNoStation(d.__kds))}${soldOutBadgesHTML(d.__kds)}</span>
           ${sub?`<small>${esc(sub)}</small>`:''}
           ${d.notice?`<small class="wk-row-notice" title="${esc(d.notice)}">${esc(d.notice)}</small>`:''}</span>
         <span class="wk-tm"${durTitle(d.w)}>${mins(d.w)}</span></div>`;
@@ -1300,7 +1306,7 @@ function mergeCard(g){
     role="button" tabindex="0" aria-pressed="${sel}" aria-label="${name}" title="双击快速划单">
     ${corner?`<span class="m-corner ${corner[0]}">${corner[1]}</span>`:''}
     <span class="m-qty"><b>${g.qty}</b><i>份</i></span>
-    <div class="m-name">${name}${g.lines&&g.lines[0]?soldOutBadgesHTML(g.lines[0].__kds):''}</div>
+    <div class="m-name">${name}${noStationBadgeHTML((g.lines||[]).some(l=>l&&rowHasNoStation(l.__kds)))}${g.lines&&g.lines[0]?soldOutBadgesHTML(g.lines[0].__kds):''}</div>
     ${tags.length?`<div class="m-tags">${tags.join('')}</div>`:''}
     <div class="m-foot"><span class="m-tbl"><b>${g.tables.size}</b><i>桌</i></span>
       <span class="m-wait"${durTitle(g.w)}>${mins(g.w)}</span></div>
@@ -1743,7 +1749,7 @@ function mergeRowHTML(l){
       <span class="mrd-l1"><b class="mrd-tb${l.type==='take'?' take':''}">${esc(l.tb)}</b>
         ${stgv?`<i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>`:''}
         <span class="mrd-q">×<b>${l.q}</b><i>份</i></span></span>
-      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${l.isCrossDay&&l.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:l.crossDayDays}))}</i>`:''}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
+      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${l.isCrossDay&&l.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:l.crossDayDays}))}</i>`:''}${noStationBadgeHTML(rowHasNoStation(l.__kds))}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
         <span class="mrd-w${l.tone==='timeout'?' late':''}"${durTitle(l.w)}>${esc(mins(l.w))}</span></span>
     </span>
     <span class="mrd-acts">${utcBtnHTML(l.__kds)}<button type="button" class="mrd-kick" data-act="mkick" data-v="${esc(id)}"
@@ -1887,10 +1893,10 @@ function detailHTML(){
       const id=String(krow.DetailId),on=(S.tpick||[]).indexOf(id)>=0;
       body+=`<div class="wk-drow tpickable${on?' pick':''}" data-act="tpick" data-v="${esc(id)}" role="checkbox" aria-checked="${on}" tabindex="0">
         <span class="mrd-chk wk-dchk" aria-hidden="true"></span>
-        <div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
+        <div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${noStationBadgeHTML(rowHasNoStation(r.__kds))}${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
         <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}"${durTitle(r.w)}>${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
     }else{
-      body+=`<div class="wk-drow"><div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
+      body+=`<div class="wk-drow"><div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${noStationBadgeHTML(rowHasNoStation(r.__kds))}${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
         <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}"${durTitle(r.w)}>${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
     }
     if(i===pg.rows.length-1)body+='</div>';
@@ -2175,6 +2181,17 @@ function soldOutBadgesHTML(row){
   const remain=KDS_OPS.so.remainByName&&KDS_OPS.so.remainByName[row.DishName];
   if(remain!=null&&row.IsSoldOut!==true)out+=`<i class="bdg bdg-soldout">${esc(appTr('剩 {n} 份',{n:(Math.round(Number(remain)*100)/100)}))}</i>`;
   return out;
+}
+/* STAGE_NO_STATION 有痕降级（docs/Design/stage-no-station-degradation.md §3 D4 / §4.2）：
+   行级角标只认服务端 DetailRowDto.Warnings（客户端不自算：不用 StagePath / 档口列表反推）；
+   空数组 = 正常，V1 只认 STAGE_NO_STATION 一个码。悬浮说明 = 该行画之前就告诉师傅会发生什么。 */
+const STAGE_NO_STATION_CODE='STAGE_NO_STATION';
+function rowHasNoStation(row){
+  return !!(row&&Array.isArray(row.Warnings)&&row.Warnings.indexOf(STAGE_NO_STATION_CODE)>=0);
+}
+function noStationBadgeHTML(has){
+  if(!has)return '';
+  return `<i class="bdg bdg-nostation" title="${esc(appTr('该品项未配置档口：划单将直接完成，不经过任何档口屏'))}">${esc(appTr('未配档口'))}</i>`;
 }
 function soRailHTML(){
   if(!(KDS_OPS.config.enableOperate&&KDS_OPS.config.soldOutMode!=='PosOnly'))return '';
@@ -3326,6 +3343,13 @@ function watchFlow(){
 /* 桌台卡「外卖」角标：外卖单进桌台模式后与堂食桌台卡区分（复用 .bdg 胶囊尺寸） */
 .wk-card.v2card .bdg-take{background:var(--brand-tint);color:var(--brand-ink);
   border-color:color-mix(in srgb,var(--brand) 26%,transparent)}
+/* 行级「未配档口」角标（STAGE_NO_STATION 有痕降级 §3 D4）：复用 .bdg 胶囊尺寸 + 既有灰底 token，不新造视觉体系 */
+.wk-card.v2card .bdg-nostation{background:var(--tint-hold);color:var(--text-2);border-color:var(--border)}
+/* 右栏明细 / 合并明细里的角标不在 .wk-card 内（.bdg 基础胶囊规则够不到），只给本角标补一份同样的胶囊外观 */
+.wk-detail .bdg-nostation{display:inline-flex;align-items:center;justify-content:center;flex:none;height:18px;
+  padding:0 6px;margin-inline-start:6px;border-radius:999px;border:1px solid var(--border);
+  background:var(--tint-hold);color:var(--text-2);font-style:normal;font-size:var(--fs-xs);
+  font-weight:700;white-space:nowrap;line-height:1}
 /* 通用通知（Order.Notice / Item.Notice）：订单卡整桌通知 + 菜品行单品通知；原样显示，超长截断 */
 .wk-card-notice{display:flex;align-items:center;gap:6px;min-width:0;margin:0 0 4px;padding:2px 8px;
   border:1px solid color-mix(in srgb,var(--brand) 26%,transparent);border-radius:4px;
@@ -4438,7 +4462,9 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
       qty: Number(body.Qty) || 0,
       remaining: Number(body.RemainingQty) || 0,
       advances: !!body.Advances,
-      toStage: body.ToStage
+      toStage: body.ToStage,
+      /* 服务端降级码原样带出（空数组 = 正常完成）；客户端不自算、不按失败处理 */
+      warnings: Array.isArray(body.Warnings) ? body.Warnings : []
     };
   }
 
@@ -4528,6 +4554,19 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     return line ? line.__kds : null;
   }
 
+  /* ---- STAGE_NO_STATION 有痕降级（docs/Design/stage-no-station-degradation.md §3 D4 / §4.3 / §4.4）----
+     只读服务端 BumpResponse.Warnings；批量划单是逐行各发一笔 Bump，所以逐条看各自响应的 Warnings，
+     只对带码的行提示，不整批红、不当失败（Success/ErrorCode 仍 OK）。 */
+  function outcomeNoStation(o) {
+    return !!(o && Array.isArray(o.warnings) && o.warnings.indexOf(STAGE_NO_STATION_CODE) >= 0);
+  }
+  function noStationToast(names) {
+    var lang = S.set.lang;
+    /* 顿号只在中文 / 繁体用；拉丁语系与阿拉伯语用各自逗号（§11.1 标点口径） */
+    var sep = (lang === 'en' || lang === 'de' || lang === 'ru') ? ', ' : (lang === 'ar' ? '، ' : '、');
+    return appTr('『{name}』未配档口，已直接完成（未经过档口）· 可在【我的划单记录】撤销', { name: names.join(sep) });
+  }
+
   /* mode: 'one' = 每行划 1 份（份数减一份，最后一划自动推进工序）
              'all' = 每行划完剩余份数（整桌划 / 整卡划 / 选中划） */
   async function bumpRows(targets, mode) {
@@ -4581,6 +4620,10 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
     await refresh({ force: true });
     if (done.length && !failure) {
       var last = done[done.length - 1];
+      if (outcomeNoStation(last)) {
+        showToast(noStationToast([last.dishName]), function () { undoOperations(done); }, 5000);
+        return { ok: true };
+      }
       var msg = last.advances
         ? last.dishName + ' · 已划完，工序推进到「' + stageLabel(last.toStage) + '」'
         : last.dishName + ' · 已划 ' + fmtQty(last.qty) + ' 份，剩 ' + fmtQty(last.remaining) + ' 份';
@@ -4596,8 +4639,15 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
 
   function reportBump(list, done, failure, mode) {
     var label = list.length === 1 ? list[0].DishName : (list[0].DishName + ' 等 ' + list.length + ' 道');
+    /* 本批里带降级码的行（各自 BumpResponse.Warnings）：只提示这些行 */
+    var degraded = done.filter(outcomeNoStation);
 
     if (done.length && !failure) {
+      if (degraded.length) {
+        showToast(noStationToast(degraded.map(function (o) { return o.dishName; })),
+          function () { undoOperations(done); }, 5000);
+        return;
+      }
       var last = done[done.length - 1];
       var message = mode === 'one'
         ? (last.advances
