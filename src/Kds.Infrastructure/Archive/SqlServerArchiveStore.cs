@@ -77,7 +77,7 @@ public sealed class SqlServerArchiveStore : IArchiveStore, IArchiveVolumeStorePr
         DetailTimeIndexName,
     ];
 
-    /// <summary><c>OperationLog</c> 列序（28 列 = 主库 DDL 列序；与 <see cref="SqliteArchiveStore.OperationLogColumns"/> 同源）。</summary>
+    /// <summary><c>OperationLog</c> 列序（29 列 = 主库 DDL 列序；与 <see cref="SqliteArchiveStore.OperationLogColumns"/> 同源）。</summary>
     public static readonly IReadOnlyList<string> OperationLogColumns = SqliteArchiveStore.OperationLogColumns;
 
     /// <summary>卷内 <c>ArchiveMeta</c> 建表（卷独有，单行；<c>VolumeMonth</c> 主键保证幂等）。</summary>
@@ -244,6 +244,7 @@ CREATE TABLE [dbo].[OperationLog] (
     [AfterState]                      nvarchar(200)    NULL,
     [Result]                          nvarchar(16)     NOT NULL CONSTRAINT [DF_OperationLog_Res] DEFAULT N'Success',
     [Remark]                          nvarchar(max)    NULL,
+    [WarningCodes]                    nvarchar(200)    NULL,
     [BusinessDate]                    date             NULL,
     [OccurredAt]                      datetimeoffset   NOT NULL,
     [CreatedAt]                       datetimeoffset   NOT NULL

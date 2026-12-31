@@ -80,10 +80,10 @@ public sealed class SqlServerArchiveStoreDialectTests
         Assert.Contains("WHERE NOT EXISTS (SELECT 1 FROM [KdsArchive_2026_10].[dbo].[OperationLog] WHERE [Uid] = @p0)", logSql, StringComparison.Ordinal);
         Assert.DoesNotContain("MERGE", logSql, StringComparison.OrdinalIgnoreCase);
 
-        // 列序与主库 DDL 同源：25 / 85 / 28。
+        // 列序与主库 DDL 同源：25 / 85 / 29（OperationLog 新列 WarningCodes，设计 stage-no-station-degradation §4.5）。
         Assert.Equal(25, ArchiveChecksum.OrderHeaderColumns.Count);
         Assert.Equal(85, ArchiveChecksum.OrderDetailColumns.Count);
-        Assert.Equal(28, SqlServerArchiveStore.OperationLogColumns.Count);
+        Assert.Equal(29, SqlServerArchiveStore.OperationLogColumns.Count);
 
         // 主键不在列序 → 显式拒绝（防生成错误幂等条件）。
         Assert.Throws<ArgumentException>(() =>
