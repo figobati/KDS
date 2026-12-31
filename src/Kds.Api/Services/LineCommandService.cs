@@ -134,7 +134,8 @@ public sealed class LineCommandService(
                     Advances: false,
                     NextStage: null,
                     snapshot.Revision,
-                    now));
+                    now,
+                    Warnings: []));
             }
 
             return ApiOutcome<BumpResponse>.Fail(ApiError.From(decision.ErrorCode, decision.Reason));
@@ -188,7 +189,8 @@ public sealed class LineCommandService(
             plan.Advances,
             plan.NextStage?.ToString(),
             revision,
-            now));
+            now,
+            [.. plan.WarningCodes]));
     }
 
     /// <summary>撤单（<c>POST /api/Terminal/{terminalId}/Undo</c>）：四条判定全部满足才允许，时间窗默认 120s。</summary>
@@ -464,6 +466,9 @@ public sealed class LineCommandService(
                 Version = expectedVersion + 1,
             }),
             Result = ResultSuccess,
+            // 有痕降级（设计 stage-no-station-degradation §4.5 写点 A）：Result 仍 Success、Remark 仍不写、SkippedStages 不动；
+            // 无告警码 = NULL（不是空串）。
+            WarningCodes = StageWarningCodes.ToColumnValue(plan.WarningCodes),
             BusinessDate = BusinessDateOf(occurredAt),
             OccurredAt = occurredAt,
             CreatedAt = writtenAt,
@@ -471,6 +476,18 @@ public sealed class LineCommandService(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        if (plan.WarningCodes.Contains(StageWarningCodes.StageNoStation, StringComparer.Ordinal))
+        {
+            // 运维可查：一条 Error 日志（含 DetailId/OrderId/DishName/MatchedStations=0/SkippedStages）
+            logger.LogError(
+                "STAGE_NO_STATION 无档口降级完成：detailId={DetailId} orderId={OrderId} dishName={DishName} matchedStations={MatchedStations} skippedStages={SkippedStages}",
+                line.Line.DetailId,
+                line.Line.OrderId,
+                line.Merge.MergeBaseName,
+                0,
+                skippedStages ?? string.Empty);
+        }
 
         // 报表 L3 脏日挂点（设计 §4.5，只登记不改业务）：划单（含跨日行）提交后按 detail.BusinessDate 登记脏日（当日忽略）。
         await MarkDetailDirtyAsync(line.DetailId, now, cancellationToken).ConfigureAwait(false);

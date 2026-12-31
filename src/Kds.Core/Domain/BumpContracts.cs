@@ -143,6 +143,13 @@ public sealed record LineTransitionPlan
     /// <summary>发整单完成回执 <c>Order.Done</c>（三态下最后一次落 Done）。</summary>
     public bool SendsOrderDone { get; init; }
 
+    /// <summary>
+    /// 本次划单的运行期告警 / 降级码（设计 stage-no-station-degradation §3 D1）：空列表 = 正常。
+    /// V1 只有一个取值 <c>STAGE_NO_STATION</c>：三态 ∧ 本笔整行划满 ∧ 命中档口集合为空时填写；
+    /// 部分划单 / 二态 / 合法「无屏承接」跳过恒为空。
+    /// </summary>
+    public IReadOnlyList<string> WarningCodes { get; init; } = [];
+
     /// <summary>推送 <c>LineCompleted</c>（上游屏移除；部分划单不推）。</summary>
     public bool PushesLineCompleted => IsFullComplete;
 

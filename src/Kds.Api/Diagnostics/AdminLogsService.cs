@@ -321,7 +321,7 @@ public sealed class AdminLogsService
             parameters.Add("Skip", skip);
             const string selectColumns =
                 "Uid, BusinessDate, CreatedAt, OccurredAt, TerminalId, OperatorName, Action, Result, OrderId, DetailId,"
-                + " Stage, FromStage, ToStage, Qty, VersionAt, Remark, AfterState, BeforeState";
+                + " Stage, FromStage, ToStage, Qty, VersionAt, Remark, AfterState, BeforeState, WarningCodes";
             var rows = await connection.QueryAsync<OperationLogRow>(new CommandDefinition(
                     $"SELECT {selectColumns} FROM OperationLog{whereSql}"
                     + $" ORDER BY BusinessDate DESC, CreatedAt DESC, Uid ASC{paging}",
@@ -476,7 +476,8 @@ public sealed class AdminLogsService
             ParseNullableInt(row.VersionAt),
             row.Remark,
             row.AfterState,
-            row.BeforeState);
+            row.BeforeState,
+            row.WarningCodes);
 
     private static AdminEventLogDto ToEventDto(EventLogRow row, bool includePayload)
     {
@@ -609,6 +610,8 @@ public sealed class AdminLogsService
         public string? AfterState { get; set; }
 
         public string? BeforeState { get; set; }
+
+        public string? WarningCodes { get; set; }
     }
 
     /// <summary>Dapper 行（EventLog）。</summary>

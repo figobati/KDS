@@ -1042,6 +1042,10 @@ namespace Kds.Infrastructure.Persistence.Migrations.Sqlite
                     b.Property<int?>("VersionAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("WarningCodes")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Uid");
 
                     b.HasIndex(new[] { "BatchUid" }, "IX_OperationLog_Batch");
