@@ -382,7 +382,10 @@ public sealed class DiagnosticsApiTests
         Assert.Equal(1, keywordRemark.Total);
         var rejectedOnly = await host.GetAsync<AdminLogsResponse<AdminOperationLogDto>>(
             "/api/Admin/Logs?from=2026-12-28&to=2026-12-29&result=Rejected");
-        Assert.Equal(1, rejectedOnly.Total);
+        // carol 的业务日志 + 启动路由自检行（种子配置自检有 Error → Result=Rejected；stage-no-station-degradation §4.6）
+        Assert.Equal(2, rejectedOnly.Total);
+        Assert.Contains(rejectedOnly.Items, item => item.Action == "RoutingSelfCheck" && item.Remark == "startup");
+        Assert.Contains(rejectedOnly.Items, item => item.Action == "StageComplete" && item.OperatorName == "carol");
         var traceOnOperation = await host.GetAsync<AdminLogsResponse<AdminOperationLogDto>>(
             "/api/Admin/Logs?from=2026-12-29&to=2026-12-29&traceId=trace-abc");
         Assert.Equal(0, traceOnOperation.Total);
