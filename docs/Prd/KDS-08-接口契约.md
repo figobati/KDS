@@ -56,7 +56,7 @@
 | `Order.Hold` | 等叫（**订单级便捷事件**） | 置 `IsHold=1`、`OrderHeader.IsHeld=1`；**扇出**到该单全部非终态明细 → `NotifyState=30`、`HoldCount+1`、**已用时长归 0**（§2.16.3，**不是"暂停"**） |
 | `Order.Release` | 起菜 / 取消等叫（**订单级便捷事件**） | 置 `IsHold=0`、`IsFire=1`；**扇出**到全部非终态明细 → `NotifyState=20`、`LastFireAt=OccurredAt`、**从 0 重新计时** |
 | `Order.Split` | 拆单 / 并台 / **换桌**（桌台归属变更） | **重建或删除受影响 `OrderTableRel`**，并把受影响明细改挂到新关联（同时刷新 `TableNo` / `TableSortOrder` 快照）；换桌后卡片按新关联迁移，旧卡消失 |
-| `Menu.Sync` | 品项基础资料同步（含 `StagePath`、`StageStandardSeconds`；`Payload.Types[]` 可选携带品类名称表，缺省回落该 TypeCode 首条品项名） | 按 `ItemCode` upsert；**不修改进行中订单的快照字段** |
+| `Menu.Sync` | 品项基础资料同步（含 `StagePath`、`StageStandardSeconds`；`Payload.Types[]` 可选携带品类名称表，`TypeName` 为 `LocalizedText`（键 `zh-CN`/`en-US`/`zh-TW`，按 07 §9.16 回退链解析），缺省回落该 TypeCode 首条品项名） | 按 `ItemCode` upsert；**不修改进行中订单的快照字段** |
 | `DiningTable.Sync` | 桌台基础资料同步（**必须携带桌台 `Uid`**） | 按 `Uid` upsert；同步 `TableCode` / `SortOrder` / `AreaName` / 启停状态；同时刷新关联 `OrderTableRel` 的快照字段；**改桌号不触发明细重投影**（关联 UID 未变）。**v7.9 补匹配顺序**：`ExternalTableId` →（未命中则按 `TableCode` **认领**本地补录 / 自动创建的行，回填 `ExternalTableId`，`Uid` 保持不变）→ 都不命中才新建；**禁止先删后插**（否则 `TerminalConfig.TableIds` 全成死 GUID、屏静默变空，07 §9.7 关键约定 4） |
 | `Station.Sync` | 档口基础资料同步 | 按 `StationCode` upsert |
 | **`Item.Notify`** | **通知单状态**（单菜级，`NotifyState` 序号）——⚠️ **方向是 POS → KDS**：POS 用它告诉 KDS"这道菜已下单 / 已起菜 / 等叫 / 已出品"，**不是 KDS 告诉 POS** | 幂等键 `EventId`；按 `OccurredAt` 后到者生效；**未知序号忽略 + 告警，不拒收**（§2.16.6）。POS 不支持（`SupportsNotify=false`）时 KDS 按"`Order.Create` 即起菜"处理（`NotifyState` 恒 `20`），见 §10.9 |

@@ -109,6 +109,7 @@
 
 **`Menu.Sync.Payload.Types`（品类名称表，只增字段）**：`Types: [{ "TypeCode": "...", "TypeName": { "zh-CN": "汤品", "en-US": "Soups" } }]`
 - `TypeCode` 与 `Items[].TypeCode` 同一取值域（POS `BaseDishType.TypeCode`），**逐字符一致**（不裁剪空白、不忽略大小写）；`TypeName` 为 LocalizedText 对象（键只能 `zh-CN` / `en-US` / `zh-TW`，至少一个键，值 ≤500 字符）。
+- **多语言怎么给（`TypeName` 多语言口径）**：`TypeName` 是 `LocalizedText` 对象（与 `Items[].ItemName` 同一 schema `common.schema.json#/$defs/LocalizedText`），**不是纯字符串**（纯字符串 / 语言键不在三语表 / 值超 500 → 400 `VALIDATION_FAILED`）。POS 有多少种语言就带多少个键：`zh-CN` / `en-US` / `zh-TW`，**至少带 `zh-CN`**；没有的语言**省略该键**，不要发空串。**整对象替换**：KDS 按报文原样落 `DishType.TypeName`，本次没带的语言视为删除该语言 —— 要多语言就每次带全。展示解析走 PRD 07 §9.16 回退链：**当前屏 `CurrentLang` → `StoreConfig.DefaultLang` → 字典序第一非空 → 空串**；KDS 不做机器翻译（PRD 09 §11.1）。当前 POS `BaseDishType.TypeName` 只有中文单语（表上无多语言列）→ V1 实际只发 `{"zh-CN":"…"}`，英文/繁体屏回退显示中文，属预期。
 - KDS 以本表覆盖 `DishType.TypeName`（按 `(StoreId, TypeCode)` upsert，**`DishType.Uid` 不变** → 档口 `IncludeTypeIds` 等引用不失效）；`TypeName` 整对象替换（不做按键合并）。
 - 数组内同 `TypeCode` 重复：**后者有效名覆盖前者**；`TypeName` 全空白视为未提供（不覆盖）。
 - **可选 / 向后兼容**：缺省、`Types: []`、或某 `TypeCode` 不在表里 → 该品类视为未下发名称：**新建品类回落该 TypeCode 第一条品项名**（现有行为），**已存在品类保留原名**（不报错、不新增错误码）。
