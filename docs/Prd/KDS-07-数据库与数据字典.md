@@ -853,7 +853,7 @@ Kds.Infrastructure/
 | `Uid` | Guid | 否 | — | 主键 |
 | `StoreId` | string(32) | 否 | — | 门店 UID |
 | `TypeCode` | nvarchar(64) | 否 | — | 类型编码 |
-| `TypeName` | nvarchar(MAX) | 否 | — | 类型名称，**LocalizedText JSON**（见 §9.16；v6.95 起不再单列 `TypeNameI18n`） |
+| `TypeName` | nvarchar(MAX) | 否 | — | 类型名称，**LocalizedText JSON**（见 §9.16；v6.95 起不再单列 `TypeNameI18n`）。来源：POS `Menu.Sync` 的 `Payload.Types[].TypeName`（按 `(StoreId, TypeCode)` upsert，改名不改 `Uid`）；POS 未下发时回落该 TypeCode 第一条品项名（仅新建时一次）；管理端不改名称（08 §10.5 只读口径） |
 | **`ParentTypeId`** | Guid | 是 | — | **父类型**（品类树；空 = 顶级） |
 | `DefaultStagePath` | nvarchar(50) | 是 | — | 品类默认 StagePath（品项未配置时继承，§2.4） |
 | `DefaultStageStandardSeconds` | nvarchar(MAX) | 是 | — | 品类默认阶段标准工时 JSON |

@@ -56,7 +56,7 @@
 | `Order.Hold` | 等叫（**订单级便捷事件**） | 置 `IsHold=1`、`OrderHeader.IsHeld=1`；**扇出**到该单全部非终态明细 → `NotifyState=30`、`HoldCount+1`、**已用时长归 0**（§2.16.3，**不是"暂停"**） |
 | `Order.Release` | 起菜 / 取消等叫（**订单级便捷事件**） | 置 `IsHold=0`、`IsFire=1`；**扇出**到全部非终态明细 → `NotifyState=20`、`LastFireAt=OccurredAt`、**从 0 重新计时** |
 | `Order.Split` | 拆单 / 并台 / **换桌**（桌台归属变更） | **重建或删除受影响 `OrderTableRel`**，并把受影响明细改挂到新关联（同时刷新 `TableNo` / `TableSortOrder` 快照）；换桌后卡片按新关联迁移，旧卡消失 |
-| `Menu.Sync` | 品项基础资料同步（含 `StagePath`、`StageStandardSeconds`） | 按 `ItemCode` upsert；**不修改进行中订单的快照字段** |
+| `Menu.Sync` | 品项基础资料同步（含 `StagePath`、`StageStandardSeconds`；`Payload.Types[]` 可选携带品类名称表，缺省回落该 TypeCode 首条品项名） | 按 `ItemCode` upsert；**不修改进行中订单的快照字段** |
 | `DiningTable.Sync` | 桌台基础资料同步（**必须携带桌台 `Uid`**） | 按 `Uid` upsert；同步 `TableCode` / `SortOrder` / `AreaName` / 启停状态；同时刷新关联 `OrderTableRel` 的快照字段；**改桌号不触发明细重投影**（关联 UID 未变）。**v7.9 补匹配顺序**：`ExternalTableId` →（未命中则按 `TableCode` **认领**本地补录 / 自动创建的行，回填 `ExternalTableId`，`Uid` 保持不变）→ 都不命中才新建；**禁止先删后插**（否则 `TerminalConfig.TableIds` 全成死 GUID、屏静默变空，07 §9.7 关键约定 4） |
 | `Station.Sync` | 档口基础资料同步 | 按 `StationCode` upsert |
 | **`Item.Notify`** | **通知单状态**（单菜级，`NotifyState` 序号）——⚠️ **方向是 POS → KDS**：POS 用它告诉 KDS"这道菜已下单 / 已起菜 / 等叫 / 已出品"，**不是 KDS 告诉 POS** | 幂等键 `EventId`；按 `OccurredAt` 后到者生效；**未知序号忽略 + 告警，不拒收**（§2.16.6）。POS 不支持（`SupportsNotify=false`）时 KDS 按"`Order.Create` 即起菜"处理（`NotifyState` 恒 `20`），见 §10.9 |
@@ -626,7 +626,7 @@
 |--------|:----:|------|----------|
 | `OK` | 200 | 成功 | — |
 | `DUPLICATE_EVENT` | 200 | 事件已处理（幂等命中） | 视为成功，勿重试 |
-| `VALIDATION_FAILED` | 400 | 载荷校验失败 | 修正后重试 |
+| `VALIDATION_FAILED` | 400 | 载荷校验失败（`Menu.Sync` 的 `Types[]` 含未定义字段 / 语言码非 `zh-CN` / `en-US` / `zh-TW` / 值超 500 字符 → `VALIDATION_FAILED`；`Items[]` 带 `TypeName` 同） | 修正后重试 |
 | `GIFT_QTY_EXCEEDS_QTY` | 400 | 赠菜份数超过整行份数（`GiftQty > Qty`） | 修正 `GiftQty` 或 `Qty` 后重试 |
 | `QTY_EXCEEDS_REMAINING` | 409 | 本次划单份数超过剩余份数 | 刷新后按 `RemainingQty` 重试 |
 | `QTY_STEP_MISMATCH` | 400 | 份数不符合 `QtyStep`（如 0.5 步长传了 0.3） | 按步长重新提交 |
@@ -794,7 +794,7 @@
 >
 > **v7.9 计数**：§10.8 由 **36 行 → 41 行**（新增 5 行：桌台补录 / 桌台倒排范围 / 品类工序 / 品类超时 / 菜品超时）；本节（§10.8.5）由 5 行 → **10 行**。总口径见 §10.8 末尾计数说明。
 
-> **〔v7.21〕品项列表响应补 `DishTypeName`**（实现卡 t_79e343b6）：`GET /api/Admin/DishItems` 每项尾加 `DishTypeName: string?` —— `DishType.TypeName`（`LocalizedText`）按 `Store.MainLang` 主语言解析（主语言优先 → 字典序第一非空 → 回落原串；不泄漏 JSON）；`DishTypeId` 为空 / 类型不存在 / 解析为空 → `null`。管理端「菜品管理 → 流程工序」左侧品类导航显示该名（无值时前端回落「品类N」，`DishTypeId` 为空仍显示「未分类」）。**只增字段**，不新增端点、不改既有字段，REST 计数不变。
+> **〔v7.21〕品项列表响应补 `DishTypeName`**（实现卡 t_79e343b6）：`GET /api/Admin/DishItems` 每项尾加 `DishTypeName: string?` —— `DishType.TypeName`（`LocalizedText`）按 `Store.MainLang` 主语言解析（主语言优先 → 字典序第一非空 → 回落原串；不泄漏 JSON）；`DishTypeId` 为空 / 类型不存在 / 解析为空 → `null`。管理端「菜品管理 → 流程工序」左侧品类导航显示该名（无值时前端回落「品类N」，`DishTypeId` 为空仍显示「未分类」）。**只增字段**，不新增端点、不改既有字段，REST 计数不变。**〔v7.22〕`DishTypeName` 来源**：`DishType.TypeName` 由 POS `Menu.Sync` 的 `Payload.Types[].TypeName` 覆盖（按 `(StoreId, TypeCode)` upsert，`DishType.Uid` 不变）；POS 未下发（`Types` 缺省 / 该项该码不在表内）→ 新建品类回落该 TypeCode 首条品项名（仅新建时一次），已存在品类保留原名；管理端不改名称（§10.5 只读口径）。
 
 #### 10.8.6 运维：备份 / 监盘 / 诊断（B-20 / B-21 / B-22）
 

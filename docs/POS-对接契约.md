@@ -93,12 +93,12 @@
 
 ### 3.4 基础资料同步类
 
-| 事件 | 说明 | Payload 必填字段 |
-|---|---|---|
-| `Menu.Sync` | 品项/类别同步 | `Items` |
-| `DiningTable.Sync` | 桌台同步 | `Tables` |
-| `Station.Sync` | 档口同步 | `Stations` |
-| `Staff.Sync` | 员工同步 | `SyncMode, Staff` |
+| 事件 | 说明 | Payload 必填字段 | Payload 可选字段 |
+|---|---|---|---|
+| `Menu.Sync` | 品项/类别同步 | `Items` | `SyncMode`、**`Types`** |
+| `DiningTable.Sync` | 桌台同步 | `Tables` | `SyncMode` |
+| `Station.Sync` | 档口同步 | `Stations` | `SyncMode` |
+| `Staff.Sync` | 员工同步 | `SyncMode, Staff` | — |
 
 > 四个 Sync 的数组元素字段较多，精确 schema 见 `docs/Prd/schema/inbound.schema.json` 的对应 `$defs`（`MenuSync` / `DiningTableSync` / `StationSync` / `StaffSync`）。
 
@@ -106,6 +106,14 @@
 - `Incremental`（缺省）：只 upsert 变化项，向后兼容现状语义。
 - `Full`：POS 推全量快照；KDS 先 upsert 清单内项（含 `IsDeleted=false` 复活），收尾把「本店不在清单里」的项软删（`IsDeleted=true`，不硬删，历史订单仍能解析）。
 - `IsEnabled=false` 表「临时停用」，与 `IsDeleted`（删除）区分。
+
+**`Menu.Sync.Payload.Types`（品类名称表，只增字段）**：`Types: [{ "TypeCode": "...", "TypeName": { "zh-CN": "汤品", "en-US": "Soups" } }]`
+- `TypeCode` 与 `Items[].TypeCode` 同一取值域（POS `BaseDishType.TypeCode`），**逐字符一致**（不裁剪空白、不忽略大小写）；`TypeName` 为 LocalizedText 对象（键只能 `zh-CN` / `en-US` / `zh-TW`，至少一个键，值 ≤500 字符）。
+- KDS 以本表覆盖 `DishType.TypeName`（按 `(StoreId, TypeCode)` upsert，**`DishType.Uid` 不变** → 档口 `IncludeTypeIds` 等引用不失效）；`TypeName` 整对象替换（不做按键合并）。
+- 数组内同 `TypeCode` 重复：**后者有效名覆盖前者**；`TypeName` 全空白视为未提供（不覆盖）。
+- **可选 / 向后兼容**：缺省、`Types: []`、或某 `TypeCode` 不在表里 → 该品类视为未下发名称：**新建品类回落该 TypeCode 第一条品项名**（现有行为），**已存在品类保留原名**（不报错、不新增错误码）。
+- `Types[]` 里本店不存在且本次 `Items[]` 未引用的 `TypeCode` 被忽略（不新建品类）；已存在品类即使本次 `Items[]` 未引用也照样改名。
+- **不在 `Items[]` 里加 `TypeName`**：入站 schema 严格（`additionalProperties:false`），多发的字段整条 400 `VALIDATION_FAILED`。
 
 ## 4. 出站回执（KDS → POS，9 个）
 

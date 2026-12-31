@@ -141,6 +141,14 @@ POS 已按最新契约与 schema 完成一期对接方案设计。一期范围�
 | C6 | 待定 | 对接人、响应群、联调时间窗、契约变更通知机制（新增必填字段提前一版本公告）——待双方定。 | PM | 2026-12-16 |
 ---
 
+## 六、本轮新增事项（v7.22 · Menu.Sync 品类名）
+
+| 编号 | 问题 | KDS 结论 | 说明 / 最终口径 | 回复人 | 日期 |
+|---|---|---|---|---|---|
+| D1 | `Menu.Sync` 只下发 `Items[].TypeCode`、不下发品类名 → KDS 新品类名 = 该 `TypeCode` 首条品项名（兵团42度/橙汁/棒子鱼…） | 已定（方案 A / 顶层 `Types[]`） | `Menu.Sync.Payload.Types` 可选数组：`[{TypeCode(1..64), TypeName(LocalizedText)}]`；KDS 按 `(StoreId, TypeCode)` upsert 覆盖 `DishType.TypeName`（`DishType.Uid` 不变 → 档口 `IncludeTypeIds` 引用不失效）；`Types` 缺省 / 空 → 新建回落首条品项名、已存在保留原名；同 `TypeCode` 重复后者有效名覆盖；`TypeName` 整对象替换（键只允许 `zh-CN`/`en-US`/`zh-TW`）；**`Items[]` 不得带 `TypeName`、`Types[]` 无 `SortOrder`**（严格 schema → 400 `VALIDATION_FAILED`）；同码多行由 POS 按 TypeCode 去重（`PrintOrder ASC, UID ASC` 第一行）发一份。设计见 `docs/Design/menu-sync-type-name.md`。 | PM | 2026-12-31 |
+
+---
+
 ## 附：参考文件
 
 - `Docs/05-专项/KDS对接/POS-对接契约.md`
