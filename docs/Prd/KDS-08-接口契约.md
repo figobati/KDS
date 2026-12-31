@@ -424,8 +424,8 @@
 | `QtyStep` / `Unit` | decimal / string | 是 | 步长与单位（部分划校验、显示） | |
 | `WorkflowStage` | Enum | 是 | 8 态 | |
 | `StagePath` | string | 是 | 快照（判断"是不是最后一站"） | |
-| **`WarnAt`** | datetimeoffset? | 否 | **预警绝对时刻** = `LastFireAt + TotalTimeoutSeconds × WarnRatio` | ✔ |
-| **`TimeoutAt`** | datetimeoffset? | 否 | **超时绝对时刻** = `LastFireAt + TotalTimeoutSeconds`；等叫（`Held`）时**为 null**（计时归零） | ✔ |
+| **`IsTimeout`** | bool | 是 | **超时判定（v7.20 实时化）**：服务端在 `ActiveItems` / `Poll` / 推送（`DetailRow`）**每次响应时按请求时刻**用 `TimeoutPolicy.Evaluate(…, TotalTimeoutSeconds, StoreConfig.WarnRatio, now)` 现算——与 `SnapshotLoader` 同一套输入、同一公式，**不是快照加载时冻结的值**；`ProducedAt` 定格后沿用定格判定；等叫（`IsHold`）不计时 | v7.20 |
+| **`IsWarn`** | bool | 是 | **预警判定（v7.20 新增）**：同一 `TimeoutPolicy.Evaluate` 现算；边界 = 已用总时长 **≥** `TotalTimeoutSeconds × StoreConfig.WarnRatio`（默认 0.8）；已超时行两字段可同为 `true`；客户端只信这两个字段，**不再自行按 0.75 等写死比例推算** | v7.20 |
 | `ProducedAt` | datetimeoffset? | 否 | 非空 = 定格，不再变红 | |
 | `IsRemind` / `RemindCount` / `IsRush` / `IsHold` / `IsFire` / `IsGift` / `GiftQty` | — | 是 | 徽标与筛选 | |
 | **`IsAdded`** | bool | 是 | 加菜（来自 `OrderDetail.IsAdded`，落库位） | ✔ |
@@ -437,7 +437,9 @@
 | `IsCrossDay` / `CrossDayDays` | bool / int | 是 | 跨日标记 | |
 | **`TableSortOrder`** | int? | 否 | **桌台排序号快照**（v7.19）：堂食 = `DiningTable.SortOrder`（无桌台主数据时回落 `OrderDetail.TableSortOrder` 快照）；外卖单（`TableId` 为空）/ 无桌台 = `null`；客户端排序按升序、`null` 排最后 | v7.19 |
 
-> **体积与取舍**：~40 字段 × 300 行 ≈ 120–150 KB/全量，只在启动 / 重连 / `Revision` 越窗时发生。若实测超 200 KB，优先砍 `CardKey`（客户端可拼）与 `StagePath`（可走配置映射），**不要砍 `WarnAt`/`TimeoutAt`**——砍了计数与颜色就只能靠推送维持。
+> **体积与取舍**：~40 字段 × 300 行 ≈ 120–150 KB/全量，只在启动 / 重连 / `Revision` 越窗时发生。若实测超 200 KB，优先砍 `CardKey`（客户端可拼）与 `StagePath`（可走配置映射），**不要砍 `IsTimeout`/`IsWarn`**——砍了颜色与筛选计数就没有服务端口径。
+>
+> **v7.20 口径变更**：原 `WarnAt` / `TimeoutAt` **两个绝对时刻字段不再下发**（DTO 不提供）；超时/预警判定改由服务端在每次响应现算并发 `IsTimeout` / `IsWarn`，屏端按已有轮询（8s）与推送刷新即可在到点后变色。
 
 #### 10.5.2 `CardSummary`（卡片摘要，`include=cardSummary`）
 

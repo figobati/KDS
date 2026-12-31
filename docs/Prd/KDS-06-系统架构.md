@@ -176,11 +176,11 @@
 
 | # | 来源 | 承载内容 | 通道 | 频次 | 是否查库 |
 |:-:|---|---|---|:-:|:-:|
-| **①** | **预筛选推送** | 本屏 `VisibleStages` 内的**待处理明细行**（含 `WarnAt`/`TimeoutAt` 绝对时刻、按工序各一份的 `MergeKey`、`CardKey`、`IsAdded`、`LastBump*`、`Toppings[]`） | `ActiveItems` 全量 + `Poll` 增量 + Hub 广播 | 启动/重连全量，其余增量 | **否**（热路径 0 查询，红线 1） |
+| **①** | **预筛选推送** | 本屏 `VisibleStages` 内的**待处理明细行**（含 `IsTimeout`/`IsWarn` 实时判定、按工序各一份的 `MergeKey`、`CardKey`、`IsAdded`、`LastBump*`、`Toppings[]`） | `ActiveItems` 全量 + `Poll` 增量 + Hub 广播 | 启动/重连全量，其余增量 | **否**（热路径 0 查询，红线 1） |
 | **②** | **卡片摘要** | `CardSummary`：剩余 / 总 / 已完成 / 人数 / 开台时刻 / 整单备注 | 随 ① 与 `Poll` 的 `UpsertCards` 下发 | 同 ① | **否**（Master 内存投影） |
 | **③** | **已完成查询** | 「已完成」视图（含退菜直入行）、「只看本机完成」筛选、回看 | `GET /api/Terminal/{terminalId}/Completed`（分页） | 切 Tab / 翻页时 | **是**，但走 **Dapper 读路径**（唯一允许的非热路径读） |
 
-**派生不进通道**：颜色、预警/超时判定、筛选计数、卡内排序、用餐时长自增，**全部由客户端按 ① 下发的绝对时刻与 `ServerNow` 本地派生**，每秒自增、零推送。DTO **不得只给 `IsTimeout` 布尔**——布尔会过期，绝对时刻不会。
+**派生不进通道（v7.20 改写）**：筛选计数、卡内排序、用餐时长秒显示由客户端本地派生（每秒自增、零推送）；**预警 / 超时判定归服务端**——Master 在 `ActiveItems` / `Poll` / 推送每次响应时按请求时刻用 `TimeoutPolicy.Evaluate` 现算并下发 `IsTimeout` / `IsWarn`（08 §10.5.1），客户端 `toneOf(row)` 只信这两个字段，不自行按写死比例推算（屏端按 8s 轮询 / 推送刷新，到点即变色）。
 
 **两条"不做"（写死，防止实现走偏）**
 
