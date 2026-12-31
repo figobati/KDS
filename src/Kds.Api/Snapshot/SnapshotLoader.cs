@@ -17,7 +17,7 @@ using Microsoft.EntityFrameworkCore;
 /// <remarks>
 /// <para>
 /// 加载纪律（红线 7「禁止 N+1」）：**先一次取全量 → 内存字典 → 循环内纯内存组装**，
-/// 循环体内不发任何 SQL（本类的 8 条全量查询都在循环之前）。
+/// 循环体内不发任何 SQL（本类的 9 条全量查询都在循环之前）。
 /// </para>
 /// <para>
 /// 投影时就把字符串配置解析完（工序集合 / Id 集合 / 合并规则），热路径不再解析字符串
@@ -40,13 +40,19 @@ public static class SnapshotLoader
 
         var store = await LoadStoreAsync(db, cancellationToken).ConfigureAwait(false);
 
-        // ① 参考数据（8 条全量查询，全部在循环之前）
+        // ① 参考数据（9 条全量查询，全部在循环之前）
         var terminals = await db.TerminalConfigs
             .Where(x => !x.IsDeleted)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
         var dishItems = await db.DishItems
+            .Where(x => !x.IsDeleted)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // 品类（管理端品项列表下发 DishTypeName：与品项同批全量读，热路径 0 查库）
+        var dishTypes = await db.DishTypes
             .Where(x => !x.IsDeleted)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -103,6 +109,13 @@ public static class SnapshotLoader
                 item.TotalTimeoutSeconds,
                 item.IsEnabled,
                 item.IsSoldOut);
+        }
+
+        var dishTypeNames = new Dictionary<Guid, string>(dishTypes.Count);
+        foreach (var dishType in dishTypes)
+        {
+            // 与 ItemName / TableName 同口径：LocalizedText 按主语言解析，解析不出回落原串
+            dishTypeNames[dishType.Uid] = ResolveName(dishType.TypeName, store.MainLang);
         }
 
         var stationStates = new List<StationState>(stations.Count);
@@ -265,7 +278,8 @@ public static class SnapshotLoader
             tableById,
             lines,
             BuildServedStages(terminalById.Values),
-            BuildSoldOutByDish(openSoldOuts));
+            BuildSoldOutByDish(openSoldOuts),
+            dishTypeNames);
     }
 
     /// <summary>

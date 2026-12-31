@@ -288,6 +288,7 @@ public sealed record LineState(
 /// <param name="Lines">在制行（主状态 ∈ Prep/Cook/Expo）。</param>
 /// <param name="ServedStages">(档口, 工序) 是否有屏承接（<see cref="Kds.Core.Ports.IServedStageProbe"/> 的拓扑）。</param>
 /// <param name="SoldOutByDish">品项沽清快照（键 = <c>DishItemId</c>；仅含存在未结束 <c>SoldOutLog</c>（Requested/Active）的品项；设计 §9.4）。</param>
+/// <param name="DishTypeNames">品类展示名（键 = <c>DishType.Uid</c>；值 = 已按门店主语言解析的 <c>TypeName</c>；管理端品项列表 <c>DishTypeName</c> 取这里，0 额外查询）。</param>
 public sealed record MasterSnapshotData(
     StoreState Store,
     IReadOnlyDictionary<Guid, TerminalState> Terminals,
@@ -296,7 +297,8 @@ public sealed record MasterSnapshotData(
     IReadOnlyDictionary<Guid, TableState> Tables,
     IReadOnlyDictionary<Guid, LineState> Lines,
     IReadOnlySet<(Guid StationId, Stage Stage)> ServedStages,
-    IReadOnlyDictionary<Guid, SoldOutState> SoldOutByDish)
+    IReadOnlyDictionary<Guid, SoldOutState> SoldOutByDish,
+    IReadOnlyDictionary<Guid, string> DishTypeNames)
 {
     /// <summary>空快照（库未初始化 / 加载失败时的兜底）。</summary>
     public static MasterSnapshotData Empty { get; } = new(
@@ -307,5 +309,6 @@ public sealed record MasterSnapshotData(
         new Dictionary<Guid, TableState>(),
         new Dictionary<Guid, LineState>(),
         new HashSet<(Guid, Stage)>(),
-        new Dictionary<Guid, SoldOutState>());
+        new Dictionary<Guid, SoldOutState>(),
+        new Dictionary<Guid, string>());
 }

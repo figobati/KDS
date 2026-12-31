@@ -82,12 +82,20 @@ public sealed class AdminQueryService(MasterSnapshot snapshot, TerminalPresenceS
         return new AdminListResponse<AdminTableDto>(ErrorCode.Ok.ToWireName(), items.Count, items);
     }
 
-    /// <summary>品项列表。</summary>
+    /// <summary>品项列表（<c>DishTypeName</c> 取内存投影里的品类展示名，循环内 0 查库）。</summary>
     public AdminListResponse<AdminDishDto> GetDishes()
     {
         var items = new List<AdminDishDto>();
         foreach (var dish in snapshot.Dishes.OrderBy(x => x.ItemCode, StringComparer.Ordinal))
         {
+            string? dishTypeName = null;
+            if (dish.DishTypeId is { } dishTypeId
+                && snapshot.TryGetDishTypeName(dishTypeId, out var resolvedName)
+                && !string.IsNullOrWhiteSpace(resolvedName))
+            {
+                dishTypeName = resolvedName;
+            }
+
             items.Add(new AdminDishDto(
                 dish.Uid,
                 dish.ItemCode,
@@ -98,7 +106,8 @@ public sealed class AdminQueryService(MasterSnapshot snapshot, TerminalPresenceS
                 dish.Unit,
                 dish.TotalTimeoutSeconds,
                 dish.IsEnabled,
-                dish.IsSoldOut));
+                dish.IsSoldOut,
+                dishTypeName));
         }
 
         return new AdminListResponse<AdminDishDto>(ErrorCode.Ok.ToWireName(), items.Count, items);

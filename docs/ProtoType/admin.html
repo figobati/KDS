@@ -4983,13 +4983,14 @@ function admMapTables(res){
     sort:t.SortOrder,enabled:!!t.IsEnabled
   }));
 }
-/* 品类：接口只给 DishTypeId（GUID），没有类型名端点 → 按出现顺序编 品类1..N，GUID 留在 title */
+/* 品类：接口给 DishTypeId + DishTypeName（后端按门店主语言解析的 POS 品项类型名）；缺名时回落 品类1..N，GUID 留在 title */
 function admMapDishes(res){
   const items=[],types=[],byId={};
   (res.Items||[]).forEach(d=>{
     const tid=d.DishTypeId||'';
     if(!byId[tid]){
-      byId[tid]={id:tid,name:tid?'品类'+(types.length+1):'未分类',guid:tid,
+      const tname=tid?(d.DishTypeName||('品类'+(types.length+1))):'未分类';
+      byId[tid]={id:tid,name:tname,guid:tid,
         stages:[],timeout:null};                           /* 工序路径 / 类别超时接口未下发 */
       types.push(byId[tid]);
     }
