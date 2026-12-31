@@ -353,7 +353,11 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             snapshotLine.CrossDayDays,
             line.SaleMode.ToString(),
             line.TableSortOrder,
-            timeout.IsWarn)
+            timeout.IsWarn,
+            // 套餐标注字段（PRD 03 §2.12.2 / 08 §10.5.1）：行投影现成值，0 查库；ComboName 已在投影时按主语言解析
+            line.ComboNo,
+            line.ComboName,
+            line.ComboSeq)
         {
             Warnings = warnings,
         };

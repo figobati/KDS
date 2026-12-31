@@ -247,6 +247,9 @@ public sealed record TableState(
 /// <param name="StageCompleteTime">当前工序完成时刻（未完成/部分划单为 <see langword="null"/>）。</param>
 /// <param name="ItemNoticeName">单品通知名（<c>Item.Notice</c> 最近一条，原样显示；只用于屏显，不参与任何判定）。</param>
 /// <param name="OrderNoticeName">整桌通知名（<c>Order.Notice</c> 最近一条，原样显示；只用于屏显，不参与任何判定）。</param>
+/// <param name="ComboNo">套餐号（<c>OrderDetail.ComboNo</c> 投影；空白 → <see langword="null"/>）。</param>
+/// <param name="ComboName">套餐名（<c>OrderDetail.ComboName</c> 按门店主语言 <c>MainLang</c> 解析后的单串；空 → <see langword="null"/>）。</param>
+/// <param name="ComboSeq">套内序号（<c>OrderDetail.ComboSeq</c> 投影；仅组内排序，不上屏）。</param>
 public sealed record LineState(
     LineSnapshot Line,
     MergeKeyInput Merge,
@@ -263,7 +266,10 @@ public sealed record LineState(
     DateTimeOffset? StageCompleteTime,
     string? ItemNoticeName = null,
     string? OrderNoticeName = null,
-    int? TableSortOrder = null)
+    int? TableSortOrder = null,
+    string? ComboNo = null,
+    string? ComboName = null,
+    int? ComboSeq = null)
 {
     /// <summary>明细行主键。</summary>
     public Guid DetailId => Line.DetailId;

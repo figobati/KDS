@@ -6133,7 +6133,32 @@ public sealed class PosEventService(
             StageCompleteTime: detail.StageCompleteTime,
             ItemNoticeName: detail.NoticeName,
             OrderNoticeName: orderNoticeName,
-            TableSortOrder: detail.TableId == Guid.Empty ? null : (tableState?.SortOrder ?? detail.TableSortOrder));
+            TableSortOrder: detail.TableId == Guid.Empty ? null : (tableState?.SortOrder ?? detail.TableSortOrder),
+            // 套餐字段（PRD 03 §2.12.2 / 08 §10.5.1）：与 SnapshotLoader 同口径（主语言解析 ComboName，空 → null）
+            ComboNo: string.IsNullOrWhiteSpace(detail.ComboNo) ? null : detail.ComboNo.Trim(),
+            ComboName: ResolveOptionalName(detail.ComboName, store.MainLang),
+            ComboSeq: detail.ComboSeq);
+    }
+
+    /// <summary>
+    /// 可选 LocalizedText 字段（<c>ComboName</c>）→ 门店主语言单串：空 / 解析不出返回 <see langword="null"/>（不回落 JSON 原文），
+    /// 纯文本原样返回。口径对齐 <c>SnapshotLoader.ResolveNameOrNull</c>（<c>MergeBaseNameResolver</c>）。
+    /// </summary>
+    private static string? ResolveOptionalName(string? localizedJson, string? mainLang)
+    {
+        if (string.IsNullOrWhiteSpace(localizedJson))
+        {
+            return null;
+        }
+
+        var trimmed = localizedJson.Trim();
+        if (!trimmed.StartsWith('{'))
+        {
+            return trimmed;
+        }
+
+        var name = MergeBaseNameResolver.Resolve(trimmed, mainLang);
+        return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
     private static List<PosTable> ParseTables(JsonElement tablesElement)

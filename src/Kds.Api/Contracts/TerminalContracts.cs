@@ -100,6 +100,9 @@ public sealed record ActiveItemsResponse(
     IReadOnlyList<string> Warnings);
 
 /// <summary>明细行 DTO（渲染层只读；份数口径 = <c>Qty - CancelledQty - CompletedQty</c>）。</summary>
+/// <param name="ComboNo">套餐号（<c>OrderDetail.ComboNo</c>；空/空白 → <see langword="null"/>）。</param>
+/// <param name="ComboName">套餐名（按门店主语言 <c>MainLang</c> 解析；空/解析不出 → <see langword="null"/>）。</param>
+/// <param name="ComboSeq">套内序号（<c>OrderDetail.ComboSeq</c>；仅组内排序用，不上屏，PRD 03 §2.12.2）。</param>
 public sealed record DetailRowDto(
     Guid DetailId,
     Guid OrderId,
@@ -139,7 +142,10 @@ public sealed record DetailRowDto(
     int CrossDayDays = 0,
     string? SaleMode = null,
     int? TableSortOrder = null,
-    bool IsWarn = false)
+    bool IsWarn = false,
+    string? ComboNo = null,
+    string? ComboName = null,
+    int? ComboSeq = null)
 {
     /// <summary>
     /// 行级告警 / 降级码（设计 stage-no-station-degradation §4.2）：空数组 = 正常。

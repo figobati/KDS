@@ -523,6 +523,8 @@ function mergeKeyOf(x){
   if(!MERGE_CFG.timeout)   k+='#'+(x.tone==='timeout'?1:0);
   if(!MERGE_CFG.rush)      k+='#'+(/^b_urgent|^b_urge/.test(x.flag)?1:0);
   if(!MERGE_CFG.hold)      k+='#'+(x.tone==='hold'?1:0);
+  /* 套餐与普通是否参与归集：只读服务端现成 MergeKey 的 c 段（关 Merge_ComboAndNormal 时 1=套餐子项 / 0=普通行）→ 套餐子项单独成卡 */
+  if(x.comboSeg)k+='#c'+x.comboSeg;
   return k;
 }
 /* 明细行的工序小徽标 [切]/[制]/[传]/[完]（§3.2.5）：只在完成子视图（已切配 / 已制作 / 已传菜）
@@ -562,12 +564,15 @@ function dishCards(){
     let g=map.get(key);
     if(!g){g={key,d:l.d,spec:l.spec||'',st:l.st,qty:0,w:'00:00',tone:'',tags:new Map(),
       tables:new Set(),take:0,rush:0,urgent:0,gift:0,fresh:0,
+      comboQty:0,comboNames:new Set(),comboMerged:false,
       timeout:false,warn:false,hold:false,crossDay:false,minSort:(l.sortOrder==null||l.sortOrder==='')?Infinity:Number(l.sortOrder),minNo:'',lines:[]};map.set(key,g)}
     if(l.isCrossDay)g.crossDay=true;
     g.lines.push(l);g.qty+=l.q;g.tables.add(l.tb);
     /* 卡内所有行的显示单号里 cmpNatural 最小者（纯外卖卡排序用，§3.3） */
     if(g.minNo===''||cmpNatural(l.tb,g.minNo)<0)g.minNo=l.tb;
     if(l.type==='take')g.take+=l.q;      /* 聚合标签按**份数**算，师傅关心的是还差几份 */
+    /* 套餐聚合（03 §2.12.2 合并形态）：套餐子项份数合计 + 套餐名；合并形态看服务端 c 段（空 = Merge_ComboAndNormal 开） */
+    if(l.isComboItem){g.comboQty+=l.q;if(l.comboName)g.comboNames.add(l.comboName);if(l.comboSeg!=='1')g.comboMerged=true}
     (l.tags||[]).forEach(t=>g.tags.set(t,(g.tags.get(t)||0)+l.q));
     /* 卡上只认**这一行自己**的标记：桌台级 flags（整单催 / 整单超时）已经由桌台卡
        表达，抄到菜品卡上会让「同一桌的 28 道菜全变红」——那是桌台的状态，不是这道菜的 */
@@ -1190,6 +1195,59 @@ function durTitle(s){
   const m=durMinOf(s);
   return m>=DUR_DAY_MIN?` title="${m} ${esc(appTr('分钟'))}"`:'';
 }
+/* ---------- 套餐显示（PRD D17 / 03 §2.12.2 / 08 §10.5.1，v7.3；t_043b0335） ----------
+   ① 行标注只留套餐名：〔{ComboName}〕，不显示 {ComboSeq}/{ComboItemTotal} 序号、不做单套餐简化；
+      ComboName 为空不输出（不回退成泛指的「套餐」，不留空白占位）；小号灰字、不用彩色标签。
+   ② 卡内排序：同一 ComboNo 子项相邻、按 ComboSeq 升序；套餐组之间按组内最小等待时长（倒序）；
+      普通行保持「跨日 → LineNo → 菜名」相对顺序不动。
+   ③ 合并形态只读服务端现成的 MergeKey c 段（MergeKeyBuilder：开 Merge_ComboAndNormal 时为空，
+      关时套餐子项=1 / 普通行=0）——不改 MergeKey / Merge_ComboAndNormal 判定本身。 */
+function comboLabelHTML(x){
+  const nm=String(x&&x.comboName!=null?x.comboName:'').trim();
+  return nm?`<i class="wk-combo">〔${esc(nm)}〕</i>`:'';
+}
+function comboMergeSegOf(row){
+  const k=row&&row.MergeKey;
+  if(!k)return '';
+  const m=/\|c=([^|]*)/.exec(String(k));
+  return m?m[1]:'';
+}
+/* 卡内菜行排序（PRD 03 §2.12.2 + 04 §3.1）：基础序「跨日 → LineNo → 菜名」，
+   再把同一 ComboNo 的子项归块（块内 ComboSeq 升序 + 相邻，块间按组内最小等待倒序）。ComboNo 空 → 不参与分组。 */
+function sortCardRows(list){
+  /* 基础序：跨日 → LineNo → 菜名 */
+  const base=list.slice().sort(function(a,b){
+    return ((b.IsCrossDay?1:0)-(a.IsCrossDay?1:0)) || (a.LineNo-b.LineNo) || String(a.DishName).localeCompare(String(b.DishName));
+  });
+  /* 同一 ComboNo 的子项归为一组（ComboNo 空 → 不参与分组，原位不动） */
+  const byNo={},groups=[];
+  base.forEach(function(r,i){
+    const no=String(r.ComboNo||'').trim();
+    if(!no)return;
+    if(!byNo[no]){byNo[no]={no:no,pos:i,rows:[],minWait:0};groups.push(byNo[no]);}
+    byNo[no].rows.push(r);
+  });
+  if(!groups.length)return base;
+  groups.forEach(function(g){
+    /* 组内按 ComboSeq 升序（序号只参与排序、不上屏），null / 非法值排最后；同序号回落 LineNo → 菜名 */
+    g.rows.sort(function(a,b){
+      const sa=(a.ComboSeq==null||!isFinite(Number(a.ComboSeq)))?Number.MAX_SAFE_INTEGER:Number(a.ComboSeq);
+      const sb=(b.ComboSeq==null||!isFinite(Number(b.ComboSeq)))?Number.MAX_SAFE_INTEGER:Number(b.ComboSeq);
+      return (sa-sb) || (a.LineNo-b.LineNo) || String(a.DishName).localeCompare(String(b.DishName));
+    });
+    g.minWait=Math.min.apply(null,g.rows.map(function(r){return Number(r.WaitSeconds)||0}));
+  });
+  /* 套餐组之间按组内最小等待时长倒序；每组占「该组在基础序里首次出现的位置」这个槽，
+     普通行保持基础序原位 —— 子项必相邻、组内 ComboSeq 升序 */
+  const ordered=groups.slice().sort(function(a,b){ return (b.minWait-a.minWait) || (a.pos-b.pos); });
+  const out=[];let k=0;
+  for(let i=0;i<base.length;i++){
+    const r=base[i],no=String(r.ComboNo||'').trim();
+    if(!no){out.push(r);continue;}
+    if(byNo[no].pos===i){out.push.apply(out,ordered[k++].rows);}
+  }
+  return out;
+}
 /* v2 角标 = 圆角胶囊（浅底 + 同色字 + 同色边），见 v2 css .badge / .b-urge / .b-timeout。
    v3 早先做成了「色点 + 文字」，跟 v2 差得远 —— 现按 v2 的 .badge 重做，类名走 .bdg-* */
 function dishTags(d,tableUrge){
@@ -1263,7 +1321,7 @@ function tableCard(t){
       /* 对齐 v2 .drow：数量 + 单位（.rqty::after 的内容）+ 菜名与角标 + 做法第二行 + 时长 */
       return `<div class="wk-row ${done?'done':''} ${hot?'hot':''} ${partial?'partial':''} ${d.tone==='timeout'?'late':''} ${warn?'warn':''} ${hold?'hold':''}" ${act}${fixedRowStyle}>
         <span class="wk-qty"${qtyAct}>${d.q}<i class="wk-unit">${esc(d.u||'份')}</i>${canPart?'<span class="wk-qchev">'+kdsIcon('chevronDown')+'</span>':''}</span>
-        <span class="wk-nm"><span class="ln"><b>${name}</b>${prog?`<i class="wk-qprog part">${prog}</i>`:''}${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${noStationBadgeHTML(rowHasNoStation(d.__kds))}${soldOutBadgesHTML(d.__kds)}</span>
+        <span class="wk-nm"><span class="ln"><b>${name}</b>${comboLabelHTML(d)}${prog?`<i class="wk-qprog part">${prog}</i>`:''}${d.isCrossDay&&d.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:d.crossDayDays}))}</i>`:''}${dishTags(d,tableUrge)}${noStationBadgeHTML(rowHasNoStation(d.__kds))}${soldOutBadgesHTML(d.__kds)}</span>
           ${sub?`<small>${esc(sub)}</small>`:''}
           ${d.notice?`<small class="wk-row-notice" title="${esc(d.notice)}">${esc(d.notice)}</small>`:''}</span>
         <span class="wk-tm"${durTitle(d.w)}>${mins(d.w)}</span></div>`;
@@ -1297,16 +1355,20 @@ function mergeCard(g){
   const tags=[];
   if(g.spec)tags.push(`<span class="mtag spec">${esc(g.spec)}</span>`);
   if(g.take)tags.push(`<span class="mtag take"><i>含外卖</i><b>${g.take}</b></span>`);
+  /* 合并形态（Merge_ComboAndNormal 开）：合并卡必须显示「含套餐 N 份」聚合标签（03 §2.12.2） */
+  if(g.comboMerged&&g.comboQty>0)tags.push(`<span class="mtag combo"><i>含套餐</i><b>${g.comboQty}</b><i>份</i></span>`);
   if(g.gift)tags.push(`<span class="mtag"><i>赠</i><b>${g.gift}</b></span>`);
   if(g.fresh)tags.push(`<span class="mtag"><i>新菜</i><b>${g.fresh}</b></span>`);
   [...g.tags.entries()].slice(0,2).forEach(([k,n])=>
     tags.push(`<span class="mtag"><i>${esc(TAG[k]||k)}</i><b>${n}</b></span>`));
   const name=esc(DISH[g.d]||g.d),sel=S.sel===g.key;
+  /* 关闭 Merge_ComboAndNormal：套餐子项单独成卡，卡片标题带套餐名（多个套餐名「、」分隔） */
+  const comboTitle=(!g.comboMerged&&g.comboNames&&g.comboNames.size)?`<i class="wk-combo">〔${esc([...g.comboNames].join('、'))}〕</i>`:'';
   return `<div class="wk-card mcard ${tone} ${sel?'sel':''}" data-act="mcard" data-v="${esc(g.key)}"
     role="button" tabindex="0" aria-pressed="${sel}" aria-label="${name}" title="双击快速划单">
     ${corner?`<span class="m-corner ${corner[0]}">${corner[1]}</span>`:''}
     <span class="m-qty"><b>${g.qty}</b><i>份</i></span>
-    <div class="m-name">${name}${noStationBadgeHTML((g.lines||[]).some(l=>l&&rowHasNoStation(l.__kds)))}${g.lines&&g.lines[0]?soldOutBadgesHTML(g.lines[0].__kds):''}</div>
+    <div class="m-name">${name}${comboTitle}${noStationBadgeHTML((g.lines||[]).some(l=>l&&rowHasNoStation(l.__kds)))}${g.lines&&g.lines[0]?soldOutBadgesHTML(g.lines[0].__kds):''}</div>
     ${tags.length?`<div class="m-tags">${tags.join('')}</div>`:''}
     <div class="m-foot"><span class="m-tbl"><b>${g.tables.size}</b><i>桌</i></span>
       <span class="m-wait"${durTitle(g.w)}>${mins(g.w)}</span></div>
@@ -1360,7 +1422,7 @@ function singleCard(x){
   return `<div class="wk-card scard ${tone}" data-act="sel" data-v="${esc(x.tb)}">
     <div class="sbody">
       <div class="srow1"><span class="sno">${esc(x.tb)}</span></div>
-      <div class="sdname">${esc(DISH[x.d]||x.d)}</div>
+      <div class="sdname">${esc(DISH[x.d]||x.d)}${comboLabelHTML(x)}</div>
       ${flags?`<div class="single-labels">${flags}</div>`:''}
       ${sub?`<div class="sway">${esc(sub)}</div>`:''}
       ${x.notice?`<div class="sway wk-row-notice" title="${esc(x.notice)}">${esc(x.notice)}</div>`:''}
@@ -1375,7 +1437,7 @@ function comboCard(x){
     <div class="wk-card-hd"><span class="st-badge">${ST[x.st]||x.st}</span>
       <span class="no">${esc(x.tb)}</span>${x.gift?'<span class="tag add gift-tag">赠</span>':''}${x.cross?'<span class="tag">跨日</span>':''}
       <span class="wait"${durTitle(x.w)}>${esc(mins(x.w))}</span></div>
-    <div class="wk-card-bd"><div class="wk-dish"><span class="nm"><b>${esc(DISH[x.d]||x.d)}</b>${x.tags&&x.tags.length?`<small>${x.tags.map(t=>TAG[t]||t).join('·')}</small>`:''}${x.notice?`<small class="wk-row-notice" title="${esc(x.notice)}">${esc(x.notice)}</small>`:''}</span>
+    <div class="wk-card-bd"><div class="wk-dish"><span class="nm"><b>${esc(DISH[x.d]||x.d)}</b>${comboLabelHTML(x)}${x.tags&&x.tags.length?`<small>${x.tags.map(t=>TAG[t]||t).join('·')}</small>`:''}${x.notice?`<small class="wk-row-notice" title="${esc(x.notice)}">${esc(x.notice)}</small>`:''}</span>
       <span class="q">×${x.q}</span><span class="w"${durTitle(x.w)}>${esc(mins(x.w))}</span></div></div>
   </div>`;
 }
@@ -1396,7 +1458,7 @@ function detailRows(){
     if(!t)return [];
     return t.dishes.map(d=>({st:d.st||stOf(d.d),d:d.d,
       sub:[...(d.tags||[]).map(x=>TAG[x]||x),d.flag?FLAG[d.flag]:''].filter(Boolean).join(' · ')||'—',
-      q:d.q,w:d.w,tone:d.tone,__kds:d.__kds}));
+      q:d.q,w:d.w,tone:d.tone,comboName:d.comboName||'',__kds:d.__kds}));
   }
   if(S.view==='merge'){
     /* 逐桌明细 + 批量划是另一张卡的范围：这里只把选中的合并卡交代清楚，
@@ -1749,7 +1811,7 @@ function mergeRowHTML(l){
       <span class="mrd-l1"><b class="mrd-tb${l.type==='take'?' take':''}">${esc(l.tb)}</b>
         ${stgv?`<i class="mrd-stg s-${stg}" title="${STAGE_FULL[stg]}">${STAGE_TAG[stg]}</i>`:''}
         <span class="mrd-q">×<b>${l.q}</b><i>份</i></span></span>
-      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${l.isCrossDay&&l.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:l.crossDayDays}))}</i>`:''}${noStationBadgeHTML(rowHasNoStation(l.__kds))}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
+      <span class="mrd-l2"><span class="mrd-nm">${esc(DISH[l.d]||l.d)}${comboLabelHTML(l)}${l.isCrossDay&&l.crossDayDays>0?`<i class="bdg bdg-cross">${esc(appTr('跨日 {n} 天',{n:l.crossDayDays}))}</i>`:''}${noStationBadgeHTML(rowHasNoStation(l.__kds))}${soldOutBadgesHTML(l.__kds)}${l.notice?`<small class="wk-row-notice" title="${esc(l.notice)}">${esc(l.notice)}</small>`:''}</span>
         <span class="mrd-w${l.tone==='timeout'?' late':''}"${durTitle(l.w)}>${esc(mins(l.w))}</span></span>
     </span>
     <span class="mrd-acts">${utcBtnHTML(l.__kds)}<button type="button" class="mrd-kick" data-act="mkick" data-v="${esc(id)}"
@@ -1893,10 +1955,10 @@ function detailHTML(){
       const id=String(krow.DetailId),on=(S.tpick||[]).indexOf(id)>=0;
       body+=`<div class="wk-drow tpickable${on?' pick':''}" data-act="tpick" data-v="${esc(id)}" role="checkbox" aria-checked="${on}" tabindex="0">
         <span class="mrd-chk wk-dchk" aria-hidden="true"></span>
-        <div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${noStationBadgeHTML(rowHasNoStation(r.__kds))}${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
+        <div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${comboLabelHTML(r)}${noStationBadgeHTML(rowHasNoStation(r.__kds))}${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
         <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}"${durTitle(r.w)}>${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
     }else{
-      body+=`<div class="wk-drow"><div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${noStationBadgeHTML(rowHasNoStation(r.__kds))}${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
+      body+=`<div class="wk-drow"><div class="nm"><b>${esc(DISH[r.d]||r.d)}</b>${comboLabelHTML(r)}${noStationBadgeHTML(rowHasNoStation(r.__kds))}${soldOutBadgesHTML(r.__kds)}<small>${esc(r.sub)}</small></div>
         <div class="wk-drow-act"><div class="rt">×${r.q}<br><span style="color:${color}"${durTitle(r.w)}>${esc(mins(r.w))}</span></div>${utcBtnHTML(r.__kds)}</div></div>`;
     }
     if(i===pg.rows.length-1)body+='</div>';
@@ -3475,6 +3537,15 @@ function watchFlow(){
 @media (prefers-reduced-motion:reduce){.wk-refresh-btn.busy svg{animation:none}}
 /* 跨日未完成（设计 §9.7）：红标 + 置顶 + 顶部提示条 */
 i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transparent;font-style:normal;border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px;line-height:18px;white-space:nowrap}
+/* 套餐子项标注（PRD D17 / 03 §2.12.2，v7.3）：只留套餐名，小号灰字、不用彩色标签（不抢 退/赠/催/加 角标注意力） */
+.wk-combo{font-style:normal;font-weight:400;font-size:calc(var(--fs-xs, 11px) + 1px);line-height:1.2;
+  color:var(--text-3);white-space:nowrap;flex:none}
+.wk-card.v2card .wk-nm .ln .wk-combo{font-size:clamp(10.5px,.78vw,12.5px)}
+.wk-card.scard .sdname .wk-combo{font-size:clamp(12px,1.05vw,15px);font-weight:500;margin-inline-start:6px}
+.wk-card.mcard .m-name .wk-combo{font-size:clamp(11px,.85vw,13px);font-weight:500;margin-inline-start:4px}
+.mrd-nm .wk-combo,.wk-detail .wk-drow .nm .wk-combo{font-size:calc(var(--fs-xs, 11px) + 1px);font-weight:400;margin-inline-start:4px}
+.wk-card.mcard .mtag.combo{background:var(--ctl-bg);color:var(--text);border:1px solid var(--border-strong)}
+.wk-card.mcard .mtag.combo i{font-style:normal}
 /* 跨日未完成提示条：卡片区顶部的矮横条 —— 挂在 .wk-flow-main 首个子元素，横跨卡片区整宽；
    flex:none 防被竖排压缩；不写死 left/right，RTL 由 flex 自动镜像 */
 .wk-crossbar{flex:none;display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;margin:0 0 6px;border:1px solid var(--st-timeout,#d33);border-radius:8px;background:rgba(221,51,51,.08);color:var(--st-timeout,#d33);font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden}
@@ -4298,6 +4369,12 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
       completed: Number(row.CompletedQty) || 0,
       total: Number(row.Qty) || 0,
       remaining: Number(row.RemainingQty) || 0,
+      /* 套餐显示字段（PRD 03 §2.12.2）：row 是服务端 DetailRowDto（ComboNo/ComboName/ComboSeq） */
+      comboNo: String(row.ComboNo || '').trim(),
+      comboName: String(row.ComboName || '').trim(),
+      comboSeq: row.ComboSeq == null ? null : Number(row.ComboSeq),
+      isComboItem: !!row.IsComboItem,
+      comboSeg: comboMergeSegOf(row),
       __kds: row
     };
   }
@@ -4326,9 +4403,8 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
 
     var usedNo = {};
     groups.forEach(function (group, tableIndex) {
-      var list = group.list.slice().sort(function (a, b) {
-        return ((b.IsCrossDay ? 1 : 0) - (a.IsCrossDay ? 1 : 0)) || (a.LineNo - b.LineNo) || String(a.DishName).localeCompare(String(b.DishName));
-      });
+      /* 卡内行序：基础「跨日 → LineNo → 菜名」+ 套餐同 ComboNo 子项相邻 / ComboSeq 升序（03 §2.12.2） */
+      var list = sortCardRows(group.list);
       var first = list[0];
       var take = !first.TableNo;                                 /* TableId=Guid.Empty / 无桌号 = 外卖 */
       var no = take ? ('外卖#' + String(first.OrderId).slice(0, 4)) : String(first.TableNo);
@@ -4374,12 +4450,15 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
           d: dish.d, q: dish.q, w: dish.w, tone: dish.tone, tags: dish.tags, flag: dish.flag,
           spec: row.Spec || '', st: dish.st, flags: row.IsRush ? ['b_rush'] : [],
           isCrossDay: !!row.IsCrossDay, crossDayDays: Number(row.CrossDayDays) || 0,
-          notice: dish.notice, __kds: row
+          notice: dish.notice,
+          /* 套餐字段（03 §2.12.2）：行标注 + 合并形态聚合标签 / 卡片标题带套餐名 */
+          comboNo: dish.comboNo, comboName: dish.comboName, comboSeq: dish.comboSeq,
+          isComboItem: dish.isComboItem, comboSeg: dish.comboSeg, __kds: row
         });
 
         /* 单菜 / 综合屏两种形态（深链进入）用同一批行，份数同样是剩余份数 */
-        SINGLES.push({ tb: no, d: dish.d, q: dish.q, tags: dish.tags, w: dish.w, tone: dish.tone, st: dish.st, notice: dish.notice, __kds: row });
-        COMBOS.push({ tb: no, d: dish.d, q: dish.q, st: dish.st, w: dish.w, tone: dish.tone, tags: dish.tags, notice: dish.notice, __kds: row });
+        SINGLES.push({ tb: no, d: dish.d, q: dish.q, tags: dish.tags, w: dish.w, tone: dish.tone, st: dish.st, notice: dish.notice, comboNo: dish.comboNo, comboName: dish.comboName, comboSeq: dish.comboSeq, __kds: row });
+        COMBOS.push({ tb: no, d: dish.d, q: dish.q, st: dish.st, w: dish.w, tone: dish.tone, tags: dish.tags, notice: dish.notice, comboNo: dish.comboNo, comboName: dish.comboName, comboSeq: dish.comboSeq, __kds: row });
       });
     });
 
