@@ -4213,9 +4213,11 @@ i.bdg.bdg-cross{background:var(--st-timeout,#d33);color:#fff;border-color:transp
   }
 
   /* ---------- 5. 服务端行 → 原型行结构 ---------- */
+  /* 超时 / 预警统一由服务端按请求时刻判定（TimeoutPolicy + StoreConfig.WarnRatio），
+     前端不再自己用 0.75 算预警（两端各算一套会分歧）。 */
   function toneOf(row) {
     if (row.IsTimeout) { return 'timeout'; }
-    if (Number(row.TotalTimeoutSeconds) > 0 && Number(row.WaitSeconds) > Number(row.TotalTimeoutSeconds) * 0.75) { return 'warn'; }
+    if (row.IsWarn) { return 'warn'; }
     return '';
   }
 

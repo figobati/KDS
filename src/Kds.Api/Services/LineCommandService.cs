@@ -591,6 +591,7 @@ public sealed class LineCommandService(
             StageStatus = plan.ToStatus,
             Version = line.Line.Version + 1,
             ProducedAt = plan.ProducedAt ?? line.Line.ProducedAt,
+            ProducedSeconds = plan.ProducedSeconds ?? line.Line.ProducedSeconds,
             // 与写路径同口径：只有推进到下一站才重算档口
             CurrentStationId = plan.Advances ? ResolveNextStation(line, plan) : line.Line.CurrentStationId,
         };
@@ -611,6 +612,7 @@ public sealed class LineCommandService(
             StageStatus = restoredStatus,
             Version = line.Line.Version + 1,
             ProducedAt = null,
+            ProducedSeconds = null,
         };
 
         return RefreshTimeout(line with { Line = updated }, now);
@@ -664,7 +666,7 @@ public sealed class LineCommandService(
             line.Line.LastFireAt,
             line.OrderCreateTime,
             line.Line.ProducedAt,
-            null,
+            line.Line.ProducedSeconds,
             line.Line.IsHold,
             line.Line.WorkflowStage,
             line.Line.NotifyState,

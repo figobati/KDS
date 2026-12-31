@@ -6026,7 +6026,8 @@ public sealed class PosEventService(
             LastFireAt: detail.LastFireAt,
             ProducedAt: detail.ProducedAt,
             TotalTimeoutSeconds: detail.TotalTimeoutSeconds,
-            CurrentStationId: detail.CurrentStationId);
+            CurrentStationId: detail.CurrentStationId,
+            ProducedSeconds: detail.ProducedSeconds);
 
         var merge = new MergeKeyInput(
             DetailId: detail.DetailId,

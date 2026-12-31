@@ -3,6 +3,7 @@ namespace Kds.Api.Services;
 using Kds.Api.Contracts;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Engine;
 using Kds.Core.Reference;
 using Kds.Workflow.Display;
 
@@ -52,6 +53,7 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
         }
 
         var lineByDetailId = new Dictionary<Guid, LineState>();
+        var timeoutByDetailId = new Dictionary<Guid, TimeoutPolicy.TimeoutState>();
         var rows = new List<DisplayRow>();
         foreach (var line in snapshot.QueryLines())
         {
@@ -60,8 +62,13 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
                 continue;
             }
 
-            lineByDetailId[line.DetailId] = line;
-            rows.Add(line.ToDisplayRow(stage, singlePortion));
+            // 超时/预警按**请求时刻**重算（不改快照，快照里的 IsTimeoutNow 只是加载时刻的值）；
+            // 同时刷新 MergeKeyInput.IsTimeoutNow，保证 Merge_Timeout 归集键与展示同口径。
+            var timeout = EvaluateTimeout(line, now);
+            var fresh = RefreshTimeout(line, timeout);
+            lineByDetailId[line.DetailId] = fresh;
+            timeoutByDetailId[line.DetailId] = timeout;
+            rows.Add(fresh.ToDisplayRow(stage, singlePortion));
         }
 
         var assembly = DisplayAssembler.Assemble(new DisplayAssemblyRequest(
@@ -77,9 +84,10 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
         var details = new List<DetailRowDto>(assembly.Rows.Count);
         foreach (var row in assembly.Rows)
         {
-            if (lineByDetailId.TryGetValue(row.DetailId, out var line))
+            if (lineByDetailId.TryGetValue(row.DetailId, out var line)
+                && timeoutByDetailId.TryGetValue(row.DetailId, out var timeout))
             {
-                details.Add(ToDto(row, line, now));
+                details.Add(ToDto(row, line, timeout, now));
             }
         }
 
@@ -170,13 +178,48 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DetailRowDto? row)
     {
         row = null;
-        if (!TryAssembleSingle(terminal, line, singlePortion, out var assembled, view))
+        var timeout = EvaluateTimeout(line, now);
+        var fresh = RefreshTimeout(line, timeout);
+        if (!TryAssembleSingle(terminal, fresh, singlePortion, out var assembled, view))
         {
             return false;
         }
 
-        row = ToDto(assembled, line, now);
+        row = ToDto(assembled, fresh, timeout, now);
         return true;
+    }
+
+    /// <summary>
+    /// 按 <paramref name="now"/> 实时判定超时 / 预警（与 <c>SnapshotLoader</c> 同一套输入、同一条 <see cref="TimeoutPolicy"/> 公式）。
+    /// </summary>
+    private TimeoutPolicy.TimeoutState EvaluateTimeout(LineState line, DateTimeOffset now)
+    {
+        var store = snapshot.Store;
+        var input = new LineTimeoutInput(
+            line.Line.DetailId,
+            line.Line.LastFireAt,
+            line.OrderCreateTime,
+            line.Line.ProducedAt,
+            line.Line.ProducedSeconds,
+            line.Line.IsHold,
+            line.Line.WorkflowStage,
+            line.Line.NotifyState,
+            store.TreatPlacedAsFired);
+
+        return TimeoutPolicy.Evaluate(input, line.Line.TotalTimeoutSeconds, store.WarnRatio, now);
+    }
+
+    /// <summary>把实时超时结果刷进行投影（<see cref="LineState.IsTimeoutNow"/> + 归集输入，纯内存不改快照）。</summary>
+    private static LineState RefreshTimeout(LineState line, TimeoutPolicy.TimeoutState timeout)
+    {
+        var isTimeout = timeout.IsTimeout;
+        return line.IsTimeoutNow == isTimeout && line.Merge.IsTimeoutNow == isTimeout
+            ? line
+            : line with
+            {
+                IsTimeoutNow = isTimeout,
+                Merge = line.Merge with { IsTimeoutNow = isTimeout },
+            };
     }
 
     private static bool TryAssembleSingle(
@@ -230,7 +273,7 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
         return null;
     }
 
-    private DetailRowDto ToDto(AssembledRow row, LineState line, DateTimeOffset now)
+    private DetailRowDto ToDto(AssembledRow row, LineState line, TimeoutPolicy.TimeoutState timeout, DateTimeOffset now)
     {
         var snapshotLine = line.Line;
         var waitSeconds = snapshotLine.IsHold
@@ -290,7 +333,7 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             (snapshotLine.GiftQty ?? 0m) > 0m,
             row.Row.Merge.IsComboItem,
             snapshotLine.GiftQty,
-            row.Row.Merge.IsTimeoutNow,
+            timeout.IsTimeout,
             snapshotLine.TotalTimeoutSeconds,
             waitSeconds,
             row.CurrentKey.Value,
@@ -302,7 +345,8 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             snapshotLine.IsCrossDay,
             snapshotLine.CrossDayDays,
             line.SaleMode.ToString(),
-            line.TableSortOrder);
+            line.TableSortOrder,
+            timeout.IsWarn);
     }
 
     private static CardSummaryDto ToDto(DisplayCard card)

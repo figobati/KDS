@@ -212,7 +212,8 @@ public static class SnapshotLoader
                 CurrentStationId: detail.CurrentStationId,
                 // 跨日展示字段（设计 archive-businessday-logs §9.7）：直接取已读实体列，0 额外查询
                 IsCrossDay: detail.IsCrossDay,
-                CrossDayDays: detail.CrossDayDays);
+                CrossDayDays: detail.CrossDayDays,
+                ProducedSeconds: detail.ProducedSeconds);
 
             var merge = new MergeKeyInput(
                 DetailId: detail.DetailId,
