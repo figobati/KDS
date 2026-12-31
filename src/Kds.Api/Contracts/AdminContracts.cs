@@ -59,6 +59,10 @@ public sealed record AdminTableDto(
     bool IsEnabled);
 
 /// <summary>品项条目。</summary>
+/// <remarks>
+/// <c>DishTypeName</c>：品类展示名 —— 快照里 <c>DishType.TypeName</c>（LocalizedText）按门店主语言解析，
+/// 解析不出回落原串；<c>DishTypeId</c> 为空 / 类型不存在 / 解析为空 → <see langword="null"/>（前端据此回落占位名）。
+/// </remarks>
 public sealed record AdminDishDto(
     Guid Uid,
     string ItemCode,
@@ -69,7 +73,8 @@ public sealed record AdminDishDto(
     string? Unit,
     int? TotalTimeoutSeconds,
     bool IsEnabled,
-    bool IsSoldOut);
+    bool IsSoldOut,
+    string? DishTypeName = null);
 
 /// <summary><c>POST/PUT /api/Admin/terminals</c> 请求：整块终端配置（PRD 04 §3.11.2 保存口径）。</summary>
 /// <remarks>
