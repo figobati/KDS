@@ -1,8 +1,18 @@
-import { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { APIRequestContext, Page } from '@playwright/test';
+import { HOST_BASE_URL } from '../support/env';
 import { test, expect } from './helpers/fixtures';
 import { cancelOrderOnPos } from './helpers/admin';
-import { DISH } from './helpers/ids';
-import { createOrder, openBoard, selectTable, setSearch, syncTable, tableCard } from './helpers/pos';
+import { DISH, STORE_ID, TERMINAL_ID } from './helpers/ids';
+import {
+  createOrder,
+  isoWithOffset,
+  openBoard,
+  selectTable,
+  setSearch,
+  syncTable,
+  tableCard,
+} from './helpers/pos';
 
 /**
  * STAGE_NO_STATION 有痕降级 · 卡C（t_6edc827c）：作业屏行级角标「未配档口」+ 划单后 toast + 六语。
@@ -75,6 +85,32 @@ async function injectBumpWarnings(page: Page, detailIds: string[]): Promise<void
 
 function rowOf(card: ReturnType<typeof tableCard>, dishName: string) {
   return card.locator('.wk-row').filter({ has: card.page().locator('b', { hasText: dishName }) });
+}
+
+/**
+ * 经 Menu.Sync 建一个「无档口」品项：品类 TypeCode=NS 不在任何启用档口的 IncludeTypeIds 里，
+ * 7 个种子档口都不会命中它 → 真后端会在这行上带 STAGE_NO_STATION（卡A 已并入 main）。
+ */
+async function syncUnmatchedDish(
+  request: APIRequestContext,
+  itemCode: string,
+  dishName: string,
+): Promise<void> {
+  const event = {
+    EventId: randomUUID(),
+    EventType: 'Menu.Sync',
+    PosSource: 'SelfPos01',
+    StoreId: STORE_ID,
+    Timestamp: isoWithOffset(),
+    ProtocolVersion: '1.0',
+    Payload: {
+      Items: [{ ItemCode: itemCode, ItemName: { 'zh-CN': dishName }, TypeCode: 'NS', IsEnabled: true }],
+    },
+  };
+  const response = await request.post(`${HOST_BASE_URL}/api/Pos/Events`, { data: event });
+  const body = (await response.json()) as { ErrorCode?: string; ErrorMessage?: string };
+  expect(response.status(), `Menu.Sync 失败：${JSON.stringify(body)}`).toBe(200);
+  expect(body.ErrorCode, `Menu.Sync 失败：${JSON.stringify(body)}`).toBe('OK');
 }
 
 test.describe('STAGE_NO_STATION 屏端有痕降级（t_6edc827c）', () => {
@@ -204,6 +240,48 @@ test.describe('STAGE_NO_STATION 屏端有痕降级（t_6edc827c）', () => {
     await expect(toast).not.toContainText('失败');
     await expect(toast).not.toContainText(DISH.cauliflower.DishName);
     await expect(toast).not.toHaveClass(/\bbad\b/);
+  });
+
+  test('T6 真后端（不拦截）：无档口品项 → ActiveItems 行带 Warnings、Bump 真带码 → 角标 + toast', async ({
+    page,
+    request,
+  }) => {
+    const stamp = Date.now();
+    const itemCode = `d_nostation_${stamp}`;
+    const dishName = `无档口菜${stamp % 10000}`;
+    await syncUnmatchedDish(request, itemCode, dishName);
+    const order = await createOrder(request, 'p973', [{ ItemCode: itemCode, DishName: dishName, Qty: 1 }]);
+    createdOrders.push(order.posOrderNo);
+
+    // 服务端契约自证：真 ActiveItems 这一行 Warnings=["STAGE_NO_STATION"]
+    const activeRes = await request.get(`/api/Terminal/${TERMINAL_ID}/ActiveItems`);
+    const active = (await activeRes.json()) as { Details?: Array<Record<string, unknown>> };
+    const serverRow = (active.Details || []).find((d) => String(d.DishName) === dishName);
+    expect(serverRow, 'ActiveItems 应包含无档口行').toBeTruthy();
+    expect(serverRow!.Warnings, '真后端应给无档口行带 STAGE_NO_STATION').toEqual([NO_STATION]);
+
+    await openBoard(page, PREP_URL);
+    await setSearch(page, 'p973');
+    const card = tableCard(page, 'p973');
+    const target = rowOf(card, dishName);
+    await expect(target).toHaveCount(1);
+    await expect(target.locator('.bdg-nostation')).toHaveText(BADGE_TEXT);
+    await expect(target.locator('.bdg-nostation')).toHaveAttribute('title', BADGE_HINT);
+
+    // 点行划单（Qty=1 → 划满）：真 Bump 返回 Warnings=["STAGE_NO_STATION"]
+    const bumpPromise = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && res.url().includes('/Bump'),
+    );
+    await target.click();
+    const bumpBody = (await (await bumpPromise).json()) as { ErrorCode?: string; Warnings?: string[] };
+    expect(bumpBody.ErrorCode, '划单仍应 200 OK（降级不是失败）').toBe('OK');
+    expect(bumpBody.Warnings, '真后端 BumpResponse 应带 STAGE_NO_STATION').toEqual([NO_STATION]);
+
+    const toast = page.locator('.wk-toast');
+    await expect(toast).toBeVisible();
+    await expect(toast).toContainText(
+      `『${dishName}』未配档口，已直接完成（未经过档口）· 可在【我的划单记录】撤销`,
+    );
   });
 
   test('T5 六语：3 条新增 key 在 yue/en/de/ru/ar 全部有译文，拉丁语系不含顿号', async ({
