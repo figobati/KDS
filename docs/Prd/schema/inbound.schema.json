@@ -535,6 +535,29 @@
               "default": "Incremental",
               "description": "Full=全量快照：先 upsert 清单内项，再把本店不在清单内的品项软删（IsDeleted=true）；缺省 / Incremental=仅 upsert 清单内项"
             },
+            "Types": {
+              "type": "array",
+              "description": "品类（品项类型）名称表【可选，只增字段】。按 TypeCode 对齐 Items[].TypeCode；KDS 以本表覆盖 DishType.TypeName（按 (StoreId,TypeCode) upsert，Uid 不变）。缺省 / 空数组 = 未下发品类名 → KDS 回落现状：新建品类取该 TypeCode 第一条品项名，已存在品类保留原名。数组内同 TypeCode 重复按顺序后者有效名覆盖前者（空/全空白不覆盖）。未命中本店已有品类且未被 Items 引用的 TypeCode 忽略（不建品类）",
+              "items": {
+                "type": "object",
+                "required": [
+                  "TypeCode",
+                  "TypeName"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "TypeCode": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "品项类型编码，与 Items[].TypeCode 同取值域（POS BaseDishType.TypeCode）；逐字符匹配（Ordinal，不裁剪空白、不忽略大小写）"
+                  },
+                  "TypeName": {
+                    "$ref": "common.schema.json#/$defs/LocalizedText"
+                  }
+                }
+              }
+            },
             "Items": {
               "type": "array",
               "minItems": 1,

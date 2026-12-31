@@ -3373,7 +3373,7 @@ public sealed class PosEventService(
     }
 
     /// <summary><c>Menu.Sync</c>：品项基础资料同步（按 <c>ItemCode</c> upsert <c>DishItem</c>，<c>TypeCode</c> 缺失则建 <c>DishType</c>，<c>StagePath</c> 写 <c>Workflow(Scope=Item)</c>）。</summary>
-    /// <remarks>不改进行中订单的快照明细（红线：快照字段以订单明细现成值为准）；提交后整体重载内存投影。<c>SyncMode=Full</c> 时先 upsert 清单内项（含 <c>IsDeleted=false</c> 复活），收尾软删本店清单外项（<c>IsDeleted=true</c>）；缺省 / <c>Incremental</c> 仅 upsert 清单内项。</remarks>
+    /// <remarks>不改进行中订单的快照明细（红线：快照字段以订单明细现成值为准）；提交后整体重载内存投影。<c>SyncMode=Full</c> 时先 upsert 清单内项（含 <c>IsDeleted=false</c> 复活），收尾软删本店清单外项（<c>IsDeleted=true</c>）；缺省 / <c>Incremental</c> 仅 upsert 清单内项。<c>Payload.Types[]</c>（可选）按 <c>TypeCode</c> 覆盖 <c>DishType.TypeName</c>（新建品类优先取报文名，缺省回落该 <c>TypeCode</c> 首条品项名；已存在品类仅在报文有效名与现值 raw 不等时改名，<c>Uid</c> 不变）；未提供 / 全空白 = 未下发，已存在品类保留原名。</remarks>
     private async Task<ApiOutcome<PosEventResponse>> ProcessMenuSyncAsync(
         JsonElement root,
         DateTimeOffset now,
@@ -3396,6 +3396,7 @@ public sealed class PosEventService(
 
         var syncMode = OptionalString(payload, "SyncMode");
         var items = payload.GetProperty("Items");
+        var typeNames = ReadTypeNames(payload);
         var writtenAt = TruncateToSeconds(now);
         const string updatedBy = "PosEvent:Menu.Sync";
 
@@ -3435,6 +3436,7 @@ public sealed class PosEventService(
 
         var affectedIds = new List<Guid>(items.GetArrayLength());
         var seenDishIds = new HashSet<Guid>();
+        var renamedTypeCount = 0;
         foreach (var item in items.EnumerateArray())
         {
             var itemCode = item.GetProperty("ItemCode").GetString()!;
@@ -3490,7 +3492,7 @@ public sealed class PosEventService(
                         Uid = Guid.NewGuid(),
                         StoreId = storeId,
                         TypeCode = typeCode,
-                        TypeName = itemName,
+                        TypeName = typeNames.TryGetValue(typeCode, out var given) ? given : itemName,
                         SortOrder = 0,
                         CreatedAt = writtenAt,
                         CreatedBy = updatedBy,
@@ -3499,6 +3501,15 @@ public sealed class PosEventService(
                     };
                     db.DishTypes.Add(dishType);
                     typeByCode[typeCode] = dishType;
+                }
+                else if (typeNames.TryGetValue(typeCode, out var renamed)
+                    && !string.Equals(dishType.TypeName, renamed, StringComparison.Ordinal))
+                {
+                    // 改名只改 TypeName + UpdatedAt/UpdatedBy；Uid 不变（档口 IncludeTypeIds 等引用不失效）
+                    dishType.TypeName = renamed;
+                    dishType.UpdatedAt = writtenAt;
+                    dishType.UpdatedBy = updatedBy;
+                    renamedTypeCount++;
                 }
 
                 dish.DishTypeId = dishType.Uid;
@@ -3578,6 +3589,22 @@ public sealed class PosEventService(
             seenDishIds.Add(dish.Uid);
         }
 
+        // Types[] 对已存在品类的改名不依赖 Items 引用（已存在品类即使本次清单未引用也照样改名）；
+        // 未命中本店已有品类且未被 Items 引用的 TypeCode 在此忽略（不新建孤儿品类）。
+        foreach (var (typeCode, given) in typeNames)
+        {
+            if (!typeByCode.TryGetValue(typeCode, out var existingType)
+                || string.Equals(existingType.TypeName, given, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            existingType.TypeName = given;
+            existingType.UpdatedAt = writtenAt;
+            existingType.UpdatedBy = updatedBy;
+            renamedTypeCount++;
+        }
+
         // Full 模式：本店不在本次清单内的品项 → 软删（IsDeleted=true，不硬删，历史订单快照仍可解析）
         if (string.Equals(syncMode, "Full", StringComparison.Ordinal))
         {
@@ -3622,6 +3649,11 @@ public sealed class PosEventService(
         }
 
         logger.LogInformation("Menu.Sync 已受理：eventId={EventId} items={Count}", eventId, affectedIds.Count);
+        if (renamedTypeCount > 0)
+        {
+            logger.LogInformation("Menu.Sync 品类名更新 {Count} 个：eventId={EventId}", renamedTypeCount, eventId);
+        }
+
         return ApiOutcome<PosEventResponse>.Ok(response);
     }
 
@@ -6162,6 +6194,66 @@ public sealed class PosEventService(
         => localized.ValueKind == JsonValueKind.Object
             ? JsonSerializer.Serialize(localized, LocalizedTextWriteOptions)
             : localized.GetRawText();
+
+    /// <summary><c>Menu.Sync.Payload.Types[]</c>（可选）→ <c>TypeCode → TypeName 落库 raw</c> 字典：只收有效名（至少一个语言值 Trim 非空），同 <c>TypeCode</c> 后有效覆盖前有效；缺省 / 非数组 → 空字典。</summary>
+    private static Dictionary<string, string> ReadTypeNames(JsonElement payload)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!payload.TryGetProperty("Types", out var types) || types.ValueKind != JsonValueKind.Array)
+        {
+            return map;
+        }
+
+        foreach (var type in types.EnumerateArray())
+        {
+            var code = OptionalString(type, "TypeCode");
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                continue;
+            }
+
+            if (!type.TryGetProperty("TypeName", out var typeName) || typeName.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var raw = LocalizedTextRaw(typeName);
+            if (IsBlankLocalized(raw))
+            {
+                continue;
+            }
+
+            map[code] = raw;
+        }
+
+        return map;
+    }
+
+    /// <summary>LocalizedText raw 是否全空白（对象内没有任何 Trim 后非空的字符串值）；非对象串非空白即有效。</summary>
+    private static bool IsBlankLocalized(string raw)
+    {
+        var s = raw.Trim();
+        if (s.Length == 0)
+        {
+            return true;
+        }
+
+        if (s[0] != '{')
+        {
+            return false;
+        }
+
+        using var doc = JsonDocument.Parse(s);
+        foreach (var property in doc.RootElement.EnumerateObject())
+        {
+            if (property.Value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(property.Value.GetString()))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static string? ResolveLocalized(JsonElement localized, string mainLang)
     {
