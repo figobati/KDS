@@ -139,7 +139,15 @@ public sealed record DetailRowDto(
     int CrossDayDays = 0,
     string? SaleMode = null,
     int? TableSortOrder = null,
-    bool IsWarn = false);
+    bool IsWarn = false)
+{
+    /// <summary>
+    /// 行级告警 / 降级码（设计 stage-no-station-degradation §4.2）：空数组 = 正常。
+    /// V1 取值只有 <c>STAGE_NO_STATION</c>：三态门店且该行 <c>MatchedStationIds</c> 为空时；
+    /// 二态门店恒 <c>[]</c>。同一行在 <c>ActiveItems</c> / <c>Poll</c> / SignalR 推送同值（都走 <c>DisplayQueryService.ToDto</c>）。
+    /// </summary>
+    public string[] Warnings { get; init; } = [];
+}
 
 /// <summary>卡片摘要（桌台模式带 <c>OrderId</c>/<c>TableId</c>；菜品模式带 <c>DishName</c>/<c>Stage</c>/<c>MergeKey</c>）。</summary>
 public sealed record CardSummaryDto(
@@ -172,6 +180,25 @@ public sealed record BumpRequest(
     DateTimeOffset? OccurredAt);
 
 /// <summary>划单响应。</summary>
+/// <param name="ErrorCode">线上错误码（成功为 <c>OK</c>；幂等重放为 <c>DUPLICATE_EVENT</c>）。</param>
+/// <param name="DetailId">明细行标识。</param>
+/// <param name="OperationUid">本次操作记录 <c>Uid</c>（撤销用）。</param>
+/// <param name="Qty">本次份数。</param>
+/// <param name="RemainingQty">本次划单后剩余份数。</param>
+/// <param name="Version">写后行版本。</param>
+/// <param name="FromStage">原工序。</param>
+/// <param name="ToStage">目标工序。</param>
+/// <param name="StageStatus">写后阶段状态。</param>
+/// <param name="IsFullComplete">本阶段是否已划完。</param>
+/// <param name="Advances">是否推进到下一站。</param>
+/// <param name="NextStage">下一站（无则 null）。</param>
+/// <param name="Revision">投影版本号。</param>
+/// <param name="ServerNow">服务端当前时刻。</param>
+/// <param name="Warnings">
+/// 本次操作的降级码（设计 stage-no-station-degradation §4.3）：空数组 = 正常完成。
+/// 三态 + 整行划满 + 命中档口为空 → <c>["STAGE_NO_STATION"]</c>；部分划单 / 正常推进 / 幂等重放 → <c>[]</c>。
+/// 失败信封不带本字段（<see cref="ApiError"/>）。
+/// </param>
 public sealed record BumpResponse(
     string ErrorCode,
     Guid DetailId,
@@ -186,7 +213,8 @@ public sealed record BumpResponse(
     bool Advances,
     string? NextStage,
     long Revision,
-    DateTimeOffset ServerNow);
+    DateTimeOffset ServerNow,
+    string[] Warnings);
 
 /// <summary><c>POST /api/Terminal/{terminalId}/Undo</c> 请求（按 <c>OperationLog.Uid</c> 定位操作）。</summary>
 /// <param name="OperationUid">要撤销的操作记录（划单时返回的 <c>OperationUid</c>）。</param>

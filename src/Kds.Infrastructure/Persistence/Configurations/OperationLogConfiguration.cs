@@ -41,6 +41,7 @@ public sealed class OperationLogConfiguration : IEntityTypeConfiguration<Operati
         builder.Property(x => x.AfterState).HasMaxLength(200);
         builder.Property(x => x.Result).IsRequired().HasMaxLength(16).HasDefaultValue("Success");
         builder.Property(x => x.Remark);
+        builder.Property(x => x.WarningCodes).HasMaxLength(200);
         builder.Property(x => x.BusinessDate);
         builder.Property(x => x.OccurredAt);
         builder.Property(x => x.CreatedAt);

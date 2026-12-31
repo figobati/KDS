@@ -45,6 +45,7 @@ public sealed record AdminLogsResponse<T>(
 /// <param name="Remark">备注。</param>
 /// <param name="AfterState">操作后状态摘要。</param>
 /// <param name="BeforeState">操作前状态摘要。</param>
+/// <param name="WarningCodes">运行期告警 / 降级码（分号分隔；无 = <see langword="null"/>）。设计 stage-no-station-degradation §4.5。</param>
 public sealed record AdminOperationLogDto(
     Guid Uid,
     DateOnly? BusinessDate,
@@ -63,7 +64,8 @@ public sealed record AdminOperationLogDto(
     int? VersionAt,
     string? Remark,
     string? AfterState,
-    string? BeforeState);
+    string? BeforeState,
+    string? WarningCodes = null);
 
 /// <summary>
 /// <c>Logs?kind=Event</c> 行 DTO（§10.1）。<c>Payload</c> 默认不返回（<c>null</c> 且序列化时省略）；

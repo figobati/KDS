@@ -1047,6 +1047,10 @@ namespace Kds.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<int?>("VersionAt")
                         .HasColumnType("int");
 
+                    b.Property<string>("WarningCodes")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.HasKey("Uid");
 
                     b.HasIndex(new[] { "BatchUid" }, "IX_OperationLog_Batch");

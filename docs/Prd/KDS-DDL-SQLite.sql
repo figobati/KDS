@@ -645,6 +645,7 @@ CREATE TABLE OperationLog (
     AfterState                      TEXT,
     Result                          TEXT    NOT NULL DEFAULT 'Success',
     Remark                          TEXT,
+    WarningCodes                    TEXT,                       -- 运行期告警/降级码（分号分隔，无=NULL）；stage-no-station-degradation §4.5
     BusinessDate                    TEXT,
     OccurredAt                      TEXT    NOT NULL,
     CreatedAt                       TEXT    NOT NULL
@@ -1088,5 +1089,8 @@ ALTER TABLE CallLog     ADD COLUMN PlayTerminalId  TEXT;
 
 -- 语音冲突策略（voice-playback-conflict-policy §4.1；+1 列，索引/表数不变）
 ALTER TABLE TerminalConfig ADD COLUMN VoiceConflictPolicy TEXT NOT NULL DEFAULT 'Queue';
+
+-- STAGE_NO_STATION 有痕降级（stage-no-station-degradation §4.5；+1 列，索引/表数不变）
+ALTER TABLE OperationLog ADD COLUMN WarningCodes TEXT NULL;
 
 -- <<< KDS-UPGRADE-SCRIPT-END

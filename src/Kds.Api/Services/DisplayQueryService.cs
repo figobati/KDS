@@ -2,6 +2,7 @@ namespace Kds.Api.Services;
 
 using Kds.Api.Contracts;
 using Kds.Api.Snapshot;
+using Kds.Core.Domain;
 using Kds.Core.Domain.Enums;
 using Kds.Core.Engine;
 using Kds.Core.Reference;
@@ -307,6 +308,12 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             soldOutPending = snapshot.TryGetSoldOut(dishItemId, out var soldOut) && soldOut.Pending;
         }
 
+        // 行级告警 / 降级码（设计 stage-no-station-degradation §4.2）：0 查库（MatchedStationIds 是投影现成值）；
+        // 二态门店恒 []；三态且该行命中档口集合为空 → ["STAGE_NO_STATION"]。屏端不得反推。
+        string[] warnings = snapshot.Store.EnableWorkflowState && line.MatchedStationIds.Count == 0
+            ? [StageWarningCodes.StageNoStation]
+            : [];
+
         return new DetailRowDto(
             snapshotLine.DetailId,
             snapshotLine.OrderId,
@@ -346,7 +353,10 @@ public sealed class DisplayQueryService(MasterSnapshot snapshot)
             snapshotLine.CrossDayDays,
             line.SaleMode.ToString(),
             line.TableSortOrder,
-            timeout.IsWarn);
+            timeout.IsWarn)
+        {
+            Warnings = warnings,
+        };
     }
 
     private static CardSummaryDto ToDto(DisplayCard card)

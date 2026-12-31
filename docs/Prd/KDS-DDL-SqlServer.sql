@@ -593,6 +593,7 @@ CREATE TABLE OperationLog (
     AfterState                      nvarchar(200)    NULL,
     Result                          nvarchar(16)     NOT NULL CONSTRAINT DF_OperationLog_Res DEFAULT N'Success',
     Remark                          nvarchar(max)    NULL,
+    WarningCodes                    nvarchar(200)    NULL,        -- 运行期告警/降级码（分号分隔，无=NULL）；stage-no-station-degradation §4.5
     BusinessDate                    date             NULL,
     OccurredAt                      datetimeoffset   NOT NULL,
     CreatedAt                       datetimeoffset   NOT NULL
@@ -1033,5 +1034,8 @@ ALTER TABLE CallLog     ADD PlayTerminalId  uniqueidentifier NULL;
 
 -- 语音冲突策略（voice-playback-conflict-policy §4.1；+1 列，索引/表数不变）
 ALTER TABLE TerminalConfig ADD VoiceConflictPolicy nvarchar(16) NOT NULL CONSTRAINT DF_TerminalConfig_Vcp DEFAULT N'Queue';
+
+-- STAGE_NO_STATION 有痕降级（stage-no-station-degradation §4.5；+1 列，索引/表数不变）
+ALTER TABLE OperationLog ADD WarningCodes nvarchar(200) NULL;
 
 -- <<< KDS-UPGRADE-SCRIPT-END
