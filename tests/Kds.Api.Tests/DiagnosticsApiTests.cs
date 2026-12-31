@@ -360,8 +360,8 @@ public sealed class DiagnosticsApiTests
         Assert.Equal("2026-12-29", defaults.ToDate);
         Assert.Equal(1, defaults.Page);
         Assert.Equal(50, defaults.PageSize);
-        // 3 条业务日志 + 1 条启动语言包自检固定日志（Action=I18nSelfCheck；routing-selfcheck §7.3）
-        Assert.Equal(4, defaults.Total);
+        // 3 条业务日志 + 2 条启动自检固定日志（语言包 I18nSelfCheck + 路由 RoutingSelfCheck；routing-selfcheck §7.3 / stage-no-station-degradation §4.6）
+        Assert.Equal(5, defaults.Total);
 
         // pageSize > 200 夹 200；分页
         var clamped = await host.GetAsync<AdminLogsResponse<AdminOperationLogDto>>(
@@ -382,7 +382,10 @@ public sealed class DiagnosticsApiTests
         Assert.Equal(1, keywordRemark.Total);
         var rejectedOnly = await host.GetAsync<AdminLogsResponse<AdminOperationLogDto>>(
             "/api/Admin/Logs?from=2026-12-28&to=2026-12-29&result=Rejected");
-        Assert.Equal(1, rejectedOnly.Total);
+        // carol 的业务日志 + 启动路由自检行（种子配置自检有 Error → Result=Rejected；stage-no-station-degradation §4.6）
+        Assert.Equal(2, rejectedOnly.Total);
+        Assert.Contains(rejectedOnly.Items, item => item.Action == "RoutingSelfCheck" && item.Remark == "startup");
+        Assert.Contains(rejectedOnly.Items, item => item.Action == "StageComplete" && item.OperatorName == "carol");
         var traceOnOperation = await host.GetAsync<AdminLogsResponse<AdminOperationLogDto>>(
             "/api/Admin/Logs?from=2026-12-29&to=2026-12-29&traceId=trace-abc");
         Assert.Equal(0, traceOnOperation.Total);

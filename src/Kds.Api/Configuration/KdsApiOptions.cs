@@ -224,6 +224,13 @@ public sealed class KdsApiOptions
     /// </summary>
     public bool RunPrintQueue { get; init; }
 
+    /// <summary>
+    /// 是否在宿主里跑「配置投影重载后路由自检自动运行」后台服务（设计 <c>stage-no-station-degradation.md</c> §3 D3 ② / §4.6）：
+    /// <c>false</c> = 不启动轮询（测试宿主用这种模式保证确定性；用例直接调单步 / Runner）。
+    /// 由配置 <c>Kds:RunRoutingSelfCheckWatch</c> 控制（真实服务缺省开）。
+    /// </summary>
+    public bool RunRoutingSelfCheckWatch { get; init; }
+
     /// <summary>按配置装配参数（<c>Kds:*</c> + <c>ConnectionStrings:Kds</c> + <c>connection.json</c> / <c>KDS_DB_CONNECTION</c>）。</summary>
     /// <param name="configuration">宿主配置。</param>
     /// <param name="baseDirectory">exe 目录（默认库文件 / 相对路径的锚）。</param>
@@ -336,6 +343,8 @@ public sealed class KdsApiOptions
                 : 50,
             // 打印队列执行器：真实服务默认开（断外网照常出单）；测试宿主直接 new KdsApiOptions 时默认关（确定性）
             RunPrintQueue = !bool.TryParse(configuration["Kds:RunPrintQueue"], out var printQueueEnabled) || printQueueEnabled,
+            // 路由自检配置重载监视：真实服务默认开；测试宿主直接 new KdsApiOptions 时默认关（确定性）
+            RunRoutingSelfCheckWatch = !bool.TryParse(configuration["Kds:RunRoutingSelfCheckWatch"], out var routingWatchEnabled) || routingWatchEnabled,
         };
     }
 

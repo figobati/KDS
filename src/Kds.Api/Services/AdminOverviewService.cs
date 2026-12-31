@@ -3,8 +3,10 @@ namespace Kds.Api.Services;
 using System.Globalization;
 using Kds.Api.Contracts;
 using Kds.Api.Outbox;
+using Kds.Api.Routing;
 using Kds.Api.Snapshot;
 using Kds.Core.Domain.Enums;
+using Kds.Core.Routing;
 using Kds.Infrastructure.Persistence;
 using Kds.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +29,7 @@ using Microsoft.EntityFrameworkCore;
 /// 区间对比取上一等长营业日区间的合计（PRD 10 §13.6.8 ②）。
 /// </para>
 /// </remarks>
-public sealed class AdminOverviewService(KdsDbContext db, MasterSnapshot snapshot)
+public sealed class AdminOverviewService(KdsDbContext db, MasterSnapshot snapshot, RoutingCache routingCache)
 {
     /// <summary>时间范围 token：今天（当前营业日）。</summary>
     public const string RangeToday = "today";
@@ -64,6 +66,9 @@ public sealed class AdminOverviewService(KdsDbContext db, MasterSnapshot snapsho
 
     /// <summary>异常提醒类型：Outbox 死信。</summary>
     public const string AlertOutboxDeadLetter = "OutboxDeadLetter";
+
+    /// <summary>异常提醒类型：路由自检错误（第 6 型；设计 stage-no-station-degradation.md §4.7）。</summary>
+    public const string AlertRoutingSelfCheckErrors = "RoutingSelfCheckErrors";
 
     /// <summary>档口维度取值（<c>DailyDimStat.Dimension</c>，PRD 07 §9.23）。</summary>
     private const string StationDimension = "Station";
@@ -193,7 +198,7 @@ public sealed class AdminOverviewService(KdsDbContext db, MasterSnapshot snapsho
         // ⑤ 档口负荷（所选日期，Dimension = Station）
         var stationLoad = await LoadStationLoadAsync(storeId, to, cancellationToken).ConfigureAwait(false);
 
-        // ⑥ 异常提醒（5 项，窄索引计数）
+        // ⑥ 异常提醒（6 项：5 项窄索引计数 + 第 6 型路由自检错误读 RoutingCache 单例）
         var alerts = await LoadAlertsAsync(storeId, todayBusinessDate, cancellationToken).ConfigureAwait(false);
 
         // ⑦ 对比（单日比前 7 日均值，分母取 CompareDivisorMode；区间比上一等长区间合计）
@@ -335,6 +340,21 @@ public sealed class AdminOverviewService(KdsDbContext db, MasterSnapshot snapsho
                 cancellationToken)
             .ConfigureAwait(false);
 
+        // 路由自检错误（第 6 型）= 最近一次路由快照 Findings 中 Level == Error 的条数；
+        // 只读 RoutingCache 单例的 Current（未建过期快照时 0，绝不在此请求里现场触发全量重建——概览是 L3 汇总接口）
+        var routingSelfCheckErrors = 0;
+        var routingSnapshot = routingCache.Current;
+        if (routingSnapshot is not null)
+        {
+            foreach (var finding in routingSnapshot.Findings)
+            {
+                if (string.Equals(finding.Level, RoutingLevels.Error, StringComparison.Ordinal))
+                {
+                    routingSelfCheckErrors++;
+                }
+            }
+        }
+
         return
         [
             new OverviewAlertDto(AlertCrossDayOpen, crossDay),
@@ -342,6 +362,7 @@ public sealed class AdminOverviewService(KdsDbContext db, MasterSnapshot snapsho
             new OverviewAlertDto(AlertPrintBacklog, printBacklog),
             new OverviewAlertDto(AlertArchiveFailed, archiveFailed),
             new OverviewAlertDto(AlertOutboxDeadLetter, outboxDeadLetter),
+            new OverviewAlertDto(AlertRoutingSelfCheckErrors, routingSelfCheckErrors),
         ];
     }
 
