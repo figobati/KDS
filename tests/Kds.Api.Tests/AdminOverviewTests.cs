@@ -82,10 +82,10 @@ public sealed class AdminOverviewTests
         Assert.Equal(0.025m, dto.VoidRate);
         Assert.Equal(88.50m, dto.VoidAmount);
 
-        // 异常提醒固定 5 项，类型齐全
-        Assert.Equal(5, dto.Alerts.Count);
+        // 异常提醒固定 6 项，类型齐全（第 6 型路由自检错误：stage-no-station-degradation.md §4.7）
+        Assert.Equal(6, dto.Alerts.Count);
         Assert.Equal(
-            ["CrossDayOpen", "SoldOutPending", "PrintBacklog", "ArchiveFailed", "OutboxDeadLetter"],
+            ["CrossDayOpen", "SoldOutPending", "PrintBacklog", "ArchiveFailed", "OutboxDeadLetter", "RoutingSelfCheckErrors"],
             dto.Alerts.Select(alert => alert.Type).ToArray());
 
         // 数据新鲜度时间戳：秒级精度、带偏移
@@ -363,8 +363,9 @@ public sealed class AdminOverviewTests
             Assert.Equal(0m, point.ProducedQty);
             Assert.Null(point.AvgProducedSeconds);
         });
-        Assert.Equal(5, dto.Alerts.Count);
-        Assert.All(dto.Alerts, alert => Assert.Equal(0, alert.Count));
+        Assert.Equal(6, dto.Alerts.Count);
+        Assert.All(dto.Alerts.Take(5), alert => Assert.Equal(0, alert.Count));
+        Assert.Equal("RoutingSelfCheckErrors", dto.Alerts[5].Type);
     }
 
     [Fact]

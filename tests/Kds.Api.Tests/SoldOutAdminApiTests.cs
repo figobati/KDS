@@ -511,7 +511,7 @@ public sealed class SoldOutAdminApiTests
         {
             var stored = await db.SoldOutLogs.AsNoTracking().SingleAsync(x => x.Uid == log.Uid);
             Assert.Equal(SoldOutRules.StatusRequested, stored.Status);
-            Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck"));
+            Assert.Equal(0, await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck" && x.Action != "RoutingSelfCheck"));
         }
     }
 
@@ -795,7 +795,7 @@ public sealed class SoldOutAdminApiTests
 
             await using var verifyDb = host.CreateDbContext();
             Assert.Equal(0, await verifyDb.OutboxMessages.AsNoTracking().CountAsync());
-            Assert.Equal(0, await verifyDb.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck"));
+            Assert.Equal(0, await verifyDb.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck" && x.Action != "RoutingSelfCheck"));
 
             var manualLog = await verifyDb.SoldOutLogs.AsNoTracking()
                 .SingleAsync(x => x.DishItemId == manualDishId);

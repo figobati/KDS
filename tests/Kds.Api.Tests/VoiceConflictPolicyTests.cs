@@ -635,7 +635,7 @@ public sealed class VoiceConflictPolicyTests
     private static async Task<int> CountBusinessOperationLogsAsync(KdsApiTestHost host)
     {
         await using var db = host.CreateDbContext();
-        return await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck");
+        return await db.OperationLogs.AsNoTracking().CountAsync(x => x.Action != "I18nSelfCheck" && x.Action != "RoutingSelfCheck");
     }
 
     private static async Task UpdateStoreAsync(KdsApiTestHost host, Action<StoreConfig> mutate)
