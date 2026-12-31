@@ -267,7 +267,12 @@ public static class SnapshotLoader
                     : null,
                 // 桌台排序号快照（PRD 04 §3.1.1 / 07 §9.4）：堂食取 DiningTable.SortOrder
                 // （桌台主数据缺失时回落 OrderDetail.TableSortOrder 快照），外卖单（TableId=Guid.Empty）恒 null 排最后。
-                TableSortOrder: detail.TableId == Guid.Empty ? null : (table?.SortOrder ?? detail.TableSortOrder));
+                TableSortOrder: detail.TableId == Guid.Empty ? null : (table?.SortOrder ?? detail.TableSortOrder),
+                // 套餐字段（PRD D17 / 03 §2.12.2 / 08 §10.5.1，v7.3）：ComboName 按主语言解析（打印侧同口径），
+                // 空 → null（屏端「ComboName 空不标注」）；ComboSeq 只参与组内排序，不上屏。
+                ComboNo: string.IsNullOrWhiteSpace(detail.ComboNo) ? null : detail.ComboNo.Trim(),
+                ComboName: ResolveNameOrNull(detail.ComboName, store.MainLang),
+                ComboSeq: detail.ComboSeq);
         }
 
         return new MasterSnapshotData(
@@ -469,6 +474,28 @@ public static class SnapshotLoader
         }
 
         return localizedJson;
+    }
+
+    /// <summary>
+    /// LocalizedText JSON → 主语言展示名（可选字段用）：空 / 解析不出返回 <see langword="null"/>，不回落 JSON 原文。
+    /// 与 <see cref="ResolveName"/> 同口径（<c>MergeBaseNameResolver</c>），仅把「空」统一成 <see langword="null"/>
+    /// （套在屏端 = 不显示标注，PRD 03 §2.12.2）。
+    /// </summary>
+    private static string? ResolveNameOrNull(string? localizedJson, string? mainLang)
+    {
+        if (string.IsNullOrWhiteSpace(localizedJson))
+        {
+            return null;
+        }
+
+        var trimmed = localizedJson.Trim();
+        if (trimmed.StartsWith('{'))
+        {
+            var name = MergeBaseNameResolver.Resolve(trimmed, mainLang);
+            return string.IsNullOrWhiteSpace(name) ? null : name;
+        }
+
+        return trimmed;
     }
 
     /// <summary>解析 Id 列表（DDL 规范格式 <c>,g1,g2,</c>；也容忍无逗号的首尾）。</summary>

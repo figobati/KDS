@@ -3,11 +3,16 @@ import { APIRequestContext, Page, expect } from '@playwright/test';
 import { HOST_BASE_URL } from '../../support/env';
 import { DISH, STORE_ID, TABLES, TERMINAL_ID } from './ids';
 
-/** POST /api/Pos/Events · Order.Create 的一条明细。 */
+/** POST /api/Pos/Events · Order.Create 的一条明细（套餐子项字段按需要带，普通行不带）。 */
 export interface OrderLine {
   ItemCode: string;
   DishName: string;
   Qty: number;
+  IsComboItem?: boolean;
+  ComboNo?: string;
+  ComboName?: string;
+  ComboSeq?: number;
+  ComboItemTotal?: number;
 }
 
 /** Order.Create 的响应（只取用例关心的字段）。 */
@@ -29,6 +34,11 @@ export interface ActiveDetail {
   Stage: string;
   Version: number;
   SaleMode?: string | null;
+  IsComboItem?: boolean;
+  ComboNo?: string | null;
+  ComboName?: string | null;
+  ComboSeq?: number | null;
+  MergeKey?: string;
 }
 
 let orderSeq = 0;
@@ -150,12 +160,20 @@ export async function createOrder(
       OrderCreateTime: now,
       IsSharedTable: false,
       Tables: [{ TableId: tableId, TableCode: tableCode, SortOrder: 1, AreaName: '一楼大厅' }],
-      Lines: lines.map((line, index) => ({
-        LineNo: index + 1,
-        ItemCode: line.ItemCode,
-        DishName: line.DishName,
-        Qty: line.Qty,
-      })),
+      Lines: lines.map((line, index) => {
+        const item: Record<string, unknown> = {
+          LineNo: index + 1,
+          ItemCode: line.ItemCode,
+          DishName: line.DishName,
+          Qty: line.Qty,
+        };
+        if (line.IsComboItem !== undefined) item.IsComboItem = line.IsComboItem;
+        if (line.ComboNo !== undefined) item.ComboNo = line.ComboNo;
+        if (line.ComboName !== undefined) item.ComboName = line.ComboName;
+        if (line.ComboSeq !== undefined) item.ComboSeq = line.ComboSeq;
+        if (line.ComboItemTotal !== undefined) item.ComboItemTotal = line.ComboItemTotal;
+        return item;
+      }),
     },
   };
 
