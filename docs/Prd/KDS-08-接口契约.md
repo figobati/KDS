@@ -436,6 +436,7 @@
 | `Version` | int | 是 | 乐观锁 | |
 | `IsCrossDay` / `CrossDayDays` | bool / int | 是 | 跨日标记 | |
 | **`TableSortOrder`** | int? | 否 | **桌台排序号快照**（v7.19）：堂食 = `DiningTable.SortOrder`（无桌台主数据时回落 `OrderDetail.TableSortOrder` 快照）；外卖单（`TableId` 为空）/ 无桌台 = `null`；客户端排序按升序、`null` 排最后 | v7.19 |
+| **`Warnings`** | string[] | 是 | **〔v7.23〕行级告警码**：空数组 = 正常。V1 取值只有 `["STAGE_NO_STATION"]`（三态门店且该行命中档口集合为空时）；二态门店恒 `[]`；`ActiveItems` / `Poll` / 推送三处同值（同一 `DisplayQueryService.ToDto`），客户端不得自行反推 | v7.23 |
 
 > **体积与取舍**：~40 字段 × 300 行 ≈ 120–150 KB/全量，只在启动 / 重连 / `Revision` 越窗时发生。若实测超 200 KB，优先砍 `CardKey`（客户端可拼）与 `StagePath`（可走配置映射），**不要砍 `IsTimeout`/`IsWarn`**——砍了颜色与筛选计数就没有服务端口径。
 >
@@ -485,9 +486,9 @@
 
 // 响应
 { "BatchUid": "b7d1...",
-  "Results": [ { "DetailId": "a1b2...", "Qty": 2, "Success": true },
+  "Results": [ { "DetailId": "a1b2...", "Qty": 2, "Success": true, "Warnings": ["STAGE_NO_STATION"] },
                { "DetailId": "a1b3...", "Qty": 1, "Success": false,
-                 "ErrorCode": "VERSION_CONFLICT", "ErrorMessage": "已被制作屏推进" } ] }
+                 "ErrorCode": "VERSION_CONFLICT", "ErrorMessage": "已被制作屏推进", "Warnings": [] } ] }
 
 // ② 撤销整批 / 单行
 { "Action": "StageUndo", "BatchUid": "b7d1...", "ClientEventId": "...", "OccurredAt": "..." }
@@ -508,6 +509,7 @@
 | **整批撤销是原子的** | 批次内**任一行**不满足 §2.19.1 四条 → **整体拒绝**（`BATCH_UNDO_PARTIAL_BLOCKED`），**不做部分回滚**。"半张桌回来"比"撤不了"更危险 |
 | **5 秒窗口** | 只是 UI 门槛（按钮是否可点）。**服务端不记 deadline、不跑定时器、不校验窗口**；重划按正常划单全量校验（无豁免） |
 | **广播** | 撤销成功推 `LineReverted`（单行）/ `BatchReverted`（整批），让其它屏把行**恢复显示** |
+| **`Warnings`（v7.23）** | `BatchItemResult` 逐条尾 + `Warnings: string[]`（空数组 = 正常）。**降级不是失败**：`Success` 仍 `true`、`ErrorCode` / `ErrorMessage` 仍 `null`；失败行 `Warnings` 为 `[]`（见 §10.5.9） |
 
 #### 10.5.5 `Completed` 响应（v7.5 新接口）
 
@@ -620,7 +622,24 @@
 
 **⑥ `CallLog` 列级值域**：`SkipReason` +`VoiceTargetInvalid`；`ErrorMessage` +`ScreenOffline` / `ScreenPushFailed` / `ScreenAckTimeout` / `AudioTooLarge` / `AudioNotFound` / `AudioFetchFailed` / `AutoplayBlocked` / `PlayError` / `PlayQueueFull` / `PlayFailed` / **`Preempted`**（v7.18，被抢占/排队被清空，与 `SpeakResult='Failed'` 组合；`SpeakResult` 仍三值）。
 
+#### 10.5.9 告警码（非 HTTP 错误码，v7.23，设计 `docs/Design/stage-no-station-degradation.md`）
+
+> **这两个码不是 §10.6 的 HTTP 错误码**：**永远不会作为失败信封的 `ErrorCode` 返回**，客户端不得按 409/400 处理，也不得据此禁用按钮。它们只出现在 `Warnings[]` / `OperationLog.WarningCodes` / 自检 `Code` 面。
+
+| 码 | 值域 | 含义 | 出现位置 |
+|----|------|------|----------|
+| `STAGE_NO_STATION` | **既有**（`ErrorCode.StageNoStation` / `RoutingSelfCheckCodes.StageNoStation`，**同一个线上码**） | 该行命中档口集合为空：不命中任何启用档口（类型反选未命中、被黑名单排除、档口全停用），或 `DishItemId` 在 `DishItem` 表查不到 | `DetailRow.Warnings`、`BumpResponse.Warnings`、`BatchItemResult.Warnings`、`OperationLog.WarningCodes`、自检 `Code` |
+| `DISH_ITEM_NOT_FOUND` | 新（诊断码） | `OrderDetail.DishItemId` 在 `DishItem` 表查不到（主数据缺失 / 菜单未同步先到单） | **只**出现在 `OperationLog.WarningCodes`（`OrderCreate` / 加菜那笔）与 `ILogger.LogWarning`；不进屏端 |
+
+**`POST /api/Terminal/{terminalId}/Bump` 200 响应尾 + `Warnings: string[]`**（必填，空数组 = 正常）：三态 + 整行划满 + `MatchedStationIds` 为空 → `["STAGE_NO_STATION"]`；部分划单 / 正常推进 / `DUPLICATE_EVENT` 幂等重放 → `[]`。**既有字段语义与取值不改**：`ErrorCode="OK"`、`ToStage="Done"`、`StageStatus="Completed"`、`Advances=false`、`NextStage=null`。失败信封（409 `VERSION_CONFLICT` 等）**不带 `Warnings`**。
+
+**`Overview.Alerts[]` 第 6 型（v7.23）**：`GET /api/Admin/Overview` → `Alerts[]` 尾追加 `{ "Type": "RoutingSelfCheckErrors", "Count": 0 }`；`Count` = 最近一次路由快照 `Findings` 中 `Level == "Error"` 的条数；`RoutingCache` 尚未建过快照时为 `0`（**不在此请求里触发重建**）。既有 5 型（`CrossDayOpen` / `SoldOutPending` / `PrintBacklog` / `ArchiveFailed` / `OutboxDeadLetter`）不动。
+
+**`OperationLog.WarningCodes` 读端**：`AdminOperationLogDto` 尾 + `WarningCodes`（`string?`，分号分隔，无 = `null`）；`GET /api/Admin/Logs?kind=Operation` 原样返回。
+
 ### 10.6 错误码表
+
+> **〔v7.23〕告警码不是 HTTP 错误码**：`STAGE_NO_STATION` / `DISH_ITEM_NOT_FOUND` 永不作为失败信封的 `ErrorCode` 返回（见 §10.5.9）；本表**不新增** HTTP 码。
 
 | 错误码 | HTTP | 含义 | 处理建议 |
 |--------|:----:|------|----------|

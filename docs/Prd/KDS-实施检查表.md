@@ -208,7 +208,7 @@ WHERE   s.command LIKE '%BACKUP LOG%Kds%';
 | 检查项 | 级别 | 通过标准 | ✔ |
 |--------|:----:|----------|:-:|
 | 🔴 `STATION_NO_SCREEN` 档口无屏绑定 | **致命** | 0 | ☐ |
-| 🔴 `STAGE_NO_STATION` 阶段无档口承接 | 高 | 0 | ☐ |
+| 🔴 `STAGE_NO_STATION` 阶段无档口承接 | 致命 | 0 | ☐ |
 | 🔴 `ROLE_NO_SCREEN` 角色无屏 | 高 | 0 | ☐ |
 | 🔴 `MULTI_STATION_SAME_STAGE` 同阶段命中多档口 | 高 | 0（否则**重复出品**） | ☐ |
 | ⚪ `SCREEN_NO_STATION` 屏未绑档口 | 中 | 0 | ☐ |

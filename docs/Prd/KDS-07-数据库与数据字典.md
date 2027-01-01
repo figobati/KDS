@@ -1063,7 +1063,7 @@ StationIndex（单例，配置变更时重建）：
 | `StoreId` | string(32) | 否 | — | 门店 UID |
 | `TerminalId` | Guid | 是 | — | 操作来源终端（POS 触发的操作为空） |
 | `OperatorName` | nvarchar(64) | 是 | — | 操作人（如有登录） |
-| `Action` | Enum | 否 | — | `StageComplete` / **`StageCompleteBatch`（整桌划 / 多选划，v7.5）** / `StageUndo` / **`StageRedo`（撤销后 5 秒内重划，v7.5）** / `OrderDone` / **`ItemVoid`（报损）** / **`ItemUnableToCook`（沽清申请）** / `ItemNotify`（通知单状态变更，带 `NotifyState` 序号）/ **`CallTable`（叫号，v7.5）** / `ConfigChange`。**无 `ItemCancel`**：退菜只能 POS 发起（§4.7.2） |
+| `Action` | Enum | 否 | — | `StageComplete` / **`StageCompleteBatch`（整桌划 / 多选划，v7.5）** / `StageUndo` / **`StageRedo`（撤销后 5 秒内重划，v7.5）** / `OrderDone` / **`ItemVoid`（报损）** / **`ItemUnableToCook`（沽清申请）** / `ItemNotify`（通知单状态变更，带 `NotifyState` 序号）/ **`CallTable`（叫号，v7.5）** / `ConfigChange` / **`RoutingSelfCheck`（路由自检自动运行留痕，v7.23：`OperatorName="System"`、`Result∈{Success,Rejected}`、`Remark∈{"startup","config"}`、`AfterState="E:{e};W:{w};I:{i}"`）**。**无 `ItemCancel`**：退菜只能 POS 发起（§4.7.2） |
 | `OrderId` | Guid | 是 | — | 关联订单 |
 | `DetailId` | Guid | 是 | — | 关联明细 |
 | `Stage` | Enum | 是 | — | 操作时所在阶段 |
@@ -1087,6 +1087,7 @@ StationIndex（单例，配置变更时重建）：
 | **`BatchUid`** | Guid | 是 | — | **操作批次**（v7.5）：一次整桌划产生的 N 条记录共享同一 `BatchUid`（单行操作为空）。撤销整批 = 按 `BatchUid` 定位全部记录后**原子判断 + 原子回滚**（08 §10.5） |
 | **`RedoOfOperationUid`** | Guid | 是 | — | **重划溯源**（v7.5）：指向被撤销的那条操作（§2.19.12 的 `RedoOfOperationId` 落地点）。重划本身是一次正常划单，此列**只溯源、不豁免校验** |
 | **`RedoAt`** | datetimeoffset | 是 | — | **重划时刻**（v7.5）：用于算"撤销→重划"耗时；5 秒窗口只是 UI 门槛，**服务端不记 deadline、不跑定时器** |
+| **`WarningCodes`** | nvarchar(200) | 是 | — | **运行期告警 / 降级码（v7.23，设计 `stage-no-station-degradation.md` §4.5）**：分号分隔、去重、稳定顺序的码集合；无 = `NULL`（不是空串）。写点：`StageComplete` 那笔 `Warnings` 非空时写 `STAGE_NO_STATION`（`Result` 仍 `Success`、`Remark` 不写）；`OrderCreate` / 加菜那笔存在 `dish is null` 明细时写 `DISH_ITEM_NOT_FOUND`（事件级去重）。`StageUndo` / `StageRedo` / 自检行不写。读端 `AdminOperationLogDto` 尾 + `WarningCodes`（`GET /api/Admin/Logs?kind=Operation` 原样返回） |
 
 **索引建议**：`IX_OperationLog_Order (OrderId, CreatedAt)`；`UX_OperationLog_ClientEventId`；`IX_OperationLog_Terminal (TerminalId, CreatedAt)`；**`IX_OperationLog_Undo (TerminalId, CreatedAt, IsUndoable, RevertedAt)`** —— 支撑屏幕【我的操作】抽屉的可撤销清单查询（§2.19.4）；**`IX_OperationLog_Batch (BatchUid)`**（v7.5）—— 支撑整批撤销定位。
 
@@ -2071,6 +2072,8 @@ StationIndex（单例，配置变更时重建）：
 > **对账方法**：`grep -c '^| `' 本附录` + 表头行数` 应等于上表"本附录行数"；任何新增配置字段（含 v7.x 后续卡）**必须同步本附录**，否则云端同步会出现"未分类字段"。这条约束写进 06 §5.3.5 方案 A 的单测（07 附录 ↔ `ConfigFieldScope` 常量表一一对应）。
 >
 > **v7.18 对账结论（语音播报落点 + 冲突策略文档联动，卡 t_bcd3d75c）**：`StoreConfig` +2 列（`VoiceOutput` `nvarchar(16) NOT NULL DEFAULT 'Screen'` / `VoiceTerminalId` `uniqueidentifier NULL`，来自 `voice-screen-playback`）、`CallLog` +1 列（`PlayTerminalId` `uniqueidentifier NULL`）、`TerminalConfig` +1 列（`VoiceConflictPolicy` `nvarchar(16) NOT NULL DEFAULT 'Queue'`，来自 `voice-playback-conflict-policy`）；**表数 29 不变 / 索引 77 不变**；配置面入库业务字段 = `StoreConfig` 81 + `TerminalConfig` 61 + `Station` 10 = **152 列**（另 9 项显示偏好仍在终端本地）；DDL 两份均为终态（新库段 + 升级段），EF 迁移 `AddVoicePlaybackColumns` / `AddVoiceConflictPolicy` 只 `AddColumn`。
+> **v7.23 对账结论（品项未命中档口有痕降级 + 路由自检自动运行，设计 `stage-no-station-degradation.md`）**：`OperationLog` +1 列 `WarningCodes`（`nvarchar(200) NULL` / SQLite `TEXT NULL`，两份 DDL 已同步、EF 迁移只 `AddColumn`；`OperationLog` 列数 28 → **29**）；**表数 29 不变 / 索引 77 不变**；配置面计数不变（`StoreConfig` 81 + `TerminalConfig` 61 + `Station` 10 = 152 入库 + 9 本地）；`Action` 枚举 + `RoutingSelfCheck`（`OperationLog` 行，不新增表/列）。
+>
 >
 > **v7.16 对账结论（打印子系统文档联动，设计 `docs/Design/print-subsystem.md` §12 + D5）**：`PrinterConfig` +2 列（`FallbackPrinterId` / `QueueClearedAt`，**21 列**）、`PrintRule` +2 列（`PrimaryLang` / `SecondaryLang`，**16 列**；设计 D5 模板语言无关，语言在绑定层选）、`PrintTemplate` 删 `Lang` / `BodyHtml` 更名 `BodyJson` / +3 列（`FontBindingsJson` / `LangMode` / `DualLayout`，**17 列**；不带语言列）、`PrintJob` +8 列（`SourceJobId` / `LastPrinterId` / `ErrorCode` / `ElapsedMs` / `RenderModeSource` / `TableId` / `TableCodeSnapshot` / `ItemNameSnapshot`，**31 列**）；`PrintRule.Stage` 值域扩 `*`；**表数 29 不变**（无新表）；**索引 72 → 75**（`IX_PrintTemplate_Kind` 去 `Lang` 重建净 0 + 新建 3：`UX_PrintTemplate_Default`（过滤唯一）/ `IX_PrintJob_Source` / `IX_PrintJob_Status`）；两份 DDL 新库段即终态、尾部附 `KDS-UPGRADE-SCRIPT-BEGIN/END` 存量库升级脚本（EF 迁移 `PrintSubsystemDataLayer`）；`PrintJob` 清理策略改 **60 天**（`Success`/`Cancelled`；`Failed`/`DeadLetter` 不自动删，Q3）；配置面计数不变（打印 4 表不在 `StoreConfig`/`TerminalConfig`/`Station` 配置面口径内）。
 >

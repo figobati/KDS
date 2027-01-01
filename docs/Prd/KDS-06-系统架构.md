@@ -81,7 +81,7 @@
 | 档口至少绑一屏 | 每个启用的 `Station` 至少被一块启用的终端绑定 | 该档口品项**无人接单**（漏单） |
 | 屏幕至少绑一档口 | 非综合屏必须绑定 ≥1 个档口 | 屏幕永远无数据 |
 | 合并条件与模式 | `BaseGroupMode` / 合并条件在 `ActiveView` 下的组合必须合法（如 `SingleView_SortMode` 仅在菜品模式 · 拆成单份形态生效、`ItemView_SortMode` 仅在合并形态生效） | 配了不生效，现场以为坏了 |
-| **路由完整** | 保存后自动跑 §2.11.2 自检；`STATION_NO_SCREEN` / `MULTI_STATION_SAME_STAGE` 为**致命**，必须阻断或有明确风险确认 | 静默漏单 / 重复出品 |
+| **路由完整** | 保存后自动跑 §2.11.2 自检；`STATION_NO_SCREEN` / `MULTI_STATION_SAME_STAGE` 为**致命**，必须阻断或有明确风险确认。**〔v7.23〕路由自检自动运行**：启动后一次（`Remark="startup"`）+ 配置投影 `ConfigRevision` 变化后去抖 1.5s 合并一次（`Remark="config"`），写 `OperationLog(Action="RoutingSelfCheck", OperatorName="System", Result∈{Success,Rejected}, AfterState="E:{e};W:{w};I:{i}")`（`(E,W,I)` 与上次相同不写新行；写库失败 / 启动期 DB 不可用只告警，**不阻塞启动、不影响配置保存响应**）；`GET /api/Admin/Overview` 的 `Alerts[]` 第 6 型 `RoutingSelfCheckErrors`（Count = 最近一次路由快照 `Level=Error` 条数，未建快照为 0，**不**在概览请求里触发重建）供管理端概览角标 | 静默漏单 / 重复出品 |
 | **桌台范围覆盖（v7.9）** | 启用桌台必须至少被一块**启用屏**覆盖（该屏 `TableIds` 为空 = 覆盖全部）；违反见 §2.11.2 `TABLE_NO_SCREEN` | 该桌台订单在全店任何屏都不出现（**静默漏单**） |
 | **桌台范围与联台组卡（v7.9）** | `Merge_LinkedTable = 1` 且 `TableIds` 非空 → **强提示 + 二次确认**（不阻断）：告知"联台订单只显示本屏范围内桌台的菜，卡上计数为本屏口径" | 师傅按卡上菜漏了另一桌（认知错误，非数据丢失） |
 | **桌台范围与外卖（v7.9）** | `TableIds` 非空 → 提示"未挂桌台的订单（外卖 / 自提）将不在本屏显示" | 外卖单"莫名消失"，现场误判为系统故障 |

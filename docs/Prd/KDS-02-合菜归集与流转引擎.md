@@ -314,10 +314,10 @@ MergeBaseName = LocalizedText 中 StoreConfig.MainLang（默认 zh-CN）的值
   - ⚠️ **桌台范围（`TableIds`）不参与本判定**：它是**订单级**属性，只决定"某张桌的单进不进这块屏"，不影响"这道菜在某工序有没有屏"（品项级静态结论）。两者分工见 03 §2.11.5；
   - `有效可见工序(p)` = `p.VisibleStages`（非空时），为空则按 `p.Role` 推导（切配屏 `Prep` / 制作屏 `Cook` / 传菜屏 `Expo`；`Composite` 默认全集）；
   - 这就是"**角色 × 档口**"的落地方式：`Role`/`VisibleStages` 管工序、`StationIds` 管档口，两者相交才是这块屏的内容；
-- **`CurrentStationId` 随阶段重算，但候选变了**：候选 = **"本工序有屏承接"的命中档口**，取其中 `SortOrder` 最小者落库；候选为空 → 该工序无屏承接，按 §2.4 跳过，不写入。
+- **`CurrentStationId` 随阶段重算，但候选变了**：候选 = **"本工序有屏承接"的命中档口**，取其中 `SortOrder` 最小者落库；候选为空 → 该工序无屏承接，按 §2.4 跳过，不写入；**若品项命中档口集合本身为空**（未命中任何档口），`CurrentStationId` 同样不写 —— 运行期按有痕降级口径处理（v7.23，见下条：不拒绝、不滞留、必须带降级码 `STAGE_NO_STATION`）。
   - 这套口径同时容纳两种门店拓扑：① **一档口跨多工序**（【热菜档】同时挂切配/制作/传菜屏）——三个阶段 `CurrentStationId` 都是【热菜档】；② **一工序一档口**（【热菜切配】只挂切配屏、【热菜制作】只挂制作屏）——`Prep` 落【热菜切配】、`Cook` 落【热菜制作】，与 v7.6 及以前的行为一致；
 - 若品项在某工序**命中多个档口且都被该工序的屏覆盖**：每个命中档口的所有该工序屏都可见（广播，V1 唯一分配模式），见 §2.9，并触发 `MULTI_STATION_SAME_STAGE` 告警（重复出品）；
-- 若品项**未命中任何档口**：这是配置错误（自检 `STAGE_NO_STATION`，**致命**，保存即拦）；运行期按"该工序无屏承接"处理并记 `Error`，不允许静默当成已完成。
+- 若品项**未命中任何档口**（v7.23 有痕降级口径，详见 `docs/Design/stage-no-station-degradation.md` §3 D1）：这是配置错误（自检 `STAGE_NO_STATION`，**致命**）；运行期**不拒绝、不滞留** —— 划满整行仍落 `Done` + `SkippedStages`（写库结果与以往一致），但**整条链路必须带降级码 `STAGE_NO_STATION`**（一行三面可见：事前 `DetailRow.Warnings` → 行级角标「未配档口」；事中 `BumpResponse.Warnings` / 批量逐条 `Warnings` → toast；事后 `OperationLog.WarningCodes` + `ILogger` Error 日志）；**不允许静默当成已完成**。`DishItemId` 在 `DishItem` 表查不到时，行级与划单面同样带 `STAGE_NO_STATION`，成因另记诊断码 `DISH_ITEM_NOT_FOUND`（只落 `OrderCreate` / 加菜那笔 `OperationLog.WarningCodes` + `LogWarning`，不拒单、不进屏端）。
 - **不变的红线**：阶段推进的触发**永远只有"屏上划单"**（D2），`VisibleStages` / `Role` 只决定"这块屏看得见什么"，不改变推进规则。
 
 ### 2.6 品项行状态机
@@ -412,7 +412,7 @@ MergeBaseName = LocalizedText 中 StoreConfig.MainLang（默认 zh-CN）的值
 | 任意阶段 | `Waiting`/`Doing` | `StageComplete`（并发，已被他人完成） | `Version` 不匹配 | **拒绝**，返回 `VERSION_CONFLICT`（该行已划单则返回 `DETAIL_ALREADY_COMPLETED`） | 强制刷新该行 |
 | 任意阶段 | `Completed` | 引擎推进 | 还有下一阶段 | **推进 `WorkflowStage` 到下一阶段**：`StageStatus=Waiting`、`StageBeginTime=now`；**必须按新阶段重算 `CurrentStationId`（§2.2.1）**、**`CompletedQty` 归零（新阶段进度从 0 开始；上一阶段完成份数见 `OperationLog` / `OrderDetailStageLog`）** | 推下一阶段屏；**上游屏移除该行**（§2.7.1） |
 | 任意阶段（含下游代办） | 非 `Done` | `StageComplete`（**越级完成**，**仅手动模式，V2 实现**） | 操作屏为下游阶段 | **目标状态由操作屏决定**（§2.7.1 ②）：切配屏→`B`、制作屏→`C`、传菜屏→`Done`；记 `SkippedStages`，**不产生产量/时长给中间阶段** | 回执 POS（**只发当前阶段完成，不补发前态**）、按目标状态推屏 / 完成时三屏移除、`OperationLog` 标 `DirectDone` |
-| 任意阶段 | `Completed` | 引擎推进 | 无下一阶段 | `WorkflowStage=Done`，`CompletedQty` 定格为 `Qty − CancelledQty`（不再归零） | 回执 POS（`Order.Done`）、推屏 |
+| 任意阶段 | `Completed` | 引擎推进 | 无下一阶段 | `WorkflowStage=Done`，`CompletedQty` 定格为 `Qty − CancelledQty`（不再归零） | 回执 POS（`Order.Done`）、推屏；**〔v7.23〕命中档口为空时**：200 响应 `Warnings=["STAGE_NO_STATION"]`、该笔 `OperationLog.WarningCodes="STAGE_NO_STATION"`（`Result` 仍 `Success`）、记 `ILogger` Error（§2.5） |
 | 任意非终态 | 任意 | `Item.Remove`（退菜） | 品项**未划单归档** | `WorkflowStage=Cancelled`（**直达终态，绕过 Prep/Cook/Expo**） | **移出待处理区、进「已完成」视图**（标红删除线 + 退菜原因/时间/人，不可撤销，§2.15.1 / §4.7）、`OperationLog` |
 | 任意非终态 | 任意 | `Item.Remove`（退菜） | 品项**已划单归档** | 状态不变，仅标记 | **仅日志记录**（不回退状态），见 §4.3 |
 | `Completed`（本阶段） | — | `StageUndo`（撤销） | **四项全部满足**（§2.19.2）：① 在撤销时间窗内；② **该明细当前状态 == 本操作的 `ToStage`**（未被推进）；③ 该操作记录未被撤销过；④ `Version` 未变（无他人操作） | **回退一格**到本操作的 `FromStage` + `StageStatus=Waiting`；清空该阶段完成时间/耗时；若撤销的是制作完成则**清空 `ProducedAt`/`ProducedSeconds`/`IsTimeout`**；`StageLog` 该行标 `Reverted`；`CompletedQty` 回滚为被撤操作之前的本阶段进度：整段完成（`ToStatus=Completed`）→ `Qty − CancelledQty − 本次份数`，部分划单（`ToStatus=Doing`）→ `CompletedQty − 本次份数`（下限 0） | 回执 POS `Item.Undo`（若已报完成）；推屏恢复；`OperationLog` 记 `Reverted` |

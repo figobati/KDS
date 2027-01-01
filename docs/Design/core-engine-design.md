@@ -758,7 +758,7 @@ r 出现在 p 上 ⟺
 | R10 | 品项 `DishTypeId = Guid.Empty` | | 白名单含该品项 | **归属**（TypeIncluded=false 分支） | 临时菜/无类型品项 |
 | R11 | 命中 2 个档口，SortOrder 3 与 1 | | | `Match` 返回 [档口1, 档口3]；`CurrentStationId=档口1` | 稳定排序 |
 | R12 | 命中 2 档口，仅档口3 在该工序有屏 | | | `CurrentStationId=档口3` | 候选 = "本工序有屏承接"的命中档口 |
-| R13 | 命中 0 档口 | | | `CurrentStationId=null`，记 `Error: STAGE_NO_STATION`，该工序按"无屏承接"跳过 | 禁止静默当完成 |
+| R13 | 命中 0 档口 | | | `CurrentStationId=null`，记 `Error: STAGE_NO_STATION`，该工序按"无屏承接"跳过；**v7.23 有痕降级**：划满整行落 `Done` 但带 `WarningCodes=STAGE_NO_STATION`（见 `stage-no-station-degradation.md`） | 禁止静默当完成 |
 | V1 | 桌台屏 `TableIds` 空 `TableAreaIds` 空 | | | **任意桌都可见**（不限） | v7.9/v7.11 |
 | V2 | `TableIds={A}`，行 `TableId=B`；`TableAreaIds` 空 | | | **不可见** | |
 | V3 | `TableIds` 空，`TableAreaIds={"一楼大厅"}`，行 `AreaName=" 一楼大厅 "` | | | **可见**（Trim + 忽略大小写） | |
